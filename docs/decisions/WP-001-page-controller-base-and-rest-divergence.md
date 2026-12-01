@@ -52,7 +52,7 @@ Both surfaces give `#[Auth]` capabilities the same meaning: every listed capabil
 |---|---|---|
 | Every surface is namespaced by the component name, with no brand literal | test `tests/Architecture/RoutingBrandLiteralTest.php` | coded |
 | Page controllers extend the framework controller base and map the WordPress capability gate | test `tests/Http/Controller/AbstractWpControllerTest.php` | coded |
-| Admin pages run through the framework kernel with the WordPress nonce gate | test `tests/Http/WpHttpKernelTest.php` | coded |
+| Admin pages run through the framework kernel with the WordPress nonce gate, on by default (WP-004) | tests `tests/Http/WpHttpKernelTest.php` and `tests/Admin/AdminRouteRegistrarTest.php` | coded |
 | REST keeps a WP-native kernel that reads the shared attributes | test `tests/Http/WpRestKernelTest.php` | coded |
 | REST requires every `#[Auth]` capability of the resolved user, with the object id, and denies an unresolvable requirement | test `tests/Http/WpRestKernelTest.php` | coded |
 | Surfaces, registrars and dispatch | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/routing-surfaces.md` | coded |

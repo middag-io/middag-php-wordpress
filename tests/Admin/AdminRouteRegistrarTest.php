@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
@@ -296,25 +297,44 @@ final class AdminRouteRegistrarTest extends TestCase
     #[Test]
     public function aMethodLevelNonceWinsOverAClassLevelOptOut(): void
     {
-        $this->addRoute('hook_store', '/hook', FixtureOptOutClassController::class, 'guarded', ['POST']);
+        $this->addRoute('hook_guarded', '/hook', FixtureOptOutClassController::class, 'guarded', ['POST']);
         $registrar = $this->makeRegistrar();
 
         $registrar->dispatch('acme', '/hook', 'POST');
 
-        // The action declares its own nonce: the kernel verifies it, so the
-        // registrar does not add the component default on top.
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+
+        $_POST['_wpnonce'] = 'nonce-acme_hook';
+        $registrar->dispatch('acme', '/hook', 'POST');
+
         self::assertNotNull($this->kernel->handled);
     }
 
     #[Test]
-    public function anActionWithItsOwnNonceIsLeftToTheKernel(): void
+    public function anActionWithItsOwnNonceNeedsThatNonceNotTheComponentOne(): void
     {
         $this->addRoute('things_store', '/things', FixtureOwnNonceController::class, 'store', ['POST']);
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
         $registrar = $this->makeRegistrar();
 
         $registrar->dispatch('acme-things', '/things', 'POST');
 
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_things_store';
+        $registrar->dispatch('acme-things', '/things', 'POST');
+
         self::assertNotNull($this->kernel->handled);
+    }
+
+    #[Test]
+    public function aRequiredNonceWithoutAnActionIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new Nonce();
     }
 
     #[Test]
