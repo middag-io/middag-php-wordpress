@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use Closure;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 
 /**
@@ -21,10 +22,36 @@ use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
  * across InertiaAdapter and CsrfGuard. The `headers_sent()` guard lives here
  * once, so no caller repeats it.
  *
+ * Use one instance per request: it remembers the header names it already sent,
+ * so repeated headers such as `Vary` accumulate and `Set-Cookie` never replaces.
+ *
  * @internal
  */
 final class PhpSapiEmitter implements ResponseEmitterInterface
 {
+    /**
+     * Lower-cased names of the headers this instance already sent, so a second
+     * value for the same name appends instead of replacing the first.
+     *
+     * @var array<string, true>
+     */
+    private array $sentNames = [];
+
+    /**
+     * @var Closure(string, bool): void
+     */
+    private readonly Closure $sendHeader;
+
+    /**
+     * @param null|Closure(string, bool): void $sendHeader receives the `Name: value` line and the replace flag; defaults to PHP's `header()`
+     */
+    public function __construct(?Closure $sendHeader = null)
+    {
+        $this->sendHeader = $sendHeader ?? static function (string $line, bool $replace): void {
+            header($line, $replace);
+        };
+    }
+
     public function status(int $code): void
     {
         if (!headers_sent()) {
@@ -34,9 +61,18 @@ final class PhpSapiEmitter implements ResponseEmitterInterface
 
     public function header(string $name, string $value): void
     {
-        if (!headers_sent()) {
-            header($name . ': ' . $value);
+        if (headers_sent()) {
+            return;
         }
+
+        // The first value of a name replaces whatever PHP or WordPress already
+        // queued; later values of the same name append. `Set-Cookie` always
+        // appends, since each cookie is its own header line.
+        $key = strtolower($name);
+        $replace = $key !== 'set-cookie' && !isset($this->sentNames[$key]);
+        $this->sentNames[$key] = true;
+
+        ($this->sendHeader)($name . ': ' . $value, $replace);
     }
 
     public function redirect(string $url): void

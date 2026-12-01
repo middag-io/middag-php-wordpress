@@ -109,7 +109,7 @@ final class CsrfGuardCoverageTest extends TestCase
         }
 
         self::assertSame(403, $emitter->status);
-        self::assertSame('application/json', $emitter->headers['Content-Type'] ?? null);
+        self::assertSame(['application/json'], $emitter->headers['Content-Type'] ?? null);
 
         $payload = json_decode($emitter->body, true);
         self::assertSame('csrf_check_failed', $payload['error']);

@@ -23,7 +23,7 @@ final class RecordingEmitter implements ResponseEmitterInterface
 {
     public ?int $status = null;
 
-    /** @var array<string, string> */
+    /** @var array<string, list<string>> every value sent per header name, in order */
     public array $headers = [];
 
     public ?string $redirectedTo = null;
@@ -37,7 +37,7 @@ final class RecordingEmitter implements ResponseEmitterInterface
 
     public function header(string $name, string $value): void
     {
-        $this->headers[$name] = $value;
+        $this->headers[$name][] = $value;
     }
 
     public function redirect(string $url): void

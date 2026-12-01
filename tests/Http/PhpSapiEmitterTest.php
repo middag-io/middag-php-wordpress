@@ -92,6 +92,38 @@ final class PhpSapiEmitterTest extends TestCase
     }
 
     #[Test]
+    public function repeatedHeadersAppendAfterTheFirstReplaces(): void
+    {
+        $sent = [];
+        $emitter = new PhpSapiEmitter(static function (string $line, bool $replace) use (&$sent): void {
+            $sent[] = [$line, $replace];
+        });
+
+        $emitter->header('Vary', 'Accept');
+        $emitter->header('X-Other', '1');
+        $emitter->header('vary', 'X-Inertia');
+
+        self::assertSame(
+            [['Vary: Accept', true], ['X-Other: 1', true], ['vary: X-Inertia', false]],
+            $sent,
+        );
+    }
+
+    #[Test]
+    public function setCookieAlwaysAppends(): void
+    {
+        $sent = [];
+        $emitter = new PhpSapiEmitter(static function (string $line, bool $replace) use (&$sent): void {
+            $sent[] = [$line, $replace];
+        });
+
+        $emitter->header('Set-Cookie', 'a=1');
+        $emitter->header('Set-Cookie', 'b=2');
+
+        self::assertSame([['Set-Cookie: a=1', false], ['Set-Cookie: b=2', false]], $sent);
+    }
+
+    #[Test]
     public function redirectDelegatesToWpRedirect(): void
     {
         $GLOBALS['__wp_test_redirects'] = [];

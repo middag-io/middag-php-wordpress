@@ -34,7 +34,9 @@ interface ResponseEmitterInterface
     public function status(int $code): void;
 
     /**
-     * Send a single response header as a `Name: value` pair.
+     * Send a single response header as a `Name: value` pair. Calling it again
+     * with the same name adds another value rather than dropping the earlier
+     * one (`Vary`, `Set-Cookie`).
      */
     public function header(string $name, string $value): void;
 
