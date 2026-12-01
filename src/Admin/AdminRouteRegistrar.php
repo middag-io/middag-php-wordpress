@@ -17,6 +17,7 @@ use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
+use Middag\WordPress\Http\ControllerMethodOrigin;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Security\CsrfGuard;
 use Middag\WordPress\Http\WpHttpKernel;
@@ -198,7 +199,9 @@ final class AdminRouteRegistrar
      * as `csrf_token`) in the `X-WP-Nonce` header or the `_wpnonce` field, or
      * it is answered with a 403 and never reaches the controller. A controller
      * action (or class) that declares `#[Nonce('action')]` needs that nonce
-     * instead; `#[Nonce(require: false)]` opts it out explicitly. The fallback
+     * instead; `#[Nonce(require: false)]` opts it out explicitly, but only on a
+     * method the concrete class declares itself (an inherited or trait method's
+     * opt-out is ignored). A POST overridden to a safe method still needs it. The fallback
      * runs without a CSRF check, so it must only render; a state change on GET
      * is the consumer's responsibility.
      */
@@ -228,7 +231,7 @@ final class AdminRouteRegistrar
             return;
         }
 
-        if (!$this->passesCsrf($effectiveMethod, $parameters['_controller'] ?? null, $request)) {
+        if (!$this->passesCsrf($method, $effectiveMethod, $parameters['_controller'] ?? null, $request)) {
             $this->rejectCsrf();
 
             return;
@@ -301,9 +304,11 @@ final class AdminRouteRegistrar
      * component nonce otherwise. The check runs here whatever kernel is
      * injected, so it does not depend on the kernel reading `#[Nonce]`.
      */
-    private function passesCsrf(string $method, mixed $controller, ServerRequestInterface $request): bool
+    private function passesCsrf(string $rawMethod, string $effectiveMethod, mixed $controller, ServerRequestInterface $request): bool
     {
-        if (!CsrfGuard::isMutating($method)) {
+        // Judged by the raw request method too: a POST overridden to a safe
+        // method is still a POST, so it needs the nonce.
+        if (!CsrfGuard::isMutating($rawMethod) && !CsrfGuard::isMutating($effectiveMethod)) {
             return true;
         }
 
@@ -352,6 +357,13 @@ final class AdminRouteRegistrar
         $attributes = method_exists($class, $controller[1])
             ? (new ReflectionMethod($class, $controller[1]))->getAttributes(Nonce::class)
             : [];
+
+        // An opt-out only counts on a method the concrete class declares in its
+        // own body; an inherited or trait method's opt-out is ignored (a named
+        // nonce, which protects, is kept).
+        if ($attributes !== [] && !$attributes[0]->newInstance()->require && !ControllerMethodOrigin::isDeclaredInBody($class, $controller[1])) {
+            $attributes = [];
+        }
 
         if ($attributes === []) {
             $attributes = (new ReflectionClass($class))->getAttributes(Nonce::class);
