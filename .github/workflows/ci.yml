@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The matrix (highest Symfony, newest PHP, WordPress versions) also runs
+  # weekly and on demand, so a new upstream release inside the accepted
+  # ranges is proven without waiting for an unrelated push.
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
 
 permissions: {}
 
@@ -51,9 +57,10 @@ jobs:
 
   # Second use of the same composite: removes the platform pin and resolves
   # the highest dependency versions on the PHP of each job, then asserts that
-  # every Symfony package of this adapter resolved to 8.x (Symfony 8 needs PHP
-  # 8.4 or later, so 8.3 stays in the locked job). The static checks already
-  # run in the locked job.
+  # every Symfony package of this adapter resolved to 8.2, the newest Symfony
+  # minor (Symfony 8 needs PHP 8.4 or later, so 8.3 stays in the locked job).
+  # The 8.4 cell also runs PHPStan on the Symfony 8 resolution; the other
+  # static checks already run in the locked job.
   php-library-check-highest:
     name: check (PHP ${{ matrix.php-version }}, highest)
     runs-on: ubuntu-24.04
@@ -76,10 +83,52 @@ jobs:
           dependency-versions: highest
           unset-platform-php: 'true'
           expect-majors: |
-            symfony/dependency-injection:8
-            symfony/http-foundation:8
-            symfony/psr-http-message-bridge:8
-            symfony/routing:8
+            symfony/dependency-injection:8.2
+            symfony/http-foundation:8.2
+            symfony/psr-http-message-bridge:8.2
+            symfony/routing:8.2
+          composer-validate: 'false'
+          strict-psr: 'false'
+          phpstan-script: ""
+          cs-fixer-script: ""
+          rector-script: ""
+          audit-blocking-severities: critical, high
+
+      - name: PHPStan on the Symfony 8 resolution
+        if: matrix.php-version == '8.4'
+        run: composer check:stan
+
+  # Same as the highest job, with every Symfony package of this adapter held
+  # on 8.1 (composer update --with), so the oldest 8.x minor of the declared
+  # range '^7.4 || ^8.1' stays tested while it is supported upstream (Symfony
+  # 8.1 reaches its end of maintenance in January 2027).
+  php-library-check-highest-81:
+    name: check (PHP 8.4, highest, Symfony 8.1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: middag-io/actions/php-library-check@php-library-check-v1
+        with:
+          php-version: '8.4'
+          static-checks: 'false'
+          dependency-versions: highest
+          unset-platform-php: 'true'
+          update-with: |
+            symfony/dependency-injection:~8.1.0
+            symfony/http-foundation:~8.1.0
+            symfony/psr-http-message-bridge:~8.1.0
+            symfony/routing:~8.1.0
+          expect-majors: |
+            symfony/dependency-injection:8.1
+            symfony/http-foundation:8.1
+            symfony/psr-http-message-bridge:8.1
+            symfony/routing:8.1
           composer-validate: 'false'
           strict-psr: 'false'
           phpstan-script: ""
@@ -113,6 +162,7 @@ jobs:
           expect-majors: |
             symfony/dependency-injection:7
             symfony/http-foundation:7
+            symfony/psr-http-message-bridge:7
             symfony/routing:7
           composer-validate: 'false'
           strict-psr: 'false'
@@ -162,7 +212,7 @@ jobs:
   # major from wordpress.org and verifies its checksum. No cache step: caching
   # belongs to the shared components.
   wordpress-integration:
-    name: Integration (WordPress ${{ matrix.wordpress }})
+    name: Integration (WordPress ${{ matrix.wordpress }}, PHP ${{ matrix.php-version }}, ${{ matrix.dependency-versions }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -171,6 +221,15 @@ jobs:
       fail-fast: false
       matrix:
         wordpress: ['7.0', '7.1']
+        php-version: ['8.3']
+        dependency-versions: [locked]
+        unset-platform-php: ['false']
+        # The Symfony 8 side of the range on a real WordPress.
+        include:
+          - wordpress: '7.1'
+            php-version: '8.4'
+            dependency-versions: highest
+            unset-platform-php: 'true'
     services:
       mysql:
         image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
@@ -200,8 +259,10 @@ jobs:
 
       - uses: middag-io/actions/php-composer-setup@php-composer-setup-v1
         with:
-          php-version: '8.3'
+          php-version: ${{ matrix.php-version }}
           php-extensions: mbstring, xml, mysqli
+          dependency-versions: ${{ matrix.dependency-versions }}
+          unset-platform-php: ${{ matrix.unset-platform-php }}
 
       - name: Install WordPress ${{ matrix.wordpress }}
         run: bin/wp-integration-setup.sh "$WORDPRESS_MAJOR" "$WORDPRESS_DIR"
