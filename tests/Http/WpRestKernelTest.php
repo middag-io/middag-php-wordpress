@@ -413,10 +413,13 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function authorizeRefusesAnAuthDeclaredOnAnInterface(): void
     {
-        $this->expectException(LogicException::class);
-
-        $this->kernelFor(new WP_User(1))
+        // The refusal is a LogicException; authorize() fails closed on any
+        // error while resolving the requirements, logs it and answers 403.
+        $result = $this->kernelFor(new WP_User(1), isAdmin: true)
             ->authorize(InterfaceGuardedRestController::class, 'plainAction', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
     }
 
     private function kernelFor(WP_User $user, bool $isAdmin = false, ?ContainerInterface $container = null): WpRestKernel

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityReference;
@@ -193,7 +194,7 @@ final readonly class WpRestKernel
     {
         $attributes = [
             ...$this->nearestClassAttributes($controllerClass, Middleware::class),
-            ...(new ReflectionMethod($controllerClass, $action))->getAttributes(Middleware::class),
+            ...$this->nearestMethodAttributes($controllerClass, $action, Middleware::class),
         ];
 
         if ($attributes === []) {
@@ -355,9 +356,10 @@ final readonly class WpRestKernel
 
     /**
      * The class-level attributes of the nearest class in the controller's
-     * hierarchy that declares any: the controller class first, then each
-     * parent in turn. PHP does not inherit class attributes, so without this
-     * a controller that extends a guarded base would lose the base's guard.
+     * hierarchy that declares any: the controller class first (its own
+     * declaration, then its traits), then each parent in turn. PHP does not
+     * inherit class attributes, so without this a controller that extends a
+     * guarded base would lose the base's guard.
      *
      * @template T of object
      *
@@ -368,38 +370,121 @@ final readonly class WpRestKernel
      */
     private function nearestClassAttributes(string $controllerClass, string $attribute): array
     {
-        $attributes = [];
-
-        for ($class = new ReflectionClass($controllerClass); $attributes === [] && $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+        for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
             $attributes = $class->getAttributes($attribute);
+
+            if ($attributes !== []) {
+                return $attributes;
+            }
+
+            foreach ($this->traitsOf($class) as $trait) {
+                $attributes = $trait->getAttributes($attribute);
+
+                if ($attributes !== []) {
+                    return $attributes;
+                }
+            }
         }
 
-        return $attributes;
+        return [];
     }
 
     /**
-     * The effective `#[Auth]` for an action: method-level wins over class-level;
-     * class-level is the nearest declaration in the controller's hierarchy (see
-     * nearestClassAttributes()); an absent attribute defaults to "login required".
+     * The traits a class uses, including the traits those traits use.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionClass<object>>
+     */
+    private function traitsOf(ReflectionClass $class): array
+    {
+        $traits = [];
+
+        foreach ($class->getTraits() as $trait) {
+            $traits[] = $trait;
+            array_push($traits, ...$this->traitsOf($trait));
+        }
+
+        return $traits;
+    }
+
+    /**
+     * The attributes of the action method: the method of the controller
+     * class first, then the same method on each ancestor that declares it,
+     * the nearest declaration with the attribute winning. An override without
+     * the attribute keeps the guard of the method it replaces.
+     *
+     * @template T of object
+     *
+     * @param class-string    $controllerClass
+     * @param class-string<T> $attribute
+     *
+     * @return list<ReflectionAttribute<T>>
+     */
+    private function nearestMethodAttributes(string $controllerClass, string $action, string $attribute): array
+    {
+        for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            if (!$class->hasMethod($action)) {
+                break;
+            }
+
+            $method = $class->getMethod($action);
+
+            if ($method->getDeclaringClass()->getName() !== $class->getName()) {
+                continue;
+            }
+
+            $attributes = $method->getAttributes($attribute);
+
+            if ($attributes !== []) {
+                return $attributes;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * Refuses an `#[Auth]` declared on an interface the controller implements,
+     * on the interface itself or on the action method: an interface cannot
+     * carry the guard of its implementations, and ignoring it would fail open.
+     *
+     * @param class-string $controllerClass
+     *
+     * @throws LogicException
+     */
+    private function refuseInterfaceAuth(string $controllerClass, string $action): void
+    {
+        foreach ((new ReflectionClass($controllerClass))->getInterfaces() as $interface) {
+            $declared = $interface->getAttributes(Auth::class) !== []
+                || ($interface->hasMethod($action) && $interface->getMethod($action)->getAttributes(Auth::class) !== []);
+
+            if ($declared) {
+                throw new LogicException(sprintf('#[Auth] on interface %s is not supported: declare it on the controller, its parent classes or their traits.', $interface->getName()));
+            }
+        }
+    }
+
+    /**
+     * The effective `#[Auth]` for an action: the method of the controller,
+     * then the same method on its ancestors, then the class-level declaration
+     * of the controller, its traits and its ancestors (the nearest wins in each
+     * step); an `#[Auth]` on an interface is refused; an absent attribute
+     * defaults to "login required".
+     *
+     * @throws LogicException when an implemented interface declares #[Auth]
      */
     private function authFor(string $controllerClass, string $action): Auth
     {
-        $methodAttributes = (new ReflectionMethod($controllerClass, $action))->getAttributes(Auth::class);
+        $this->refuseInterfaceAuth($controllerClass, $action);
 
-        if ($methodAttributes !== []) {
-            return $methodAttributes[0]->newInstance();
+        $attributes = $this->nearestMethodAttributes($controllerClass, $action, Auth::class);
+
+        if ($attributes === []) {
+            $attributes = $this->nearestClassAttributes($controllerClass, Auth::class);
         }
 
-        // PHP does not inherit class attributes: walk up the parents so a
-        // controller extending a guarded base keeps the base's #[Auth]. The
-        // nearest class that declares one wins; the method-level one wins over all.
-        $classAttributes = $this->nearestClassAttributes($controllerClass, Auth::class);
-
-        if ($classAttributes !== []) {
-            return $classAttributes[0]->newInstance();
-        }
-
-        return new Auth();
+        return $attributes === [] ? new Auth() : $attributes[0]->newInstance();
     }
 
     /**
