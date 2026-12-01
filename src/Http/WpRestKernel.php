@@ -107,12 +107,12 @@ final readonly class WpRestKernel
         }
 
         try {
-            $auth = $this->authFor($controllerClass, $action);
+            $auths = $this->authsFor($controllerClass, $action);
         } catch (Throwable $throwable) {
             return $this->denyOnFailure($throwable, $controllerClass, $action);
         }
 
-        if (!$auth->login) {
+        if (!$auths[0]->login) {
             return true;
         }
 
@@ -126,15 +126,17 @@ final readonly class WpRestKernel
             return new WP_Error('unauthorized', 'User not authenticated.', ['status' => 401]);
         }
 
-        foreach ($auth->requirements as $requirement) {
-            try {
-                $isMet = $this->userMeets($user, $requirement, $auth->instanceId);
-            } catch (Throwable $throwable) {
-                return $this->denyOnFailure($throwable, $controllerClass, $action);
-            }
+        foreach ($auths as $auth) {
+            foreach ($auth->requirements as $requirement) {
+                try {
+                    $isMet = $this->userMeets($user, $requirement, $auth->instanceId);
+                } catch (Throwable $throwable) {
+                    return $this->denyOnFailure($throwable, $controllerClass, $action);
+                }
 
-            if (!$isMet) {
-                return $this->forbidden();
+                if (!$isMet) {
+                    return $this->forbidden();
+                }
             }
         }
 
@@ -218,17 +220,14 @@ final readonly class WpRestKernel
         $seen = [];
 
         foreach ($attributes as $attribute) {
-            // Only an identical declaration (same arguments) is a duplicate: a
-            // different one for the same class still runs, so no gate is dropped.
-            $key = serialize($attribute->getArguments());
-
-            if (isset($seen[$key])) {
-                continue;
-            }
-
-            $seen[$key] = true;
-
             foreach ($attribute->newInstance()->middleware as $id) {
+                // A middleware id runs once: the first (outermost) occurrence wins.
+                if (isset($seen[$id])) {
+                    continue;
+                }
+
+                $seen[$id] = true;
+
                 $instance = $this->container->has($id)
                     ? $this->container->get($id)
                     : (class_exists($id) ? new $id() : null);
@@ -438,7 +437,7 @@ final readonly class WpRestKernel
                 }
 
                 foreach ($holder->getTraitAliases() as $alias => $original) {
-                    if ($alias === $action && str_contains($original, '::')) {
+                    if (strcasecmp((string) $alias, $action) === 0 && str_contains($original, '::')) {
                         [$trait, $name] = explode('::', $original, 2);
 
                         if (trait_exists($trait) && method_exists($trait, $name)) {
@@ -482,55 +481,81 @@ final readonly class WpRestKernel
     }
 
     /**
-     * The effective `#[Auth]` for an action: every declaration on the path is
-     * merged, and a stricter one is never weakened by a nearer one.
+     * The `#[Auth]` declarations that apply to an action; every protective one
+     * must pass, each with its own `instanceId`, and a stricter declaration is
+     * never weakened by a nearer one.
      *
      * Collected: the executed method and the same method on every ancestor and
      * trait (aliases included), the concrete class, every ancestor, and the
      * traits of all of them, nested traits included.
      *
-     * - An opt-out (`login: false`) counts only when it is declared in the body
-     *   of the concrete class itself, on the class or on a method it declares;
-     *   there the method wins over the class. Anywhere else it is ignored.
-     * - Otherwise the protective declarations merge: login is required, the
-     *   capabilities and requirements are the union of all of them, and every
-     *   other field (context, instance id) comes from the nearest one, a
-     *   method before a class and a child before a parent.
+     * - An opt-out (`login: false`) is honoured only in the body of the
+     *   concrete class: on a method the class itself declares (not one it
+     *   inherits or imports from a trait), which then decides alone; or on the
+     *   class itself, and then only when no protective method-level
+     *   declaration exists on the path. Anywhere else it is ignored.
+     * - Otherwise the protective declarations apply together: method level
+     *   first, then class level, the nearest first.
      * - With no protective declaration the default is "login required".
      *
      * An `#[Auth]` on an implemented interface is refused.
      *
+     * @return non-empty-list<Auth> a single `login: false` entry means public
+     *
      * @throws LogicException when an implemented interface declares #[Auth]
      */
-    private function authFor(string $controllerClass, string $action): Auth
+    private function authsFor(string $controllerClass, string $action): array
     {
         $this->refuseInterfaceAttribute($controllerClass, $action, Auth::class);
 
-        $concrete = new ReflectionClass($controllerClass);
         $executed = new ReflectionMethod($controllerClass, $action);
 
-        $bodyAttributes = $this->declaredInClassBody($executed, $concrete)
-            ? $executed->getAttributes(Auth::class)
-            : [];
+        if (ControllerMethodOrigin::isDeclaredInBody($controllerClass, $action)) {
+            $own = $executed->getAttributes(Auth::class);
 
-        if ($bodyAttributes === []) {
-            $bodyAttributes = $concrete->getAttributes(Auth::class);
+            if ($own !== [] && !$own[0]->newInstance()->login) {
+                return [$own[0]->newInstance()];
+            }
         }
 
-        if ($bodyAttributes !== [] && !$bodyAttributes[0]->newInstance()->login) {
-            return $bodyAttributes[0]->newInstance();
-        }
-
-        $attributes = [];
+        $methodLevel = [];
 
         foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
-            array_push($attributes, ...$declaration->getAttributes(Auth::class));
+            array_push($methodLevel, ...$this->protectiveOf($declaration->getAttributes(Auth::class)));
         }
+
+        $concrete = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
+
+        if ($methodLevel === [] && $concrete !== [] && !$concrete[0]->newInstance()->login) {
+            return [$concrete[0]->newInstance()];
+        }
+
+        $classLevel = [];
 
         foreach (array_reverse($this->classChain($controllerClass)) as $class) {
-            array_push($attributes, ...$class->getAttributes(Auth::class), ...$this->traitAttributes($class, Auth::class));
+            array_push($classLevel, ...$this->protectiveOf([...$class->getAttributes(Auth::class), ...$this->traitAttributes($class, Auth::class)]));
         }
 
+        $auths = [];
+
+        foreach ([...$methodLevel, ...$classLevel] as $auth) {
+            // The executed method is also one of its own prototypes: an
+            // identical declaration is checked once.
+            if (!in_array($auth, $auths, false)) {
+                $auths[] = $auth;
+            }
+        }
+
+        return $auths === [] ? [new Auth()] : $auths;
+    }
+
+    /**
+     * @param list<ReflectionAttribute<Auth>> $attributes
+     *
+     * @return list<Auth>
+     */
+    private function protectiveOf(array $attributes): array
+    {
         $protective = [];
 
         foreach ($attributes as $attribute) {
@@ -541,39 +566,7 @@ final readonly class WpRestKernel
             }
         }
 
-        if ($protective === []) {
-            return new Auth();
-        }
-
-        $requirements = [];
-
-        foreach ($protective as $auth) {
-            foreach ($auth->requirements as $requirement) {
-                if (!in_array($requirement, $requirements, false)) {
-                    $requirements[] = $requirement;
-                }
-            }
-        }
-
-        return new Auth(true, [], $protective[0]->context, $protective[0]->instanceId, $requirements);
-    }
-
-    /**
-     * Whether a method is written in the body of the class itself, not
-     * imported from a trait or inherited (a trait method keeps the trait's
-     * source lines).
-     *
-     * @param ReflectionClass<object> $class
-     */
-    private function declaredInClassBody(ReflectionMethod $method, ReflectionClass $class): bool
-    {
-        $start = $method->getStartLine();
-
-        return $method->getDeclaringClass()->getName() === $class->getName()
-            && $method->getFileName() === $class->getFileName()
-            && $start !== false
-            && $start >= (int) $class->getStartLine()
-            && $start <= (int) $class->getEndLine();
+        return $protective;
     }
 
     /**
