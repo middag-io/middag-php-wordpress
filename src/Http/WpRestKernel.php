@@ -181,21 +181,44 @@ final readonly class WpRestKernel
     /**
      * Resolve the ordered route-middleware chain declared via `#[Middleware]`.
      *
-     * Class-level declarations come first (outermost), then method-level, each in
-     * declaration order; the attribute is repeatable so several accumulate. Each
-     * entry is fetched from the container — falling back to a zero-argument `new`
-     * when unregistered — and must implement {@see RestRouteMiddlewareInterface}.
+     * Declarations accumulate, they never replace one another. Outermost
+     * first: for each class from the root ancestor down to the concrete
+     * class, the middleware of its traits and then its own; then the
+     * method-level middleware of each declaration of the action method, from
+     * the root-most declaring ancestor down to the executed method. Each entry
+     * is fetched from the container, falling back to a zero-argument `new`
+     * when unregistered, and must implement {@see RestRouteMiddlewareInterface}.
+     * A `#[Middleware]` on an implemented interface is refused.
      *
      * @param class-string $controllerClass
      *
      * @return list<RestRouteMiddlewareInterface>
+     *
+     * @throws LogicException when an implemented interface declares #[Middleware]
      */
     private function resolveRouteMiddleware(string $controllerClass, string $action): array
     {
-        $attributes = [
-            ...$this->nearestClassAttributes($controllerClass, Middleware::class),
-            ...$this->nearestMethodAttributes($controllerClass, $action, Middleware::class),
-        ];
+        $attributes = [];
+
+        foreach (array_reverse($this->classChain($controllerClass)) as $class) {
+            $own = [...$class->getAttributes(Middleware::class), ...$this->traitAttributes($class, Middleware::class)];
+
+            if ($own !== []) {
+                array_push($attributes, ...$own);
+
+                break;
+            }
+        }
+
+        foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
+            $own = $declaration->getAttributes(Middleware::class);
+
+            if ($own !== []) {
+                array_push($attributes, ...$own);
+
+                break;
+            }
+        }
 
         if ($attributes === []) {
             return [];
@@ -355,41 +378,6 @@ final readonly class WpRestKernel
     }
 
     /**
-     * The class-level attributes of the nearest class in the controller's
-     * hierarchy that declares any: the controller class first (its own
-     * declaration, then its traits), then each parent in turn. PHP does not
-     * inherit class attributes, so without this a controller that extends a
-     * guarded base would lose the base's guard.
-     *
-     * @template T of object
-     *
-     * @param class-string    $controllerClass
-     * @param class-string<T> $attribute
-     *
-     * @return list<ReflectionAttribute<T>>
-     */
-    private function nearestClassAttributes(string $controllerClass, string $attribute): array
-    {
-        for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
-            $attributes = $class->getAttributes($attribute);
-
-            if ($attributes !== []) {
-                return $attributes;
-            }
-
-            foreach ($this->traitsOf($class) as $trait) {
-                $attributes = $trait->getAttributes($attribute);
-
-                if ($attributes !== []) {
-                    return $attributes;
-                }
-            }
-        }
-
-        return [];
-    }
-
-    /**
      * The traits a class uses, including the traits those traits use.
      *
      * @param ReflectionClass<object> $class
@@ -409,82 +397,170 @@ final readonly class WpRestKernel
     }
 
     /**
-     * The attributes of the action method: the method of the controller
-     * class first, then the same method on each ancestor that declares it,
-     * the nearest declaration with the attribute winning. An override without
-     * the attribute keeps the guard of the method it replaces.
+     * The controller's class hierarchy, the root ancestor first and the
+     * concrete class last.
      *
-     * @template T of object
+     * @param class-string $controllerClass
      *
-     * @param class-string    $controllerClass
-     * @param class-string<T> $attribute
-     *
-     * @return list<ReflectionAttribute<T>>
+     * @return list<ReflectionClass<object>>
      */
-    private function nearestMethodAttributes(string $controllerClass, string $action, string $attribute): array
+    private function classChain(string $controllerClass): array
     {
+        $chain = [];
+
         for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            array_unshift($chain, $class);
+        }
+
+        return $chain;
+    }
+
+    /**
+     * Every declaration of the action method in the hierarchy, root-most
+     * first: the method declared by each class that declares it itself (an
+     * inherited, not overridden method is one declaration, on its declaring
+     * class).
+     *
+     * @param class-string $controllerClass
+     *
+     * @return list<ReflectionMethod>
+     */
+    private function methodDeclarations(string $controllerClass, string $action): array
+    {
+        $declarations = [];
+
+        foreach ($this->classChain($controllerClass) as $class) {
             if (!$class->hasMethod($action)) {
-                break;
+                continue;
             }
 
             $method = $class->getMethod($action);
 
-            if ($method->getDeclaringClass()->getName() !== $class->getName()) {
-                continue;
-            }
-
-            $attributes = $method->getAttributes($attribute);
-
-            if ($attributes !== []) {
-                return $attributes;
+            if ($method->getDeclaringClass()->getName() === $class->getName()) {
+                $declarations[] = $method;
             }
         }
 
-        return [];
+        return $declarations;
     }
 
     /**
-     * Refuses an `#[Auth]` declared on an interface the controller implements,
-     * on the interface itself or on the action method: an interface cannot
-     * carry the guard of its implementations, and ignoring it would fail open.
+     * Refuses an attribute (`#[Auth]` or `#[Middleware]`) declared on an
+     * interface the controller implements, on the interface itself or on the
+     * action method: an interface cannot carry the guard of its
+     * implementations, and ignoring it would fail open.
      *
-     * @param class-string $controllerClass
+     * @param class-string         $controllerClass
+     * @param class-string<object> $attribute
      *
      * @throws LogicException
      */
-    private function refuseInterfaceAuth(string $controllerClass, string $action): void
+    private function refuseInterfaceAttribute(string $controllerClass, string $action, string $attribute): void
     {
         foreach ((new ReflectionClass($controllerClass))->getInterfaces() as $interface) {
-            $declared = $interface->getAttributes(Auth::class) !== []
-                || ($interface->hasMethod($action) && $interface->getMethod($action)->getAttributes(Auth::class) !== []);
+            $declared = $interface->getAttributes($attribute) !== []
+                || ($interface->hasMethod($action) && $interface->getMethod($action)->getAttributes($attribute) !== []);
 
             if ($declared) {
-                throw new LogicException(sprintf('#[Auth] on interface %s is not supported: declare it on the controller, its parent classes or their traits.', $interface->getName()));
+                throw new LogicException(sprintf('#[%s] on interface %s is not supported: declare it on the controller, its parent classes or their traits.', (new ReflectionClass($attribute))->getShortName(), $interface->getName()));
             }
         }
     }
 
     /**
-     * The effective `#[Auth]` for an action: the method of the controller,
-     * then the same method on its ancestors, then the class-level declaration
-     * of the controller, its traits and its ancestors (the nearest wins in each
-     * step); an `#[Auth]` on an interface is refused; an absent attribute
-     * defaults to "login required".
+     * The effective `#[Auth]` for an action. Protection inherits, an opt-out
+     * (`login: false`) does not. In order:
+     *
+     * 1. the executed method (the controller's own or the one it inherits,
+     *    the same action): its `#[Auth]`, opt-out included;
+     * 2. the same method on each overridden ancestor declaration, nearest
+     *    first: the first protective `#[Auth]` (opt-outs are skipped);
+     * 3. the concrete class's own class-level `#[Auth]` (not its traits),
+     *    opt-out included;
+     * 4. the concrete class's traits, then each ancestor class (its own
+     *    attribute, then its traits), nearest first: the first protective one;
+     * 5. the default, "login required".
+     *
+     * An `#[Auth]` on an implemented interface is refused.
      *
      * @throws LogicException when an implemented interface declares #[Auth]
      */
     private function authFor(string $controllerClass, string $action): Auth
     {
-        $this->refuseInterfaceAuth($controllerClass, $action);
+        $this->refuseInterfaceAttribute($controllerClass, $action, Auth::class);
 
-        $attributes = $this->nearestMethodAttributes($controllerClass, $action, Auth::class);
+        $executed = (new ReflectionMethod($controllerClass, $action))->getAttributes(Auth::class);
 
-        if ($attributes === []) {
-            $attributes = $this->nearestClassAttributes($controllerClass, Auth::class);
+        if ($executed !== []) {
+            return $executed[0]->newInstance();
         }
 
-        return $attributes === [] ? new Auth() : $attributes[0]->newInstance();
+        foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
+            $auth = $this->protectiveAuth($declaration->getAttributes(Auth::class));
+
+            if ($auth instanceof Auth) {
+                return $auth;
+            }
+        }
+
+        $own = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
+
+        if ($own !== []) {
+            return $own[0]->newInstance();
+        }
+
+        foreach (array_reverse($this->classChain($controllerClass)) as $class) {
+            $candidates = $class->getName() === $controllerClass
+                ? []
+                : $class->getAttributes(Auth::class);
+
+            foreach ([...$candidates, ...$this->traitAttributes($class, Auth::class)] as $candidate) {
+                $auth = $candidate->newInstance();
+
+                if ($auth->login) {
+                    return $auth;
+                }
+            }
+        }
+
+        return new Auth();
+    }
+
+    /**
+     * @param list<ReflectionAttribute<Auth>> $attributes
+     */
+    private function protectiveAuth(array $attributes): ?Auth
+    {
+        foreach ($attributes as $attribute) {
+            $auth = $attribute->newInstance();
+
+            if ($auth->login) {
+                return $auth;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The class-level attributes declared on the traits of a class.
+     *
+     * @template T of object
+     *
+     * @param ReflectionClass<object> $class
+     * @param class-string<T>         $attribute
+     *
+     * @return list<ReflectionAttribute<T>>
+     */
+    private function traitAttributes(ReflectionClass $class, string $attribute): array
+    {
+        $attributes = [];
+
+        foreach ($this->traitsOf($class) as $trait) {
+            array_push($attributes, ...$trait->getAttributes($attribute));
+        }
+
+        return $attributes;
     }
 
     /**
