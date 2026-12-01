@@ -23,6 +23,7 @@ use Middag\WordPress\Http\Response\RestResponse;
 use Middag\WordPress\Support\LogSupport;
 use Middag\WordPress\Support\UserSupport;
 use Psr\Container\ContainerInterface;
+use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionNamedType;
@@ -191,7 +192,7 @@ final readonly class WpRestKernel
     private function resolveRouteMiddleware(string $controllerClass, string $action): array
     {
         $attributes = [
-            ...(new ReflectionClass($controllerClass))->getAttributes(Middleware::class),
+            ...$this->nearestClassAttributes($controllerClass, Middleware::class),
             ...(new ReflectionMethod($controllerClass, $action))->getAttributes(Middleware::class),
         ];
 
@@ -353,8 +354,33 @@ final readonly class WpRestKernel
     }
 
     /**
+     * The class-level attributes of the nearest class in the controller's
+     * hierarchy that declares any: the controller class first, then each
+     * parent in turn. PHP does not inherit class attributes, so without this
+     * a controller that extends a guarded base would lose the base's guard.
+     *
+     * @template T of object
+     *
+     * @param class-string    $controllerClass
+     * @param class-string<T> $attribute
+     *
+     * @return list<ReflectionAttribute<T>>
+     */
+    private function nearestClassAttributes(string $controllerClass, string $attribute): array
+    {
+        $attributes = [];
+
+        for ($class = new ReflectionClass($controllerClass); $attributes === [] && $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            $attributes = $class->getAttributes($attribute);
+        }
+
+        return $attributes;
+    }
+
+    /**
      * The effective `#[Auth]` for an action: method-level wins over class-level;
-     * an absent attribute defaults to "login required".
+     * class-level is the nearest declaration in the controller's hierarchy (see
+     * nearestClassAttributes()); an absent attribute defaults to "login required".
      */
     private function authFor(string $controllerClass, string $action): Auth
     {
@@ -364,7 +390,10 @@ final readonly class WpRestKernel
             return $methodAttributes[0]->newInstance();
         }
 
-        $classAttributes = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
+        // PHP does not inherit class attributes: walk up the parents so a
+        // controller extending a guarded base keeps the base's #[Auth]. The
+        // nearest class that declares one wins; the method-level one wins over all.
+        $classAttributes = $this->nearestClassAttributes($controllerClass, Auth::class);
 
         if ($classAttributes !== []) {
             return $classAttributes[0]->newInstance();
