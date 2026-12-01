@@ -12,11 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Exception;
 
-use InvalidArgumentException;
-
 /**
  * Raised when a declarative settings field cannot be rendered safely.
  *
  * @api
  */
-final class SettingsRenderException extends InvalidArgumentException {}
+final class SettingsRenderException extends WordPressAdapterException {}

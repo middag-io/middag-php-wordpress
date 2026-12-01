@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Hook;
 
-use InvalidArgumentException;
 use Middag\WordPress\Exception\HookRegistrationException;
 use Middag\WordPress\Hook\HookRegistrar;
 use Middag\WordPress\Tests\Hook\Fixture\AccessControlHook;
@@ -52,7 +51,7 @@ final class HookRegistrarTest extends TestCase
     #[Test]
     public function constructorRejectsAnEmptyPathMap(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(HookRegistrationException::class);
         $this->expectExceptionMessage('at least one');
 
         new HookRegistrar();
@@ -61,7 +60,7 @@ final class HookRegistrarTest extends TestCase
     #[Test]
     public function constructorRejectsANonExistingDirectory(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(HookRegistrationException::class);
         $this->expectExceptionMessage('/definitely/not/a/dir');
 
         new HookRegistrar(hookPaths: ['Acme\\' => '/definitely/not/a/dir']);
