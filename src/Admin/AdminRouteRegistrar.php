@@ -31,6 +31,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use ReflectionClass;
 use ReflectionMethod;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -192,7 +193,7 @@ final class AdminRouteRegistrar
      * Resolve a page/route/method to a route and execute it through the HTTP
      * kernel, falling back to the injected callable when nothing matches.
      *
-     * CSRF is on by default: a POST, PUT, PATCH or DELETE request must carry
+     * CSRF is on by default: every method except GET, HEAD and OPTIONS must carry
      * the component nonce ({@see CsrfGuard::nonceAction()}, shared with the SPA
      * as `csrf_token`) in the `X-WP-Nonce` header or the `_wpnonce` field, or
      * it is answered with a 403 and never reaches the controller. A controller
@@ -209,8 +210,15 @@ final class AdminRouteRegistrar
         // the method the kernel will see: Symfony applies an
         // X-HTTP-Method-Override header to a POST (and `_method` when the
         // application enables it), so the raw REQUEST_METHOD may differ.
-        $request = $this->psrRequest($method, $path);
-        $effectiveMethod = strtoupper($request->getMethod());
+        try {
+            $request = $this->psrRequest($method, $path);
+            $effectiveMethod = strtoupper($request->getMethod());
+        } catch (SuspiciousOperationException) {
+            // An invalid method override: fail closed, never reach the kernel or the fallback.
+            $this->rejectCsrf();
+
+            return;
+        }
 
         $parameters = $this->match($path, $effectiveMethod);
 
@@ -285,8 +293,8 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Whether the request may reach the kernel. Safe verbs always pass. A
-     * mutating verb needs the nonce the matched action declares with
+     * Whether the request may reach the kernel. GET, HEAD and OPTIONS always
+     * pass. Any other method needs the nonce the matched action declares with
      * `#[Nonce('action')]` (read from its `param` field, then the `X-WP-Nonce`
      * header, as {@see WpHttpKernel} reads it), no
      * nonce when the action opts out with `#[Nonce(require: false)]`, and the
