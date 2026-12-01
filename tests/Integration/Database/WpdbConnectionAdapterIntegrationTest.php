@@ -203,6 +203,79 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function namedParametersAreBoundByNameWhateverTheArrayOrder(): void
+    {
+        $this->seed();
+
+        $row = $this->adapter->fetch(
+            sprintf('SELECT code FROM %s WHERE quantity = :quantity AND label = :label', $this->table),
+            ['label' => 'Beta', 'quantity' => 2],
+        );
+
+        self::assertSame(['code' => 'b'], $row);
+    }
+
+    #[Test]
+    public function aNameThatPrefixesAnotherIsNotConfused(): void
+    {
+        $this->seed();
+
+        $row = $this->adapter->fetch(
+            sprintf('SELECT code FROM %s WHERE quantity >= :min AND quantity <= :minimum', $this->table),
+            ['minimum' => 2, 'min' => 2],
+        );
+
+        self::assertSame(['code' => 'b'], $row);
+    }
+
+    #[Test]
+    public function inClauseCombinesWithANamedParameter(): void
+    {
+        $this->seed();
+        [$in, $params] = $this->adapter->dialect()->inClause(['a', 'b', 'c']);
+
+        $rows = $this->adapter->fetchAll(
+            sprintf('SELECT code FROM %s WHERE quantity > :floor AND code %s ORDER BY code', $this->table, $in),
+            ['floor' => 1, ...$params],
+        );
+
+        self::assertSame([['code' => 'b'], ['code' => 'c']], $rows);
+    }
+
+    #[Test]
+    public function anInvalidSelectThroughFetchRaisesTheAdapterException(): void
+    {
+        $GLOBALS['wpdb']->suppress_errors(true);
+
+        try {
+            $this->expectException(WordPressDatabaseException::class);
+            $this->adapter->fetch(sprintf('SELECT missing_column FROM %s', $this->table));
+        } finally {
+            $GLOBALS['wpdb']->suppress_errors(false);
+        }
+    }
+
+    #[Test]
+    public function aFailingNestedTransactionRollsBackOnlyItsOwnWork(): void
+    {
+        $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+            $connection->insert($this->table, ['code' => 'outer', 'label' => 'Outer']);
+
+            try {
+                $connection->transaction(function (WpdbConnectionAdapter $inner): never {
+                    $inner->insert($this->table, ['code' => 'inner', 'label' => 'Inner']);
+
+                    throw new RuntimeException('abort inner');
+                });
+            } catch (RuntimeException) {
+            }
+        });
+
+        self::assertNotNull($this->adapter->find($this->table, ['code' => 'outer']));
+        self::assertNull($this->adapter->find($this->table, ['code' => 'inner']));
+    }
+
+    #[Test]
     public function aFailingQueryRaisesTheAdapterException(): void
     {
         $GLOBALS['wpdb']->suppress_errors(true);
