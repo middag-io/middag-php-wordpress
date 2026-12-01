@@ -28,8 +28,8 @@ use Middag\WordPress\Support\SecuritySupport;
  * instead, via {@see SecuritySupport}.
  *
  * Contract:
- *  - Only state-changing verbs (POST/PUT/PATCH/DELETE) are guarded; safe verbs
- *    pass straight through.
+ *  - Only GET, HEAD and OPTIONS are safe and pass straight through; every other
+ *    method (POST, PUT, PATCH, DELETE, an unknown verb) needs the nonce.
  *  - The nonce is read from the `X-WP-Nonce` request header first, then from a
  *    `_wpnonce` body field (classic form posts).
  *  - On a missing/invalid nonce the request is rejected with HTTP 403 and an
@@ -57,7 +57,7 @@ final class CsrfGuard
     private const string BODY_KEY = '_wpnonce';
 
     /** @var list<string> */
-    private const array UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+    private const array SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
     /**
      * The WordPress nonce action for a host component's admin SPA. Derived from
@@ -70,11 +70,13 @@ final class CsrfGuard
     }
 
     /**
-     * Whether the HTTP method changes server state and therefore requires a nonce.
+     * Whether the HTTP method requires a nonce. An allow-list: only GET, HEAD
+     * and OPTIONS (case-insensitive) are safe; every other method, including
+     * an unknown verb, is treated as state-changing.
      */
     public static function isMutating(string $method): bool
     {
-        return in_array(strtoupper($method), self::UNSAFE_METHODS, true);
+        return !in_array(strtoupper($method), self::SAFE_METHODS, true);
     }
 
     /**
@@ -100,8 +102,8 @@ final class CsrfGuard
     }
 
     /**
-     * Decide whether a request may proceed: safe verbs always pass; mutating
-     * verbs require a nonce valid for the component's nonce action (see
+     * Decide whether a request may proceed: GET, HEAD and OPTIONS always pass; every
+     * other method requires a nonce valid for the component's nonce action (see
      * {@see nonceAction()}).
      */
     public static function isValidRequest(string $method, ?string $nonce, string $nonceAction): bool

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityReference;
@@ -23,6 +24,7 @@ use Middag\WordPress\Http\Response\RestResponse;
 use Middag\WordPress\Support\LogSupport;
 use Middag\WordPress\Support\UserSupport;
 use Psr\Container\ContainerInterface;
+use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionNamedType;
@@ -47,10 +49,10 @@ use WP_User;
  *    imperative controllers use) and requires every capability the attribute
  *    lists of that user, with `user_can()`.
  *  - {@see handle()} composes the route-middleware chain declared with
- *    `#[Middleware]` (the org-scope/RBAC and rate-limit gate) around the action,
+ *    `#[Middleware]` (an authorization or rate-limit gate) around the action,
  *    resolves the controller from the container, injects the method arguments
  *    (the request plus named path parameters) and returns its
- *    {@see WP_REST_Response}, preserving the product's response envelope.
+ *    {@see WP_REST_Response}, preserving the controller's response envelope.
  *
  * Route middleware speaks {@see RestRouteMiddlewareInterface} (WP-REST-native),
  * not the framework's HttpFoundation contract, so a denial stays inside the REST
@@ -105,12 +107,12 @@ final readonly class WpRestKernel
         }
 
         try {
-            $auth = $this->authFor($controllerClass, $action);
+            $auths = $this->authsFor($controllerClass, $action);
         } catch (Throwable $throwable) {
             return $this->denyOnFailure($throwable, $controllerClass, $action);
         }
 
-        if (!$auth->login) {
+        if (!$auths[0]->login) {
             return true;
         }
 
@@ -124,15 +126,17 @@ final readonly class WpRestKernel
             return new WP_Error('unauthorized', 'User not authenticated.', ['status' => 401]);
         }
 
-        foreach ($auth->requirements as $requirement) {
-            try {
-                $isMet = $this->userMeets($user, $requirement, $auth->instanceId);
-            } catch (Throwable $throwable) {
-                return $this->denyOnFailure($throwable, $controllerClass, $action);
-            }
+        foreach ($auths as $auth) {
+            foreach ($auth->requirements as $requirement) {
+                try {
+                    $isMet = $this->userMeets($user, $requirement, $auth->instanceId);
+                } catch (Throwable $throwable) {
+                    return $this->denyOnFailure($throwable, $controllerClass, $action);
+                }
 
-            if (!$isMet) {
-                return $this->forbidden();
+                if (!$isMet) {
+                    return $this->forbidden();
+                }
             }
         }
 
@@ -179,30 +183,51 @@ final readonly class WpRestKernel
     /**
      * Resolve the ordered route-middleware chain declared via `#[Middleware]`.
      *
-     * Class-level declarations come first (outermost), then method-level, each in
-     * declaration order; the attribute is repeatable so several accumulate. Each
-     * entry is fetched from the container — falling back to a zero-argument `new`
-     * when unregistered — and must implement {@see RestRouteMiddlewareInterface}.
+     * Declarations accumulate, they never replace one another. Outermost
+     * first: for each class from the root ancestor down to the concrete
+     * class, the middleware of its traits and then its own; then the
+     * method-level middleware of each declaration of the action method, from
+     * the root-most declaring ancestor down to the executed method. Each entry
+     * is fetched from the container, falling back to a zero-argument `new`
+     * when unregistered, and must implement {@see RestRouteMiddlewareInterface}.
+     * A `#[Middleware]` on an implemented interface is refused.
      *
      * @param class-string $controllerClass
      *
      * @return list<RestRouteMiddlewareInterface>
+     *
+     * @throws LogicException when an implemented interface declares #[Middleware]
      */
     private function resolveRouteMiddleware(string $controllerClass, string $action): array
     {
-        $attributes = [
-            ...(new ReflectionClass($controllerClass))->getAttributes(Middleware::class),
-            ...(new ReflectionMethod($controllerClass, $action))->getAttributes(Middleware::class),
-        ];
+        $this->refuseInterfaceAttribute($controllerClass, $action, Middleware::class);
+
+        $attributes = [];
+
+        foreach ($this->classChain($controllerClass) as $class) {
+            array_push($attributes, ...$this->traitAttributes($class, Middleware::class), ...$class->getAttributes(Middleware::class));
+        }
+
+        foreach ($this->methodDeclarations($controllerClass, $action) as $declaration) {
+            array_push($attributes, ...$declaration->getAttributes(Middleware::class));
+        }
 
         if ($attributes === []) {
             return [];
         }
 
         $resolved = [];
+        $seen = [];
 
         foreach ($attributes as $attribute) {
             foreach ($attribute->newInstance()->middleware as $id) {
+                // A middleware id runs once: the first (outermost) occurrence wins.
+                if (isset($seen[$id])) {
+                    continue;
+                }
+
+                $seen[$id] = true;
+
                 $instance = $this->container->has($id)
                     ? $this->container->get($id)
                     : (class_exists($id) ? new $id() : null);
@@ -353,24 +378,216 @@ final readonly class WpRestKernel
     }
 
     /**
-     * The effective `#[Auth]` for an action: method-level wins over class-level;
-     * an absent attribute defaults to "login required".
+     * The traits a class uses, including the traits those traits use.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionClass<object>>
      */
-    private function authFor(string $controllerClass, string $action): Auth
+    private function traitsOf(ReflectionClass $class): array
     {
-        $methodAttributes = (new ReflectionMethod($controllerClass, $action))->getAttributes(Auth::class);
+        $traits = [];
 
-        if ($methodAttributes !== []) {
-            return $methodAttributes[0]->newInstance();
+        foreach ($class->getTraits() as $trait) {
+            $traits[] = $trait;
+            array_push($traits, ...$this->traitsOf($trait));
         }
 
-        $classAttributes = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
+        return $traits;
+    }
 
-        if ($classAttributes !== []) {
-            return $classAttributes[0]->newInstance();
+    /**
+     * The controller's class hierarchy, the root ancestor first and the
+     * concrete class last.
+     *
+     * @param class-string $controllerClass
+     *
+     * @return list<ReflectionClass<object>>
+     */
+    private function classChain(string $controllerClass): array
+    {
+        $chain = [];
+
+        for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            array_unshift($chain, $class);
         }
 
-        return new Auth();
+        return $chain;
+    }
+
+    /**
+     * Every declaration of the action method on the controller's path, the
+     * root-most first and the executed method last: for each class from the
+     * root ancestor down, the method of each of its traits (nested traits
+     * included, and a trait method aliased to the action name) then the
+     * method the class itself declares; finally the executed method.
+     *
+     * @param class-string $controllerClass
+     *
+     * @return list<ReflectionMethod>
+     */
+    private function methodDeclarations(string $controllerClass, string $action): array
+    {
+        $declarations = [];
+
+        foreach ($this->classChain($controllerClass) as $class) {
+            foreach ([...$this->traitsOf($class), $class] as $holder) {
+                if ($holder !== $class && $holder->hasMethod($action)) {
+                    $declarations[] = $holder->getMethod($action);
+                }
+
+                foreach ($holder->getTraitAliases() as $alias => $original) {
+                    if (strcasecmp((string) $alias, $action) === 0 && str_contains($original, '::')) {
+                        [$trait, $name] = explode('::', $original, 2);
+
+                        if (trait_exists($trait) && method_exists($trait, $name)) {
+                            $declarations[] = new ReflectionMethod($trait, $name);
+                        }
+                    }
+                }
+            }
+
+            if ($class->hasMethod($action) && $class->getMethod($action)->getDeclaringClass()->getName() === $class->getName()) {
+                $declarations[] = $class->getMethod($action);
+            }
+        }
+
+        $declarations[] = new ReflectionMethod($controllerClass, $action);
+
+        return $declarations;
+    }
+
+    /**
+     * Refuses an attribute (`#[Auth]` or `#[Middleware]`) declared on an
+     * interface the controller implements, on the interface itself or on the
+     * action method: an interface cannot carry the guard of its
+     * implementations, and ignoring it would fail open.
+     *
+     * @param class-string         $controllerClass
+     * @param class-string<object> $attribute
+     *
+     * @throws LogicException
+     */
+    private function refuseInterfaceAttribute(string $controllerClass, string $action, string $attribute): void
+    {
+        foreach ((new ReflectionClass($controllerClass))->getInterfaces() as $interface) {
+            $declared = $interface->getAttributes($attribute) !== []
+                || ($interface->hasMethod($action) && $interface->getMethod($action)->getAttributes($attribute) !== []);
+
+            if ($declared) {
+                throw new LogicException(sprintf('#[%s] on interface %s is not supported: declare it on the controller, its parent classes or their traits.', (new ReflectionClass($attribute))->getShortName(), $interface->getName()));
+            }
+        }
+    }
+
+    /**
+     * The `#[Auth]` declarations that apply to an action; every protective one
+     * must pass, each with its own `instanceId`, and a stricter declaration is
+     * never weakened by a nearer one.
+     *
+     * Collected: the executed method and the same method on every ancestor and
+     * trait (aliases included), the concrete class, every ancestor, and the
+     * traits of all of them, nested traits included.
+     *
+     * - An opt-out (`login: false`) is honoured only in the body of the
+     *   concrete class: on a method the class itself declares (not one it
+     *   inherits or imports from a trait), which then decides alone; or on the
+     *   class itself, and then only when no protective method-level
+     *   declaration exists on the path. Anywhere else it is ignored.
+     * - Otherwise the protective declarations apply together: method level
+     *   first, then class level, the nearest first.
+     * - With no protective declaration the default is "login required".
+     *
+     * An `#[Auth]` on an implemented interface is refused.
+     *
+     * @return non-empty-list<Auth> a single `login: false` entry means public
+     *
+     * @throws LogicException when an implemented interface declares #[Auth]
+     */
+    private function authsFor(string $controllerClass, string $action): array
+    {
+        $this->refuseInterfaceAttribute($controllerClass, $action, Auth::class);
+
+        $executed = new ReflectionMethod($controllerClass, $action);
+
+        if (ControllerMethodOrigin::isDeclaredInBody($controllerClass, $action)) {
+            $own = $executed->getAttributes(Auth::class);
+
+            if ($own !== [] && !$own[0]->newInstance()->login) {
+                return [$own[0]->newInstance()];
+            }
+        }
+
+        $methodLevel = [];
+
+        foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
+            array_push($methodLevel, ...$this->protectiveOf($declaration->getAttributes(Auth::class)));
+        }
+
+        $concrete = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
+
+        if ($methodLevel === [] && $concrete !== [] && !$concrete[0]->newInstance()->login) {
+            return [$concrete[0]->newInstance()];
+        }
+
+        $classLevel = [];
+
+        foreach (array_reverse($this->classChain($controllerClass)) as $class) {
+            array_push($classLevel, ...$this->protectiveOf([...$class->getAttributes(Auth::class), ...$this->traitAttributes($class, Auth::class)]));
+        }
+
+        $auths = [];
+
+        foreach ([...$methodLevel, ...$classLevel] as $auth) {
+            // The executed method is also one of its own prototypes: an
+            // identical declaration is checked once.
+            if (!in_array($auth, $auths, false)) {
+                $auths[] = $auth;
+            }
+        }
+
+        return $auths === [] ? [new Auth()] : $auths;
+    }
+
+    /**
+     * @param list<ReflectionAttribute<Auth>> $attributes
+     *
+     * @return list<Auth>
+     */
+    private function protectiveOf(array $attributes): array
+    {
+        $protective = [];
+
+        foreach ($attributes as $attribute) {
+            $auth = $attribute->newInstance();
+
+            if ($auth->login) {
+                $protective[] = $auth;
+            }
+        }
+
+        return $protective;
+    }
+
+    /**
+     * The class-level attributes declared on the traits of a class.
+     *
+     * @template T of object
+     *
+     * @param ReflectionClass<object> $class
+     * @param class-string<T>         $attribute
+     *
+     * @return list<ReflectionAttribute<T>>
+     */
+    private function traitAttributes(ReflectionClass $class, string $attribute): array
+    {
+        $attributes = [];
+
+        foreach ($this->traitsOf($class) as $trait) {
+            array_push($attributes, ...$trait->getAttributes($attribute));
+        }
+
+        return $attributes;
     }
 
     /**

@@ -44,7 +44,7 @@ final readonly class EmailSender
         $template = $this->resolveTemplate($templateName);
 
         if (!$template instanceof EmailTemplate) {
-            $this->logger->error('[MIDDAG Email] Template not found: ' . $templateName);
+            $this->logger->error('Template not found: ' . $templateName);
 
             return false;
         }

@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Settings;
 
-use InvalidArgumentException;
+use Middag\WordPress\Exception\SettingsRenderException;
 use Middag\WordPress\Settings\Enum\FieldType;
 use Middag\WordPress\Settings\Field;
 use Middag\WordPress\Settings\FieldRenderer;
@@ -144,7 +144,7 @@ final class FieldRendererTest extends TestCase
     #[Test]
     public function invalidAttributeNameIsRejected(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(SettingsRenderException::class);
 
         $this->renderer->render(new Field(
             'acme_evil',

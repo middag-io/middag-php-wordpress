@@ -13,25 +13,47 @@ declare(strict_types=1);
 namespace Middag\WordPress\Security\Attribute;
 
 use Attribute;
+use InvalidArgumentException;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\Security\CsrfGuard;
+use Middag\WordPress\Http\WpHttpKernel;
 
 /**
- * Declares that a controller action (or every action of a controller) must
- * carry a valid WordPress nonce for the given action string.
+ * Declares the WordPress nonce a controller action (or every action of a
+ * controller) must carry, or opts it out of the admin default.
  *
- * The WordPress counterpart of the Moodle adapter's `#[Sesskey]` attribute:
- * `WpHttpKernel` reads it (method wins over class) after the framework
- * `#[Auth]` attribute has been processed, resolves the nonce value from the
- * request (`$param` request field, then the `X-WP-Nonce` header) and rejects
- * the request with a 403 when verification fails.
+ * Admin pages served by {@see AdminRouteRegistrar}
+ * verify the component nonce on every POST, PUT, PATCH and DELETE by default
+ * (the action {@see CsrfGuard::nonceAction()},
+ * the same value the Inertia adapter shares as `csrf_token`). This attribute
+ * changes that per action or per class (method wins over class):
+ *
+ * - `#[Nonce('my_action')]` requires a nonce for `my_action` instead. The
+ *   WordPress counterpart of the Moodle adapter's `#[Sesskey]`:
+ *   {@see WpHttpKernel} reads it after the framework
+ *   `#[Auth]` attribute, resolves the nonce from the request (`$param` request
+ *   field, then the `X-WP-Nonce` header) and rejects the request with a 403
+ *   when verification fails. On routes outside the admin pages this attribute
+ *   is the only nonce check.
+ * - `#[Nonce(require: false)]` turns the nonce check off for that action or
+ *   controller, including the admin default. Use it only for a request that
+ *   cannot carry a nonce and is authenticated another way.
  *
  * @api
  */
 #[Attribute(Attribute::TARGET_METHOD | Attribute::TARGET_CLASS)]
 final readonly class Nonce
 {
+    /**
+     * @throws InvalidArgumentException when a required nonce names no action
+     */
     public function __construct(
-        public string $action,
+        public string $action = '',
         public string $param = '_wpnonce',
         public bool $require = true,
-    ) {}
+    ) {
+        if ($this->require && $this->action === '') {
+            throw new InvalidArgumentException('A required #[Nonce] needs an action; use #[Nonce(require: false)] to opt out.');
+        }
+    }
 }

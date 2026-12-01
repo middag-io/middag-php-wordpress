@@ -24,7 +24,7 @@ use Middag\WordPress\Support\PrivacySupport;
  * eraser entry per registered provider; when WordPress dispatches a request for
  * a given email + page it routes the call back to the owning provider. The
  * provider logic stays fully pluggable and OSS-clean — product packages
- * register against the contract without importing any proprietary code.
+ * register against the contract without importing anything beyond this contract.
  *
  * @internal
  */

@@ -12,11 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Exception;
 
-use InvalidArgumentException;
-
 /**
  * Raised when WordPress hook discovery cannot be configured.
  *
  * @api
  */
-final class HookRegistrationException extends InvalidArgumentException {}
+final class HookRegistrationException extends WordPressAdapterException {}

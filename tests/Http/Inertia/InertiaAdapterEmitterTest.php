@@ -62,9 +62,9 @@ final class InertiaAdapterEmitterTest extends TestCase
             // expected — the production exit stand-in
         }
 
-        self::assertSame('application/json', $emitter->headers['Content-Type'] ?? null);
-        self::assertSame('true', $emitter->headers['X-Inertia'] ?? null);
-        self::assertSame('X-Inertia', $emitter->headers['Vary'] ?? null);
+        self::assertSame(['application/json'], $emitter->headers['Content-Type'] ?? null);
+        self::assertSame(['true'], $emitter->headers['X-Inertia'] ?? null);
+        self::assertSame(['X-Inertia'], $emitter->headers['Vary'] ?? null);
 
         $page = json_decode($emitter->body, true);
         self::assertSame('Dashboard', $page['component']);
@@ -108,7 +108,7 @@ final class InertiaAdapterEmitterTest extends TestCase
         }
 
         self::assertSame(409, $emitter->status);
-        self::assertSame('https://example.test/next', $emitter->headers['X-Inertia-Location'] ?? null);
+        self::assertSame(['https://example.test/next'], $emitter->headers['X-Inertia-Location'] ?? null);
         self::assertNull($emitter->redirectedTo, 'the Inertia branch must not wp_redirect');
     }
 

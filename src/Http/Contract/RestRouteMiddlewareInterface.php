@@ -32,7 +32,7 @@ use WP_REST_Response;
  * against differs per surface. The {@see WpRestKernel} resolves each entry from
  * the container and composes them around the action, outermost first (class-level
  * before method-level). A middleware may inspect or decorate the request,
- * short-circuit by returning its own {@see WP_REST_Response} (the scope/RBAC or
+ * short-circuit by returning its own {@see WP_REST_Response} (an authorization or
  * rate-limit gate), or call `$next($request)` to continue the chain and
  * post-process the result.
  *

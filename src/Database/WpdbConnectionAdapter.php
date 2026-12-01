@@ -16,6 +16,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\WordPress\Exception\WordPressDatabaseException;
+use stdClass;
 use Throwable;
 use wpdb;
 
@@ -47,11 +48,18 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 {
     private SqlDialectInterface $dialect;
 
+    /**
+     * Nesting depth of the open transaction, shared by every call on this adapter.
+     */
+    private stdClass $transactionState;
+
     public function __construct(
         private wpdb $wpdb,
         ?SqlDialectInterface $dialect = null,
     ) {
         $this->dialect = $dialect ?? new WpdbSqlDialect($wpdb->prefix);
+        $this->transactionState = new stdClass();
+        $this->transactionState->depth = 0;
     }
 
     public function supports(Capability $feature): bool
@@ -95,6 +103,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         /** @var null|array<string, mixed> $row */
         $row = $this->wpdb->get_row($this->prepare($sql, $params), ARRAY_A);
+        $this->assertNoError();
 
         return $row ?? null;
     }
@@ -103,21 +112,30 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         /** @var array<int, array<string, mixed>> $rows */
         $rows = $this->wpdb->get_results($this->prepare($sql, $params), ARRAY_A);
+        $this->assertNoError();
 
         return $rows ?: [];
     }
 
     public function transaction(callable $work): mixed
     {
-        $this->wpdb->query('START TRANSACTION');
+        // The outermost call owns the real transaction; a nested call runs in a
+        // SAVEPOINT, so its failure rolls back only its own work.
+        $depth = $this->transactionState->depth;
+        $savepoint = 'wp_adapter_sp_' . $depth;
+
+        $this->wpdb->query($depth === 0 ? 'START TRANSACTION' : 'SAVEPOINT ' . $savepoint);
+        ++$this->transactionState->depth;
 
         try {
             $result = $work($this);
-            $this->wpdb->query('COMMIT');
+            --$this->transactionState->depth;
+            $this->wpdb->query($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint);
 
             return $result;
         } catch (Throwable $throwable) {
-            $this->wpdb->query('ROLLBACK');
+            $this->transactionState->depth = $depth;
+            $this->wpdb->query($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint);
 
             throw $throwable;
         }
@@ -187,8 +205,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     /**
      * Render a $wpdb->prepare()-safe SQL string from positional or named params.
      *
-     * Named params (`:name`) are rewritten to `%s`/`%d`/`%f` placeholders in
-     * declaration order; positional `?` placeholders are mapped from the list.
+     * The SQL is walked once, left to right. A named placeholder (`:name`) is
+     * matched as a whole name (`:id` never matches `:idx`), may repeat, and its
+     * value is appended in the order the placeholders appear. Quoted strings and
+     * backtick identifiers are skipped. Positional `?` placeholders take the list
+     * in order. Params with no placeholder are ignored; a named placeholder with
+     * no param is an error.
      *
      * @param array<int|string, mixed> $params
      */
@@ -198,23 +220,87 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             return $sql;
         }
 
-        $ordered = [];
+        $named = [];
+        foreach ($params as $name => $value) {
+            $named[ltrim((string) $name, ':')] = $value;
+        }
 
-        // Named placeholders: replace :key with a printf placeholder in order.
-        if ($this->isAssoc($params)) {
-            foreach ($params as $name => $value) {
-                $token = ':' . ltrim((string) $name, ':');
-                $sql = $this->replaceFirst($sql, $token, $this->placeholderFor($value));
-                $ordered[] = $value;
+        $isNamed = $this->isAssoc($params);
+        $positional = array_values($params);
+        $ordered = [];
+        $position = 0;
+        $out = '';
+        $length = strlen($sql);
+
+        for ($i = 0; $i < $length; ++$i) {
+            $char = $sql[$i];
+
+            if (in_array($char, ["'", '"', '`'], true)) {
+                $end = $this->quotedEnd($sql, $i, $length);
+                $out .= substr($sql, $i, $end - $i);
+                $i = $end - 1;
+
+                continue;
             }
-        } else {
-            foreach ($params as $value) {
-                $sql = $this->replaceFirst($sql, '?', $this->placeholderFor($value));
-                $ordered[] = $value;
+
+            if ($isNamed && $char === ':' && preg_match('/\G:([A-Za-z_][A-Za-z0-9_]*)/', $sql, $match, 0, $i) === 1) {
+                if (!array_key_exists($match[1], $named)) {
+                    throw new WordPressDatabaseException(sprintf('No value was given for the named parameter ":%s".', $match[1]));
+                }
+
+                $out .= $this->placeholderFor($named[$match[1]]);
+                $ordered[] = $named[$match[1]];
+                $i += strlen($match[0]) - 1;
+
+                continue;
+            }
+
+            if (!$isNamed && $char === '?' && array_key_exists($position, $positional)) {
+                $out .= $this->placeholderFor($positional[$position]);
+                $ordered[] = $positional[$position++];
+
+                continue;
+            }
+
+            $out .= $char;
+        }
+
+        return $this->wpdb->prepare($out, ...$ordered);
+    }
+
+    /**
+     * Offset just past the quoted run that opens at `$start` (handles doubled and backslash-escaped quotes).
+     */
+    private function quotedEnd(string $sql, int $start, int $length): int
+    {
+        $quote = $sql[$start];
+
+        for ($i = $start + 1; $i < $length; ++$i) {
+            if ($sql[$i] === '\\' && $quote !== '`') {
+                ++$i;
+
+                continue;
+            }
+
+            if ($sql[$i] === $quote) {
+                if (($sql[$i + 1] ?? '') === $quote) {
+                    ++$i;
+
+                    continue;
+                }
+
+                return $i + 1;
             }
         }
 
-        return $this->wpdb->prepare($sql, ...$ordered);
+        return $length;
+    }
+
+    private function assertNoError(): void
+    {
+        if ($this->wpdb->last_error !== '') {
+            throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
+        }
     }
 
     private function placeholderFor(mixed $value): string
@@ -224,16 +310,6 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             is_float($value) => '%f',
             default => '%s',
         };
-    }
-
-    private function replaceFirst(string $haystack, string $needle, string $replace): string
-    {
-        $pos = strpos($haystack, $needle);
-        if ($pos === false) {
-            return $haystack;
-        }
-
-        return substr_replace($haystack, $replace, $pos, strlen($needle));
     }
 
     /**

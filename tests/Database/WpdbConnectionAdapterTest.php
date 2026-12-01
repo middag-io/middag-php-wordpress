@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Database;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -108,6 +109,131 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         $query = $this->wpdb->calls[1];
         self::assertSame('UPDATE wp_t SET a = x', $query['args'][0]);
+    }
+
+    #[Test]
+    public function namedParamsAreBoundInPlaceholderOrderNotArrayOrder(): void
+    {
+        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE b = :b AND a = :a', ['a' => 1, 'b' => 'two']);
+
+        $prepare = $this->wpdb->calls[0];
+        self::assertSame('SELECT * FROM wp_t WHERE b = %s AND a = %d', $prepare['args'][0]);
+        self::assertSame(['two', 1], array_slice($prepare['args'], 1));
+    }
+
+    #[Test]
+    public function aNamedParamDoesNotMatchALongerName(): void
+    {
+        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = :idx AND b = :id', ['id' => 1, 'idx' => 2]);
+
+        $prepare = $this->wpdb->calls[0];
+        self::assertSame('SELECT * FROM wp_t WHERE a = %d AND b = %d', $prepare['args'][0]);
+        self::assertSame([2, 1], array_slice($prepare['args'], 1));
+    }
+
+    #[Test]
+    public function aRepeatedNamedParamIsBoundOncePerOccurrence(): void
+    {
+        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = :v OR b = :v', ['v' => 'x']);
+
+        $prepare = $this->wpdb->calls[0];
+        self::assertSame('SELECT * FROM wp_t WHERE a = %s OR b = %s', $prepare['args'][0]);
+        self::assertSame(['x', 'x'], array_slice($prepare['args'], 1));
+    }
+
+    #[Test]
+    public function inClauseParamsCombineWithOtherNamedParams(): void
+    {
+        [$in, $params] = $this->adapter->dialect()->inClause(range(1, 11));
+
+        $this->adapter->fetchAll(sprintf('SELECT * FROM wp_t WHERE s = :s AND id %s', $in), ['s' => 'x', ...$params]);
+
+        $prepare = $this->wpdb->calls[0];
+        self::assertSame('SELECT * FROM wp_t WHERE s = %s AND id IN (' . implode(',', array_fill(0, 11, '%d')) . ')', $prepare['args'][0]);
+        self::assertSame(['x', ...range(1, 11)], array_slice($prepare['args'], 1));
+    }
+
+    #[Test]
+    public function placeholdersInsideQuotedStringsAreLeftAlone(): void
+    {
+        $this->adapter->fetchAll("SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = :b", ['b' => 1]);
+
+        self::assertSame("SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = %d", $this->wpdb->calls[0]['args'][0]);
+    }
+
+    #[Test]
+    public function aNamedPlaceholderWithoutAValueIsRejected(): void
+    {
+        $this->expectException(WordPressDatabaseException::class);
+        $this->expectExceptionMessage(':missing');
+
+        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = :a AND b = :missing', ['a' => 1]);
+    }
+
+    #[Test]
+    public function fetchThrowsWhenWpdbReportsAnError(): void
+    {
+        $failing = new class extends wpdb {
+            public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): ?array
+            {
+                $this->last_error = 'Unknown column';
+
+                return null;
+            }
+        };
+
+        $this->expectException(WordPressDatabaseException::class);
+        $this->expectExceptionMessage('Unknown column');
+
+        (new WpdbConnectionAdapter($failing))->fetch('SELECT nope FROM wp_t');
+    }
+
+    #[Test]
+    public function fetchAllThrowsWhenWpdbReportsAnError(): void
+    {
+        $failing = new class extends wpdb {
+            public function get_results(?string $query = null, string $output = 'OBJECT'): ?array
+            {
+                $this->last_error = 'Unknown column';
+
+                return null;
+            }
+        };
+
+        $this->expectException(WordPressDatabaseException::class);
+
+        (new WpdbConnectionAdapter($failing))->fetchAll('SELECT nope FROM wp_t');
+    }
+
+    #[Test]
+    public function aNestedTransactionRunsInASavepoint(): void
+    {
+        $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+            $connection->transaction(static fn (): null => null);
+        });
+
+        self::assertSame(
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_1'], ['RELEASE SAVEPOINT wp_adapter_sp_1'], ['COMMIT']],
+            array_column($this->wpdb->calls, 'args'),
+        );
+    }
+
+    #[Test]
+    public function aFailingNestedTransactionRollsBackToItsSavepointOnly(): void
+    {
+        $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+            try {
+                $connection->transaction(static function (): never {
+                    throw new RuntimeException('inner');
+                });
+            } catch (RuntimeException) {
+            }
+        });
+
+        self::assertSame(
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['COMMIT']],
+            array_column($this->wpdb->calls, 'args'),
+        );
     }
 
     #[Test]

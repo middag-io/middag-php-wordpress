@@ -41,7 +41,7 @@ use Throwable;
  *
  * A product subclass provides two things:
  *
- *     final class AccountKernel extends Kernel
+ *     final class AcmeKernel extends Kernel
  *     {
  *         private static ?self $kernel = null;
  *
@@ -52,7 +52,7 @@ use Throwable;
  *
  *         protected function buildContainer(): ContainerInterface
  *         {
- *             // Delegate to the container factory of its distribution tier.
+ *             // Delegate to your own container factory.
  *         }
  *     }
  *
@@ -239,7 +239,7 @@ abstract class Kernel implements KernelInterface
      *
      * Typically delegates to Middag\Framework\Kernel\ContainerFactory::build()
      * with the product's BootstrapInterface (composing {@see WpBootstrap}), or
-     * to a proprietary factory from the product's distribution tier.
+     * to your own container factory.
      */
     abstract protected function buildContainer(): ContainerInterface;
 

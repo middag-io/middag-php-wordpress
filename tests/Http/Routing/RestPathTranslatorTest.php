@@ -33,8 +33,8 @@ final class RestPathTranslatorTest extends TestCase
     public function inlinesAPlaceholderRequirementAsANamedGroup(): void
     {
         self::assertSame(
-            '/organizations/(?P<id>\d+)',
-            RestPathTranslator::toWordPress('/organizations/{id}', ['id' => '\d+']),
+            '/notes/(?P<id>\d+)',
+            RestPathTranslator::toWordPress('/notes/{id}', ['id' => '\d+']),
         );
     }
 
@@ -42,8 +42,8 @@ final class RestPathTranslatorTest extends TestCase
     public function fallsBackToASingleSegmentWhenNoRequirementIsGiven(): void
     {
         self::assertSame(
-            '/organizations/(?P<slug>[^/]+)',
-            RestPathTranslator::toWordPress('/organizations/{slug}'),
+            '/notes/(?P<slug>[^/]+)',
+            RestPathTranslator::toWordPress('/notes/{slug}'),
         );
     }
 

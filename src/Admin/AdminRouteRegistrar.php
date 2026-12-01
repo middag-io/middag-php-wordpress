@@ -17,14 +17,22 @@ use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
+use Middag\WordPress\Http\ControllerMethodOrigin;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Middag\WordPress\Http\Security\CsrfGuard;
+use Middag\WordPress\Http\WpHttpKernel;
+use Middag\WordPress\Security\Attribute\Nonce;
 use Middag\WordPress\Support\AdminSupport;
 use Middag\WordPress\Support\SanitizeSupport;
+use Middag\WordPress\Support\SecuritySupport;
 use Middag\WordPress\Support\UserSupport;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use ReflectionClass;
+use ReflectionMethod;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -185,19 +193,51 @@ final class AdminRouteRegistrar
     /**
      * Resolve a page/route/method to a route and execute it through the HTTP
      * kernel, falling back to the injected callable when nothing matches.
-     * Pure — no superglobals.
+     *
+     * CSRF is on by default: every method except GET, HEAD and OPTIONS must carry
+     * the component nonce ({@see CsrfGuard::nonceAction()}, shared with the SPA
+     * as `csrf_token`) in the `X-WP-Nonce` header or the `_wpnonce` field, or
+     * it is answered with a 403 and never reaches the controller. A controller
+     * action (or class) that declares `#[Nonce('action')]` needs that nonce
+     * instead; `#[Nonce(require: false)]` opts it out explicitly, but only on a
+     * method the concrete class declares itself (an inherited or trait method's
+     * opt-out is ignored). A POST overridden to a safe method still needs it. The fallback
+     * runs without a CSRF check, so it must only render; a state change on GET
+     * is the consumer's responsibility.
      */
     public function dispatch(string $page, string $route, string $method): void
     {
         $path = $route !== '' ? '/' . trim($route, '/') : ($this->routeBases[$page] ?? '/');
 
-        if (!$this->matches($path, $method)) {
+        // The request is built first so that matching and the CSRF check use
+        // the method the kernel will see: Symfony applies an
+        // X-HTTP-Method-Override header to a POST (and `_method` when the
+        // application enables it), so the raw REQUEST_METHOD may differ.
+        try {
+            $request = $this->psrRequest($method, $path);
+            $effectiveMethod = strtoupper($request->getMethod());
+        } catch (SuspiciousOperationException) {
+            // An invalid method override: fail closed, never reach the kernel or the fallback.
+            $this->rejectCsrf();
+
+            return;
+        }
+
+        $parameters = $this->match($path, $effectiveMethod);
+
+        if ($parameters === null) {
             ($this->fallback)($page, $path);
 
             return;
         }
 
-        $this->emit($this->kernel->handle($this->psrRequest($method, $path)));
+        if (!$this->passesCsrf($method, $effectiveMethod, $parameters['_controller'] ?? null, $request)) {
+            $this->rejectCsrf();
+
+            return;
+        }
+
+        $this->emit($this->kernel->handle($request));
     }
 
     /**
@@ -236,22 +276,111 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Whether the route collection has a route for this path/method. Matching
-     * runs here (and again inside the kernel) so the no-match case can flow to
-     * the fallback instead of a kernel 404.
+     * The parameters of the route that matches this path/method, or null.
+     * Matching runs here (and again inside the kernel) so the no-match case
+     * can flow to the fallback instead of a kernel 404, and so the CSRF check
+     * can read the attributes of the matched controller.
+     *
+     * @return null|array<string, mixed>
      */
-    private function matches(string $path, string $method): bool
+    private function match(string $path, string $method): ?array
     {
         $context = clone ($this->router->getContext() ?? new RequestContext());
         $context->setMethod($method);
 
         try {
-            (new UrlMatcher($this->router->getRoutes(), $context))->match($path);
+            return (new UrlMatcher($this->router->getRoutes(), $context))->match($path);
         } catch (MethodNotAllowedException|ResourceNotFoundException) {
-            return false;
+            return null;
+        }
+    }
+
+    /**
+     * Whether the request may reach the kernel. GET, HEAD and OPTIONS always
+     * pass. Any other method needs the nonce the matched action declares with
+     * `#[Nonce('action')]` (read from its `param` field, then the `X-WP-Nonce`
+     * header, as {@see WpHttpKernel} reads it), no
+     * nonce when the action opts out with `#[Nonce(require: false)]`, and the
+     * component nonce otherwise. The check runs here whatever kernel is
+     * injected, so it does not depend on the kernel reading `#[Nonce]`.
+     */
+    private function passesCsrf(string $rawMethod, string $effectiveMethod, mixed $controller, ServerRequestInterface $request): bool
+    {
+        // Judged by the raw request method too: a POST overridden to a safe
+        // method is still a POST, so it needs the nonce.
+        if (!CsrfGuard::isMutating($rawMethod) && !CsrfGuard::isMutating($effectiveMethod)) {
+            return true;
         }
 
-        return true;
+        $declared = $this->declaredNonce($controller);
+        $server = $request->getServerParams();
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+
+        if (!$declared instanceof Nonce) {
+            return SecuritySupport::verifyNonce(
+                CsrfGuard::extractNonce($server, $body),
+                CsrfGuard::nonceAction($this->context->componentName()),
+            );
+        }
+
+        if (!$declared->require) {
+            return true;
+        }
+
+        $value = $body[$declared->param] ?? $server['HTTP_X_WP_NONCE'] ?? null;
+
+        return SecuritySupport::verifyNonce(is_string($value) && $value !== '' ? $value : null, $declared->action);
+    }
+
+    /**
+     * The `#[Nonce]` of the matched controller action, or of its class when
+     * the action has none (method wins over class); null when neither has one
+     * or the controller is not a class method (a closure, for example).
+     */
+    private function declaredNonce(mixed $controller): ?Nonce
+    {
+        if (is_string($controller) && str_contains($controller, '::')) {
+            $controller = explode('::', $controller, 2);
+        }
+
+        if (!is_array($controller) || !isset($controller[0], $controller[1]) || !is_string($controller[1])) {
+            return null;
+        }
+
+        $class = is_object($controller[0]) ? $controller[0]::class : $controller[0];
+
+        if (!is_string($class) || !class_exists($class)) {
+            return null;
+        }
+
+        $attributes = method_exists($class, $controller[1])
+            ? (new ReflectionMethod($class, $controller[1]))->getAttributes(Nonce::class)
+            : [];
+
+        // An opt-out only counts on a method the concrete class declares in its
+        // own body; an inherited or trait method's opt-out is ignored (a named
+        // nonce, which protects, is kept).
+        if ($attributes !== [] && !$attributes[0]->newInstance()->require && !ControllerMethodOrigin::isDeclaredInBody($class, $controller[1])) {
+            $attributes = [];
+        }
+
+        if ($attributes === []) {
+            $attributes = (new ReflectionClass($class))->getAttributes(Nonce::class);
+        }
+
+        return $attributes === [] ? null : $attributes[0]->newInstance();
+    }
+
+    /**
+     * The 403 answer to a mutating request without a valid nonce, through the
+     * emitter seam, with the same envelope as {@see CsrfGuard}.
+     */
+    private function rejectCsrf(): void
+    {
+        $this->emitter->status(CsrfGuard::STATUS_FORBIDDEN);
+        $this->emitter->header('Content-Type', 'application/json');
+        $this->emitter->write((string) wp_json_encode(CsrfGuard::failurePayload(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR));
     }
 
     /**
