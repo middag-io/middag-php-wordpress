@@ -215,9 +215,16 @@ final readonly class WpRestKernel
         }
 
         $resolved = [];
+        $seen = [];
 
         foreach ($attributes as $attribute) {
             foreach ($attribute->newInstance()->middleware as $id) {
+                if (isset($seen[$id])) {
+                    continue;
+                }
+
+                $seen[$id] = true;
+
                 $instance = $this->container->has($id)
                     ? $this->container->get($id)
                     : (class_exists($id) ? new $id() : null);
@@ -406,10 +413,11 @@ final readonly class WpRestKernel
     }
 
     /**
-     * Every declaration of the action method in the hierarchy, root-most
-     * first: the method declared by each class that declares it itself (an
-     * inherited, not overridden method is one declaration, on its declaring
-     * class).
+     * Every declaration of the action method on the controller's path, the
+     * root-most first and the executed method last: for each class from the
+     * root ancestor down, the method of each of its traits (nested traits
+     * included, and a trait method aliased to the action name) then the
+     * method the class itself declares; finally the executed method.
      *
      * @param class-string $controllerClass
      *
@@ -420,16 +428,28 @@ final readonly class WpRestKernel
         $declarations = [];
 
         foreach ($this->classChain($controllerClass) as $class) {
-            if (!$class->hasMethod($action)) {
-                continue;
+            foreach ([...$this->traitsOf($class), $class] as $holder) {
+                if ($holder !== $class && $holder->hasMethod($action)) {
+                    $declarations[] = $holder->getMethod($action);
+                }
+
+                foreach ($holder->getTraitAliases() as $alias => $original) {
+                    if ($alias === $action && str_contains($original, '::')) {
+                        [$trait, $name] = explode('::', $original, 2);
+
+                        if (trait_exists($trait) && method_exists($trait, $name)) {
+                            $declarations[] = new ReflectionMethod($trait, $name);
+                        }
+                    }
+                }
             }
 
-            $method = $class->getMethod($action);
-
-            if ($method->getDeclaringClass()->getName() === $class->getName()) {
-                $declarations[] = $method;
+            if ($class->hasMethod($action) && $class->getMethod($action)->getDeclaringClass()->getName() === $class->getName()) {
+                $declarations[] = $class->getMethod($action);
             }
         }
+
+        $declarations[] = new ReflectionMethod($controllerClass, $action);
 
         return $declarations;
     }
@@ -458,18 +478,21 @@ final readonly class WpRestKernel
     }
 
     /**
-     * The effective `#[Auth]` for an action. Protection inherits, an opt-out
-     * (`login: false`) does not. In order:
+     * The effective `#[Auth]` for an action: every declaration on the path is
+     * merged, and a stricter one is never weakened by a nearer one.
      *
-     * 1. the executed method (the controller's own or the one it inherits,
-     *    the same action): its `#[Auth]`, opt-out included;
-     * 2. the same method on each overridden ancestor declaration, nearest
-     *    first: the first protective `#[Auth]` (opt-outs are skipped);
-     * 3. the concrete class's own class-level `#[Auth]` (not its traits),
-     *    opt-out included;
-     * 4. the concrete class's traits, then each ancestor class (its own
-     *    attribute, then its traits), nearest first: the first protective one;
-     * 5. the default, "login required".
+     * Collected: the executed method and the same method on every ancestor and
+     * trait (aliases included), the concrete class, every ancestor, and the
+     * traits of all of them, nested traits included.
+     *
+     * - An opt-out (`login: false`) counts only when it is declared in the body
+     *   of the concrete class itself, on the class or on a method it declares;
+     *   there the method wins over the class. Anywhere else it is ignored.
+     * - Otherwise the protective declarations merge: login is required, the
+     *   capabilities and requirements are the union of all of them, and every
+     *   other field (context, instance id) comes from the nearest one, a
+     *   method before a class and a child before a parent.
+     * - With no protective declaration the default is "login required".
      *
      * An `#[Auth]` on an implemented interface is refused.
      *
@@ -479,57 +502,74 @@ final readonly class WpRestKernel
     {
         $this->refuseInterfaceAttribute($controllerClass, $action, Auth::class);
 
-        $executed = (new ReflectionMethod($controllerClass, $action))->getAttributes(Auth::class);
+        $concrete = new ReflectionClass($controllerClass);
+        $executed = new ReflectionMethod($controllerClass, $action);
 
-        if ($executed !== []) {
-            return $executed[0]->newInstance();
+        $bodyAttributes = $this->declaredInClassBody($executed, $concrete)
+            ? $executed->getAttributes(Auth::class)
+            : [];
+
+        if ($bodyAttributes === []) {
+            $bodyAttributes = $concrete->getAttributes(Auth::class);
         }
+
+        if ($bodyAttributes !== [] && !$bodyAttributes[0]->newInstance()->login) {
+            return $bodyAttributes[0]->newInstance();
+        }
+
+        $attributes = [];
 
         foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
-            $auth = $this->protectiveAuth($declaration->getAttributes(Auth::class));
-
-            if ($auth instanceof Auth) {
-                return $auth;
-            }
-        }
-
-        $own = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
-
-        if ($own !== []) {
-            return $own[0]->newInstance();
+            array_push($attributes, ...$declaration->getAttributes(Auth::class));
         }
 
         foreach (array_reverse($this->classChain($controllerClass)) as $class) {
-            $candidates = $class->getName() === $controllerClass
-                ? []
-                : $class->getAttributes(Auth::class);
-
-            foreach ([...$candidates, ...$this->traitAttributes($class, Auth::class)] as $candidate) {
-                $auth = $candidate->newInstance();
-
-                if ($auth->login) {
-                    return $auth;
-                }
-            }
+            array_push($attributes, ...$class->getAttributes(Auth::class), ...$this->traitAttributes($class, Auth::class));
         }
 
-        return new Auth();
-    }
+        $protective = [];
 
-    /**
-     * @param list<ReflectionAttribute<Auth>> $attributes
-     */
-    private function protectiveAuth(array $attributes): ?Auth
-    {
         foreach ($attributes as $attribute) {
             $auth = $attribute->newInstance();
 
             if ($auth->login) {
-                return $auth;
+                $protective[] = $auth;
             }
         }
 
-        return null;
+        if ($protective === []) {
+            return new Auth();
+        }
+
+        $requirements = [];
+
+        foreach ($protective as $auth) {
+            foreach ($auth->requirements as $requirement) {
+                if (!in_array($requirement, $requirements, false)) {
+                    $requirements[] = $requirement;
+                }
+            }
+        }
+
+        return new Auth(true, [], $protective[0]->context, $protective[0]->instanceId, $requirements);
+    }
+
+    /**
+     * Whether a method is written in the body of the class itself, not
+     * imported from a trait or inherited (a trait method keeps the trait's
+     * source lines).
+     *
+     * @param ReflectionClass<object> $class
+     */
+    private function declaredInClassBody(ReflectionMethod $method, ReflectionClass $class): bool
+    {
+        $start = $method->getStartLine();
+
+        return $method->getDeclaringClass()->getName() === $class->getName()
+            && $method->getFileName() === $class->getFileName()
+            && $start !== false
+            && $start >= (int) $class->getStartLine()
+            && $start <= (int) $class->getEndLine();
     }
 
     /**
