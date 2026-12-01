@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http;
 
+use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityReference;
@@ -389,6 +390,35 @@ final class WpRestKernelTest extends TestCase
         self::assertSame(['short-circuit'], RestKernelMiddlewareRecorder::$calls);
     }
 
+    #[Test]
+    public function authorizeKeepsTheMethodLevelAuthOfAnOverriddenParentMethod(): void
+    {
+        $result = $this->kernelFor(new WP_User(1), isAdmin: true)
+            ->authorize(OverridingRestController::class, 'guardedAction', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeReadsAClassLevelAuthDeclaredOnATrait(): void
+    {
+        $result = $this->kernelFor(new WP_User(1), isAdmin: true)
+            ->authorize(TraitGuardedRestController::class, 'plainAction', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeRefusesAnAuthDeclaredOnAnInterface(): void
+    {
+        $this->expectException(LogicException::class);
+
+        $this->kernelFor(new WP_User(1))
+            ->authorize(InterfaceGuardedRestController::class, 'plainAction', $this->request());
+    }
+
     private function kernelFor(WP_User $user, bool $isAdmin = false, ?ContainerInterface $container = null): WpRestKernel
     {
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
@@ -723,3 +753,65 @@ abstract class MiddlewareGuardedRestBaseController
  * @internal
  */
 final class InheritingMiddlewareController extends MiddlewareGuardedRestBaseController {}
+
+/**
+ * @internal
+ */
+abstract class MethodGuardedRestBaseController
+{
+    #[Auth(capabilities: ['manage_options'])]
+    public function guardedAction(): WP_REST_Response
+    {
+        return RestResponse::success(['base' => true]);
+    }
+}
+
+/**
+ * Overrides the guarded method without an attribute: the ancestor's
+ * method-level #[Auth] must still apply.
+ *
+ * @internal
+ */
+final class OverridingRestController extends MethodGuardedRestBaseController
+{
+    public function guardedAction(): WP_REST_Response
+    {
+        return RestResponse::success(['child' => true]);
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth(capabilities: ['manage_options'])]
+trait GuardedRestTrait {}
+
+/**
+ * @internal
+ */
+final class TraitGuardedRestController
+{
+    use GuardedRestTrait;
+
+    public function plainAction(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth(capabilities: ['manage_options'])]
+interface GuardedRestContract {}
+
+/**
+ * @internal
+ */
+final class InterfaceGuardedRestController implements GuardedRestContract
+{
+    public function plainAction(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
