@@ -218,13 +218,17 @@ final readonly class WpRestKernel
         $seen = [];
 
         foreach ($attributes as $attribute) {
+            // Only an identical declaration (same arguments) is a duplicate: a
+            // different one for the same class still runs, so no gate is dropped.
+            $key = serialize($attribute->getArguments());
+
+            if (isset($seen[$key])) {
+                continue;
+            }
+
+            $seen[$key] = true;
+
             foreach ($attribute->newInstance()->middleware as $id) {
-                if (isset($seen[$id])) {
-                    continue;
-                }
-
-                $seen[$id] = true;
-
                 $instance = $this->container->has($id)
                     ? $this->container->get($id)
                     : (class_exists($id) ? new $id() : null);
