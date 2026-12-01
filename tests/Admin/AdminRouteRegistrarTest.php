@@ -470,6 +470,66 @@ final class AdminRouteRegistrarTest extends TestCase
     }
 
     #[Test]
+    public function anUnknownVerbNeedsTheNonce(): void
+    {
+        $this->addRoute('things_propfind', '/things', FixtureAdminController::class, 'create', ['PROPFIND']);
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme-things', '/things', 'PROPFIND');
+
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+    }
+
+    #[Test]
+    public function anOptionsRequestIsSafe(): void
+    {
+        $this->addRoute('things_options', '/things', FixtureAdminController::class, 'index', ['OPTIONS']);
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme-things', '/things', 'OPTIONS');
+
+        self::assertNotNull($this->kernel->handled);
+    }
+
+    #[Test]
+    public function anInvalidMethodOverrideIsRejectedBeforeTheKernel(): void
+    {
+        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'GET<script>';
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme-things', '/things', 'POST');
+
+        self::assertNull($this->kernel->handled);
+        self::assertSame([], $this->fallbackCalls);
+        self::assertSame([403], $this->emitter->statuses);
+    }
+
+    #[Test]
+    public function aNonceOptOutOnAnInheritedParentMethodApplies(): void
+    {
+        $this->addRoute('hook_store', '/hook', FixtureChildOfMethodOptOutController::class, 'receive', ['POST']);
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme', '/hook', 'POST');
+
+        self::assertNotNull($this->kernel->handled);
+    }
+
+    #[Test]
+    public function aNonceOptOutOnAnOverriddenParentMethodIsGone(): void
+    {
+        $this->addRoute('hook_store', '/hook', FixtureOverridingMethodOptOutController::class, 'receive', ['POST']);
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme', '/hook', 'POST');
+
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+    }
+
+    #[Test]
     public function anInvalidNonceAttributeStopsTheDispatchBeforeTheKernel(): void
     {
         $this->addRoute('broken_store', '/broken', FixtureInvalidNonceController::class, 'store', ['POST']);
@@ -689,6 +749,19 @@ class FixtureOptOutParentController
 }
 
 final class FixtureChildOfOptOutController extends FixtureOptOutParentController {}
+
+class FixtureMethodOptOutParentController
+{
+    #[Nonce(require: false)]
+    public function receive(): void {}
+}
+
+final class FixtureChildOfMethodOptOutController extends FixtureMethodOptOutParentController {}
+
+final class FixtureOverridingMethodOptOutController extends FixtureMethodOptOutParentController
+{
+    public function receive(): void {}
+}
 
 final class FixtureInvalidNonceController
 {
