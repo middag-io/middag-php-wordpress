@@ -28,6 +28,9 @@ Admin pages registered with `AdminRouteRegistrar` run through the framework HTTP
 - `#[Nonce('action')]` on the action or its class (method wins over class) replaces the default with that action, read from the attribute's `param` field, then the `X-WP-Nonce` header. The registrar verifies it whatever kernel is injected; `WpHttpKernel` keeps verifying it as before.
 - `#[Nonce(require: false)]` is the explicit opt-out. A required `#[Nonce]` without an action is refused when the attribute is built, so an empty action never means "no check".
 - A failed check answers 403 with the `CsrfGuard` JSON envelope (`csrf_check_failed`) and never reaches the controller. 403, not 419, because the Inertia client treats 419 as an expired session.
+- The check runs on the method the kernel will see: the registrar builds the request first and matches and checks with its method, so an `X-HTTP-Method-Override` header (or `_method`, when the application enables it) cannot route the request to an action other than the one checked. Method names are compared in upper case; `HEAD` is safe.
+- A state change on `GET` is the consumer's responsibility: safe verbs are never checked. The fallback that runs when no route matches gets no CSRF check, so it must only render.
+- An opt-out on a parent class is not inherited: the attribute is read on the action and on the controller's own class.
 - Public routes (`PublicRouteRegistrar`) keep `#[Nonce]` as their only nonce check, and REST routes keep the WordPress REST cookie nonce (`X-WP-Nonce`), unchanged.
 
 ## Consequences
@@ -44,3 +47,4 @@ Admin pages registered with `AdminRouteRegistrar` run through the framework HTTP
 | Mutating admin requests without the component nonce get a 403 and never reach the kernel | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
 | `#[Nonce('action')]` replaces the default; `#[Nonce(require: false)]` opts out; method wins over class | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
 | A required `#[Nonce]` needs an action | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
+| Matching and the check use the method the kernel sees (method override, case, `HEAD`) | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |

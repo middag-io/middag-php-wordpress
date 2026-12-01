@@ -197,13 +197,22 @@ final class AdminRouteRegistrar
      * as `csrf_token`) in the `X-WP-Nonce` header or the `_wpnonce` field, or
      * it is answered with a 403 and never reaches the controller. A controller
      * action (or class) that declares `#[Nonce('action')]` needs that nonce
-     * instead; `#[Nonce(require: false)]` opts it out explicitly.
+     * instead; `#[Nonce(require: false)]` opts it out explicitly. The fallback
+     * runs without a CSRF check, so it must only render; a state change on GET
+     * is the consumer's responsibility.
      */
     public function dispatch(string $page, string $route, string $method): void
     {
         $path = $route !== '' ? '/' . trim($route, '/') : ($this->routeBases[$page] ?? '/');
 
-        $parameters = $this->match($path, $method);
+        // The request is built first so that matching and the CSRF check use
+        // the method the kernel will see: Symfony applies an
+        // X-HTTP-Method-Override header to a POST (and `_method` when the
+        // application enables it), so the raw REQUEST_METHOD may differ.
+        $request = $this->psrRequest($method, $path);
+        $effectiveMethod = strtoupper($request->getMethod());
+
+        $parameters = $this->match($path, $effectiveMethod);
 
         if ($parameters === null) {
             ($this->fallback)($page, $path);
@@ -211,9 +220,7 @@ final class AdminRouteRegistrar
             return;
         }
 
-        $request = $this->psrRequest($method, $path);
-
-        if (!$this->passesCsrf($method, $parameters['_controller'] ?? null, $request)) {
+        if (!$this->passesCsrf($effectiveMethod, $parameters['_controller'] ?? null, $request)) {
             $this->rejectCsrf();
 
             return;

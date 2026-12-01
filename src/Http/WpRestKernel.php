@@ -50,7 +50,7 @@ use WP_User;
  *    `#[Middleware]` (an authorization or rate-limit gate) around the action,
  *    resolves the controller from the container, injects the method arguments
  *    (the request plus named path parameters) and returns its
- *    {@see WP_REST_Response}, preserving the product's response envelope.
+ *    {@see WP_REST_Response}, preserving the controller's response envelope.
  *
  * Route middleware speaks {@see RestRouteMiddlewareInterface} (WP-REST-native),
  * not the framework's HttpFoundation contract, so a denial stays inside the REST
