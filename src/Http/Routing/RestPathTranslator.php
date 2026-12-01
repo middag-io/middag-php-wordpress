@@ -15,10 +15,10 @@ namespace Middag\WordPress\Http\Routing;
 /**
  * Translates a Symfony route path into a WordPress REST route path.
  *
- * `#[Route]` attributes carry Symfony placeholders (`/organizations/{id}`) plus
+ * `#[Route]` attributes carry Symfony placeholders (`/notes/{id}`) plus
  * a separate requirements map (`['id' => '\d+']`); WordPress `register_rest_route`
  * wants the constraint inline as a named capture group
- * (`/organizations/(?P<id>\d+)`). A placeholder without an explicit requirement
+ * (`/notes/(?P<id>\d+)`). A placeholder without an explicit requirement
  * falls back to `[^/]+` — a single path segment.
  *
  * @internal

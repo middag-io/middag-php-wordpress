@@ -47,7 +47,7 @@ use WP_User;
  *    imperative controllers use) and requires every capability the attribute
  *    lists of that user, with `user_can()`.
  *  - {@see handle()} composes the route-middleware chain declared with
- *    `#[Middleware]` (the org-scope/RBAC and rate-limit gate) around the action,
+ *    `#[Middleware]` (an authorization or rate-limit gate) around the action,
  *    resolves the controller from the container, injects the method arguments
  *    (the request plus named path parameters) and returns its
  *    {@see WP_REST_Response}, preserving the product's response envelope.

@@ -72,7 +72,7 @@ final readonly class EmailTemplate
             })($path, $data);
         } catch (Throwable $throwable) {
             ob_end_clean();
-            $this->logger->error(sprintf('[MIDDAG Email] Template render error in %s: %s', $path, $throwable->getMessage()));
+            $this->logger->error(sprintf('Template render error in %s: %s', $path, $throwable->getMessage()));
 
             return '';
         }

@@ -42,7 +42,7 @@ final class CronHandler
 
             try {
                 if (!$container->has($serviceClass)) {
-                    $logger->error('[MIDDAG Cron] Service not found: ' . $serviceClass);
+                    $logger->error('Service not found: ' . $serviceClass);
 
                     return;
                 }
@@ -50,7 +50,7 @@ final class CronHandler
                 $service = $container->get($serviceClass);
                 $service->{$method}();
             } catch (Throwable $throwable) {
-                $logger->error(sprintf('[MIDDAG Cron] Error in %s::%s: %s', $serviceClass, $method, $throwable->getMessage()));
+                $logger->error(sprintf('Error in %s::%s: %s', $serviceClass, $method, $throwable->getMessage()));
             }
         };
     }

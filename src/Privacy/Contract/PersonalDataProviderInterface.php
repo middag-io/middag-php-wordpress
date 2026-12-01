@@ -19,8 +19,8 @@ namespace Middag\WordPress\Privacy\Contract;
  * The adapter knows nothing about the domain: it registers the WordPress
  * filters and, when WordPress dispatches a request for a given email address,
  * delegates to the registered providers. Product packages supply the actual
- * personal data WITHOUT importing any proprietary namespace — they depend only
- * on this OSS contract.
+ * personal data without importing any other package namespace — they depend only
+ * on this contract.
  *
  * Implementations are paginated: WordPress invokes the exporter/eraser
  * repeatedly with an increasing 1-based page number until the returned
