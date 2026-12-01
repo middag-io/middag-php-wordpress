@@ -351,6 +351,44 @@ final class WpRestKernelTest extends TestCase
         $kernel->handle(MiddlewarePipelineTestController::class, 'misconfigured', $this->request());
     }
 
+    #[Test]
+    public function authorizeInheritsTheClassLevelAuthOfAParentController(): void
+    {
+        $result = $this->kernelFor(new WP_User(1), isAdmin: true)
+            ->authorize(InheritingRestController::class, 'inheritedAction', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeLetsAMethodLevelAuthWinOverAnInheritedOne(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(InheritingRestController::class, 'openAction', $this->request());
+
+        self::assertTrue($result);
+    }
+
+    #[Test]
+    public function authorizeLetsTheNearestClassLevelAuthWin(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(ReopenedRestController::class, 'inheritedAction', $this->request());
+
+        self::assertTrue($result);
+    }
+
+    #[Test]
+    public function handleInheritsTheClassLevelMiddlewareOfAParentController(): void
+    {
+        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $response = $kernel->handle(InheritingMiddlewareController::class, 'reached', $this->request());
+
+        self::assertSame(403, $response->get_status());
+        self::assertSame(['short-circuit'], RestKernelMiddlewareRecorder::$calls);
+    }
+
     private function kernelFor(WP_User $user, bool $isAdmin = false, ?ContainerInterface $container = null): WpRestKernel
     {
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
@@ -633,3 +671,55 @@ final readonly class WpRestKernelNeedyDefinition implements CapabilityDefinition
         return [];
     }
 }
+
+/**
+ * Guarded base controller: the class-level #[Auth] must reach subclasses.
+ *
+ * @internal
+ */
+#[Auth(capabilities: ['manage_options'])]
+abstract class GuardedRestBaseController
+{
+    public function inheritedAction(): WP_REST_Response
+    {
+        return RestResponse::success(['inherited' => true]);
+    }
+
+    #[Auth(login: false)]
+    public function openAction(): WP_REST_Response
+    {
+        return RestResponse::success(['open' => true]);
+    }
+}
+
+/**
+ * @internal
+ */
+final class InheritingRestController extends GuardedRestBaseController {}
+
+/**
+ * A subclass that declares its own class-level #[Auth]: the nearest wins.
+ *
+ * @internal
+ */
+#[Auth(login: false)]
+final class ReopenedRestController extends GuardedRestBaseController {}
+
+/**
+ * @internal
+ */
+#[Middleware(ShortCircuitRestMiddleware::class)]
+abstract class MiddlewareGuardedRestBaseController
+{
+    public function reached(): WP_REST_Response
+    {
+        RestKernelMiddlewareRecorder::$calls[] = 'action';
+
+        return RestResponse::success(['reached' => true]);
+    }
+}
+
+/**
+ * @internal
+ */
+final class InheritingMiddlewareController extends MiddlewareGuardedRestBaseController {}
