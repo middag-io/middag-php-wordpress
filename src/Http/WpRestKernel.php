@@ -198,26 +198,16 @@ final readonly class WpRestKernel
      */
     private function resolveRouteMiddleware(string $controllerClass, string $action): array
     {
+        $this->refuseInterfaceAttribute($controllerClass, $action, Middleware::class);
+
         $attributes = [];
 
-        foreach (array_reverse($this->classChain($controllerClass)) as $class) {
-            $own = [...$class->getAttributes(Middleware::class), ...$this->traitAttributes($class, Middleware::class)];
-
-            if ($own !== []) {
-                array_push($attributes, ...$own);
-
-                break;
-            }
+        foreach ($this->classChain($controllerClass) as $class) {
+            array_push($attributes, ...$this->traitAttributes($class, Middleware::class), ...$class->getAttributes(Middleware::class));
         }
 
-        foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
-            $own = $declaration->getAttributes(Middleware::class);
-
-            if ($own !== []) {
-                array_push($attributes, ...$own);
-
-                break;
-            }
+        foreach ($this->methodDeclarations($controllerClass, $action) as $declaration) {
+            array_push($attributes, ...$declaration->getAttributes(Middleware::class));
         }
 
         if ($attributes === []) {

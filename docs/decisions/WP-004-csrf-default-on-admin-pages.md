@@ -23,14 +23,17 @@ Admin pages registered with `AdminRouteRegistrar` run through the framework HTTP
 
 ## Decision
 
-- `AdminRouteRegistrar::dispatch()` checks CSRF on every POST, PUT, PATCH and DELETE before the kernel runs. Safe verbs pass.
+- `AdminRouteRegistrar::dispatch()` checks CSRF on every request before the kernel runs, except GET, HEAD and OPTIONS, which are the only safe methods (an allow-list: an unknown verb needs the nonce).
 - By default the request must carry the component nonce (`CsrfGuard::nonceAction($component)`, the `csrf_token` shared prop) in the `X-WP-Nonce` header or the `_wpnonce` field.
 - `#[Nonce('action')]` on the action or its class (method wins over class) replaces the default with that action, read from the attribute's `param` field, then the `X-WP-Nonce` header. The registrar verifies it whatever kernel is injected; `WpHttpKernel` keeps verifying it as before.
 - `#[Nonce(require: false)]` is the explicit opt-out. A required `#[Nonce]` without an action is refused when the attribute is built, so an empty action never means "no check".
 - A failed check answers 403 with the `CsrfGuard` JSON envelope (`csrf_check_failed`) and never reaches the controller. 403, not 419, because the Inertia client treats 419 as an expired session.
-- The check runs on the method the kernel will see: the registrar builds the request first and matches and checks with its method, so an `X-HTTP-Method-Override` header (or `_method`, when the application enables it) cannot route the request to an action other than the one checked. Method names are compared in upper case; `HEAD` is safe.
-- A state change on `GET` is the consumer's responsibility: safe verbs are never checked. The fallback that runs when no route matches gets no CSRF check, so it must only render.
-- A class-level `#[Nonce]` is not inherited: the attribute is read on the action and on the controller's own class, and a subclass falls back to the component nonce. With CSRF on by default the class-level attribute only opts out or names another action, so not inheriting it fails closed. (`#[Auth]` and `#[Middleware]` of the REST kernel are the opposite case: they protect, so the kernel resolves them on the action method, then the same method on the ancestors, then the controller class, its traits and its ancestors, the nearest declaration winning; an `#[Auth]` on an implemented interface is refused.)
+- The check runs on the method the kernel will see: the registrar builds the request first and matches and checks with its method, so an `X-HTTP-Method-Override` header (or `_method`, when the application enables it) cannot route the request to an action other than the one checked. Method names are compared in upper case. An invalid method override (one Symfony rejects as suspicious) is answered with 403 and reaches neither the kernel nor the fallback.
+- A state change on `GET` is the consumer's responsibility: GET, HEAD and OPTIONS are never checked. The fallback that runs when no route matches gets no CSRF check, so it must only render.
+- A class-level `#[Nonce]` is not inherited: the attribute is read on the action and on the controller's own class, and a subclass falls back to the component nonce. With CSRF on by default the class-level attribute only opts out or names another action, so not inheriting it fails closed. (`#[Auth]` and `#[Middleware]` of the REST kernel are the opposite case: they protect. A `#[Nonce(require: false)]` on a parent's method that the child inherits without overriding applies, because it is the same action; an override without the attribute drops it.)
+- REST `#[Auth]`: protection inherits, an opt-out (`login: false`) does not. The executed method's own `#[Auth]` wins, opt-out included; otherwise the first protective `#[Auth]` on the overridden declarations of the same method, nearest first; otherwise the concrete class's own class-level `#[Auth]`, opt-out included (not its traits); otherwise the first protective one on the concrete class's traits and then each ancestor and its traits; otherwise login is required.
+- REST `#[Middleware]` accumulates and never replaces: for each class from the root ancestor down, its traits' middleware then its own, then each declaration of the action method from the root-most down to the executed one.
+- `#[Auth]` or `#[Middleware]` on an implemented interface (on the interface or its method) is refused: authorization answers 403, and dispatch fails loudly without running the action.
 - Public routes (`PublicRouteRegistrar`) keep `#[Nonce]` as their only nonce check, and REST routes keep the WordPress REST cookie nonce (`X-WP-Nonce`), unchanged.
 
 ## Consequences
@@ -46,5 +49,9 @@ Admin pages registered with `AdminRouteRegistrar` run through the framework HTTP
 |---|---|---|
 | Mutating admin requests without the component nonce get a 403 and never reach the kernel | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
 | `#[Nonce('action')]` replaces the default; `#[Nonce(require: false)]` opts out; method wins over class | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
+| Only GET, HEAD and OPTIONS skip the nonce; an invalid method override answers 403 before the kernel | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
+| A `#[Nonce(require: false)]` on an inherited method applies; an override without it drops it | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
+| REST `#[Auth]`: protection inherits, an opt-out only on the executed method or the concrete class; interface refused | test `tests/Http/WpRestKernelTest.php` | coded |
+| REST `#[Middleware]` accumulates across ancestors, traits and overridden methods; interface refused | test `tests/Http/WpRestKernelTest.php` | coded |
 | A required `#[Nonce]` needs an action | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
 | Matching and the check use the method the kernel sees (method override, case, `HEAD`) | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
