@@ -513,6 +513,18 @@ final class WpRestKernelTest extends TestCase
     }
 
     #[Test]
+    public function handleRunsTheSameMiddlewareAgainWhenItsDeclarationDiffers(): void
+    {
+        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel->handle(DifferingMiddlewareController::class, 'act', $this->request());
+
+        self::assertSame(
+            ['outer:before', 'inner:before', 'outer:before', 'action', 'outer:after', 'inner:after', 'outer:after'],
+            RestKernelMiddlewareRecorder::$calls,
+        );
+    }
+
+    #[Test]
     public function handleDoesNotRunTheSameMiddlewareTwice(): void
     {
         $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
@@ -1244,6 +1256,21 @@ abstract class DuplicateMiddlewareBaseController {}
  */
 #[Middleware(OuterRestMiddleware::class)]
 final class DuplicateMiddlewareController extends DuplicateMiddlewareBaseController
+{
+    #[Middleware(OuterRestMiddleware::class)]
+    public function act(): WP_REST_Response
+    {
+        RestKernelMiddlewareRecorder::$calls[] = 'action';
+
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Middleware(OuterRestMiddleware::class, InnerRestMiddleware::class)]
+final class DifferingMiddlewareController
 {
     #[Middleware(OuterRestMiddleware::class)]
     public function act(): WP_REST_Response
