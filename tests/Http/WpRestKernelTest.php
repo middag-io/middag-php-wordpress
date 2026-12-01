@@ -513,15 +513,86 @@ final class WpRestKernelTest extends TestCase
     }
 
     #[Test]
-    public function handleRunsTheSameMiddlewareAgainWhenItsDeclarationDiffers(): void
+    public function handleRunsAMiddlewareOnceEvenWhenItsDeclarationsDiffer(): void
     {
         $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(DifferingMiddlewareController::class, 'act', $this->request());
 
+        // First occurrence wins (outermost); the later declaration of the same id is dropped.
         self::assertSame(
-            ['outer:before', 'inner:before', 'outer:before', 'action', 'outer:after', 'inner:after', 'outer:after'],
+            ['outer:before', 'inner:before', 'action', 'inner:after', 'outer:after'],
             RestKernelMiddlewareRecorder::$calls,
         );
+    }
+
+    #[Test]
+    public function authorizeLetsAProtectiveInheritedMethodBeatAConcreteClassOptOut(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(OpenClassOverProtectedParentMethodController::class, 'act', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('unauthorized', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeLetsAProtectiveTraitMethodBeatAConcreteClassOptOut(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(OpenClassOverProtectedTraitMethodController::class, 'act', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('unauthorized', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeLetsAProtectiveOverriddenPrototypeBeatAConcreteClassOptOut(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(OpenClassOverridingProtectedPrototypeController::class, 'act', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('unauthorized', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeMatchesATraitAliasCaseInsensitively(): void
+    {
+        $result = $this->kernelFor(new WP_User(7))
+            ->authorize(AliasedTraitRestController::class, 'renamed', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeIgnoresAnOptOutOnATraitMethodOfTheConcreteClass(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(OpenTraitMethodRestController::class, 'act', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('unauthorized', $result->get_error_code());
+    }
+
+    #[Test]
+    public function authorizeChecksEachDeclarationWithItsOwnInstanceId(): void
+    {
+        $GLOBALS['__wp_test_user_caps'][7]['cap_a'] = true;
+        $GLOBALS['__wp_test_user_caps'][7]['cap_b'] = true;
+
+        $result = $this->kernelFor(new WP_User(7))
+            ->authorize(InstanceChildRestController::class, 'act', $this->request());
+
+        self::assertTrue($result);
+
+        $calls = array_map(
+            static fn (array $call): string => $call['capability'] . ':' . implode(',', $call['args']),
+            $GLOBALS['__wp_test_user_can_calls'],
+        );
+        sort($calls);
+
+        self::assertSame(['cap_a:5', 'cap_b:9'], $calls);
     }
 
     #[Test]
@@ -1280,3 +1351,107 @@ final class DifferingMiddlewareController
         return RestResponse::success();
     }
 }
+
+/**
+ * @internal
+ */
+abstract class ProtectedMethodParentController
+{
+    #[Auth(capabilities: ['manage_options'])]
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth(login: false)]
+final class OpenClassOverProtectedParentMethodController extends ProtectedMethodParentController {}
+
+/**
+ * @internal
+ */
+#[Auth(login: false)]
+final class OpenClassOverridingProtectedPrototypeController extends ProtectedMethodParentController
+{
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth(login: false)]
+final class OpenClassOverProtectedTraitMethodController
+{
+    use GuardedMethodRestTrait;
+}
+
+/**
+ * @internal
+ */
+trait AliasedGuardedRestTrait
+{
+    #[Auth(capabilities: ['manage_options'])]
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+final class AliasedTraitRestController
+{
+    use AliasedGuardedRestTrait {
+        act as Renamed;
+    }
+
+    public function renamed(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+trait OpenMethodRestTrait
+{
+    #[Auth(login: false)]
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+final class OpenTraitMethodRestController
+{
+    use OpenMethodRestTrait;
+}
+
+/**
+ * @internal
+ */
+#[Auth(capabilities: ['cap_a'], instanceId: 5)]
+abstract class InstanceParentRestController
+{
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth(capabilities: ['cap_b'], instanceId: 9)]
+final class InstanceChildRestController extends InstanceParentRestController {}

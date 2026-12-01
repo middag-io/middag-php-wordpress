@@ -507,14 +507,63 @@ final class AdminRouteRegistrarTest extends TestCase
     }
 
     #[Test]
-    public function aNonceOptOutOnAnInheritedParentMethodApplies(): void
+    public function aNonceOptOutOnAnInheritedParentMethodIsIgnored(): void
     {
         $this->addRoute('hook_store', '/hook', FixtureChildOfMethodOptOutController::class, 'receive', ['POST']);
         $registrar = $this->makeRegistrar();
 
         $registrar->dispatch('acme', '/hook', 'POST');
 
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+    }
+
+    #[Test]
+    public function aNonceOptOutOnATraitMethodIsIgnored(): void
+    {
+        $this->addRoute('hook_store', '/hook', FixtureTraitOptOutController::class, 'receive', ['POST']);
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme', '/hook', 'POST');
+
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+    }
+
+    #[Test]
+    public function anInheritedNamedNonceIsStillRequired(): void
+    {
+        $this->addRoute('hook_store', '/hook', FixtureChildOfOwnNonceController::class, 'store', ['POST']);
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme', '/hook', 'POST');
+
+        self::assertNull($this->kernel->handled);
+
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_things_store';
+        $registrar->dispatch('acme', '/hook', 'POST');
+
         self::assertNotNull($this->kernel->handled);
+    }
+
+    #[Test]
+    public function aPostOverriddenToASafeMethodStillNeedsTheNonce(): void
+    {
+        $this->addRoute('things_options', '/things', FixtureAdminController::class, 'index', ['OPTIONS']);
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'OPTIONS';
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme-things', '/things', 'POST');
+
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
+        $registrar->dispatch('acme-things', '/things', 'POST');
+
+        self::assertNotNull($this->kernel->handled);
+        self::assertSame('OPTIONS', $this->kernel->handled->getMethod());
     }
 
     #[Test]
@@ -736,7 +785,7 @@ final class FixtureOptOutClassController
     public function guarded(): void {}
 }
 
-final class FixtureOwnNonceController
+class FixtureOwnNonceController
 {
     #[Nonce('acme_things_store')]
     public function store(): void {}
@@ -762,6 +811,19 @@ final class FixtureOverridingMethodOptOutController extends FixtureMethodOptOutP
 {
     public function receive(): void {}
 }
+
+trait FixtureOptOutTrait
+{
+    #[Nonce(require: false)]
+    public function receive(): void {}
+}
+
+final class FixtureTraitOptOutController
+{
+    use FixtureOptOutTrait;
+}
+
+final class FixtureChildOfOwnNonceController extends FixtureOwnNonceController {}
 
 final class FixtureInvalidNonceController
 {
