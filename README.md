@@ -103,6 +103,13 @@ What the host must still do at boot:
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
 
+The `#[Auth]` guarantees below hold for REST routes declared with `#[Route]`
+and registered with `RestRouteAttributeRegistrar`. The imperative
+`RestRouteRegistrar` authorizes only through the permission callbacks a
+controller passes to `register_rest_route()`, and refuses with a
+`LogicException` a controller that declares `#[Auth]` anywhere (class, method,
+ancestor, trait or interface).
+
 REST routes declared with `#[Auth]` require login by default. Every capability
 an `#[Auth]` lists must pass `user_can()` for the user the injected
 `RequestAuthenticatorInterface` resolved (a token user included), with the
