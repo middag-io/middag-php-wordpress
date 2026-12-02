@@ -136,8 +136,6 @@ final class WpRestKernelAuthorizeFailClosedTest extends TestCase
      */
     public static function invalidObjectIdActions(): iterable
     {
-        yield 'option zero' => ['zeroOptionAction'];
-
         yield 'option negative' => ['negativeOptionAction'];
 
         yield 'option not numeric' => ['wordOptionAction'];
@@ -248,12 +246,6 @@ final class FailClosedTestController
 
     #[Auth(requirements: [new FailClosedThrowingDefinition()])]
     public function throwingDefinitionObjectAction(): WP_REST_Response
-    {
-        return RestResponse::success([]);
-    }
-
-    #[Auth(instanceId: 42, requirements: [new CapabilityRequirement(new CapabilityReference('edit_post'), options: ['instanceid' => 0])])]
-    public function zeroOptionAction(): WP_REST_Response
     {
         return RestResponse::success([]);
     }

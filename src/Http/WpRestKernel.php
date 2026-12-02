@@ -17,7 +17,6 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Http\Response\RestResponse;
@@ -83,10 +82,13 @@ final readonly class WpRestKernel
      *    A requirement whose capability cannot be resolved is denied, never
      *    skipped. An attribute with no capability means login only.
      * 5. The object id of a meta capability is the requirement's `instanceid`
-     *    option, else the attribute's `instanceId`. An `instanceid` option
-     *    that is not a positive integer, or a negative `instanceId`, is
-     *    denied: an explicit but invalid object id never degrades to a check
-     *    without one. An `instanceId` of 0 (the default) means "no object":
+     *    option, else the `instanceid` of its definition's options, else the
+     *    attribute's `instanceId`. An `instanceid` option that is not a
+     *    non-negative integer (null, a negative, a float, a non-numeric
+     *    string), or a negative `instanceId`, is denied: an explicit but
+     *    invalid object id never degrades to a check without one. An
+     *    `instanceid` option or an `instanceId` of 0 (the default) means
+     *    "no object":
      *    the capability is checked as a primitive one, and core meta
      *    capabilities (`edit_post` and the like) then map to `do_not_allow`
      *    in `map_meta_cap()`, so they are denied.
@@ -293,11 +295,18 @@ final readonly class WpRestKernel
      * Whether the user holds the capability a requirement stands for, with the
      * meta-capability object id when there is one. Fails closed: a requirement
      * with no resolvable capability, or with an invalid object id, is not met.
+     *
+     * The object id comes from the requirement's `instanceid` option, else its
+     * definition's, else the declaration's `instanceId`
+     * ({@see RequirementResolver::objectIdOf()}). This kernel reads #[Auth]
+     * itself, without the framework join, so a requirement carries no
+     * declaration scope here: the declaration it came from is `$instanceId`.
      */
     private function userMeets(WP_User $user, CapabilityRequirement $requirement, int $instanceId): bool
     {
-        $capability = $this->capabilityOf($requirement);
-        $objectId = $this->objectIdOf($requirement, $instanceId);
+        $definition = RequirementResolver::definitionOf($requirement, $this->container);
+        $capability = RequirementResolver::capabilityOf($requirement, $definition);
+        $objectId = RequirementResolver::objectIdOf($requirement, $definition, $instanceId);
 
         if ($capability === null || $objectId === null) {
             return false;
@@ -306,75 +315,6 @@ final readonly class WpRestKernel
         return $objectId > 0
             ? UserSupport::userCan($user, $capability, $objectId)
             : UserSupport::userCan($user, $capability);
-    }
-
-    /**
-     * The meta-capability object id of a requirement: its `instanceid` option
-     * when set, else the attribute's `instanceId`. Zero means "no object".
-     * Null means an explicit but invalid id (an option that is not a positive
-     * integer, or a negative attribute id), which the caller denies.
-     */
-    private function objectIdOf(CapabilityRequirement $requirement, int $instanceId): ?int
-    {
-        if (!isset($requirement->options['instanceid'])) {
-            return $instanceId >= 0 ? $instanceId : null;
-        }
-
-        $option = $requirement->options['instanceid'];
-
-        if (!is_int($option) && !is_string($option)) {
-            return null;
-        }
-
-        $objectId = filter_var($option, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-
-        return is_int($objectId) ? $objectId : null;
-    }
-
-    /**
-     * The WordPress capability a requirement stands for: its reference key,
-     * else the reference of its definition object, else the reference of its
-     * definition class, built from the container (or with a zero-argument `new`
-     * when not registered). Null when none of them yields a non-empty key.
-     */
-    private function capabilityOf(CapabilityRequirement $requirement): ?string
-    {
-        $capability = $requirement->key()
-            ?? ($requirement->definition ?? $this->buildDefinition($requirement->definitionClass))?->capabilityReference()->key;
-
-        return $capability !== null && $capability !== '' ? $capability : null;
-    }
-
-    private function buildDefinition(?string $definitionClass): ?CapabilityDefinitionInterface
-    {
-        if ($definitionClass === null || !is_a($definitionClass, CapabilityDefinitionInterface::class, true)) {
-            return null;
-        }
-
-        try {
-            $definition = $this->container->has($definitionClass)
-                ? $this->container->get($definitionClass)
-                : $this->instantiateWithoutArguments($definitionClass);
-        } catch (Throwable) {
-            return null;
-        }
-
-        return $definition instanceof CapabilityDefinitionInterface ? $definition : null;
-    }
-
-    /**
-     * @param class-string<CapabilityDefinitionInterface> $class
-     */
-    private function instantiateWithoutArguments(string $class): ?object
-    {
-        $reflection = new ReflectionClass($class);
-        $constructor = $reflection->getConstructor();
-
-        if (!$reflection->isInstantiable() || ($constructor instanceof ReflectionMethod && $constructor->getNumberOfRequiredParameters() > 0)) {
-            return null;
-        }
-
-        return $reflection->newInstance();
     }
 
     /**
