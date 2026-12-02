@@ -16,7 +16,7 @@ Every type carries a class-level annotation that states its stability:
 
 | Annotation | Meaning |
 |---|---|
-| `@api` | **Public, supported surface.** Consumer plugins may implement, extend, type-hint, instantiate and catch these. Changes follow [Versioning from `2.0.0`](#versioning-from-200). |
+| `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has neither annotation, treat it as `@internal`. Every type in `src/`
@@ -52,6 +52,30 @@ The concretes a consumer never names stay `@internal` wiring:
 and `Diagnostics\BootReportRenderer` are `@internal` too, and so are the
 WooCommerce value objects `Domain\WooCommerce\OrderReference` and
 `Domain\WooCommerce\ProductReference`.
+
+## Extending
+
+- **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and
+  catching an `@api` type keep working across MINOR and PATCH releases.
+- **Implementing and extending bind both sides.** For an `@api` interface, or
+  an `@api` class that is open to extension, a new method or a new parameter on
+  an overridable method (even an optional one) is a **MAJOR** change. A new
+  optional parameter is a MINOR change only on a `final` class, its constructor
+  included.
+- **Extension points carry the full promise.** The classes open to extension
+  are the bases extended in production by the WordPress plugins built on the
+  adapter, `Runtime\Kernel`, `Http\Controller\AbstractWpController` and
+  `Http\Controller\AbstractWpRestController`, and `Domain\Post\PostRepository`,
+  whose protected `newQuery()` is the hook for a post-type repository. Their
+  overridable signatures change only in a MAJOR.
+- **The host wrappers are a second tier.** The other `@api` classes of
+  `Support`, `Domain` and `Settings`, the wrappers and value objects over a
+  WordPress API, are `final`. Call and instantiate them; do not extend them.
+  Their signatures may change in a MINOR when WordPress changes the API they
+  wrap.
+- **Parameter names.** Parameter names of `@api` methods are part of the
+  contract: callers may pass named arguments, so renaming a parameter is a
+  breaking change.
 
 ## Lifecycle
 
@@ -92,11 +116,26 @@ consumer does not know. This mirrors the policy in
   value it does not know. Adding a case to one is a **MINOR** change.
 - Removing or renaming a case is always a **MAJOR** change, for both kinds.
 
-The `@api` enums of this adapter (for example `Settings\Enum\FieldType`,
-`Diagnostics\Enum\CheckStatus`, `Diagnostics\Enum\CheckScope` and
-`Cron\Enum\CronInterval`) are classified by this rule when a case is added:
-an enum that the adapter matches exhaustively or rejects on an unknown value is
-a control enum.
+The `@api` enums of this adapter are listed below by kind. A new `@api` enum
+is classified when it is added and joins the table.
+
+- **Input catalogue.** A value set the consumer picks from to describe what it
+  registers. The adapter handles every case it ships, so a new case is a
+  **MINOR** change. Consumer code that matches on one keeps a `default` arm.
+- **Control.** Every other `@api` enum: a new case is a **MAJOR** change.
+  The capability catalogues mirror WordPress capabilities and classify each
+  case as meta or primitive in `isMeta()`; `CheckStatus` is ranked by an
+  exhaustive `match`; `CheckScope` decides whether a boot report covers
+  rendering.
+
+| Enum | Kind |
+|---|---|
+| `Cron\Enum\CronInterval` | input catalogue |
+| `Diagnostics\Enum\CheckScope` | control |
+| `Diagnostics\Enum\CheckStatus` | control |
+| `Security\Enum\WooCommerceCapability` | control |
+| `Security\Enum\WpCapability` | control |
+| `Settings\Enum\FieldType` | input catalogue |
 
 ## Deprecation
 
