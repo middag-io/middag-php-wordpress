@@ -99,7 +99,7 @@ final class WpdbSqlDialectTest extends TestCase
         $dialect = new WpdbSqlDialect();
 
         self::assertSame(' FOR UPDATE', $dialect->lockClause('update'));
-        self::assertSame(' FOR SHARE', $dialect->lockClause('share'));
+        self::assertSame(' LOCK IN SHARE MODE', $dialect->lockClause('share'));
         self::assertSame('', $dialect->lockClause('nope'));
     }
 
