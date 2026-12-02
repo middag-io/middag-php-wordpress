@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Security\Enum;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\WpCapability;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,7 +27,7 @@ final class WpCapabilityTest extends TestCase
     #[Test]
     public function implementsTheCapabilityContract(): void
     {
-        self::assertInstanceOf(CapabilityInterface::class, WpCapability::ManageOptions);
+        self::assertInstanceOf(CapabilityEnumInterface::class, WpCapability::ManageOptions);
     }
 
     #[Test]

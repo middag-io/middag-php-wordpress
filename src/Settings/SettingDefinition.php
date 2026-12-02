@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Settings;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 
 /**
@@ -36,18 +36,18 @@ final readonly class SettingDefinition
     public string $capability;
 
     /**
-     * @param non-empty-string           $optionGroup the register_setting() option group
-     * @param non-empty-string           $optionName  the option name persisted via the WP options table
-     * @param CapabilityInterface|string $capability  capability required to write it (raw string or typed)
-     * @param null|callable              $sanitizer   per-setting sanitize callback; null = registrar default
-     * @param null|non-empty-string      $page        admin page slug for the field (null = no field)
-     * @param null|callable              $render      renders the field control (null = no field)
+     * @param non-empty-string               $optionGroup the register_setting() option group
+     * @param non-empty-string               $optionName  the option name persisted via the WP options table
+     * @param CapabilityEnumInterface|string $capability  capability required to write it (raw string or typed)
+     * @param null|callable                  $sanitizer   per-setting sanitize callback; null = registrar default
+     * @param null|non-empty-string          $page        admin page slug for the field (null = no field)
+     * @param null|callable                  $render      renders the field control (null = no field)
      */
     public function __construct(
         public string $optionGroup,
         public string $optionName,
         public mixed $default = '',
-        CapabilityInterface|string $capability = 'manage_options',
+        CapabilityEnumInterface|string $capability = 'manage_options',
         public mixed $sanitizer = null,
         public ?string $page = null,
         public string $section = 'default',

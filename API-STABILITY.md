@@ -289,7 +289,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Security\Attribute\Nonce`
 - `Middag\WordPress\Security\CapabilityRegistrar`
-- `Middag\WordPress\Security\Enum\CapabilityInterface`
+- `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
 

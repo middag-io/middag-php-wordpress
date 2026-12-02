@@ -16,7 +16,7 @@ use Middag\WordPress\Support\CapabilitySupport;
 use Middag\WordPress\Support\UserSupport;
 
 /**
- * Single conversion of a `string|CapabilityInterface` into the plain WordPress
+ * Single conversion of a `string|CapabilityEnumInterface` into the plain WordPress
  * capability string the platform APIs require.
  *
  * Used at the three authorization boundaries that accept a typed capability for
@@ -29,8 +29,8 @@ use Middag\WordPress\Support\UserSupport;
  */
 trait NormalizesCapability
 {
-    private static function capabilityString(CapabilityInterface|string $capability): string
+    private static function capabilityString(CapabilityEnumInterface|string $capability): string
     {
-        return $capability instanceof CapabilityInterface ? $capability->toString() : $capability;
+        return $capability instanceof CapabilityEnumInterface ? $capability->toString() : $capability;
     }
 }
