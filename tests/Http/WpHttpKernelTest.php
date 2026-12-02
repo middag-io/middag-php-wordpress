@@ -14,11 +14,14 @@ namespace Middag\WordPress\Tests\Http;
 
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
+use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Contract\ControllerInterface;
+use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Http\WpHttpKernel;
 use Middag\WordPress\Security\Attribute\Nonce;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -40,13 +43,75 @@ final class WpHttpKernelTest extends TestCase
     protected function setUp(): void
     {
         $_REQUEST = [];
-        unset($_SERVER['HTTP_X_WP_NONCE']);
+        unset($_SERVER['HTTP_X_WP_NONCE'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_auth_redirected']);
     }
 
     protected function tearDown(): void
     {
         $_REQUEST = [];
-        unset($_SERVER['HTTP_X_WP_NONCE']);
+        unset($_SERVER['HTTP_X_WP_NONCE'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_auth_redirected']);
+    }
+
+    /**
+     * Only {@see AbstractWpController} enforces #[Auth] (its setRequireLogin()
+     * and setRequireCapabilities() call WordPress). A controller that
+     * implements the contract itself would receive the flags and run without
+     * the checks, so a declaration anywhere on its path is refused.
+     *
+     * @param class-string<ControllerInterface> $controllerClass
+     */
+    #[Test]
+    #[DataProvider('controllersOutsideTheBaseDeclaringAuth')]
+    public function aControllerOutsideTheBaseThatDeclaresAuthIsRefused(string $controllerClass): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(sprintf(
+            '%s::%s declares #[Auth], but only controllers that extend %s enforce it; extend the adapter base controller.',
+            $controllerClass,
+            'act',
+            AbstractWpController::class,
+        ));
+
+        $this->applyRouteAuth(new $controllerClass(), 'act');
+    }
+
+    /**
+     * @return iterable<string, array{0: class-string<ControllerInterface>}>
+     */
+    public static function controllersOutsideTheBaseDeclaringAuth(): iterable
+    {
+        yield 'on the class' => [FixtureOwnAuthOnClassController::class];
+
+        yield 'on the method' => [FixtureOwnAuthOnMethodController::class];
+
+        yield 'on an ancestor' => [FixtureOwnAuthOnAncestorController::class];
+
+        yield 'on a trait' => [FixtureOwnAuthOnTraitController::class];
+
+        yield 'on a trait method' => [FixtureOwnAuthOnTraitMethodController::class];
+
+        yield 'on a trait method aliased to the action' => [FixtureOwnAuthOnAliasedTraitMethodController::class];
+
+        yield 'on a trait method aliased to the action the class declares itself' => [FixtureOwnAuthOnAliasedTraitMethodRewrittenController::class];
+
+        yield 'on a trait method aliased in a nested trait that declares the action' => [FixtureOwnAuthOnNestedAliasController::class];
+    }
+
+    #[Test]
+    public function aControllerOfTheBaseThatDeclaresAuthIsAuthorized(): void
+    {
+        $GLOBALS['__wp_test_logged_in'] = false;
+
+        $this->applyRouteAuth(new FixtureBaseAuthController(), 'act');
+
+        self::assertTrue($GLOBALS['__wp_test_auth_redirected'] ?? false, 'The base controller must apply the login gate of #[Auth].');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aControllerOutsideTheBaseWithoutAuthPasses(): void
+    {
+        $this->applyRouteAuth(new FixtureNonceController(), 'open');
     }
 
     #[Test]
@@ -214,16 +279,29 @@ final class WpHttpKernelTest extends TestCase
 
     private function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
+        $kernel = $this->kernel();
+
+        (new ReflectionMethod($kernel, 'applyPlatformAuth'))->invoke($kernel, $controller, $method);
+    }
+
+    private function applyRouteAuth(ControllerInterface $controller, string $method): void
+    {
+        $kernel = $this->kernel();
+
+        (new ReflectionMethod($kernel, 'applyRouteAuth'))->invoke($kernel, $controller, $method);
+    }
+
+    private function kernel(): WpHttpKernel
+    {
         $psr17 = new Psr17Factory();
-        $kernel = new WpHttpKernel(
+
+        return new WpHttpKernel(
             $this->createStub(ContainerInterface::class),
             new RouteCollection(),
             new RequestContext(),
             new HttpFoundationFactory(),
             new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
         );
-
-        (new ReflectionMethod($kernel, 'applyPlatformAuth'))->invoke($kernel, $controller, $method);
     }
 }
 
@@ -341,4 +419,87 @@ final class FixtureInterfaceMethodNonceController extends FixtureNonceController
 final class FixtureInterfaceNonceController extends FixtureNonceController implements FixtureNonceContract
 {
     public function store(): void {}
+}
+
+#[Auth(capabilities: ['manage_options'])]
+final class FixtureOwnAuthOnClassController extends FixtureNonceController
+{
+    public function act(): void {}
+}
+
+final class FixtureOwnAuthOnMethodController extends FixtureNonceController
+{
+    #[Auth]
+    public function act(): void {}
+}
+
+#[Auth]
+abstract class FixtureOwnAuthAncestorController extends FixtureNonceController {}
+
+final class FixtureOwnAuthOnAncestorController extends FixtureOwnAuthAncestorController
+{
+    public function act(): void {}
+}
+
+#[Auth]
+trait FixtureOwnAuthClassTrait {}
+
+final class FixtureOwnAuthOnTraitController extends FixtureNonceController
+{
+    use FixtureOwnAuthClassTrait;
+
+    public function act(): void {}
+}
+
+trait FixtureOwnAuthMethodTrait
+{
+    #[Auth]
+    public function act(): void {}
+}
+
+final class FixtureOwnAuthOnTraitMethodController extends FixtureNonceController
+{
+    use FixtureOwnAuthMethodTrait;
+}
+
+trait FixtureOwnAuthGuardedTrait
+{
+    #[Auth]
+    public function guarded(): void {}
+}
+
+final class FixtureOwnAuthOnAliasedTraitMethodController extends FixtureNonceController
+{
+    use FixtureOwnAuthGuardedTrait {
+        guarded as act;
+    }
+}
+
+#[Auth]
+final class FixtureBaseAuthController extends AbstractWpController
+{
+    public function act(): void {}
+}
+
+final class FixtureOwnAuthOnAliasedTraitMethodRewrittenController extends FixtureNonceController
+{
+    use FixtureOwnAuthGuardedTrait {
+        guarded as act;
+    }
+
+    public function act(): void {}
+}
+
+trait FixtureOwnAuthNestedAliasTrait
+{
+    use FixtureOwnAuthGuardedTrait {
+        guarded as act;
+    }
+
+    public function act(): void {}
+}
+
+final class FixtureOwnAuthOnNestedAliasController extends FixtureNonceController
+{
+    use FixtureOwnAuthNestedAliasTrait;
 }

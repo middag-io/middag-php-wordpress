@@ -20,7 +20,7 @@ use WP_Post;
 
 /**
  * Drives the repository's terminal reads, which delegate to a post-type-scoped
- * QueryBuilder against the controllable WP_Query / get_post stubs.
+ * PostQueryBuilder against the controllable WP_Query / get_post stubs.
  *
  * @internal
  */

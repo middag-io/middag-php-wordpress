@@ -16,9 +16,11 @@ use WP_Post;
 use WP_Query;
 
 /**
+ * Immutable builder of `WP_Query` arguments for `wp_posts`.
+ *
  * @api
  */
-final class QueryBuilder
+final class PostQueryBuilder
 {
     private array $args = [
         'post_type' => 'post',

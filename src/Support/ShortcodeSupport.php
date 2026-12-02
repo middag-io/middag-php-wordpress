@@ -12,6 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Support;
 
+use Closure;
+use Middag\Framework\Shared\Attribute\TrustedOutput;
+use ReflectionException;
+use ReflectionFunction;
+use ReflectionMethod;
+use ReflectionObject;
+use Stringable;
+
 /**
  * Boundary seam over the WordPress Shortcode API. No-ops outside a WP runtime.
  *
@@ -19,6 +27,22 @@ namespace Middag\WordPress\Support;
  */
 final class ShortcodeSupport
 {
+    /**
+     * Register a shortcode whose output is sanitized by default.
+     *
+     * The handler's output goes through `wp_kses_post()` (via
+     * {@see SanitizeSupport::ksesPost()}) before WordPress injects it into the
+     * page, so markup outside the post-content allowlist (`<script>`, event
+     * handler attributes and the like) is removed. A handler marked with the
+     * framework's {@see TrustedOutput} attribute is registered unchanged and
+     * answers for its own escaping: a closure or function carrying the
+     * attribute, an invokable object whose class or `__invoke()` carries it,
+     * or a method callable whose method carries it. A handler whose marking
+     * cannot be read is sanitized.
+     *
+     * A return value that is not a string is cast when it is a scalar or
+     * {@see Stringable}, and becomes an empty string otherwise.
+     */
     public static function add(string $tag, callable $callback): void
     {
         if (!\function_exists('add_shortcode')) {
@@ -27,7 +51,7 @@ final class ShortcodeSupport
             // @codeCoverageIgnoreEnd
         }
 
-        add_shortcode($tag, $callback);
+        add_shortcode($tag, self::isTrusted($callback) ? $callback : self::sanitizing($callback));
     }
 
     public static function remove(string $tag): void
@@ -50,5 +74,49 @@ final class ShortcodeSupport
         }
 
         return do_shortcode($content);
+    }
+
+    /**
+     * Wrap a handler so its output is filtered with `wp_kses_post()`.
+     */
+    private static function sanitizing(callable $callback): Closure
+    {
+        return static function (mixed ...$arguments) use ($callback): string {
+            $output = $callback(...$arguments);
+
+            return SanitizeSupport::ksesPost(is_scalar($output) || $output instanceof Stringable ? (string) $output : '');
+        };
+    }
+
+    /**
+     * Whether the handler is marked with #[TrustedOutput]. Fails safe: a
+     * handler that cannot be reflected is not trusted.
+     */
+    private static function isTrusted(callable $callback): bool
+    {
+        try {
+            if ($callback instanceof Closure) {
+                return (new ReflectionFunction($callback))->getAttributes(TrustedOutput::class) !== [];
+            }
+
+            if (is_object($callback)) {
+                $reflection = new ReflectionObject($callback);
+
+                return $reflection->getAttributes(TrustedOutput::class) !== []
+                    || $reflection->getMethod('__invoke')->getAttributes(TrustedOutput::class) !== [];
+            }
+
+            if (is_array($callback)) {
+                return (new ReflectionMethod($callback[0], $callback[1]))->getAttributes(TrustedOutput::class) !== [];
+            }
+
+            $reflection = str_contains($callback, '::')
+                ? ReflectionMethod::createFromMethodName($callback)
+                : new ReflectionFunction($callback);
+
+            return $reflection->getAttributes(TrustedOutput::class) !== [];
+        } catch (ReflectionException) {
+            return false;
+        }
     }
 }

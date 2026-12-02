@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Persistence;
 
-use Middag\WordPress\Persistence\QueryBuilder;
+use Middag\WordPress\Persistence\PostQueryBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -21,13 +21,13 @@ use WP_Post;
 /**
  * Covers the WP_Query-executing methods of the builder (get/paginate/first/
  * count/ids/find). The chainable builder setters are covered by
- * {@see QueryBuilderTest}; this class drives the terminal operations against
+ * {@see PostQueryBuilderTest}; this class drives the terminal operations against
  * the controllable WP_Query / get_post stubs.
  *
  * @internal
  */
-#[CoversClass(QueryBuilder::class)]
-final class QueryBuilderCoverageTest extends TestCase
+#[CoversClass(PostQueryBuilder::class)]
+final class PostQueryBuilderCoverageTest extends TestCase
 {
     protected function setUp(): void
     {
@@ -46,7 +46,7 @@ final class QueryBuilderCoverageTest extends TestCase
         $posts = [$this->post(1), $this->post(2)];
         $GLOBALS['__wp_test_wp_query_result'] = ['posts' => $posts];
 
-        self::assertSame($posts, (new QueryBuilder())->get());
+        self::assertSame($posts, (new PostQueryBuilder())->get());
     }
 
     #[Test]
@@ -59,7 +59,7 @@ final class QueryBuilderCoverageTest extends TestCase
             'max_num_pages' => 3,
         ];
 
-        $result = (new QueryBuilder())->page(2)->limit(10)->paginate();
+        $result = (new PostQueryBuilder())->page(2)->limit(10)->paginate();
 
         self::assertSame($posts, $result['data']);
         self::assertSame(42, $result['total']);
@@ -73,7 +73,7 @@ final class QueryBuilderCoverageTest extends TestCase
     {
         $GLOBALS['__wp_test_wp_query_result'] = ['posts' => [], 'found_posts' => 0];
 
-        $result = (new QueryBuilder())->paginate();
+        $result = (new PostQueryBuilder())->paginate();
 
         self::assertSame(20, $result['per_page']);
         self::assertSame(1, $result['current_page']);
@@ -85,7 +85,7 @@ final class QueryBuilderCoverageTest extends TestCase
         $first = $this->post(7);
         $GLOBALS['__wp_test_wp_query_result'] = ['posts' => [$first, $this->post(8)]];
 
-        self::assertSame($first, (new QueryBuilder())->first());
+        self::assertSame($first, (new PostQueryBuilder())->first());
     }
 
     #[Test]
@@ -93,7 +93,7 @@ final class QueryBuilderCoverageTest extends TestCase
     {
         $GLOBALS['__wp_test_wp_query_result'] = ['posts' => []];
 
-        self::assertNull((new QueryBuilder())->first());
+        self::assertNull((new PostQueryBuilder())->first());
     }
 
     #[Test]
@@ -101,7 +101,7 @@ final class QueryBuilderCoverageTest extends TestCase
     {
         $GLOBALS['__wp_test_wp_query_result'] = ['posts' => [], 'post_count' => 5];
 
-        self::assertSame(5, (new QueryBuilder())->count());
+        self::assertSame(5, (new PostQueryBuilder())->count());
     }
 
     #[Test]
@@ -109,7 +109,7 @@ final class QueryBuilderCoverageTest extends TestCase
     {
         $GLOBALS['__wp_test_wp_query_result'] = ['posts' => [11, 22, 33]];
 
-        self::assertSame([11, 22, 33], (new QueryBuilder())->ids());
+        self::assertSame([11, 22, 33], (new PostQueryBuilder())->ids());
     }
 
     #[Test]
@@ -117,7 +117,7 @@ final class QueryBuilderCoverageTest extends TestCase
     {
         $GLOBALS['__wp_test_posts'][7] = $this->post(7, 'book');
 
-        $found = (new QueryBuilder())->postType('book')->find(7);
+        $found = (new PostQueryBuilder())->postType('book')->find(7);
 
         self::assertInstanceOf(WP_Post::class, $found);
         self::assertSame(7, $found->ID);
@@ -128,13 +128,13 @@ final class QueryBuilderCoverageTest extends TestCase
     {
         $GLOBALS['__wp_test_posts'][7] = $this->post(7, 'page');
 
-        self::assertNull((new QueryBuilder())->postType('book')->find(7));
+        self::assertNull((new PostQueryBuilder())->postType('book')->find(7));
     }
 
     #[Test]
     public function findReturnsNullWhenPostMissing(): void
     {
-        self::assertNull((new QueryBuilder())->postType('book')->find(999));
+        self::assertNull((new PostQueryBuilder())->postType('book')->find(999));
     }
 
     private function post(int $id, string $type = 'post'): WP_Post

@@ -33,8 +33,11 @@ use WP_REST_Response;
  * WordPress path and registers it with `register_rest_route`, delegating the
  * `permission_callback`/`callback` pair to the {@see WpRestKernel}. The
  * namespace is derived from the host component (`{componentName}/{version}`),
- * matching {@see RestRouteRegistrar} so both surfaces can coexist during a
- * controller-by-controller migration.
+ * matching {@see RestRouteRegistrar}, so both surfaces can serve one plugin.
+ *
+ * Both registrars are permanent. This one reads `#[Auth]` through the kernel;
+ * the imperative one authorizes only through the controller's permission
+ * callbacks and refuses a controller that declares `#[Auth]`.
  *
  * @api
  */

@@ -30,7 +30,7 @@ namespace Middag\WordPress\Security\Enum;
  *
  * @api
  */
-enum WooCommerceCapability: string implements CapabilityInterface
+enum WooCommerceCapability: string implements CapabilityEnumInterface
 {
     // Core (top-level) (primitive)
     case ManageWooCommerce = 'manage_woocommerce';

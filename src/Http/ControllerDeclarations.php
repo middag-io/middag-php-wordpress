@@ -108,6 +108,69 @@ final class ControllerDeclarations
     }
 
     /**
+     * Whether an attribute is declared anywhere on a controller: on any class
+     * of its hierarchy, on any trait those classes use (nested traits
+     * included), on any interface it implements, or on any method of them.
+     * For a registrar that never reads the attribute and must refuse it
+     * instead of ignoring it.
+     *
+     * @param class-string         $controllerClass
+     * @param class-string<object> $attribute
+     */
+    public static function declaresAnywhere(string $controllerClass, string $attribute): bool
+    {
+        $holders = [];
+
+        foreach (self::classChain($controllerClass) as $class) {
+            array_push($holders, $class, ...self::traitsOf($class));
+        }
+
+        array_push($holders, ...array_values((new ReflectionClass($controllerClass))->getInterfaces()));
+
+        foreach ($holders as $holder) {
+            if ($holder->getAttributes($attribute) !== []) {
+                return true;
+            }
+
+            foreach ($holder->getMethods() as $method) {
+                if ($method->getAttributes($attribute) !== []) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether an attribute is declared on the path of one action: on any class
+     * of the controller's hierarchy or a trait they use (nested traits
+     * included), or on any declaration of the action method
+     * ({@see methodDeclarations()}, trait aliases included).
+     *
+     * @param class-string         $controllerClass
+     * @param class-string<object> $attribute
+     */
+    public static function declaresOnPath(string $controllerClass, string $action, string $attribute): bool
+    {
+        foreach (self::classChain($controllerClass) as $class) {
+            foreach ([$class, ...self::traitsOf($class)] as $holder) {
+                if ($holder->getAttributes($attribute) !== []) {
+                    return true;
+                }
+            }
+        }
+
+        foreach (self::methodDeclarations($controllerClass, $action) as $declaration) {
+            if ($declaration->getAttributes($attribute) !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Refuses an attribute (`#[Auth]`, `#[Middleware]` or `#[Nonce]`) declared on an
      * interface the controller implements, on the interface itself or on the
      * action method: an interface cannot carry the guard of its

@@ -28,8 +28,8 @@ use Middag\WordPress\Database\WpdbSqlDialect;
  * core-side binding subclass is needed).
  *
  * The few platform idioms it needs — TEXT/CLOB comparison and IN-list assembly —
- * are delegated to the injected {@see WpdbSqlDialect} so the SQL stays MySQL-
- * correct; everything else follows MySQL syntax (`LIKE`, `BETWEEN`, `IS TRUE`).
+ * are delegated to the injected {@see WpdbSqlDialect}; everything else is syntax
+ * MySQL and MariaDB share (`LIKE`, `BETWEEN`, `IS TRUE`).
  *
  * Public surface: the consumer's composition root registers it and aliases the
  * framework {@see ConditionCompilerInterface} onto it.

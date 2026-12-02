@@ -17,7 +17,7 @@ namespace Middag\WordPress\Security\Enum;
  *
  * Implemented by the closed capability catalogs {@see WpCapability} and
  * {@see WooCommerceCapability}. Lets the authorization seams accept either enum
- * (or a raw string) through a single `string|CapabilityInterface` union instead
+ * (or a raw string) through a single `string|CapabilityEnumInterface` union instead
  * of a two-enum union, so a plugin references `WpCapability::ManageOptions`
  * instead of retyping the magic string `'manage_options'`.
  *
@@ -27,7 +27,7 @@ namespace Middag\WordPress\Security\Enum;
  *
  * @api
  */
-interface CapabilityInterface
+interface CapabilityEnumInterface
 {
     /**
      * The exact WordPress capability string (e.g. `manage_options`).

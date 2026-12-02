@@ -15,7 +15,7 @@ namespace Middag\WordPress\Domain\WooCommerce;
 /**
  * Lightweight reference to a WooCommerce product without requiring WooCommerce.
  *
- * @api
+ * @internal
  */
 final readonly class ProductReference
 {

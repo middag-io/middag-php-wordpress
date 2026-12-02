@@ -19,6 +19,7 @@ use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use RuntimeException;
 use wpdb;
 
@@ -48,6 +49,30 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertFalse($this->adapter->supports(Capability::Streaming));
         self::assertFalse($this->adapter->supports(Capability::Returning));
         self::assertFalse($this->adapter->supports(Capability::SchemaDiff));
+    }
+
+    #[Test]
+    public function supportsAnswersFalseForACapabilityTheAdapterDoesNotKnow(): void
+    {
+        // The capability enum is open: a case added to the framework after
+        // this adapter was written must read as "not supported" instead of
+        // throwing UnhandledMatchError. PHP cannot build an enum case that
+        // does not exist, so the unknown value is proven on the match itself:
+        // it must end in a `default => false` arm.
+        foreach (Capability::cases() as $capability) {
+            $this->adapter->supports($capability);
+        }
+
+        $method = new ReflectionMethod(WpdbConnectionAdapter::class, 'supports');
+        $file = (string) $method->getFileName();
+        $lines = array_slice(
+            (array) file($file),
+            (int) $method->getStartLine() - 1,
+            (int) $method->getEndLine() - (int) $method->getStartLine() + 1,
+        );
+        $body = implode('', array_map(strval(...), $lines));
+
+        self::assertMatchesRegularExpression('/\bdefault\s*=>\s*false\s*,?\s*\};/', $body);
     }
 
     #[Test]

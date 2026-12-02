@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Security;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 use Middag\WordPress\Support\CapabilitySupport;
 
@@ -38,9 +38,9 @@ final readonly class CapabilityRegistrar
     use NormalizesCapability;
 
     /**
-     * @param array<string, list<CapabilityInterface|string>> $capabilitiesByRole role slug =>
-     *                                                                            capabilities to grant (raw
-     *                                                                            strings or typed capabilities)
+     * @param array<string, list<CapabilityEnumInterface|string>> $capabilitiesByRole role slug =>
+     *                                                                                capabilities to grant (raw
+     *                                                                                strings or typed capabilities)
      */
     public function __construct(
         private array $capabilitiesByRole,

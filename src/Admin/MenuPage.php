@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Admin;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 
 /**
@@ -35,12 +35,12 @@ final readonly class MenuPage
     public string $capability;
 
     /**
-     * @param CapabilityInterface|string $capability raw string or typed capability
+     * @param CapabilityEnumInterface|string $capability raw string or typed capability
      */
     public function __construct(
         public string $pageTitle,
         public string $menuTitle,
-        CapabilityInterface|string $capability = 'manage_options',
+        CapabilityEnumInterface|string $capability = 'manage_options',
         public string $icon = '',
         public ?int $position = null,
         public string $routeBase = '/',

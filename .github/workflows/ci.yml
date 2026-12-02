@@ -204,15 +204,16 @@ jobs:
         run: composer check:stan
 
   # Integration suite, specific to this repository: tests/Integration runs on
-  # a real WordPress and a real MySQL database (the unit suite of
-  # php-library-check runs on hand-written stubs). Support window: the adapter
+  # a real WordPress and a real database (the unit suite of php-library-check
+  # runs on hand-written stubs). Database window: the LTS series of MySQL
+  # (8.0, 8.4) and MariaDB (10.11, 11.4), each run as the service container. Support window: the adapter
   # supports the latest WordPress major and the previous one; the previous
   # major leaves this matrix 6 months after a new major is released.
   # bin/wp-integration-setup.sh installs the newest patch release of each
   # major from wordpress.org and verifies its checksum. No cache step: caching
   # belongs to the shared components.
   wordpress-integration:
-    name: Integration (WordPress ${{ matrix.wordpress }}, PHP ${{ matrix.php-version }}, ${{ matrix.dependency-versions }})
+    name: Integration (WordPress ${{ matrix.wordpress }}, PHP ${{ matrix.php-version }}, ${{ matrix.database.name }}, ${{ matrix.dependency-versions }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -224,15 +225,35 @@ jobs:
         php-version: ['8.3']
         dependency-versions: [locked]
         unset-platform-php: ['false']
+        # The MariaDB images ship mariadb-admin; 11.x no longer ships the
+        # mysqladmin name.
+        database:
+          - name: MySQL 8.0
+            image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+            admin: mysqladmin
+          - name: MySQL 8.4
+            image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+            admin: mysqladmin
+          - name: MariaDB 10.11
+            image: mariadb:10.11@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+            admin: mariadb-admin
+          - name: MariaDB 11.4
+            image: mariadb:11.4@sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
+            admin: mariadb-admin
         # The Symfony 8 side of the range on a real WordPress.
         include:
           - wordpress: '7.1'
             php-version: '8.4'
             dependency-versions: highest
             unset-platform-php: 'true'
+            database:
+              name: MySQL 8.4
+              image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              admin: mysqladmin
     services:
-      mysql:
-        image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+      # The MariaDB images read the same MYSQL_* variables.
+      database:
+        image: ${{ matrix.database.image }}
         env:
           MYSQL_DATABASE: wordpress
           MYSQL_USER: wordpress
@@ -241,7 +262,7 @@ jobs:
         ports:
           - 127.0.0.1:3306:3306
         options: >-
-          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=wordpress --password=wordpress"
+          --health-cmd="${{ matrix.database.admin }} ping --host=127.0.0.1 --user=wordpress --password=wordpress"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30

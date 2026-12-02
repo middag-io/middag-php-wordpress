@@ -31,7 +31,7 @@ namespace Middag\WordPress\Security\Enum;
  *
  * @api
  */
-enum WpCapability: string implements CapabilityInterface
+enum WpCapability: string implements CapabilityEnumInterface
 {
     // Themes (primitive)
     case SwitchThemes = 'switch_themes';

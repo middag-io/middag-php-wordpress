@@ -40,6 +40,7 @@ composition root that wires it in.
 | Symfony | `^7.4 \|\| ^8.1` for every Symfony component it requires. PHP 8.3 resolves Symfony 7.4; PHP 8.4 to 8.6 can resolve 8.x |
 | `middag-io/framework` | `^2.0.0-rc.1` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
 | WordPress | 7.0 and 7.1 (the latest major and the previous one), within the PHP versions each one supports |
+| Database | MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4 (the LTS series of each), as `$wpdb` reaches them |
 
 CI runs the test suite on PHP 8.3 to 8.6 with the platform pinned to PHP 8.3.0
 (the `locked` cells), a `highest` job on PHP 8.4, 8.5 and 8.6 that asserts the
@@ -47,7 +48,8 @@ Symfony 8 major, a `lowest` job on PHP 8.3 that resolves the lowest version of
 every dependency and asserts the Symfony 7.4 floor, PHPStan
 read as PHP 8.3 (the floor) and as PHP 8.6 (the ceiling), PHPStan
 against the WordPress 7.0 and 7.1 stubs, and the integration suite against a
-real WordPress 7.0 and 7.1 (the newest patch release of each) on MySQL 8.4.
+real WordPress 7.0 and 7.1 (the newest patch release of each) on MySQL 8.0 and
+8.4 and on MariaDB 10.11 and 11.4.
 The platform rules are on
 [Platform](https://docs.middag.dev/libraries/reference/platform).
 
@@ -101,6 +103,13 @@ What the host must still do at boot:
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
 
+The `#[Auth]` guarantees below hold for REST routes declared with `#[Route]`
+and registered with `RestRouteAttributeRegistrar`. The imperative
+`RestRouteRegistrar` authorizes only through the permission callbacks a
+controller passes to `register_rest_route()`, and refuses with a
+`LogicException` a controller that declares `#[Auth]` anywhere (class, method,
+ancestor, trait or interface).
+
 REST routes declared with `#[Auth]` require login by default. Every capability
 an `#[Auth]` lists must pass `user_can()` for the user the injected
 `RequestAuthenticatorInterface` resolved (a token user included), with the
@@ -109,6 +118,15 @@ capabilities to the roles that need them, administrators included. The check
 fails closed: a resolved user with ID 0 gets 401, an `instanceid` option that
 is not a positive integer gets 403, and a throw while the requirements are
 resolved is logged and gets 403, not 500.
+
+Shortcodes registered through `ShortcodeSupport::add()` or a
+`ShortcodeDefinition` are sanitized by default: the handler's output goes
+through `wp_kses_post()` before WordPress puts it on the page, so a handler
+that echoes an author's attribute cannot inject `<script>`. A handler that must
+return markup outside that allowlist carries the framework's
+`#[TrustedOutput]` attribute (on the closure or function, on the invokable
+class or its `__invoke()`, or on the method of a method callable) and then
+answers for its own escaping.
 
 See [WP-002](docs/decisions/WP-002-config-resolver-neutral-default-prefix.md),
 [Configuration & Identity](https://docs.middag.dev/framework/reference/adapters/wordpress/configuration)
@@ -168,7 +186,7 @@ composer test    # PHPUnit (includes the boundary and architecture guards)
 ```
 
 The integration suite (`tests/Integration`) runs on a real WordPress and a real
-MySQL database; see [`tests/Integration/README.md`](tests/Integration/README.md).
+MySQL or MariaDB database; see [`tests/Integration/README.md`](tests/Integration/README.md).
 
 `composer.json` pins `config.platform.php` to `8.3.0`, so Composer resolves the
 lowest PHP of the range locally. `composer.lock` is gitignored, like a typical

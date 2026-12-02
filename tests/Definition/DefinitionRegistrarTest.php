@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Definition;
 
 use InvalidArgumentException;
+use Middag\Framework\Shared\Attribute\TrustedOutput;
 use Middag\WordPress\Definition\CronScheduleDefinition;
 use Middag\WordPress\Definition\DefinitionRegistrar;
 use Middag\WordPress\Definition\PostTypeDefinition;
@@ -98,11 +99,39 @@ final class DefinitionRegistrarTest extends TestCase
         $GLOBALS['__wp_test_shortcodes'] = [];
 
         $this->registrar->register([
-            new ShortcodeDefinition('acme_portal', static fn (): string => '<div>portal</div>'),
+            new ShortcodeDefinition('acme_portal', static fn (): string => '<p>portal</p>'),
         ]);
 
         self::assertArrayHasKey('acme_portal', $GLOBALS['__wp_test_shortcodes']);
-        self::assertSame('<div>portal</div>', $GLOBALS['__wp_test_shortcodes']['acme_portal']());
+        self::assertSame('<p>portal</p>', $GLOBALS['__wp_test_shortcodes']['acme_portal']());
+
+        unset($GLOBALS['__wp_test_shortcodes']);
+    }
+
+    #[Test]
+    public function aShortcodeOutputIsSanitizedWithKsesPost(): void
+    {
+        $GLOBALS['__wp_test_shortcodes'] = [];
+
+        $this->registrar->register([
+            new ShortcodeDefinition('acme_portal', static fn (): string => '<p>portal</p><script>alert(1)</script>'),
+        ]);
+
+        self::assertSame('<p>portal</p>alert(1)', $GLOBALS['__wp_test_shortcodes']['acme_portal']());
+
+        unset($GLOBALS['__wp_test_shortcodes']);
+    }
+
+    #[Test]
+    public function aShortcodeMarkedTrustedOutputIsNotSanitized(): void
+    {
+        $GLOBALS['__wp_test_shortcodes'] = [];
+
+        $this->registrar->register([
+            new ShortcodeDefinition('acme_portal', #[TrustedOutput] static fn (): string => '<p>portal</p><script>alert(1)</script>'),
+        ]);
+
+        self::assertSame('<p>portal</p><script>alert(1)</script>', $GLOBALS['__wp_test_shortcodes']['acme_portal']());
 
         unset($GLOBALS['__wp_test_shortcodes']);
     }

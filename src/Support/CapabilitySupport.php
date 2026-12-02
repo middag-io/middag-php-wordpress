@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Support;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 use WP_Role;
 
@@ -42,13 +42,13 @@ final class CapabilitySupport
 
     /**
      * Grant a capability to a role. Accepts a raw string or a typed
-     * {@see CapabilityInterface}. Returns false when the role does not exist or
+     * {@see CapabilityEnumInterface}. Returns false when the role does not exist or
      * the roles API is unavailable; true once the grant has been applied.
      *
      * Mutations made here persist for the role only when WordPress is loaded —
      * the underlying `WP_Role::add_cap()` writes to the roles option.
      */
-    public static function addCap(string $role, CapabilityInterface|string $capability, bool $grant = true): bool
+    public static function addCap(string $role, CapabilityEnumInterface|string $capability, bool $grant = true): bool
     {
         $roleObject = self::role($role);
 
@@ -66,7 +66,7 @@ final class CapabilitySupport
      * exist or the roles API is unavailable; true once the capability has been
      * removed.
      */
-    public static function removeCap(string $role, CapabilityInterface|string $capability): bool
+    public static function removeCap(string $role, CapabilityEnumInterface|string $capability): bool
     {
         $roleObject = self::role($role);
 
@@ -88,10 +88,10 @@ final class CapabilitySupport
      * already exists; this re-reads via `get_role()` so the return type is a
      * predictable `?WP_Role` regardless of that quirk.
      *
-     * @param array<int, CapabilityInterface|string>|array<string, bool> $capabilities capability
-     *                                                                                 names to grant; either a list of names
-     *                                                                                 (raw strings or typed capabilities) or a
-     *                                                                                 name => granted map
+     * @param array<int, CapabilityEnumInterface|string>|array<string, bool> $capabilities capability
+     *                                                                                     names to grant; either a list of names
+     *                                                                                     (raw strings or typed capabilities) or a
+     *                                                                                     name => granted map
      */
     public static function addRole(string $role, string $displayName, array $capabilities = []): ?WP_Role
     {
@@ -141,7 +141,7 @@ final class CapabilitySupport
      * seam) so lifecycle/grant code can verify a permission without importing a
      * second seam. Returns false when the capability API is unavailable.
      */
-    public static function userCan(CapabilityInterface|string $capability, mixed ...$args): bool
+    public static function userCan(CapabilityEnumInterface|string $capability, mixed ...$args): bool
     {
         return UserSupport::currentUserCan($capability, ...$args);
     }
@@ -151,7 +151,7 @@ final class CapabilitySupport
      * a positional list become their string values; a `name => granted` boolean
      * map is left untouched (array keys are already the cap strings).
      *
-     * @param array<int, CapabilityInterface|string>|array<string, bool> $capabilities
+     * @param array<int, CapabilityEnumInterface|string>|array<string, bool> $capabilities
      *
      * @return array<int, string>|array<string, bool>
      */

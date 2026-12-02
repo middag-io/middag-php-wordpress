@@ -41,7 +41,7 @@ use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Response\RestResponse;
 use Middag\WordPress\Mail\EmailSender;
 use Middag\WordPress\Mail\EmailTemplate;
-use Middag\WordPress\Persistence\QueryBuilder;
+use Middag\WordPress\Persistence\PostQueryBuilder;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\PluginLifecycle;
@@ -78,7 +78,7 @@ final class ClassLoadabilityTest extends TestCase
     public static function classProvider(): array
     {
         return [
-            'QueryBuilder' => [QueryBuilder::class],
+            'PostQueryBuilder' => [PostQueryBuilder::class],
             'PostMetaRepository' => [PostMetaRepository::class],
             'PostRepository' => [PostRepository::class],
             'RestControllerInterface' => [RestControllerInterface::class],

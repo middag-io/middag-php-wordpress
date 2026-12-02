@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Admin;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 
 /**
@@ -36,14 +36,14 @@ final readonly class SubMenuPage
     public ?string $capability;
 
     /**
-     * @param null|CapabilityInterface|string $capability raw string, typed capability, or null to inherit
+     * @param null|CapabilityEnumInterface|string $capability raw string, typed capability, or null to inherit
      */
     public function __construct(
         public string $slugSuffix,
         public string $pageTitle,
         public string $menuTitle,
         public string $routeBase = '/',
-        CapabilityInterface|string|null $capability = null,
+        CapabilityEnumInterface|string|null $capability = null,
     ) {
         $this->capability = $capability === null ? null : self::capabilityString($capability);
     }

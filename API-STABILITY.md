@@ -16,7 +16,7 @@ Every type carries a class-level annotation that states its stability:
 
 | Annotation | Meaning |
 |---|---|
-| `@api` | **Public, supported surface.** Consumer plugins may implement, extend, type-hint, instantiate and catch these. Changes follow [Versioning from `2.0.0`](#versioning-from-200). |
+| `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has neither annotation, treat it as `@internal`. Every type in `src/`
@@ -25,11 +25,12 @@ carries exactly one of the two tags.
 The public surface is the set of `@api`-annotated types: the consumer-facing API
 of the adapter — the REST controller base and its `Http\Contract\` interfaces,
 the `Domain\Post` / `Domain\User` repositories and meta helpers, the
-`Domain\Taxonomy`, `Domain\Media`, `Domain\Comment`, and optional
-`Domain\WooCommerce` value objects, the adapter-specific `Exception\*` types,
-the `Persistence` query builder, the `Settings` and `Definition` builders, the
-`Support` façade helpers, the mail helpers, the cron registrar/handler, the hook
-registrar and `Hook\Contract\HookInterface`, the plugin-lifecycle registrar, and
+`Domain\Taxonomy`, `Domain\Media` and `Domain\Comment` value objects, the
+optional `Domain\WooCommerce\WooCommerceAvailability` probe, the
+adapter-specific `Exception\*` types, the `Persistence` query builder, the
+`Settings` and `Definition` builders, the `Support` façade helpers, the mail
+helpers, the cron registrar/handler, the hook registrar and
+`Hook\Contract\HookInterface`, the plugin-lifecycle registrar, and
 the `Diagnostics` boot report: `BootReport`, `PackageReport`, `PackageProbe`,
 `CheckResult`, `CallbackCheck`, `DiagnosticsRegistry`, `DoctorCommand`,
 `DoctorCommandRegistrar`, `Contract\DiagnosticCheckInterface` and the
@@ -48,7 +49,32 @@ because you should depend on its shape.
 The concretes a consumer never names stay `@internal` wiring:
 `Translation\WpTranslator`, `Runtime\WpMaintenanceGate` and
 `Runtime\WpBootstrap`. The diagnostics helpers `Diagnostics\PackageInspector`
-and `Diagnostics\BootReportRenderer` are `@internal` too.
+and `Diagnostics\BootReportRenderer` are `@internal` too, and so are the
+WooCommerce value objects `Domain\WooCommerce\OrderReference` and
+`Domain\WooCommerce\ProductReference`.
+
+## Extending
+
+- **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and
+  catching an `@api` type keep working across MINOR and PATCH releases.
+- **Implementing and extending bind both sides.** For an `@api` interface, or
+  an `@api` class that is open to extension, a new method or a new parameter on
+  an overridable method (even an optional one) is a **MAJOR** change. A new
+  optional parameter is a MINOR change only on a `final` class, its constructor
+  included.
+- **Extension points carry the full promise.** The classes open to extension
+  are the bases extended in production by the WordPress plugins built on the
+  adapter, `Runtime\Kernel`, `Http\Controller\AbstractWpController` and
+  `Http\Controller\AbstractWpRestController`. Their overridable signatures
+  change only in a MAJOR.
+- **The host wrappers are a second tier.** The other `@api` classes of
+  `Support`, `Domain` and `Settings`, the wrappers and value objects over a
+  WordPress API, are `final`. Call and instantiate them; do not extend them.
+  Their signatures may change in a MINOR when WordPress changes the API they
+  wrap.
+- **Parameter names.** Parameter names of `@api` methods are part of the
+  contract: callers may pass named arguments, so renaming a parameter is a
+  breaking change.
 
 ## Lifecycle
 
@@ -71,6 +97,8 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 
 The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR.
 
+The supported databases are MySQL and MariaDB, in their LTS series: MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4. The `$wpdb` concretes (`Database\WpdbConnectionAdapter`, `Database\WpdbSqlDialect` and `Persistence\Query\WpdbConditionCompiler`) are tested against each of them, and a database series follows the same rule as a host version.
+
 The full rules (lifecycle, what a patch, minor and major may carry, the
 supported surface and the compatibility matrix) are on
 [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
@@ -89,11 +117,26 @@ consumer does not know. This mirrors the policy in
   value it does not know. Adding a case to one is a **MINOR** change.
 - Removing or renaming a case is always a **MAJOR** change, for both kinds.
 
-The `@api` enums of this adapter (for example `Settings\Enum\FieldType`,
-`Diagnostics\Enum\CheckStatus`, `Diagnostics\Enum\CheckScope` and
-`Cron\Enum\CronInterval`) are classified by this rule when a case is added:
-an enum that the adapter matches exhaustively or rejects on an unknown value is
-a control enum.
+The `@api` enums of this adapter are listed below by kind. A new `@api` enum
+is classified when it is added and joins the table.
+
+- **Input catalogue.** A value set the consumer picks from to describe what it
+  registers. The adapter handles every case it ships, so a new case is a
+  **MINOR** change. Consumer code that matches on one keeps a `default` arm.
+- **Control.** Every other `@api` enum: a new case is a **MAJOR** change.
+  The capability catalogues mirror WordPress capabilities and classify each
+  case as meta or primitive in `isMeta()`; `CheckStatus` is ranked by an
+  exhaustive `match`; `CheckScope` decides whether a boot report covers
+  rendering.
+
+| Enum | Kind |
+|---|---|
+| `Cron\Enum\CronInterval` | input catalogue |
+| `Diagnostics\Enum\CheckScope` | control |
+| `Diagnostics\Enum\CheckStatus` | control |
+| `Security\Enum\WooCommerceCapability` | control |
+| `Security\Enum\WpCapability` | control |
+| `Settings\Enum\FieldType` | input catalogue |
 
 ## Deprecation
 
@@ -129,6 +172,19 @@ component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
 `@api` here because a consumer instantiates and registers them at boot — the same
 rule that makes the `@api` rows above public. It does not license depending on
 their shape: type-hint the framework contract, name the concrete only to wire it.
+
+## Shortcode output
+
+A shortcode registered by the adapter, through
+`Middag\WordPress\Support\ShortcodeSupport::add()` or a
+`Middag\WordPress\Definition\ShortcodeDefinition` passed to
+`DefinitionRegistrar`, has its output filtered with `wp_kses_post()` (the
+`SanitizeSupport::ksesPost()` seam) before WordPress injects it. A handler
+marked with the framework's `Middag\Framework\Shared\Attribute\TrustedOutput`
+attribute is registered unchanged: on a closure or function, on an invokable
+class or its `__invoke()`, or on the method of a method callable. A handler
+whose marking cannot be read is sanitized. This default is part of the 2.x
+contract: turning it off would be a MAJOR change.
 
 ## Depending on `middag-io/wordpress` safely
 
@@ -207,8 +263,6 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Domain\Taxonomy\TermDto`
 - `Middag\WordPress\Domain\User\UserMeta`
 - `Middag\WordPress\Domain\User\UserRepository`
-- `Middag\WordPress\Domain\WooCommerce\OrderReference`
-- `Middag\WordPress\Domain\WooCommerce\ProductReference`
 - `Middag\WordPress\Domain\WooCommerce\WooCommerceAvailability`
 
 ### Exception
@@ -257,7 +311,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Persistence
 
-- `Middag\WordPress\Persistence\QueryBuilder`
+- `Middag\WordPress\Persistence\PostQueryBuilder`
 - `Middag\WordPress\Persistence\Query\WpdbConditionCompiler`
 - `Middag\WordPress\Persistence\VersionTracker`
 
@@ -276,7 +330,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Security\Attribute\Nonce`
 - `Middag\WordPress\Security\CapabilityRegistrar`
-- `Middag\WordPress\Security\Enum\CapabilityInterface`
+- `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
 

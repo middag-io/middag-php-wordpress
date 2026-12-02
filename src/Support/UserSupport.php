@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Support;
 
-use Middag\WordPress\Security\Enum\CapabilityInterface;
+use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 use Middag\WordPress\Security\Enum\WooCommerceCapability;
 use Middag\WordPress\Security\Enum\WpCapability;
@@ -49,11 +49,11 @@ final class UserSupport
 
     /**
      * Whether the current user holds a capability. Accepts a raw string or a
-     * typed {@see CapabilityInterface} ({@see WpCapability}
+     * typed {@see CapabilityEnumInterface} ({@see WpCapability}
      * / {@see WooCommerceCapability}). Returns
      * false when the capability API is unavailable.
      */
-    public static function currentUserCan(CapabilityInterface|string $capability, mixed ...$args): bool
+    public static function currentUserCan(CapabilityEnumInterface|string $capability, mixed ...$args): bool
     {
         if (!function_exists('current_user_can')) {
             // @codeCoverageIgnoreStart
@@ -71,7 +71,7 @@ final class UserSupport
      * meta capability gets its object id. Returns false when the capability
      * API is unavailable.
      */
-    public static function userCan(WP_User $user, CapabilityInterface|string $capability, mixed ...$args): bool
+    public static function userCan(WP_User $user, CapabilityEnumInterface|string $capability, mixed ...$args): bool
     {
         if (!function_exists('user_can')) {
             // @codeCoverageIgnoreStart

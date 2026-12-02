@@ -15,6 +15,7 @@ namespace Middag\WordPress\Http\Controller;
 use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Response\RestResponse;
+use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Support\SanitizeSupport;
 use WP_Error;
 use WP_REST_Request;
@@ -26,6 +27,10 @@ use WP_User;
  * {@see RequestAuthenticatorInterface} injected for its permission callbacks
  * (replacing the old static auth middleware), plus the sanitize seam readers,
  * required-field validation and the `route()` registration helper.
+ *
+ * Routes are authorized only by the permission callbacks passed to `route()`;
+ * `#[Auth]` is not read here, and {@see RestRouteRegistrar} refuses a
+ * controller that declares it.
  *
  * @api
  */
