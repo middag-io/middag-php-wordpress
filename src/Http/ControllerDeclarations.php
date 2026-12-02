@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      Michael Meneses <michael@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Http;
+
+use ReflectionClass;
+use ReflectionMethod;
+
+/**
+ * Walks the declarations an attribute can sit on along a controller's path:
+ * the class chain, the traits of each class and every declaration of the
+ * action method. Shared by the readers of `#[Auth]`, `#[Middleware]` and
+ * `#[Nonce]`, so that they see the same path.
+ *
+ * @internal
+ */
+final class ControllerDeclarations
+{
+    /**
+     * The traits a class uses, including the traits those traits use.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionClass<object>>
+     */
+    public static function traitsOf(ReflectionClass $class): array
+    {
+        $traits = [];
+
+        foreach ($class->getTraits() as $trait) {
+            $traits[] = $trait;
+            array_push($traits, ...self::traitsOf($trait));
+        }
+
+        return $traits;
+    }
+
+    /**
+     * The controller's class hierarchy, the root ancestor first and the
+     * concrete class last.
+     *
+     * @param class-string $controllerClass
+     *
+     * @return list<ReflectionClass<object>>
+     */
+    public static function classChain(string $controllerClass): array
+    {
+        $chain = [];
+
+        for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            array_unshift($chain, $class);
+        }
+
+        return $chain;
+    }
+
+    /**
+     * Every declaration of the action method on the controller's path, the
+     * root-most first and the executed method last: for each class from the
+     * root ancestor down, the method of each of its traits (nested traits
+     * included, and a trait method aliased to the action name) then the
+     * method the class itself declares; finally the executed method.
+     *
+     * @param class-string $controllerClass
+     *
+     * @return list<ReflectionMethod>
+     */
+    public static function methodDeclarations(string $controllerClass, string $action): array
+    {
+        $declarations = [];
+
+        foreach (self::classChain($controllerClass) as $class) {
+            foreach ([...self::traitsOf($class), $class] as $holder) {
+                if ($holder !== $class && $holder->hasMethod($action)) {
+                    $declarations[] = $holder->getMethod($action);
+                }
+
+                foreach ($holder->getTraitAliases() as $alias => $original) {
+                    if (strcasecmp((string) $alias, $action) === 0 && str_contains($original, '::')) {
+                        [$trait, $name] = explode('::', $original, 2);
+
+                        if (trait_exists($trait) && method_exists($trait, $name)) {
+                            $declarations[] = new ReflectionMethod($trait, $name);
+                        }
+                    }
+                }
+            }
+
+            if ($class->hasMethod($action) && $class->getMethod($action)->getDeclaringClass()->getName() === $class->getName()) {
+                $declarations[] = $class->getMethod($action);
+            }
+        }
+
+        $declarations[] = new ReflectionMethod($controllerClass, $action);
+
+        return $declarations;
+    }
+}

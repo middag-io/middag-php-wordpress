@@ -32,11 +32,12 @@ use Middag\WordPress\Support\SecuritySupport;
 final class WpHttpKernel extends HttpKernel
 {
     /**
-     * Reads the `#[Nonce]` attribute (method wins over class) and rejects the
-     * request when the nonce it names is missing or invalid. An opt-out
-     * (`#[Nonce(require: false)]`) on the method counts only when the concrete
-     * class writes that method in its own body; an inherited, trait or aliased
-     * opt-out is ignored, so the class attribute applies.
+     * Reads the `#[Nonce]` that governs the action and rejects the request
+     * when the nonce it names is missing or invalid. The attribute is
+     * resolved along the controller's path by {@see NonceDeclaration}: an
+     * opt-out counts only in the body of the concrete class, and otherwise
+     * the nearest protective declaration (method chain, then class chain and
+     * traits) applies, inherited ones included.
      *
      * The nonce value is resolved from the request field named by the
      * attribute (default `_wpnonce`), falling back to the `X-WP-Nonce`

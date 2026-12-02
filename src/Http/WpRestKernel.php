@@ -204,11 +204,11 @@ final readonly class WpRestKernel
 
         $attributes = [];
 
-        foreach ($this->classChain($controllerClass) as $class) {
+        foreach (ControllerDeclarations::classChain($controllerClass) as $class) {
             array_push($attributes, ...$this->traitAttributes($class, Middleware::class), ...$class->getAttributes(Middleware::class));
         }
 
-        foreach ($this->methodDeclarations($controllerClass, $action) as $declaration) {
+        foreach (ControllerDeclarations::methodDeclarations($controllerClass, $action) as $declaration) {
             array_push($attributes, ...$declaration->getAttributes(Middleware::class));
         }
 
@@ -378,86 +378,6 @@ final readonly class WpRestKernel
     }
 
     /**
-     * The traits a class uses, including the traits those traits use.
-     *
-     * @param ReflectionClass<object> $class
-     *
-     * @return list<ReflectionClass<object>>
-     */
-    private function traitsOf(ReflectionClass $class): array
-    {
-        $traits = [];
-
-        foreach ($class->getTraits() as $trait) {
-            $traits[] = $trait;
-            array_push($traits, ...$this->traitsOf($trait));
-        }
-
-        return $traits;
-    }
-
-    /**
-     * The controller's class hierarchy, the root ancestor first and the
-     * concrete class last.
-     *
-     * @param class-string $controllerClass
-     *
-     * @return list<ReflectionClass<object>>
-     */
-    private function classChain(string $controllerClass): array
-    {
-        $chain = [];
-
-        for ($class = new ReflectionClass($controllerClass); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
-            array_unshift($chain, $class);
-        }
-
-        return $chain;
-    }
-
-    /**
-     * Every declaration of the action method on the controller's path, the
-     * root-most first and the executed method last: for each class from the
-     * root ancestor down, the method of each of its traits (nested traits
-     * included, and a trait method aliased to the action name) then the
-     * method the class itself declares; finally the executed method.
-     *
-     * @param class-string $controllerClass
-     *
-     * @return list<ReflectionMethod>
-     */
-    private function methodDeclarations(string $controllerClass, string $action): array
-    {
-        $declarations = [];
-
-        foreach ($this->classChain($controllerClass) as $class) {
-            foreach ([...$this->traitsOf($class), $class] as $holder) {
-                if ($holder !== $class && $holder->hasMethod($action)) {
-                    $declarations[] = $holder->getMethod($action);
-                }
-
-                foreach ($holder->getTraitAliases() as $alias => $original) {
-                    if (strcasecmp((string) $alias, $action) === 0 && str_contains($original, '::')) {
-                        [$trait, $name] = explode('::', $original, 2);
-
-                        if (trait_exists($trait) && method_exists($trait, $name)) {
-                            $declarations[] = new ReflectionMethod($trait, $name);
-                        }
-                    }
-                }
-            }
-
-            if ($class->hasMethod($action) && $class->getMethod($action)->getDeclaringClass()->getName() === $class->getName()) {
-                $declarations[] = $class->getMethod($action);
-            }
-        }
-
-        $declarations[] = new ReflectionMethod($controllerClass, $action);
-
-        return $declarations;
-    }
-
-    /**
      * Refuses an attribute (`#[Auth]` or `#[Middleware]`) declared on an
      * interface the controller implements, on the interface itself or on the
      * action method: an interface cannot carry the guard of its
@@ -520,7 +440,7 @@ final readonly class WpRestKernel
 
         $methodLevel = [];
 
-        foreach (array_reverse($this->methodDeclarations($controllerClass, $action)) as $declaration) {
+        foreach (array_reverse(ControllerDeclarations::methodDeclarations($controllerClass, $action)) as $declaration) {
             array_push($methodLevel, ...$this->protectiveOf($declaration->getAttributes(Auth::class)));
         }
 
@@ -532,7 +452,7 @@ final readonly class WpRestKernel
 
         $classLevel = [];
 
-        foreach (array_reverse($this->classChain($controllerClass)) as $class) {
+        foreach (array_reverse(ControllerDeclarations::classChain($controllerClass)) as $class) {
             array_push($classLevel, ...$this->protectiveOf([...$class->getAttributes(Auth::class), ...$this->traitAttributes($class, Auth::class)]));
         }
 
@@ -583,7 +503,7 @@ final readonly class WpRestKernel
     {
         $attributes = [];
 
-        foreach ($this->traitsOf($class) as $trait) {
+        foreach (ControllerDeclarations::traitsOf($class) as $trait) {
             array_push($attributes, ...$trait->getAttributes($attribute));
         }
 

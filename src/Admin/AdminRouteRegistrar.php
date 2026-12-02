@@ -332,9 +332,10 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The `#[Nonce]` of the matched controller action, or of its class when
-     * the action has none (method wins over class); null when neither has one
-     * or the controller is not a class method (a closure, for example).
+     * The `#[Nonce]` that governs the matched controller action, resolved
+     * along the controller's path by {@see NonceDeclaration}; null when none
+     * protects it or the controller is not a class method (a closure, for
+     * example).
      */
     private function declaredNonce(mixed $controller): ?Nonce
     {

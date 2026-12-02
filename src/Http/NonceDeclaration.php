@@ -13,19 +13,27 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http;
 
 use Middag\WordPress\Security\Attribute\Nonce;
+use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionMethod;
 
 /**
- * Resolves the `#[Nonce]` that governs a controller action.
+ * Resolves the `#[Nonce]` that governs a controller action, along the same
+ * path the REST kernel reads `#[Auth]` on.
  *
- * The method's attribute wins over the class's. An opt-out
- * (`#[Nonce(require: false)]`) on the method only counts when the concrete
- * class writes that method in its own body ({@see ControllerMethodOrigin}):
- * an inherited, trait-imported or aliased opt-out is ignored and the class
- * attribute applies instead. A named nonce on the method, which protects, is
- * always kept. The class attribute is the concrete class's own (PHP does not
- * inherit attributes).
+ * - An opt-out (`#[Nonce(require: false)]`) counts only in the body of the
+ *   concrete class: on the executed method when the class writes it itself
+ *   ({@see ControllerMethodOrigin}), which then decides alone, or on the
+ *   class itself, and then only when no protective method-level declaration
+ *   exists on the path. An inherited, trait or aliased opt-out is ignored.
+ * - Otherwise the nearest protective `#[Nonce('action')]` applies: first on
+ *   the declarations of the action method (the executed one, then the same
+ *   method on its traits, aliases and ancestors), then on the classes (the
+ *   concrete class and its traits, then each ancestor and its traits).
+ * - Null when no protective declaration exists on the path.
+ *
+ * One nonce is checked per request, so the nearest declaration wins instead
+ * of every declaration applying.
  *
  * @internal
  */
@@ -36,18 +44,83 @@ final class NonceDeclaration
      */
     public static function of(string $controllerClass, string $action): ?Nonce
     {
-        $attributes = method_exists($controllerClass, $action)
-            ? (new ReflectionMethod($controllerClass, $action))->getAttributes(Nonce::class)
-            : [];
+        $hasAction = method_exists($controllerClass, $action);
 
-        if ($attributes !== [] && !$attributes[0]->newInstance()->require && !ControllerMethodOrigin::isDeclaredInBody($controllerClass, $action)) {
-            $attributes = [];
+        if ($hasAction && ControllerMethodOrigin::isDeclaredInBody($controllerClass, $action)) {
+            $own = self::first((new ReflectionMethod($controllerClass, $action))->getAttributes(Nonce::class));
+
+            if ($own instanceof Nonce && !$own->require) {
+                return $own;
+            }
         }
 
-        if ($attributes === []) {
-            $attributes = (new ReflectionClass($controllerClass))->getAttributes(Nonce::class);
+        if ($hasAction) {
+            foreach (array_reverse(ControllerDeclarations::methodDeclarations($controllerClass, $action)) as $declaration) {
+                $methodLevel = self::firstProtective($declaration->getAttributes(Nonce::class));
+
+                if ($methodLevel instanceof Nonce) {
+                    return $methodLevel;
+                }
+            }
         }
 
+        $concrete = self::first((new ReflectionClass($controllerClass))->getAttributes(Nonce::class));
+
+        if ($concrete instanceof Nonce && !$concrete->require) {
+            return $concrete;
+        }
+
+        foreach (array_reverse(ControllerDeclarations::classChain($controllerClass)) as $class) {
+            $classLevel = self::firstProtective([
+                ...$class->getAttributes(Nonce::class),
+                ...self::traitAttributes($class),
+            ]);
+
+            if ($classLevel instanceof Nonce) {
+                return $classLevel;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<ReflectionAttribute<Nonce>> $attributes
+     */
+    private static function first(array $attributes): ?Nonce
+    {
         return $attributes === [] ? null : $attributes[0]->newInstance();
+    }
+
+    /**
+     * @param list<ReflectionAttribute<Nonce>> $attributes
+     */
+    private static function firstProtective(array $attributes): ?Nonce
+    {
+        foreach ($attributes as $attribute) {
+            $nonce = $attribute->newInstance();
+
+            if ($nonce->require) {
+                return $nonce;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionAttribute<Nonce>>
+     */
+    private static function traitAttributes(ReflectionClass $class): array
+    {
+        $attributes = [];
+
+        foreach (ControllerDeclarations::traitsOf($class) as $trait) {
+            array_push($attributes, ...$trait->getAttributes(Nonce::class));
+        }
+
+        return $attributes;
     }
 }
