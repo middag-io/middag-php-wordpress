@@ -68,11 +68,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             // $wpdb has START TRANSACTION / COMMIT / ROLLBACK; only meaningful on
             // InnoDB. We report true and leave engine choice to the schema layer.
             Capability::Transactions => true,
-            // MySQL 5.7+/8.0 supports JSON predicates; modern WP baselines do.
+            // MySQL 8.0+ and MariaDB 10.11+ ship the JSON functions.
             Capability::JsonWhere => true,
             // INSERT ... ON DUPLICATE KEY UPDATE.
             Capability::Upsert => true,
-            // InnoDB supports SELECT ... FOR UPDATE / FOR SHARE.
+            // InnoDB locks rows on MySQL and MariaDB (SELECT ... FOR UPDATE).
             Capability::RowLock => true,
             // Not supported: Streaming (no native unbuffered cursor; fetchAll
             // buffers the whole result set), Returning (MySQL has no

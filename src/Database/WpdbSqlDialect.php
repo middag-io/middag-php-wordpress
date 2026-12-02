@@ -20,7 +20,8 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  * `$wpdb` exposes a prefixed, physical table namespace (`wp_`, `wp_2_`, …).
  * Unlike Moodle's `{tablename}` bracing, WordPress raw SQL uses fully-qualified
  * physical names, so {@see table()} prepends the configured prefix and returns
- * the name as-is for raw SQL. Everything else follows MySQL idioms.
+ * the name as-is for raw SQL. Everything else follows the idioms MySQL and
+ * MariaDB share; the supported series of each are listed in API-STABILITY.md.
  *
  * Public surface: consumers instantiate it with `$wpdb->prefix` and register it
  * for the framework {@see SqlDialectInterface}.
