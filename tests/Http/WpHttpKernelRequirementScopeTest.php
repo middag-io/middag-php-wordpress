@@ -192,6 +192,67 @@ final class WpHttpKernelRequirementScopeTest extends TestCase
         self::assertSame([['capability' => 'edit_post', 'args' => [12]]], $GLOBALS['__wp_test_cap_calls']);
     }
 
+    #[Test]
+    public function aRequirementSetDirectlyAfterTheRouteIsAGlobalCheck(): void
+    {
+        $GLOBALS['__wp_test_caps'] = ['edit_others_posts' => true, 'edit_post' => true];
+        $controller = new ScopeOptionsController();
+
+        $this->applyRouteAuth($controller, 'nearestInstanceMethod');
+        $GLOBALS['__wp_test_cap_calls'] = [];
+
+        $controller->setRequireCapabilityRequirements([CapabilityRequirement::from('edit_post')]);
+
+        self::assertSame([['capability' => 'edit_post', 'args' => []]], $GLOBALS['__wp_test_cap_calls']);
+    }
+
+    #[Test]
+    public function aZeroInstanceIdOptionIsAGlobalCheck(): void
+    {
+        $GLOBALS['__wp_test_caps'] = ['edit_post' => true];
+
+        (new ScopeOptionsController())->setRequireCapabilityRequirements([
+            new CapabilityRequirement(reference: new CapabilityReference('edit_post'), options: ['instanceid' => 0]),
+        ]);
+
+        self::assertSame([['capability' => 'edit_post', 'args' => []]], $GLOBALS['__wp_test_cap_calls']);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[Test]
+    #[DataProvider('invalidInstanceIds')]
+    public function anInvalidInstanceIdOptionSetDirectlyIsDenied(array $options): void
+    {
+        $GLOBALS['__wp_test_caps'] = ['edit_post' => true];
+
+        try {
+            (new ScopeOptionsController())->setRequireCapabilityRequirements([
+                new CapabilityRequirement(reference: new CapabilityReference('edit_post'), options: $options),
+            ]);
+            self::fail('An invalid instanceid option must deny the request.');
+        } catch (WpDieSignal) {
+            self::assertSame([], $GLOBALS['__wp_test_cap_calls']);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{0: array<string, mixed>}>
+     */
+    public static function invalidInstanceIds(): iterable
+    {
+        yield 'null' => [['instanceid' => null]];
+
+        yield 'negative' => [['instanceid' => -1]];
+
+        yield 'negative string' => [['instanceid' => '-1']];
+
+        yield 'float' => [['instanceid' => 1.5]];
+
+        yield 'non-numeric string' => [['instanceid' => 'abc']];
+    }
+
     private function applyRouteAuth(AbstractWpController $controller, string $method): void
     {
         $psr17 = new Psr17Factory();
@@ -263,6 +324,9 @@ final class ScopeOptionsController extends AbstractWpController
 
     #[Auth(login: false)]
     public function publicMethod(): void {}
+
+    #[Auth(capabilities: ['edit_others_posts'], instanceId: 5)]
+    public function nearestInstanceMethod(): void {}
 }
 
 /**

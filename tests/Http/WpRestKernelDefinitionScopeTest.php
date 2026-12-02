@@ -78,6 +78,8 @@ final class WpRestKernelDefinitionScopeTest extends TestCase
         yield 'requirement option over the definition option' => ['requirementOverDefinition', 'manage_reports', [21]];
 
         yield 'declaration when no option sets it' => ['declarationOnly', 'edit_post', [4]];
+
+        yield 'a zero option is a global check' => ['zeroOption', 'edit_post', []];
     }
 
     #[Test]
@@ -115,6 +117,12 @@ final class WpRestKernelDefinitionScopeTest extends TestCase
  */
 final class RestDefinitionScopeController
 {
+    #[Auth(instanceId: 4, requirements: [new CapabilityRequirement(reference: new CapabilityReference('edit_post'), options: ['instanceid' => 0])])]
+    public function zeroOption(): WP_REST_Response
+    {
+        return RestResponse::success([]);
+    }
+
     #[Auth(instanceId: 4, requirements: [new RestScopedReportsDefinition()])]
     public function definitionObject(): WP_REST_Response
     {

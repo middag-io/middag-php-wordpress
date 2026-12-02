@@ -116,15 +116,16 @@ an `#[Auth]` lists must pass `user_can()` for the user the injected
 id of a meta capability is the requirement's `instanceid` option, else the
 `instanceid` of its capability definition's options, else the declaring
 `#[Auth]`'s `instanceId`. Grant your plugin's capabilities to the roles that
-need them, administrators included. The check fails closed: a resolved user
-with ID 0 gets 401, an `instanceid` option that is not a positive integer gets
-403, and a throw while the requirements are resolved is logged and gets 403,
-not 500.
+need them, administrators included. An object id of 0 is a global check. The
+check fails closed: a resolved user with ID 0 gets 401, an `instanceid` that is
+not a non-negative integer gets 403, and a throw while the requirements are
+resolved is logged and gets 403, not 500.
 
 Admin page controllers that extend `AbstractWpController` resolve the object
 id the same way: a capability inherited from an ancestor's `#[Auth]` is checked
 with that declaration's `instanceId` (none means a global check), never with
-the `instanceId` of a nearer declaration.
+the `instanceId` of a nearer declaration. Context levels are ignored. See
+[WP-005](docs/decisions/WP-005-capability-object-id-resolution.md).
 
 Shortcodes registered through `ShortcodeSupport::add()` or a
 `ShortcodeDefinition` are sanitized by default: the handler's output goes

@@ -77,10 +77,11 @@ final class RequirementResolver
      * The meta-capability object id, from the highest source that sets one:
      * the requirement's `instanceid` option, then its definition's, then
      * `$fallback` (the instance id of the declaration that brought it). Zero
-     * means "no object".
+     * means "no object": a global check.
      *
      * Null is a refusal, which the caller denies: an `instanceid` option that
-     * is not a positive integer (an integer string counts), or a negative
+     * is not a non-negative integer (an integer string counts; null, a
+     * negative, a float or any other value does not), or a negative
      * fallback. An explicit but invalid object id never degrades to a check
      * without one, nor to a lower source.
      */
@@ -88,20 +89,20 @@ final class RequirementResolver
     {
         foreach ([$requirement->options, $definition?->capabilityOptions() ?? []] as $source) {
             if (array_key_exists(self::INSTANCE, $source)) {
-                return self::positiveId($source[self::INSTANCE]);
+                return self::nonNegativeId($source[self::INSTANCE]);
             }
         }
 
         return $fallback >= 0 ? $fallback : null;
     }
 
-    private static function positiveId(mixed $value): ?int
+    private static function nonNegativeId(mixed $value): ?int
     {
         if (!is_int($value) && !is_string($value)) {
             return null;
         }
 
-        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
 
         return is_int($id) ? $id : null;
     }

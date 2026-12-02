@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http\Controller;
 
 use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
@@ -54,7 +53,7 @@ abstract class AbstractWpController extends AbstractController implements Capabi
     /** @var array<int, string> String-surface capabilities collected for the route */
     private array $routeCapabilities = [];
 
-    /** Class-wide instance id of the string surface, for requirements without a declaration scope. */
+    /** Instance id of the joined string surface, only for string capabilities no requirement covers. */
     private int $routeInstanceId = 0;
 
     /** @var list<CapabilityRequirement> Rich requirements collected for the route */
@@ -112,8 +111,10 @@ abstract class AbstractWpController extends AbstractController implements Capabi
      * requirement's `instanceid` option, else its definition's, else the
      * instance id of the #[Auth] declaration that brought it (its declaration
      * scope; a declaration that sets none is a global check). A requirement
-     * without a declaration scope (not from the kernel's join) takes the
-     * string surface's instance id instead. A requirement whose capability or
+     * without a declaration scope (not from the kernel's join, e.g. set by
+     * the action itself) and without an `instanceid` option is a global
+     * check: it never takes another declaration's instance id. An
+     * `instanceid` of 0 is a global check too. A requirement whose capability or
      * object id cannot be resolved is denied, never skipped. The `contextlevel`
      * of every source is advisory here, like `$context` above.
      *
@@ -131,7 +132,7 @@ abstract class AbstractWpController extends AbstractController implements Capabi
             return;
         }
 
-        $this->checkRequirements($requirements, $this->routeInstanceId);
+        $this->checkRequirements($requirements);
     }
 
     /**
@@ -164,8 +165,9 @@ abstract class AbstractWpController extends AbstractController implements Capabi
         $instanceId = $this->routeInstanceId;
         $this->routeRequirements = [];
         $this->routeCapabilities = [];
+        $this->routeInstanceId = 0;
 
-        $covered = $this->checkRequirements($requirements, $instanceId);
+        $covered = $this->checkRequirements($requirements);
 
         foreach (array_diff($capabilities, $covered) as $capability) {
             $this->requireCapability($capability, $instanceId);
@@ -187,7 +189,7 @@ abstract class AbstractWpController extends AbstractController implements Capabi
      *
      * @return list<string> the capabilities the requirements checked
      */
-    private function checkRequirements(array $requirements, int $instanceId): array
+    private function checkRequirements(array $requirements): array
     {
         $checked = [];
 
@@ -195,7 +197,7 @@ abstract class AbstractWpController extends AbstractController implements Capabi
             $definition = RequirementResolver::definitionOf($requirement, $this->container());
             $capability = RequirementResolver::capabilityOf($requirement, $definition);
             $scope = $requirement->declarationScope();
-            $fallback = $scope instanceof DeclarationScope ? $scope->instanceId ?? 0 : $instanceId;
+            $fallback = $scope->instanceId ?? 0;
             $objectId = RequirementResolver::objectIdOf($requirement, $definition, $fallback);
 
             if ($capability === null || $objectId === null) {

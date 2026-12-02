@@ -84,9 +84,11 @@ final readonly class WpRestKernel
      * 5. The object id of a meta capability is the requirement's `instanceid`
      *    option, else the `instanceid` of its definition's options, else the
      *    attribute's `instanceId`. An `instanceid` option that is not a
-     *    positive integer, or a negative `instanceId`, is denied: an
-     *    explicit but invalid object id never degrades to a check without
-     *    one. An `instanceId` of 0 (the default) means "no object":
+     *    non-negative integer (null, a negative, a float, a non-numeric
+     *    string), or a negative `instanceId`, is denied: an explicit but
+     *    invalid object id never degrades to a check without one. An
+     *    `instanceid` option or an `instanceId` of 0 (the default) means
+     *    "no object":
      *    the capability is checked as a primitive one, and core meta
      *    capabilities (`edit_post` and the like) then map to `do_not_allow`
      *    in `map_meta_cap()`, so they are denied.
