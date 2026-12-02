@@ -652,6 +652,24 @@ final class AdminRouteRegistrarTest extends TestCase
     }
 
     #[Test]
+    public function aChildOfAClassWithANamedNonceNeedsThatNonce(): void
+    {
+        $this->addRoute('hook_store', '/hook', FixtureChildOfClassNonceController::class, 'store', ['POST']);
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
+        $registrar = $this->makeRegistrar();
+
+        $registrar->dispatch('acme', '/hook', 'POST');
+
+        self::assertNull($this->kernel->handled);
+        self::assertSame([403], $this->emitter->statuses);
+
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_parent';
+        $registrar->dispatch('acme', '/hook', 'POST');
+
+        self::assertNotNull($this->kernel->handled);
+    }
+
+    #[Test]
     public function anInvalidNonceAttributeStopsTheDispatchBeforeTheKernel(): void
     {
         $this->addRoute('broken_store', '/broken', FixtureInvalidNonceController::class, 'store', ['POST']);
@@ -912,6 +930,14 @@ final class FixtureAliasedTraitOptOutController
 }
 
 final class FixtureChildOfOwnNonceController extends FixtureOwnNonceController {}
+
+#[Nonce('acme_parent')]
+class FixtureClassNonceParentController
+{
+    public function store(): void {}
+}
+
+final class FixtureChildOfClassNonceController extends FixtureClassNonceParentController {}
 
 final class FixtureInvalidNonceController
 {

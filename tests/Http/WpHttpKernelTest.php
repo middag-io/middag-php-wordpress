@@ -153,6 +153,46 @@ final class WpHttpKernelTest extends TestCase
         $this->applyPlatformAuth(new FixtureOwnOptOutNonceController(), 'optional');
     }
 
+    #[Test]
+    public function anInheritedMethodNonceGuardsAnOverrideThatDeclaresNone(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureOverridingNonceChildController(), 'save');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function theNearestInheritedMethodNonceIsTheOneChecked(): void
+    {
+        $_REQUEST['_wpnonce'] = 'nonce-method';
+
+        $this->applyPlatformAuth(new FixtureOverridingNonceChildController(), 'save');
+    }
+
+    #[Test]
+    public function anInheritedClassNonceGuardsAChildWithoutOne(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureInheritingNonceChildController(), 'other');
+    }
+
+    #[Test]
+    public function aTraitClassNonceGuardsTheClassThatUsesIt(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureTraitClassNonceController(), 'other');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function anOptOutOnTheConcreteClassStillLiftsAnInheritedClassNonce(): void
+    {
+        $this->applyPlatformAuth(new FixtureOptOutChildOfNonceController(), 'other');
+    }
+
     private function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
         $psr17 = new Psr17Factory();
@@ -235,3 +275,32 @@ final class FixtureOwnOptOutNonceController extends FixtureNonceController
     #[Nonce(action: 'do-thing', require: false)]
     public function optional(): void {}
 }
+
+#[Nonce(action: 'base')]
+abstract class FixtureNonceBaseController extends FixtureNonceController
+{
+    #[Nonce(action: 'method')]
+    public function save(): void {}
+
+    public function other(): void {}
+}
+
+final class FixtureOverridingNonceChildController extends FixtureNonceBaseController
+{
+    public function save(): void {}
+}
+
+final class FixtureInheritingNonceChildController extends FixtureNonceBaseController {}
+
+#[Nonce(action: 'trait-wide')]
+trait FixtureClassNonceTrait {}
+
+final class FixtureTraitClassNonceController extends FixtureNonceController
+{
+    use FixtureClassNonceTrait;
+
+    public function other(): void {}
+}
+
+#[Nonce(require: false)]
+final class FixtureOptOutChildOfNonceController extends FixtureNonceBaseController {}
