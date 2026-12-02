@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
- * @author      Michael Meneses <michael@middag.io>
+ * @author      MIDDAG <opensource@middag.io>
  * @copyright   2026 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
@@ -109,7 +109,7 @@ final class NoProductNamedDefaultTest extends TestCase
         self::assertMatchesRegularExpression(self::PRODUCT_NAME, "'middag_hooks.php'");
         self::assertMatchesRegularExpression(self::PRODUCT_NAME, '// loads middag_hookfiles');
         self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, "'middaglib_hookfiles'");
-        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * @author      Michael Meneses <michael@middag.io>');
+        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * @author      MIDDAG <opensource@middag.io>');
         self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * middag-io/wordpress, see https://docs.middag.dev');
     }
 }

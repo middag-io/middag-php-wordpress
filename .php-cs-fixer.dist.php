@@ -10,7 +10,7 @@ $currentYear = date('Y');
 $header = <<<"EOF"
 middag-io/wordpress — MIDDAG WordPress adapter.
 
-@author      Michael Meneses <michael@middag.io>
+@author      MIDDAG <opensource@middag.io>
 @copyright   {$currentYear} MIDDAG (https://middag.io)
 @license     Apache-2.0
 EOF;
