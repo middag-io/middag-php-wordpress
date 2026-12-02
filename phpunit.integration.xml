@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Integration suite: runs against a real WordPress and a real MySQL database.
+  Integration suite: runs against a real WordPress and a real MySQL or MariaDB
+  database.
   Prepare WordPress with bin/wp-integration-setup.sh, then point WORDPRESS_DIR
   at it and set the WORDPRESS_DB_* variables (see tests/Integration/README.md).
   The unit suite (phpunit.xml) excludes this directory.

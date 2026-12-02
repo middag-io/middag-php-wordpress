@@ -2,7 +2,7 @@
 
 The unit suite (`composer test`) boots on the hand-written stubs in
 `tests/stubs`. This suite boots a real WordPress instead, on a real MySQL
-database, and exercises the adapter against it: the `$wpdb` connection adapter
+or MariaDB database, and exercises the adapter against it: the `$wpdb` connection adapter
 and SQL dialect, options and the Settings API, the hook bridge, WP-Cron
 registration, attribute REST routes dispatched through the REST kernel, and
 text-domain translation. It has its own configuration
@@ -10,11 +10,13 @@ text-domain translation. It has its own configuration
 directory.
 
 CI runs it once per supported WordPress major (the latest major and the
-previous one), on the newest patch release of each.
+previous one), on the newest patch release of each, against each LTS series
+of MySQL (8.0, 8.4) and MariaDB (10.11, 11.4).
 
 ## Run it locally
 
-1. Start a MySQL 8.4 database, for example:
+1. Start a MySQL or MariaDB database, for example MySQL 8.4 (`mariadb:11.4`
+   takes the same variables):
 
    ```bash
    docker run -d --name wp-integration-db -p 127.0.0.1:33306:3306 \
