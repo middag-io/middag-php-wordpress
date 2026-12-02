@@ -80,7 +80,8 @@ adapter never share a kernel in one request.
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first
 autoloader that resolves them. The version that loads first wins for the whole
 process, so every plugin on the site must accept the version that is loaded;
-the `wp <root> doctor` report below shows which autoloader file won.
+the `wp <root> doctor` report below shows the file each package's entry class
+was loaded from and, when the package declares one, the autoloader it chose.
 
 What the host must still do at boot:
 

@@ -75,14 +75,15 @@ The other guards are in `tests/Architecture/`.
 
 Releases are cut **exclusively** by release-please, never by a manual tag. Only
 the MAJOR version is shared with the other `middag-php-*` libraries; MINOR and
-PATCH are per library. `fix:` cuts a PATCH. `feat:` cuts a MINOR and is accepted
-only while the maintainers have this repository's 2.N window open; `!` or
-`BREAKING CHANGE:` is for a MAJOR window. Give each commit the type that matches
-the change. Every PR runs the version check `php-version-family-check / check`,
+PATCH are per library. `fix:` cuts a PATCH. `feat:` is accepted only while this
+repository's 2.N window is open, and a MINOR is cut only by a `Release-As: 2.N.0`
+commit; from `2.0.0` every other releasing commit bumps the PATCH
+(always-bump-patch). `!` or `BREAKING CHANGE:` needs a MAJOR window. Give each
+commit the type that matches the change. Every PR runs the version check `php-version-family-check / check`,
 which fails a commit outside an open window: keep the PR current by merging
 `main` (never rebase or force-push) until the window opens. The rules are in
 [`API-STABILITY.md`](API-STABILITY.md#versioning-from-200) and on
-[Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility/).
+[Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility/) (see its Releases section).
 
 ## Code of conduct
 

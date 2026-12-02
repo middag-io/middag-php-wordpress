@@ -95,7 +95,7 @@ A platform floor (the lowest PHP version or the lowest Symfony line) rises only 
 
 The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line once it is released, and drops the PHP versions that no longer receive security support.
 
-The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR.
+The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR, unless the WordPress rule below says otherwise.
 
 The WordPress support window is the latest major and the previous one. The previous major leaves the window 6 months after the new major ships. A security backport that WordPress ships for an older major as a courtesy does not keep that major in the window.
 
