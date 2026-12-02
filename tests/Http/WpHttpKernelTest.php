@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\WordPress\Http\WpHttpKernel;
@@ -193,6 +194,24 @@ final class WpHttpKernelTest extends TestCase
         $this->applyPlatformAuth(new FixtureOptOutChildOfNonceController(), 'other');
     }
 
+    #[Test]
+    public function aNonceOnAnInterfaceMethodIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('#[Nonce] on interface');
+
+        $this->applyPlatformAuth(new FixtureInterfaceMethodNonceController(), 'store');
+    }
+
+    #[Test]
+    public function aNonceOnAnInterfaceIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('#[Nonce] on interface');
+
+        $this->applyPlatformAuth(new FixtureInterfaceNonceController(), 'store');
+    }
+
     private function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
         $psr17 = new Psr17Factory();
@@ -304,3 +323,22 @@ final class FixtureTraitClassNonceController extends FixtureNonceController
 
 #[Nonce(require: false)]
 final class FixtureOptOutChildOfNonceController extends FixtureNonceBaseController {}
+
+interface FixtureNonceMethodContract
+{
+    #[Nonce(action: 'iface')]
+    public function store(): void;
+}
+
+#[Nonce(action: 'iface-wide')]
+interface FixtureNonceContract {}
+
+final class FixtureInterfaceMethodNonceController extends FixtureNonceController implements FixtureNonceMethodContract
+{
+    public function store(): void {}
+}
+
+final class FixtureInterfaceNonceController extends FixtureNonceController implements FixtureNonceContract
+{
+    public function store(): void {}
+}

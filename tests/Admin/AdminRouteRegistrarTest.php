@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
@@ -670,6 +671,22 @@ final class AdminRouteRegistrarTest extends TestCase
     }
 
     #[Test]
+    public function aNonceOnAnInterfaceStopsTheDispatchBeforeTheKernel(): void
+    {
+        $this->addRoute('iface_store', '/iface', FixtureInterfaceNonceAdminController::class, 'store', ['POST']);
+        $registrar = $this->makeRegistrar();
+
+        try {
+            $registrar->dispatch('acme', '/iface', 'POST');
+            self::fail('Expected the #[Nonce] on an interface to be refused.');
+        } catch (LogicException) {
+            // expected
+        }
+
+        self::assertNull($this->kernel->handled);
+    }
+
+    #[Test]
     public function anInvalidNonceAttributeStopsTheDispatchBeforeTheKernel(): void
     {
         $this->addRoute('broken_store', '/broken', FixtureInvalidNonceController::class, 'store', ['POST']);
@@ -930,6 +947,17 @@ final class FixtureAliasedTraitOptOutController
 }
 
 final class FixtureChildOfOwnNonceController extends FixtureOwnNonceController {}
+
+interface FixtureNonceAdminContract
+{
+    #[Nonce('acme_iface')]
+    public function store(): void;
+}
+
+final class FixtureInterfaceNonceAdminController implements FixtureNonceAdminContract
+{
+    public function store(): void {}
+}
 
 #[Nonce('acme_parent')]
 class FixtureClassNonceParentController
