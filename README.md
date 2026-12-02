@@ -39,7 +39,7 @@ composition root that wires it in.
 | PHP | `^8.3`: 8.3 to 8.6, with `ext-json` |
 | Symfony | `^7.4 \|\| ^8.1` for every Symfony component it requires. PHP 8.3 resolves Symfony 7.4; PHP 8.4 to 8.6 can resolve 8.x |
 | `middag-io/framework` | `^2.0.0-rc.1` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
-| WordPress | 7.0 and 7.1 (the latest major and the previous one), within the PHP versions each one supports |
+| WordPress | 7.0 and 7.1: the latest major and the previous one. The previous major leaves 6 months after the new major ships; a courtesy backport by WordPress does not extend that. Within the PHP versions each one supports |
 | Database | MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4 (the LTS series of each), as `$wpdb` reaches them |
 
 CI runs the test suite on PHP 8.3 to 8.6 with the platform pinned to PHP 8.3.0
@@ -75,6 +75,12 @@ call `YourKernel::init()` on `plugins_loaded`. Boot wires `HookRegistrar` and
 product-specific goes in your `onBoot()` override. The kernel holds no static
 state; the singleton lives on YOUR subclass, so two plugins built on the
 adapter never share a kernel in one request.
+
+**One copy of the library per PHP process.** Every plugin on a site loads the
+same `middag-io/wordpress` classes, and PHP keeps the copy of the first
+autoloader that resolves them. The version that loads first wins for the whole
+process, so every plugin on the site must accept the version that is loaded;
+the `wp <root> doctor` report below shows which autoloader file won.
 
 What the host must still do at boot:
 
@@ -205,23 +211,28 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the contributor setup.
 ### Releases
 
 Releases are managed by [release-please](https://github.com/googleapis/release-please).
-The package is on `1.x`, which is pre-stable and unsupported; from `2.0.0` it
-joins the open-source `middag-php-*` version family, which shares only the
-MAJOR; the supported WordPress versions belong to this adapter, and dropping
-one whose upstream support has ended is not a breaking change. See [`API-STABILITY.md`](API-STABILITY.md)
-and [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
+The library shares only the MAJOR with the other open-source `middag-php-*`
+libraries; MINOR and PATCH are per library, and the supported WordPress
+versions belong to this adapter. See [`API-STABILITY.md`](API-STABILITY.md) and
+[Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility/).
 
 ## Help and status
 
-- **Status:** the `1.x` line is pre-stable and unsupported; support starts at
-  `2.0.0`. See
-  [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
+- **Status:** support starts at `2.0.0`. See
+  [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility/).
 - **Documentation:** [Reference — WordPress Adapter](https://docs.middag.dev/framework/reference/adapters/wordpress/)
   on docs.middag.dev.
 - **Questions and bugs:** [GitHub issues](https://github.com/middag-io/middag-php-wordpress/issues).
 - **Security reports:** see [`SECURITY.md`](SECURITY.md). Do not open a public
   issue.
 - **Changes:** [`CHANGELOG.md`](CHANGELOG.md).
+
+## Maintenance
+
+The `middag-php-*` libraries are maintained by MIDDAG for its own products.
+Issues and pull requests from outside are handled on a best-effort basis, with
+no response-time commitment. Security reports follow
+[`SECURITY.md`](SECURITY.md). Conduct reports go to opensource@middag.io.
 
 ## License
 

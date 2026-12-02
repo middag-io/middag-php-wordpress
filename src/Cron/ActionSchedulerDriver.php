@@ -21,7 +21,7 @@ use Middag\WordPress\Cron\Contract\JobSchedulerInterface;
  * gives a persistent claimed queue with retries, an admin UI under
  * Tools → Scheduled Actions and a WP-CLI runner. Jobs are enqueued as async
  * actions (run on the next queue pass, no timestamp) under an optional group
- * so a host with several MIDDAG plugins can tell their queues apart.
+ * so a site running several plugins on this adapter can tell their queues apart.
  *
  * The driver degrades to a refused enqueue (false) when the Action Scheduler
  * API is absent at call time; use {@see JobScheduler::make()} to fall back to

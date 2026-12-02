@@ -97,6 +97,10 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 
 The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR.
 
+The WordPress support window is the latest major and the previous one. The previous major leaves the window 6 months after the new major ships. A security backport that WordPress ships for an older major as a courtesy does not keep that major in the window.
+
+One copy of this library is loaded per PHP process. PHP keeps the classes of the first autoloader that resolves them, so on a site with several plugins built on this adapter the version that loads first serves all of them. Every plugin on the site must accept the loaded version, and a plugin that needs a newer MINOR must say so in its own requirements.
+
 The supported databases are MySQL and MariaDB, in their LTS series: MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4. The `$wpdb` concretes (`Database\WpdbConnectionAdapter`, `Database\WpdbSqlDialect` and `Persistence\Query\WpdbConditionCompiler`) are tested against each of them, and a database series follows the same rule as a host version.
 
 The full rules (lifecycle, what a patch, minor and major may carry, the
