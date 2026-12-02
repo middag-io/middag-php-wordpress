@@ -17,13 +17,16 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionClass;
+use ReflectionMethod;
 use SplFileInfo;
 
 /**
  * Every type in src/ carries exactly one of `@api` / `@internal`, and the
  * public surface listed in API-STABILITY.md is exactly the set of types
  * tagged `@api` in src/: a promotion, a demotion or a new `@api` type that the
- * file does not list fails here.
+ * file does not list fails here. Parameter names of `@api` methods are part
+ * of the contract and use camelCase.
  *
  * @internal
  */
@@ -60,6 +63,33 @@ final class ApiStabilityListTest extends TestCase
 
         self::assertGreaterThan(0, $inspected, 'no type found: the scan is broken');
         self::assertSame([], $violations, 'types in src/ must carry exactly one of @api / @internal');
+    }
+
+    #[Test]
+    public function parameterNamesOfApiMethodsHaveNoUnderscore(): void
+    {
+        $checked = 0;
+        $violations = [];
+
+        foreach ($this->apiTypesInSrc() as $type) {
+            /** @var class-string $type */
+            $class = new ReflectionClass($type);
+            foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+                if ($method->getDeclaringClass()->getName() !== $class->getName()) {
+                    continue;
+                }
+
+                foreach ($method->getParameters() as $parameter) {
+                    ++$checked;
+                    if (str_contains($parameter->getName(), '_')) {
+                        $violations[] = sprintf('%s::%s($%s)', $class->getName(), $method->getName(), $parameter->getName());
+                    }
+                }
+            }
+        }
+
+        self::assertGreaterThan(100, $checked, 'the scan found too few parameters: it is broken');
+        self::assertSame([], $violations, 'parameter names of @api methods are part of the contract and use camelCase');
     }
 
     /**
