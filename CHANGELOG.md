@@ -1,5 +1,59 @@
 # Changelog
 
+## [2.0.0-rc.2](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.1...v2.0.0-rc.2) (2026-12-02)
+
+
+### Features
+
+* admin page mutations need the component nonce by default ([4268567](https://github.com/middag-io/middag-php-wordpress/commit/4268567fe84a4635fbc6e904f720a76220360576))
+* CSRF on by default for admin pages and the adapter exception family ([4518688](https://github.com/middag-io/middag-php-wordpress/commit/451868845fcf0f34e40a66cae0abad4e9edc2ac7))
+* every adapter exception extends WordPressAdapterException, rooted in the framework infrastructure exception ([65df595](https://github.com/middag-io/middag-php-wordpress/commit/65df59515733f652b511f9a4499df17282cd671b))
+
+
+### Bug Fixes
+
+* #[Nonce] is resolved along the controller's path, so an inherited or trait nonce protects an override or a child that declares none ([209b5a4](https://github.com/middag-io/middag-php-wordpress/commit/209b5a48f4c7ac64ff0843ea65c323f127c5eb28))
+* a #[Middleware] declared on a base controller now runs for its subclasses, and one on an interface is refused ([5bbaddd](https://github.com/middag-io/middag-php-wordpress/commit/5bbaddd0fd93ccd8e4618e4ae8e4cfd5b641e054))
+* a #[Middleware] is deduplicated by its arguments, so a differing declaration of the same class still runs ([8f1c6df](https://github.com/middag-io/middag-php-wordpress/commit/8f1c6dfc97bc101dc9209f68e71e2556f38a1459))
+* a #[Nonce] on an implemented interface is refused, as #[Auth] and #[Middleware] are ([e211fd7](https://github.com/middag-io/middag-php-wordpress/commit/e211fd75f7b6afdf2ada4fab27f00c40d70e6dcf))
+* a concrete class opt-out no longer beats a protective method, each #[Auth] keeps its own instance id, and middleware is deduplicated by id ([c8b8eda](https://github.com/middag-io/middag-php-wordpress/commit/c8b8eda2668481e094707f34a2ae30f3b7554cdd))
+* a method rewritten over a trait method counts as the concrete class's own, and the admin kernel ignores inherited, trait and aliased #[Nonce] opt-outs ([7430adb](https://github.com/middag-io/middag-php-wordpress/commit/7430adbc557476657fc6724095ba9ba1ed55d044))
+* a REST #[Auth] now merges every declaration on the path, and an opt-out counts only in the concrete class body ([c6e602d](https://github.com/middag-io/middag-php-wordpress/commit/c6e602d0ca93acf59cf6eba8aba91aaaf73660cb))
+* an inherited #[Auth(login: false)] no longer opens a route ([3741c4d](https://github.com/middag-io/middag-php-wordpress/commit/3741c4dae5ed20049dc071422cf69d5376c7e7ac))
+* an inherited or trait #[Nonce(require: false)] is ignored, and a POST overridden to a safe method still needs the nonce ([8b6333f](https://github.com/middag-io/middag-php-wordpress/commit/8b6333f7bc1c54bbbe50fa66b5f26c0564fb2813))
+* answer false for a capability the connection adapter does not know ([ad4bc95](https://github.com/middag-io/middag-php-wordpress/commit/ad4bc955d316db54edc8065d5676044a27caa304))
+* bind named SQL parameters by placeholder, surface fetch errors and nest transactions with savepoints ([cdb88f2](https://github.com/middag-io/middag-php-wordpress/commit/cdb88f2cad675d2aa81b92b92957d7580c57bf8f))
+* check a requirement without a declaration globally and accept a zero object id ([9bbdf1d](https://github.com/middag-io/middag-php-wordpress/commit/9bbdf1d6767aec23d60c54f40f2dad1ea5a3fcf0))
+* check admin CSRF on the method the kernel sees ([80eb886](https://github.com/middag-io/middag-php-wordpress/commit/80eb8866dbf161cf23c5d03d4f1e4c2cdfa276da))
+* check auth requirements against their declaration scope on WordPress ([12bd2db](https://github.com/middag-io/middag-php-wordpress/commit/12bd2db25f557c15d951ca336c06a92cc4fa4cc1))
+* emit repeated response headers as separate lines instead of replacing them ([0b07836](https://github.com/middag-io/middag-php-wordpress/commit/0b07836875fca50a45e0e9813a958edac20d3f57))
+* only GET, HEAD and OPTIONS skip the admin nonce, and an invalid method override is answered with 403 ([fec7cab](https://github.com/middag-io/middag-php-wordpress/commit/fec7cab0c3d047145e18c31fb557fa6b5aee5721))
+* require the packages src/ imports and guard against undeclared imports ([163afa6](https://github.com/middag-io/middag-php-wordpress/commit/163afa68df3b211e8167117d0b0c490cc27894f7))
+* resolve the REST #[Auth] on overridden methods, traits and ancestors, and refuse it on interfaces ([bb05da5](https://github.com/middag-io/middag-php-wordpress/commit/bb05da501b2d0dc2afde18d7dfe0a6c2d9ab0a7f))
+* REST controllers inherit the class-level #[Auth] and #[Middleware] of their parents ([4492c59](https://github.com/middag-io/middag-php-wordpress/commit/4492c59b09c508add524adfe7b3ed78ce8c189c6))
+* sanitize the output of shortcodes registered by the adapter ([ddc28a2](https://github.com/middag-io/middag-php-wordpress/commit/ddc28a24f667b2338dc8aad85c7324df01d002a2))
+* the admin kernel refuses #[Auth] on a controller outside the adapter base ([5df44f7](https://github.com/middag-io/middag-php-wordpress/commit/5df44f71b66d10a4ab9dab1f538f30cedf631764))
+* the imperative REST registrar refuses a controller that declares #[Auth] ([e20256a](https://github.com/middag-io/middag-php-wordpress/commit/e20256a4d478bb2ae188c728c9f8d6c77ff48c03))
+* the shared row lock uses LOCK IN SHARE MODE, which MariaDB also accepts ([e638123](https://github.com/middag-io/middag-php-wordpress/commit/e638123568fc3b7cf704c5ae71d1ca792133fee1))
+
+
+### Refactoring
+
+* keep the WooCommerce order and product references internal ([f02a221](https://github.com/middag-io/middag-php-wordpress/commit/f02a221c67370f60886b4b5cb83200cb489a32f6))
+* rename CapabilityInterface to CapabilityEnumInterface ([f8307aa](https://github.com/middag-io/middag-php-wordpress/commit/f8307aaee8d4f56323eee47d26d645e8a53e85cc))
+* rename Persistence\QueryBuilder to PostQueryBuilder ([6973c24](https://github.com/middag-io/middag-php-wordpress/commit/6973c24ac316f55cdbf65773e17b40a93beadc68))
+* the post repository is a final host wrapper, as no consumer extends it ([02cc031](https://github.com/middag-io/middag-php-wordpress/commit/02cc031b944927a860d64c2d2a8ba61b7e97468b))
+
+
+### Documentation
+
+* declare MySQL and MariaDB as the supported databases ([55ad050](https://github.com/middag-io/middag-php-wordpress/commit/55ad0500f03f42349aadf0d9fe04bba9e03ebf89))
+* describe the two REST registrars as permanent ([2f7bbe7](https://github.com/middag-io/middag-php-wordpress/commit/2f7bbe737cdbed631326c165a01709f34780960a))
+* state the extension points, the second tier of host wrappers, parameter names and the enum kinds ([2bc273e](https://github.com/middag-io/middag-php-wordpress/commit/2bc273e8eed1372812b7c166c4ed62918320c4e3))
+* state what the WP-Cron driver guarantees on its own ([d6f0772](https://github.com/middag-io/middag-php-wordpress/commit/d6f077275e250209defe7a72a0a08e6d884b0e04))
+* the interface refusal helper names #[Nonce] too ([d1821f6](https://github.com/middag-io/middag-php-wordpress/commit/d1821f690c37b11af5aaa26f43adf9f3f2c32159))
+* use neutral wording in docblocks and drop the brand label from log messages ([635bba8](https://github.com/middag-io/middag-php-wordpress/commit/635bba83ee911529c4aa5e6dbbd02e47871d59ec))
+
 ## [2.0.0-rc.1](https://github.com/middag-io/middag-php-wordpress/compare/v1.19.0...v2.0.0-rc.1) (2026-11-25)
 
 
