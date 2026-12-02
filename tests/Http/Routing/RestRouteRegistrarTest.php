@@ -12,10 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Routing;
 
+use LogicException;
+use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -150,6 +153,49 @@ final class RestRouteRegistrarTest extends TestCase
         self::assertSame(2, RouteRegistrarTestController::$constructions);
     }
 
+    /**
+     * The imperative base authorizes through its permission callbacks and
+     * never reads #[Auth], so a declaration anywhere on the controller's path
+     * is refused before any route is registered, instead of being ignored.
+     *
+     * @param class-string<RestControllerInterface> $controllerClass
+     */
+    #[Test]
+    #[DataProvider('controllersDeclaringAuth')]
+    public function registerRefusesAControllerThatDeclaresAuth(string $controllerClass): void
+    {
+        $container = $this->createStub(ContainerInterface::class);
+        $container->method('has')->willReturn(false);
+
+        $registrar = new RestRouteRegistrar($container, $this->context('acme'));
+        $registrar->addController($controllerClass);
+
+        try {
+            $registrar->register();
+            self::fail('A controller that declares #[Auth] must be refused.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString($controllerClass . ' declares #[Auth]', $logicException->getMessage());
+        }
+
+        self::assertSame([], RouteRegistrarTestController::$namespaces);
+    }
+
+    /**
+     * @return iterable<string, array{0: class-string<RestControllerInterface>}>
+     */
+    public static function controllersDeclaringAuth(): iterable
+    {
+        yield 'on the class' => [RouteRegistrarAuthOnClassController::class];
+
+        yield 'on a method' => [RouteRegistrarAuthOnMethodController::class];
+
+        yield 'on an ancestor' => [RouteRegistrarAuthOnAncestorController::class];
+
+        yield 'in a trait' => [RouteRegistrarAuthInTraitController::class];
+
+        yield 'on a trait method' => [RouteRegistrarAuthOnTraitMethodController::class];
+    }
+
     private function context(string $componentName = 'acme'): HostComponentContextInterface
     {
         $context = $this->createStub(HostComponentContextInterface::class);
@@ -198,4 +244,59 @@ final class RouteRegistrarTestPlainClass
     {
         ++self::$constructions;
     }
+}
+
+/**
+ * Records the namespace like {@see RouteRegistrarTestController}, so a refused
+ * controller is proven never to reach registerRoutes().
+ *
+ * @internal
+ */
+abstract class RouteRegistrarAuthFixture implements RestControllerInterface
+{
+    public function registerRoutes(string $namespace): void
+    {
+        RouteRegistrarTestController::$namespaces[] = $namespace;
+    }
+}
+
+/** @internal */
+#[Auth(capabilities: ['manage_options'])]
+final class RouteRegistrarAuthOnClassController extends RouteRegistrarAuthFixture {}
+
+/** @internal */
+final class RouteRegistrarAuthOnMethodController extends RouteRegistrarAuthFixture
+{
+    #[Auth]
+    public function show(): void {}
+}
+
+/** @internal */
+#[Auth]
+abstract class RouteRegistrarAuthAncestor extends RouteRegistrarAuthFixture {}
+
+/** @internal */
+final class RouteRegistrarAuthOnAncestorController extends RouteRegistrarAuthAncestor {}
+
+/** @internal */
+#[Auth]
+trait RouteRegistrarAuthClassTrait {}
+
+/** @internal */
+final class RouteRegistrarAuthInTraitController extends RouteRegistrarAuthFixture
+{
+    use RouteRegistrarAuthClassTrait;
+}
+
+/** @internal */
+trait RouteRegistrarAuthMethodTrait
+{
+    #[Auth(capabilities: ['edit_posts'])]
+    public function update(): void {}
+}
+
+/** @internal */
+final class RouteRegistrarAuthOnTraitMethodController extends RouteRegistrarAuthFixture
+{
+    use RouteRegistrarAuthMethodTrait;
 }
