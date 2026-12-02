@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use LogicException;
 use ReflectionClass;
 use ReflectionMethod;
 
@@ -19,7 +20,8 @@ use ReflectionMethod;
  * Walks the declarations an attribute can sit on along a controller's path:
  * the class chain, the traits of each class and every declaration of the
  * action method. Shared by the readers of `#[Auth]`, `#[Middleware]` and
- * `#[Nonce]`, so that they see the same path.
+ * `#[Nonce]`, so that they see the same path and refuse the same
+ * declarations on an interface.
  *
  * @internal
  */
@@ -103,5 +105,28 @@ final class ControllerDeclarations
         $declarations[] = new ReflectionMethod($controllerClass, $action);
 
         return $declarations;
+    }
+
+    /**
+     * Refuses an attribute (`#[Auth]` or `#[Middleware]`) declared on an
+     * interface the controller implements, on the interface itself or on the
+     * action method: an interface cannot carry the guard of its
+     * implementations, and ignoring it would fail open.
+     *
+     * @param class-string         $controllerClass
+     * @param class-string<object> $attribute
+     *
+     * @throws LogicException
+     */
+    public static function refuseInterfaceAttribute(string $controllerClass, string $action, string $attribute): void
+    {
+        foreach ((new ReflectionClass($controllerClass))->getInterfaces() as $interface) {
+            $declared = $interface->getAttributes($attribute) !== []
+                || ($interface->hasMethod($action) && $interface->getMethod($action)->getAttributes($attribute) !== []);
+
+            if ($declared) {
+                throw new LogicException(sprintf('#[%s] on interface %s is not supported: declare it on the controller, its parent classes or their traits.', (new ReflectionClass($attribute))->getShortName(), $interface->getName()));
+            }
+        }
     }
 }

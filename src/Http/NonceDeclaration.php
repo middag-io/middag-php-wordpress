@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use LogicException;
 use Middag\WordPress\Security\Attribute\Nonce;
 use ReflectionAttribute;
 use ReflectionClass;
@@ -31,6 +32,8 @@ use ReflectionMethod;
  *   method on its traits, aliases and ancestors), then on the classes (the
  *   concrete class and its traits, then each ancestor and its traits).
  * - Null when no protective declaration exists on the path.
+ * - A `#[Nonce]` on an implemented interface (on the interface or on its
+ *   method) is refused with a LogicException instead of being ignored.
  *
  * One nonce is checked per request, so the nearest declaration wins instead
  * of every declaration applying.
@@ -41,9 +44,13 @@ final class NonceDeclaration
 {
     /**
      * @param class-string $controllerClass
+     *
+     * @throws LogicException when an implemented interface declares #[Nonce]
      */
     public static function of(string $controllerClass, string $action): ?Nonce
     {
+        ControllerDeclarations::refuseInterfaceAttribute($controllerClass, $action, Nonce::class);
+
         $hasAction = method_exists($controllerClass, $action);
 
         if ($hasAction && ControllerMethodOrigin::isDeclaredInBody($controllerClass, $action)) {

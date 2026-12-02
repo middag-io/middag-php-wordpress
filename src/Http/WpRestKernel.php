@@ -200,7 +200,7 @@ final readonly class WpRestKernel
      */
     private function resolveRouteMiddleware(string $controllerClass, string $action): array
     {
-        $this->refuseInterfaceAttribute($controllerClass, $action, Middleware::class);
+        ControllerDeclarations::refuseInterfaceAttribute($controllerClass, $action, Middleware::class);
 
         $attributes = [];
 
@@ -378,29 +378,6 @@ final readonly class WpRestKernel
     }
 
     /**
-     * Refuses an attribute (`#[Auth]` or `#[Middleware]`) declared on an
-     * interface the controller implements, on the interface itself or on the
-     * action method: an interface cannot carry the guard of its
-     * implementations, and ignoring it would fail open.
-     *
-     * @param class-string         $controllerClass
-     * @param class-string<object> $attribute
-     *
-     * @throws LogicException
-     */
-    private function refuseInterfaceAttribute(string $controllerClass, string $action, string $attribute): void
-    {
-        foreach ((new ReflectionClass($controllerClass))->getInterfaces() as $interface) {
-            $declared = $interface->getAttributes($attribute) !== []
-                || ($interface->hasMethod($action) && $interface->getMethod($action)->getAttributes($attribute) !== []);
-
-            if ($declared) {
-                throw new LogicException(sprintf('#[%s] on interface %s is not supported: declare it on the controller, its parent classes or their traits.', (new ReflectionClass($attribute))->getShortName(), $interface->getName()));
-            }
-        }
-    }
-
-    /**
      * The `#[Auth]` declarations that apply to an action; every protective one
      * must pass, each with its own `instanceId`, and a stricter declaration is
      * never weakened by a nearer one.
@@ -426,7 +403,7 @@ final readonly class WpRestKernel
      */
     private function authsFor(string $controllerClass, string $action): array
     {
-        $this->refuseInterfaceAttribute($controllerClass, $action, Auth::class);
+        ControllerDeclarations::refuseInterfaceAttribute($controllerClass, $action, Auth::class);
 
         $executed = new ReflectionMethod($controllerClass, $action);
 
