@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
- * @author      Michael Meneses <michael@middag.io>
+ * @author      MIDDAG <opensource@middag.io>
  * @copyright   2026 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
@@ -27,7 +27,7 @@ use RecursiveIteratorIterator;
  * in the same request stay disjoint — a brand default reintroduces coupling.
  *
  * The scan is token-based (only T_CONSTANT_ENCAPSED_STRING contents), so it is
- * immune to the `michael@middag.io` license header and the `Middag\` namespace
+ * immune to the `opensource@middag.io` license header and the `Middag\` namespace
  * (which is uppercase anyway). Case-sensitive: only the lowercase literal is a
  * violation.
  *

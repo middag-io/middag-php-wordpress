@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
- * @author      Michael Meneses <michael@middag.io>
+ * @author      MIDDAG <opensource@middag.io>
  * @copyright   2026 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
@@ -45,7 +45,7 @@ use Symfony\Component\Routing\RequestContext;
  * framework HTTP kernel, inheriting its middleware pipeline and the
  * `#[Auth]`/`#[Middleware]`/`#[Nonce]` attributes.
  *
- * Generalizes the pattern each MIDDAG plugin used to hand-roll: the menu slug
+ * Generalizes the admin-page pattern a plugin would otherwise hand-roll: the menu slug
  * derives from the host component name (no brand literal), unmatched routes
  * flow through the injected fallback (so the lib forces neither Inertia nor a
  * "Dashboard" page), and responses are emitted through the injected

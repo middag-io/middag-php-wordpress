@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
- * @author      Michael Meneses <michael@middag.io>
+ * @author      MIDDAG <opensource@middag.io>
  * @copyright   2026 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
@@ -57,9 +57,9 @@ use Throwable;
  *     }
  *
  * boot() wires the argument-free lib registrars onto the WordPress timeline
- * whenever the product's container binds them — {@see HookRegistrar} and
+ * whenever the host plugin's container binds them — {@see HookRegistrar} and
  * {@see CronRegistrar} on `init` (priority 5), {@see RestRouteRegistrar} on
- * `rest_api_init` — the exact pattern every MIDDAG plugin used to hand-roll.
+ * `rest_api_init` — the pattern a plugin would otherwise hand-roll.
  * Everything product-specific (admin menu tree, shared Inertia props, route
  * definitions, integrations) belongs in {@see onBoot()}.
  *

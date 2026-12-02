@@ -25,9 +25,11 @@ jobs:
 
       - uses: middag-io/actions/php-version-family-check@php-version-family-check-v1
         with:
-          # The family window is the repository variable PHP_LIBS_OPEN_RELEASE,
+          # The release window is the repository variable PHP_LIBS_OPEN_RELEASE,
           # set per repository and never on the organization (empty = closed,
-          # X.Y = family MINOR window, X.0 = family MAJOR window).
+          # 2.N = MINOR window of this library, X.0 = MAJOR window). Only the
+          # MAJOR is shared across the family; the maintainers open and close
+          # each repository's 2.N window.
           window: ${{ vars.PHP_LIBS_OPEN_RELEASE }}
           family-from: 2.0.0-rc.1
           title: ${{ github.event.pull_request.title }}
