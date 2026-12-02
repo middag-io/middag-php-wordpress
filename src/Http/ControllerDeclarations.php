@@ -108,7 +108,7 @@ final class ControllerDeclarations
     }
 
     /**
-     * Refuses an attribute (`#[Auth]` or `#[Middleware]`) declared on an
+     * Refuses an attribute (`#[Auth]`, `#[Middleware]` or `#[Nonce]`) declared on an
      * interface the controller implements, on the interface itself or on the
      * action method: an interface cannot carry the guard of its
      * implementations, and ignoring it would fail open.
