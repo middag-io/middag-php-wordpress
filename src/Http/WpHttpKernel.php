@@ -12,9 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
+use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\HttpKernel;
+use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Security\Attribute\Nonce;
 use Middag\WordPress\Support\SecuritySupport;
 
@@ -27,10 +30,39 @@ use Middag\WordPress\Support\SecuritySupport;
  * the framework `Auth` attribute has been processed — the counterpart of the
  * Moodle adapter's `MoodleHttpKernel`/`#[Sesskey]`.
  *
+ * Only controllers that extend {@see AbstractWpController} enforce `#[Auth]`:
+ * a controller outside that base that declares it is refused.
+ *
  * @api
  */
 final class WpHttpKernel extends HttpKernel
 {
+    /**
+     * Refuse #[Auth] on a controller that does not extend the adapter base.
+     *
+     * Only {@see AbstractWpController} enforces #[Auth]: its setRequireLogin()
+     * and setRequireCapabilities() apply the login and capability gates with
+     * WordPress. A controller that implements the contract itself, or any
+     * other controller, would receive the flags and run without the checks,
+     * so a declaration anywhere on its path (the class, the action method,
+     * their ancestors and traits, trait aliases included) is refused.
+     *
+     * @throws LogicException when a controller outside the base declares #[Auth]
+     */
+    protected function applyRouteAuth(ControllerInterface $controller, string $method): void
+    {
+        if (!$controller instanceof AbstractWpController && ControllerDeclarations::declaresOnPath($controller::class, $method, Auth::class)) {
+            throw new LogicException(sprintf(
+                '%s::%s declares #[Auth], but only controllers that extend %s enforce it; extend the adapter base controller.',
+                $controller::class,
+                $method,
+                AbstractWpController::class,
+            ));
+        }
+
+        parent::applyRouteAuth($controller, $method);
+    }
+
     /**
      * Reads the `#[Nonce]` that governs the action and rejects the request
      * when the nonce it names is missing or invalid. The attribute is
