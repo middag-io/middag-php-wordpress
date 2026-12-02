@@ -91,6 +91,10 @@ final class WpHttpKernelTest extends TestCase
         yield 'on a trait method' => [FixtureOwnAuthOnTraitMethodController::class];
 
         yield 'on a trait method aliased to the action' => [FixtureOwnAuthOnAliasedTraitMethodController::class];
+
+        yield 'on a trait method aliased to the action the class declares itself' => [FixtureOwnAuthOnAliasedTraitMethodRewrittenController::class];
+
+        yield 'on a trait method aliased in a nested trait that declares the action' => [FixtureOwnAuthOnNestedAliasController::class];
     }
 
     #[Test]
@@ -475,4 +479,27 @@ final class FixtureOwnAuthOnAliasedTraitMethodController extends FixtureNonceCon
 final class FixtureBaseAuthController extends AbstractWpController
 {
     public function act(): void {}
+}
+
+final class FixtureOwnAuthOnAliasedTraitMethodRewrittenController extends FixtureNonceController
+{
+    use FixtureOwnAuthGuardedTrait {
+        guarded as act;
+    }
+
+    public function act(): void {}
+}
+
+trait FixtureOwnAuthNestedAliasTrait
+{
+    use FixtureOwnAuthGuardedTrait {
+        guarded as act;
+    }
+
+    public function act(): void {}
+}
+
+final class FixtureOwnAuthOnNestedAliasController extends FixtureNonceController
+{
+    use FixtureOwnAuthNestedAliasTrait;
 }
