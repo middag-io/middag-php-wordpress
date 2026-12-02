@@ -86,11 +86,15 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
         return sprintf(' LIMIT %d OFFSET %d', $count, max(0, $offset));
     }
 
+    /**
+     * The shared lock is `LOCK IN SHARE MODE`, which MySQL 8.0 and 8.4 and
+     * MariaDB all accept; MariaDB does not accept `FOR SHARE`.
+     */
     public function lockClause(string $mode): string
     {
         return match ($mode) {
             'update' => ' FOR UPDATE',
-            'share' => ' FOR SHARE',
+            'share' => ' LOCK IN SHARE MODE',
             default => '',
         };
     }
