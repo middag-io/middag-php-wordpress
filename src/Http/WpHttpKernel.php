@@ -40,18 +40,38 @@ final class WpHttpKernel extends HttpKernel
     /**
      * Refuse #[Auth] on a controller that does not extend the adapter base.
      *
-     * Only {@see AbstractWpController} enforces #[Auth]: its setRequireLogin()
-     * and setRequireCapabilities() apply the login and capability gates with
-     * WordPress. A controller that implements the contract itself, or any
+     * Only {@see AbstractWpController} enforces #[Auth]: its setRequireLogin(),
+     * setRequireCapabilities() and setRequireCapabilityRequirements() apply
+     * the login and capability gates with WordPress. A controller that implements the contract itself, or any
      * other controller, would receive the flags and run without the checks,
      * so a declaration anywhere on its path (the class, the action method,
      * their ancestors and traits, trait aliases included) is refused.
+     *
+     * For the base, the capability checks wait until the framework has handed
+     * over both the joined string surface and the rich requirements, so each
+     * requirement is checked with the object id of its own declaration rather
+     * than the string surface's single, nearest instance id. They run before
+     * the nonce check, and in any case before this method returns.
      *
      * @throws LogicException when a controller outside the base declares #[Auth]
      */
     protected function applyRouteAuth(ControllerInterface $controller, string $method): void
     {
-        if (!$controller instanceof AbstractWpController && ControllerDeclarations::declaresOnPath($controller::class, $method, Auth::class)) {
+        if ($controller instanceof AbstractWpController) {
+            $controller->beginRouteAuthorization();
+
+            try {
+                parent::applyRouteAuth($controller, $method);
+            } finally {
+                // A route that applied no platform auth (a public route) still
+                // stops collecting here.
+                $controller->completeRouteAuthorization();
+            }
+
+            return;
+        }
+
+        if (ControllerDeclarations::declaresOnPath($controller::class, $method, Auth::class)) {
             throw new LogicException(sprintf(
                 '%s::%s declares #[Auth], but only controllers that extend %s enforce it; extend the adapter base controller.',
                 $controller::class,
@@ -80,6 +100,10 @@ final class WpHttpKernel extends HttpKernel
      */
     protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
+        if ($controller instanceof AbstractWpController) {
+            $controller->completeRouteAuthorization();
+        }
+
         $nonce = NonceDeclaration::of($controller::class, $method);
 
         if (!$nonce instanceof Nonce || !$nonce->require) {

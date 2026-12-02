@@ -12,8 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Controller;
 
+use Middag\Framework\Http\Auth\CapabilityRequirement;
+use Middag\Framework\Http\Auth\DeclarationScope;
+use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Middag\WordPress\Http\RequirementResolver;
+use Middag\WordPress\Http\WpHttpKernel;
+use Psr\Container\ContainerInterface;
 use RuntimeException;
 
 /**
@@ -28,7 +34,9 @@ use RuntimeException;
  *   from the container, so a controller calls `$this->render('Component', $props)`
  *   instead of wiring Inertia by hand.
  * - the auth gate — `setRequireLogin()` / `setRequireCapabilities()` mapped onto
- *   WordPress's own functions.
+ *   WordPress's own functions, and the rich #[Auth] requirements
+ *   (`setRequireCapabilityRequirements()`), each checked with the object id of
+ *   the declaration that brought it.
  *
  * It deliberately carries NO Moodle-only concerns (sesskey, context objects,
  * page layout/heading/navbar). REST stays on its own base: the WP REST
@@ -38,8 +46,20 @@ use RuntimeException;
  *
  * @api
  */
-abstract class AbstractWpController extends AbstractController
+abstract class AbstractWpController extends AbstractController implements CapabilityRequirementAwareInterface
 {
+    /** Set while {@see WpHttpKernel} applies the route's #[Auth]: checks wait for the requirements. */
+    private bool $collectingRouteAuth = false;
+
+    /** @var array<int, string> String-surface capabilities collected for the route */
+    private array $routeCapabilities = [];
+
+    /** Class-wide instance id of the string surface, for requirements without a declaration scope. */
+    private int $routeInstanceId = 0;
+
+    /** @var list<CapabilityRequirement> Rich requirements collected for the route */
+    private array $routeRequirements = [];
+
     /**
      * Require an authenticated WordPress user; unauthenticated visitors are sent
      * to the login screen (WordPress's `auth_redirect()` halts and redirects).
@@ -62,22 +82,93 @@ abstract class AbstractWpController extends AbstractController
      * - `$context` (string) has no native WordPress equivalent and is advisory
      *   only; it is accepted for cross-adapter signature parity and ignored here.
      *
+     * Called directly, the check runs at once. While {@see WpHttpKernel}
+     * applies the route's #[Auth], this is the joined string surface, whose
+     * single instance id is the nearest declaration's: the capabilities are
+     * then collected and checked by {@see self::completeRouteAuthorization()},
+     * each one a requirement covers with that requirement's own object id.
+     *
      * @param array<int, string> $capabilities
      */
     public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void
     {
-        foreach ($capabilities as $capability) {
-            $allowed = $instanceId > 0
-                ? \current_user_can($capability, $instanceId)
-                : \current_user_can($capability);
+        if ($this->collectingRouteAuth) {
+            $this->routeCapabilities = [...$this->routeCapabilities, ...$capabilities];
+            $this->routeInstanceId = $instanceId;
 
-            if (!$allowed) {
-                \wp_die(
-                    'You do not have permission to access this page.',
-                    '',
-                    ['response' => 403],
-                );
-            }
+            return;
+        }
+
+        foreach ($capabilities as $capability) {
+            $this->requireCapability($capability, $instanceId);
+        }
+    }
+
+    /**
+     * Require every rich #[Auth] requirement of the current user, or halt with
+     * a 403.
+     *
+     * Each requirement is checked with its own meta-capability object id: the
+     * requirement's `instanceid` option, else its definition's, else the
+     * instance id of the #[Auth] declaration that brought it (its declaration
+     * scope; a declaration that sets none is a global check). A requirement
+     * without a declaration scope (not from the kernel's join) takes the
+     * string surface's instance id instead. A requirement whose capability or
+     * object id cannot be resolved is denied, never skipped. The `contextlevel`
+     * of every source is advisory here, like `$context` above.
+     *
+     * Called directly, the check runs at once; while {@see WpHttpKernel}
+     * applies the route's #[Auth], the requirements are checked by
+     * {@see self::completeRouteAuthorization()}.
+     *
+     * @param list<CapabilityRequirement> $requirements
+     */
+    public function setRequireCapabilityRequirements(array $requirements): void
+    {
+        if ($this->collectingRouteAuth) {
+            $this->routeRequirements = [...$this->routeRequirements, ...$requirements];
+
+            return;
+        }
+
+        $this->checkRequirements($requirements, $this->routeInstanceId);
+    }
+
+    /**
+     * Start collecting the route's #[Auth] checks instead of running them.
+     *
+     * @internal called by {@see WpHttpKernel} before the framework applies #[Auth]
+     */
+    final public function beginRouteAuthorization(): void
+    {
+        $this->collectingRouteAuth = true;
+        $this->routeCapabilities = [];
+        $this->routeInstanceId = 0;
+        $this->routeRequirements = [];
+    }
+
+    /**
+     * Stop collecting and run the collected checks: every requirement with its
+     * own object id, then every string-surface capability no requirement
+     * covered, with the string surface's instance id. Idempotent: a second
+     * call finds nothing collected.
+     *
+     * @internal called by {@see WpHttpKernel} once the framework applied #[Auth]
+     */
+    final public function completeRouteAuthorization(): void
+    {
+        $this->collectingRouteAuth = false;
+
+        $requirements = $this->routeRequirements;
+        $capabilities = $this->routeCapabilities;
+        $instanceId = $this->routeInstanceId;
+        $this->routeRequirements = [];
+        $this->routeCapabilities = [];
+
+        $covered = $this->checkRequirements($requirements, $instanceId);
+
+        foreach (array_diff($capabilities, $covered) as $capability) {
+            $this->requireCapability($capability, $instanceId);
         }
     }
 
@@ -89,6 +180,62 @@ abstract class AbstractWpController extends AbstractController
     protected function render(string $component, array $props = []): void
     {
         $this->inertia()->render($component, $props);
+    }
+
+    /**
+     * @param list<CapabilityRequirement> $requirements
+     *
+     * @return list<string> the capabilities the requirements checked
+     */
+    private function checkRequirements(array $requirements, int $instanceId): array
+    {
+        $checked = [];
+
+        foreach ($requirements as $requirement) {
+            $definition = RequirementResolver::definitionOf($requirement, $this->container());
+            $capability = RequirementResolver::capabilityOf($requirement, $definition);
+            $scope = $requirement->declarationScope();
+            $fallback = $scope instanceof DeclarationScope ? $scope->instanceId ?? 0 : $instanceId;
+            $objectId = RequirementResolver::objectIdOf($requirement, $definition, $fallback);
+
+            if ($capability === null || $objectId === null) {
+                $this->deny();
+            }
+
+            $this->requireCapability($capability, $objectId);
+            $checked[] = $capability;
+        }
+
+        return $checked;
+    }
+
+    private function requireCapability(string $capability, int $instanceId): void
+    {
+        $allowed = $instanceId > 0
+            ? \current_user_can($capability, $instanceId)
+            : \current_user_can($capability);
+
+        if (!$allowed) {
+            $this->deny();
+        }
+    }
+
+    private function deny(): never
+    {
+        \wp_die(
+            'You do not have permission to access this page.',
+            '',
+            ['response' => 403],
+        );
+    }
+
+    /**
+     * The container, when one was injected; a definition class is otherwise
+     * built with a zero-argument `new`.
+     */
+    private function container(): ?ContainerInterface
+    {
+        return $this->container ?? null;
     }
 
     /**
