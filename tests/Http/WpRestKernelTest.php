@@ -622,6 +622,35 @@ final class WpRestKernelTest extends TestCase
     }
 
     #[Test]
+    public function authorizeHonoursAnOptOutOnAMethodTheConcreteRewritesOverATraitMethod(): void
+    {
+        self::assertTrue($this->kernelFor(new WP_User(0))
+            ->authorize(RewritingTraitOptOutRestController::class, 'act', $this->request()));
+    }
+
+    #[Test]
+    public function authorizeIgnoresAnOptOutCarriedByATraitAlias(): void
+    {
+        $result = $this->kernelFor(new WP_User(0))
+            ->authorize(AliasedTraitOptOutRestController::class, 'open', $this->request());
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('unauthorized', $result->get_error_code());
+    }
+
+    #[Test]
+    public function handleRunsAParentMiddlewareOnceWhenTheChildRepeatsIt(): void
+    {
+        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel->handle(RepeatingMiddlewareController::class, 'act', $this->request());
+
+        self::assertSame(
+            ['outer:before', 'inner:before', 'action', 'inner:after', 'outer:after'],
+            RestKernelMiddlewareRecorder::$calls,
+        );
+    }
+
+    #[Test]
     public function handleRunsTheBaseClassMiddlewareAlongsideTheSubclassOne(): void
     {
         $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
@@ -1455,3 +1484,61 @@ abstract class InstanceParentRestController
  */
 #[Auth(capabilities: ['cap_b'], instanceId: 9)]
 final class InstanceChildRestController extends InstanceParentRestController {}
+
+/**
+ * @internal
+ */
+trait OptOutMethodRestTrait
+{
+    #[Auth(login: false)]
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth]
+final class RewritingTraitOptOutRestController
+{
+    use OptOutMethodRestTrait;
+
+    #[Auth(login: false)]
+    public function act(): WP_REST_Response
+    {
+        return RestResponse::success();
+    }
+}
+
+/**
+ * @internal
+ */
+#[Auth]
+final class AliasedTraitOptOutRestController
+{
+    use OptOutMethodRestTrait {
+        act as open;
+    }
+}
+
+/**
+ * @internal
+ */
+#[Middleware(OuterRestMiddleware::class)]
+abstract class RepeatingMiddlewareBaseController {}
+
+/**
+ * @internal
+ */
+#[Middleware(OuterRestMiddleware::class, InnerRestMiddleware::class)]
+final class RepeatingMiddlewareController extends RepeatingMiddlewareBaseController
+{
+    public function act(): WP_REST_Response
+    {
+        RestKernelMiddlewareRecorder::$calls[] = 'action';
+
+        return RestResponse::success();
+    }
+}

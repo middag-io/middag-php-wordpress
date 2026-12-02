@@ -115,6 +115,44 @@ final class WpHttpKernelTest extends TestCase
         $this->applyPlatformAuth(new FixtureClassNonceController(), 'anything');
     }
 
+    #[Test]
+    public function anInheritedNonceOptOutDoesNotLiftTheClassNonce(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureClassNonceController(), 'optional');
+    }
+
+    #[Test]
+    public function aTraitNonceOptOutDoesNotLiftTheClassNonce(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureTraitOptOutNonceController(), 'optional');
+    }
+
+    #[Test]
+    public function aNonceOptOutCarriedByATraitAliasDoesNotLiftTheClassNonce(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureAliasedOptOutNonceController(), 'skip');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aNonceOptOutOnAMethodTheConcreteRewritesOverATraitMethodCounts(): void
+    {
+        $this->applyPlatformAuth(new FixtureRewritingOptOutNonceController(), 'optional');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aNonceOptOutDeclaredOnTheConcreteMethodCounts(): void
+    {
+        $this->applyPlatformAuth(new FixtureOwnOptOutNonceController(), 'optional');
+    }
+
     private function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
         $psr17 = new Psr17Factory();
@@ -160,4 +198,40 @@ class FixtureNonceController implements ControllerInterface
 final class FixtureClassNonceController extends FixtureNonceController
 {
     public function anything(): void {}
+}
+
+trait FixtureOptOutNonceTrait
+{
+    #[Nonce(action: 'do-thing', require: false)]
+    public function optional(): void {}
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureTraitOptOutNonceController extends FixtureNonceController
+{
+    use FixtureOptOutNonceTrait;
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureAliasedOptOutNonceController extends FixtureNonceController
+{
+    use FixtureOptOutNonceTrait {
+        optional as skip;
+    }
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureRewritingOptOutNonceController extends FixtureNonceController
+{
+    use FixtureOptOutNonceTrait;
+
+    #[Nonce(action: 'do-thing', require: false)]
+    public function optional(): void {}
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureOwnOptOutNonceController extends FixtureNonceController
+{
+    #[Nonce(action: 'do-thing', require: false)]
+    public function optional(): void {}
 }
