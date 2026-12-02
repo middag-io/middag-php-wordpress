@@ -25,11 +25,12 @@ carries exactly one of the two tags.
 The public surface is the set of `@api`-annotated types: the consumer-facing API
 of the adapter — the REST controller base and its `Http\Contract\` interfaces,
 the `Domain\Post` / `Domain\User` repositories and meta helpers, the
-`Domain\Taxonomy`, `Domain\Media`, `Domain\Comment`, and optional
-`Domain\WooCommerce` value objects, the adapter-specific `Exception\*` types,
-the `Persistence` query builder, the `Settings` and `Definition` builders, the
-`Support` façade helpers, the mail helpers, the cron registrar/handler, the hook
-registrar and `Hook\Contract\HookInterface`, the plugin-lifecycle registrar, and
+`Domain\Taxonomy`, `Domain\Media` and `Domain\Comment` value objects, the
+optional `Domain\WooCommerce\WooCommerceAvailability` probe, the
+adapter-specific `Exception\*` types, the `Persistence` query builder, the
+`Settings` and `Definition` builders, the `Support` façade helpers, the mail
+helpers, the cron registrar/handler, the hook registrar and
+`Hook\Contract\HookInterface`, the plugin-lifecycle registrar, and
 the `Diagnostics` boot report: `BootReport`, `PackageReport`, `PackageProbe`,
 `CheckResult`, `CallbackCheck`, `DiagnosticsRegistry`, `DoctorCommand`,
 `DoctorCommandRegistrar`, `Contract\DiagnosticCheckInterface` and the
@@ -48,7 +49,9 @@ because you should depend on its shape.
 The concretes a consumer never names stay `@internal` wiring:
 `Translation\WpTranslator`, `Runtime\WpMaintenanceGate` and
 `Runtime\WpBootstrap`. The diagnostics helpers `Diagnostics\PackageInspector`
-and `Diagnostics\BootReportRenderer` are `@internal` too.
+and `Diagnostics\BootReportRenderer` are `@internal` too, and so are the
+WooCommerce value objects `Domain\WooCommerce\OrderReference` and
+`Domain\WooCommerce\ProductReference`.
 
 ## Lifecycle
 
@@ -220,8 +223,6 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Domain\Taxonomy\TermDto`
 - `Middag\WordPress\Domain\User\UserMeta`
 - `Middag\WordPress\Domain\User\UserRepository`
-- `Middag\WordPress\Domain\WooCommerce\OrderReference`
-- `Middag\WordPress\Domain\WooCommerce\ProductReference`
 - `Middag\WordPress\Domain\WooCommerce\WooCommerceAvailability`
 
 ### Exception
