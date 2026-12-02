@@ -110,6 +110,15 @@ fails closed: a resolved user with ID 0 gets 401, an `instanceid` option that
 is not a positive integer gets 403, and a throw while the requirements are
 resolved is logged and gets 403, not 500.
 
+Shortcodes registered through `ShortcodeSupport::add()` or a
+`ShortcodeDefinition` are sanitized by default: the handler's output goes
+through `wp_kses_post()` before WordPress puts it on the page, so a handler
+that echoes an author's attribute cannot inject `<script>`. A handler that must
+return markup outside that allowlist carries the framework's
+`#[TrustedOutput]` attribute (on the closure or function, on the invokable
+class or its `__invoke()`, or on the method of a method callable) and then
+answers for its own escaping.
+
 See [WP-002](docs/decisions/WP-002-config-resolver-neutral-default-prefix.md),
 [Configuration & Identity](https://docs.middag.dev/framework/reference/adapters/wordpress/configuration)
 and [Routing Surfaces](https://docs.middag.dev/framework/reference/adapters/wordpress/routing-surfaces)

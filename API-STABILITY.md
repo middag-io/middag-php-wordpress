@@ -130,6 +130,19 @@ component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
 rule that makes the `@api` rows above public. It does not license depending on
 their shape: type-hint the framework contract, name the concrete only to wire it.
 
+## Shortcode output
+
+A shortcode registered by the adapter, through
+`Middag\WordPress\Support\ShortcodeSupport::add()` or a
+`Middag\WordPress\Definition\ShortcodeDefinition` passed to
+`DefinitionRegistrar`, has its output filtered with `wp_kses_post()` (the
+`SanitizeSupport::ksesPost()` seam) before WordPress injects it. A handler
+marked with the framework's `Middag\Framework\Shared\Attribute\TrustedOutput`
+attribute is registered unchanged: on a closure or function, on an invokable
+class or its `__invoke()`, or on the method of a method callable. A handler
+whose marking cannot be read is sanitized. This default is part of the 2.x
+contract: turning it off would be a MAJOR change.
+
 ## Depending on `middag-io/wordpress` safely
 
 - Depend only on `@api` types. If you need behaviour exposed only by an
