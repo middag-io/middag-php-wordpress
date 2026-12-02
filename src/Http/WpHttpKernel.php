@@ -17,8 +17,6 @@ use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\HttpKernel;
 use Middag\WordPress\Security\Attribute\Nonce;
 use Middag\WordPress\Support\SecuritySupport;
-use ReflectionClass;
-use ReflectionMethod;
 
 /**
  * WordPress-flavored HTTP kernel.
@@ -35,7 +33,10 @@ final class WpHttpKernel extends HttpKernel
 {
     /**
      * Reads the `#[Nonce]` attribute (method wins over class) and rejects the
-     * request when the nonce it names is missing or invalid.
+     * request when the nonce it names is missing or invalid. An opt-out
+     * (`#[Nonce(require: false)]`) on the method counts only when the concrete
+     * class writes that method in its own body; an inherited, trait or aliased
+     * opt-out is ignored, so the class attribute applies.
      *
      * The nonce value is resolved from the request field named by the
      * attribute (default `_wpnonce`), falling back to the `X-WP-Nonce`
@@ -46,20 +47,9 @@ final class WpHttpKernel extends HttpKernel
      */
     protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
-        $attrs = (new ReflectionMethod($controller, $method))->getAttributes(Nonce::class);
+        $nonce = NonceDeclaration::of($controller::class, $method);
 
-        if ($attrs === []) {
-            $attrs = (new ReflectionClass($controller))->getAttributes(Nonce::class);
-        }
-
-        if ($attrs === []) {
-            return;
-        }
-
-        /** @var Nonce $nonce */
-        $nonce = $attrs[0]->newInstance();
-
-        if (!$nonce->require) {
+        if (!$nonce instanceof Nonce || !$nonce->require) {
             return;
         }
 

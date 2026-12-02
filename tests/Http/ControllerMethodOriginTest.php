@@ -13,14 +13,14 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http;
 
 use Middag\WordPress\Http\ControllerMethodOrigin;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
- *
- * @coversNothing
  */
+#[CoversClass(ControllerMethodOrigin::class)]
 final class ControllerMethodOriginTest extends TestCase
 {
     #[Test]

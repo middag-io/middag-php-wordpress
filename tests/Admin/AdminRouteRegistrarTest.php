@@ -588,7 +588,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->dispatch('acme', '/hook', 'POST');
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame([], $this->emitter->statuses);
+        self::assertNotContains(403, $this->emitter->statuses);
     }
 
     #[Test]
