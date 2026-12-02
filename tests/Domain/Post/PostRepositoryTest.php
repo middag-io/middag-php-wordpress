@@ -87,21 +87,21 @@ final class PostRepositoryTest extends TestCase
     // -------------------------------------------------------------------------
 
     #[Test]
-    public function classIsNotFinal(): void
+    public function classIsFinal(): void
     {
-        // PostRepository uses `protected function newQuery()` — designed for extension
+        // A host wrapper: call and instantiate it, do not extend it.
         $reflection = new ReflectionClass(PostRepository::class);
 
-        self::assertFalse($reflection->isFinal());
+        self::assertTrue($reflection->isFinal());
     }
 
     #[Test]
-    public function newQueryIsProtected(): void
+    public function newQueryIsPrivate(): void
     {
         $reflection = new ReflectionClass(PostRepository::class);
         $method = $reflection->getMethod('newQuery');
 
-        self::assertTrue($method->isProtected());
+        self::assertTrue($method->isPrivate());
     }
 
     #[Test]

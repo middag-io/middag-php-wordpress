@@ -65,9 +65,8 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
 - **Extension points carry the full promise.** The classes open to extension
   are the bases extended in production by the WordPress plugins built on the
   adapter, `Runtime\Kernel`, `Http\Controller\AbstractWpController` and
-  `Http\Controller\AbstractWpRestController`, and `Domain\Post\PostRepository`,
-  whose protected `newQuery()` is the hook for a post-type repository. Their
-  overridable signatures change only in a MAJOR.
+  `Http\Controller\AbstractWpRestController`. Their overridable signatures
+  change only in a MAJOR.
 - **The host wrappers are a second tier.** The other `@api` classes of
   `Support`, `Domain` and `Settings`, the wrappers and value objects over a
   WordPress API, are `final`. Call and instantiate them; do not extend them.

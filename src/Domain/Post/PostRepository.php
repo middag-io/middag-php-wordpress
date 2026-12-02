@@ -22,10 +22,10 @@ use WP_Post;
  *
  * @api
  */
-class PostRepository
+final readonly class PostRepository
 {
     public function __construct(
-        private readonly string $postType,
+        private string $postType,
     ) {}
 
     public function find(int $id): ?WP_Post
@@ -65,7 +65,7 @@ class PostRepository
     /**
      * Get a fresh PostQueryBuilder instance scoped to this post type.
      */
-    protected function newQuery(): PostQueryBuilder
+    private function newQuery(): PostQueryBuilder
     {
         return (new PostQueryBuilder())->postType($this->postType);
     }
