@@ -26,7 +26,12 @@ use Middag\WordPress\Http\WpHttpKernel;
  * verify the component nonce on every POST, PUT, PATCH and DELETE by default
  * (the action {@see CsrfGuard::nonceAction()},
  * the same value the Inertia adapter shares as `csrf_token`). This attribute
- * changes that per action or per class (method wins over class):
+ * changes that per action or per class. It is resolved along the
+ * controller's path: the nearest protective declaration applies (the action
+ * method and its declarations on traits, aliases and ancestors first, then
+ * the classes and their traits), and an opt-out counts only in the body of
+ * the concrete class. A declaration on an implemented interface is refused
+ * with a LogicException:
  *
  * - `#[Nonce('my_action')]` requires a nonce for `my_action` instead. The
  *   WordPress counterpart of the Moodle adapter's `#[Sesskey]`:

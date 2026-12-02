@@ -17,8 +17,8 @@ use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
-use Middag\WordPress\Http\ControllerMethodOrigin;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Middag\WordPress\Http\NonceDeclaration;
 use Middag\WordPress\Http\Security\CsrfGuard;
 use Middag\WordPress\Http\WpHttpKernel;
 use Middag\WordPress\Security\Attribute\Nonce;
@@ -29,8 +29,6 @@ use Middag\WordPress\Support\UserSupport;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use ReflectionClass;
-use ReflectionMethod;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
@@ -334,9 +332,10 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The `#[Nonce]` of the matched controller action, or of its class when
-     * the action has none (method wins over class); null when neither has one
-     * or the controller is not a class method (a closure, for example).
+     * The `#[Nonce]` that governs the matched controller action, resolved
+     * along the controller's path by {@see NonceDeclaration}; null when none
+     * protects it or the controller is not a class method (a closure, for
+     * example).
      */
     private function declaredNonce(mixed $controller): ?Nonce
     {
@@ -354,22 +353,7 @@ final class AdminRouteRegistrar
             return null;
         }
 
-        $attributes = method_exists($class, $controller[1])
-            ? (new ReflectionMethod($class, $controller[1]))->getAttributes(Nonce::class)
-            : [];
-
-        // An opt-out only counts on a method the concrete class declares in its
-        // own body; an inherited or trait method's opt-out is ignored (a named
-        // nonce, which protects, is kept).
-        if ($attributes !== [] && !$attributes[0]->newInstance()->require && !ControllerMethodOrigin::isDeclaredInBody($class, $controller[1])) {
-            $attributes = [];
-        }
-
-        if ($attributes === []) {
-            $attributes = (new ReflectionClass($class))->getAttributes(Nonce::class);
-        }
-
-        return $attributes === [] ? null : $attributes[0]->newInstance();
+        return NonceDeclaration::of($class, $controller[1]);
     }
 
     /**

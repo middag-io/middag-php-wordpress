@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http;
 
 use ReflectionClass;
+use ReflectionMethod;
 
 /**
  * Tells whether a controller action is written in the body of the concrete
@@ -33,35 +34,59 @@ final class ControllerMethodOrigin
     {
         $class = new ReflectionClass($controllerClass);
 
-        if (!$class->hasMethod($action) || $class->getMethod($action)->getDeclaringClass()->getName() !== $class->getName()) {
+        if (!$class->hasMethod($action)) {
             return false;
         }
 
-        return !self::comesFromATrait($class, $action);
+        $method = $class->getMethod($action);
+
+        if ($method->getDeclaringClass()->getName() !== $class->getName()) {
+            return false;
+        }
+
+        return !self::importedFromTrait($class, $method);
     }
 
     /**
-     * Whether a trait the class uses (nested traits included) supplies a
-     * method of that name, or the class aliases a trait method to it. Names
-     * compare case-insensitively, as PHP resolves them.
+     * Whether the method, as the class sees it, is a trait method copied into
+     * the class rather than one the class writes itself: the same function as
+     * a method of that name on a trait the class uses (nested traits
+     * included), or as the trait method aliased to that name. A method the
+     * class rewrites in its own body over a trait method is the class's own.
+     * Names compare case-insensitively, as PHP resolves them.
      *
      * @param ReflectionClass<object> $class
      */
-    private static function comesFromATrait(ReflectionClass $class, string $action): bool
+    private static function importedFromTrait(ReflectionClass $class, ReflectionMethod $method): bool
     {
-        foreach (self::traitsOf($class) as $trait) {
-            foreach ($trait->getMethods() as $method) {
-                if (strcasecmp($method->getName(), $action) === 0) {
-                    return true;
+        $traits = self::traitsOf($class);
+        $candidates = [];
+
+        foreach ([$class, ...$traits] as $holder) {
+            foreach ($holder->getTraitAliases() as $alias => $original) {
+                if (strcasecmp((string) $alias, $method->getName()) === 0) {
+                    $candidates[] = explode('::', $original, 2);
                 }
             }
         }
 
-        foreach ([$class, ...self::traitsOf($class)] as $holder) {
-            foreach (array_keys($holder->getTraitAliases()) as $alias) {
-                if (strcasecmp((string) $alias, $action) === 0) {
-                    return true;
-                }
+        foreach ($traits as $trait) {
+            $candidates[] = [$trait->getName(), $method->getName()];
+        }
+
+        foreach ($candidates as [$trait, $name]) {
+            if (!method_exists($trait, $name)) {
+                continue;
+            }
+
+            $source = new ReflectionMethod($trait, $name);
+
+            // A trait method copied into the class keeps the trait's file and
+            // position; a method the class writes itself does not.
+            if ($source->getFileName() === $method->getFileName()
+                && $source->getStartLine() === $method->getStartLine()
+                && $source->getEndLine() === $method->getEndLine()) {
+                return true;
             }
         }
 

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\WordPress\Http\WpHttpKernel;
@@ -115,6 +116,102 @@ final class WpHttpKernelTest extends TestCase
         $this->applyPlatformAuth(new FixtureClassNonceController(), 'anything');
     }
 
+    #[Test]
+    public function anInheritedNonceOptOutDoesNotLiftTheClassNonce(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureClassNonceController(), 'optional');
+    }
+
+    #[Test]
+    public function aTraitNonceOptOutDoesNotLiftTheClassNonce(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureTraitOptOutNonceController(), 'optional');
+    }
+
+    #[Test]
+    public function aNonceOptOutCarriedByATraitAliasDoesNotLiftTheClassNonce(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureAliasedOptOutNonceController(), 'skip');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aNonceOptOutOnAMethodTheConcreteRewritesOverATraitMethodCounts(): void
+    {
+        $this->applyPlatformAuth(new FixtureRewritingOptOutNonceController(), 'optional');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aNonceOptOutDeclaredOnTheConcreteMethodCounts(): void
+    {
+        $this->applyPlatformAuth(new FixtureOwnOptOutNonceController(), 'optional');
+    }
+
+    #[Test]
+    public function anInheritedMethodNonceGuardsAnOverrideThatDeclaresNone(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureOverridingNonceChildController(), 'save');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function theNearestInheritedMethodNonceIsTheOneChecked(): void
+    {
+        $_REQUEST['_wpnonce'] = 'nonce-method';
+
+        $this->applyPlatformAuth(new FixtureOverridingNonceChildController(), 'save');
+    }
+
+    #[Test]
+    public function anInheritedClassNonceGuardsAChildWithoutOne(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureInheritingNonceChildController(), 'other');
+    }
+
+    #[Test]
+    public function aTraitClassNonceGuardsTheClassThatUsesIt(): void
+    {
+        $this->expectException(MiddagAuthorizationException::class);
+
+        $this->applyPlatformAuth(new FixtureTraitClassNonceController(), 'other');
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function anOptOutOnTheConcreteClassStillLiftsAnInheritedClassNonce(): void
+    {
+        $this->applyPlatformAuth(new FixtureOptOutChildOfNonceController(), 'other');
+    }
+
+    #[Test]
+    public function aNonceOnAnInterfaceMethodIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('#[Nonce] on interface');
+
+        $this->applyPlatformAuth(new FixtureInterfaceMethodNonceController(), 'store');
+    }
+
+    #[Test]
+    public function aNonceOnAnInterfaceIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('#[Nonce] on interface');
+
+        $this->applyPlatformAuth(new FixtureInterfaceNonceController(), 'store');
+    }
+
     private function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
         $psr17 = new Psr17Factory();
@@ -160,4 +257,88 @@ class FixtureNonceController implements ControllerInterface
 final class FixtureClassNonceController extends FixtureNonceController
 {
     public function anything(): void {}
+}
+
+trait FixtureOptOutNonceTrait
+{
+    #[Nonce(action: 'do-thing', require: false)]
+    public function optional(): void {}
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureTraitOptOutNonceController extends FixtureNonceController
+{
+    use FixtureOptOutNonceTrait;
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureAliasedOptOutNonceController extends FixtureNonceController
+{
+    use FixtureOptOutNonceTrait {
+        optional as skip;
+    }
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureRewritingOptOutNonceController extends FixtureNonceController
+{
+    use FixtureOptOutNonceTrait;
+
+    #[Nonce(action: 'do-thing', require: false)]
+    public function optional(): void {}
+}
+
+#[Nonce(action: 'class-wide')]
+final class FixtureOwnOptOutNonceController extends FixtureNonceController
+{
+    #[Nonce(action: 'do-thing', require: false)]
+    public function optional(): void {}
+}
+
+#[Nonce(action: 'base')]
+abstract class FixtureNonceBaseController extends FixtureNonceController
+{
+    #[Nonce(action: 'method')]
+    public function save(): void {}
+
+    public function other(): void {}
+}
+
+final class FixtureOverridingNonceChildController extends FixtureNonceBaseController
+{
+    public function save(): void {}
+}
+
+final class FixtureInheritingNonceChildController extends FixtureNonceBaseController {}
+
+#[Nonce(action: 'trait-wide')]
+trait FixtureClassNonceTrait {}
+
+final class FixtureTraitClassNonceController extends FixtureNonceController
+{
+    use FixtureClassNonceTrait;
+
+    public function other(): void {}
+}
+
+#[Nonce(require: false)]
+final class FixtureOptOutChildOfNonceController extends FixtureNonceBaseController {}
+
+interface FixtureNonceMethodContract
+{
+    #[Nonce(action: 'iface')]
+    public function store(): void;
+}
+
+#[Nonce(action: 'iface-wide')]
+interface FixtureNonceContract {}
+
+final class FixtureInterfaceMethodNonceController extends FixtureNonceController implements FixtureNonceMethodContract
+{
+    public function store(): void {}
+}
+
+final class FixtureInterfaceNonceController extends FixtureNonceController implements FixtureNonceContract
+{
+    public function store(): void {}
 }
