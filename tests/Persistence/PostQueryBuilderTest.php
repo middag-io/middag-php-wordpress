@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Persistence;
 
-use Middag\WordPress\Persistence\QueryBuilder;
+use Middag\WordPress\Persistence\PostQueryBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -23,8 +23,8 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(QueryBuilder::class)]
-final class QueryBuilderTest extends TestCase
+#[CoversClass(PostQueryBuilder::class)]
+final class PostQueryBuilderTest extends TestCase
 {
     // -------------------------------------------------------------------------
     // Defaults
@@ -33,7 +33,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function defaultsProduceSaneArgs(): void
     {
-        $args = (new QueryBuilder())->toArgs();
+        $args = (new PostQueryBuilder())->toArgs();
 
         self::assertSame('post', $args['post_type']);
         self::assertSame('publish', $args['post_status']);
@@ -51,7 +51,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function builderIsImmutable(): void
     {
-        $original = new QueryBuilder();
+        $original = new PostQueryBuilder();
         $modified = $original->postType('page');
 
         self::assertSame('post', $original->toArgs()['post_type']);
@@ -65,7 +65,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function postTypeSetsType(): void
     {
-        $args = (new QueryBuilder())->postType('product')->toArgs();
+        $args = (new PostQueryBuilder())->postType('product')->toArgs();
 
         self::assertSame('product', $args['post_type']);
     }
@@ -73,7 +73,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function statusAcceptsString(): void
     {
-        $args = (new QueryBuilder())->status('draft')->toArgs();
+        $args = (new PostQueryBuilder())->status('draft')->toArgs();
 
         self::assertSame('draft', $args['post_status']);
     }
@@ -81,7 +81,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function statusAcceptsArray(): void
     {
-        $args = (new QueryBuilder())->status(['publish', 'draft'])->toArgs();
+        $args = (new PostQueryBuilder())->status(['publish', 'draft'])->toArgs();
 
         self::assertSame(['publish', 'draft'], $args['post_status']);
     }
@@ -93,7 +93,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function metaWhereAddsClause(): void
     {
-        $args = (new QueryBuilder())
+        $args = (new PostQueryBuilder())
             ->metaWhere('color', 'red')
             ->toArgs();
 
@@ -109,7 +109,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function metaWhereWithCustomCompareAndType(): void
     {
-        $args = (new QueryBuilder())
+        $args = (new PostQueryBuilder())
             ->metaWhere('price', 100, '>=', 'NUMERIC')
             ->toArgs();
 
@@ -120,7 +120,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function metaWhereExistsAddsExistsClause(): void
     {
-        $args = (new QueryBuilder())
+        $args = (new PostQueryBuilder())
             ->metaWhereExists('featured')
             ->toArgs();
 
@@ -133,7 +133,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function multipleMetaClausesAccumulate(): void
     {
-        $args = (new QueryBuilder())
+        $args = (new PostQueryBuilder())
             ->metaWhere('color', 'red')
             ->metaWhere('size', 'L')
             ->toArgs();
@@ -144,7 +144,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function metaRelationSetsRelationKey(): void
     {
-        $args = (new QueryBuilder())
+        $args = (new PostQueryBuilder())
             ->metaWhere('a', '1')
             ->metaWhere('b', '2')
             ->metaRelation('OR')
@@ -160,7 +160,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function authorSetsAuthorId(): void
     {
-        $args = (new QueryBuilder())->author(5)->toArgs();
+        $args = (new PostQueryBuilder())->author(5)->toArgs();
 
         self::assertSame(5, $args['author']);
     }
@@ -168,7 +168,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function parentSetsPostParent(): void
     {
-        $args = (new QueryBuilder())->parent(10)->toArgs();
+        $args = (new PostQueryBuilder())->parent(10)->toArgs();
 
         self::assertSame(10, $args['post_parent']);
     }
@@ -176,7 +176,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function searchSetsSearchTerm(): void
     {
-        $args = (new QueryBuilder())->search('hello world')->toArgs();
+        $args = (new PostQueryBuilder())->search('hello world')->toArgs();
 
         self::assertSame('hello world', $args['s']);
     }
@@ -184,7 +184,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function whereInSetsPostIn(): void
     {
-        $args = (new QueryBuilder())->whereIn([1, 2, 3])->toArgs();
+        $args = (new PostQueryBuilder())->whereIn([1, 2, 3])->toArgs();
 
         self::assertSame([1, 2, 3], $args['post__in']);
     }
@@ -196,7 +196,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function orderBySetsFieldAndDirection(): void
     {
-        $args = (new QueryBuilder())->orderBy('title', 'asc')->toArgs();
+        $args = (new PostQueryBuilder())->orderBy('title', 'asc')->toArgs();
 
         self::assertSame('title', $args['orderby']);
         self::assertSame('ASC', $args['order']);
@@ -205,7 +205,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function orderByDirectionDefaultsToAsc(): void
     {
-        $args = (new QueryBuilder())->orderBy('menu_order')->toArgs();
+        $args = (new PostQueryBuilder())->orderBy('menu_order')->toArgs();
 
         self::assertSame('ASC', $args['order']);
     }
@@ -213,7 +213,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function orderByNormalizesDirectionToUppercase(): void
     {
-        $args = (new QueryBuilder())->orderBy('date', 'desc')->toArgs();
+        $args = (new PostQueryBuilder())->orderBy('date', 'desc')->toArgs();
 
         self::assertSame('DESC', $args['order']);
     }
@@ -221,7 +221,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function orderByMetaCharUsesMetaValue(): void
     {
-        $args = (new QueryBuilder())->orderByMeta('sort_name', 'ASC', 'CHAR')->toArgs();
+        $args = (new PostQueryBuilder())->orderByMeta('sort_name', 'ASC', 'CHAR')->toArgs();
 
         self::assertSame('sort_name', $args['meta_key']);
         self::assertSame('meta_value', $args['orderby']);
@@ -231,7 +231,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function orderByMetaNumericUsesMetaValueNum(): void
     {
-        $args = (new QueryBuilder())->orderByMeta('price', 'DESC', 'NUMERIC')->toArgs();
+        $args = (new PostQueryBuilder())->orderByMeta('price', 'DESC', 'NUMERIC')->toArgs();
 
         self::assertSame('price', $args['meta_key']);
         self::assertSame('meta_value_num', $args['orderby']);
@@ -245,7 +245,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function limitSetsPostsPerPage(): void
     {
-        $args = (new QueryBuilder())->limit(50)->toArgs();
+        $args = (new PostQueryBuilder())->limit(50)->toArgs();
 
         self::assertSame(50, $args['posts_per_page']);
     }
@@ -253,7 +253,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function offsetSetsOffset(): void
     {
-        $args = (new QueryBuilder())->offset(20)->toArgs();
+        $args = (new PostQueryBuilder())->offset(20)->toArgs();
 
         self::assertSame(20, $args['offset']);
     }
@@ -261,7 +261,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function pageSetsPaged(): void
     {
-        $args = (new QueryBuilder())->page(3)->toArgs();
+        $args = (new PostQueryBuilder())->page(3)->toArgs();
 
         self::assertSame(3, $args['paged']);
     }
@@ -273,7 +273,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function noFoundRowsSetsFlagTrue(): void
     {
-        $args = (new QueryBuilder())->noFoundRows()->toArgs();
+        $args = (new PostQueryBuilder())->noFoundRows()->toArgs();
 
         self::assertTrue($args['no_found_rows']);
     }
@@ -281,7 +281,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function withFoundRowsSetsFlagFalse(): void
     {
-        $args = (new QueryBuilder())->noFoundRows()->withFoundRows()->toArgs();
+        $args = (new PostQueryBuilder())->noFoundRows()->withFoundRows()->toArgs();
 
         self::assertFalse($args['no_found_rows']);
     }
@@ -293,7 +293,7 @@ final class QueryBuilderTest extends TestCase
     #[Test]
     public function fluentChainBuildsComplexQuery(): void
     {
-        $args = (new QueryBuilder())
+        $args = (new PostQueryBuilder())
             ->postType('product')
             ->status('publish')
             ->metaWhere('color', 'red')

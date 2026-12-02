@@ -12,11 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Domain\Post;
 
-use Middag\WordPress\Persistence\QueryBuilder;
+use Middag\WordPress\Persistence\PostQueryBuilder;
 use WP_Post;
 
 /**
- * Repository for wp_posts queries using the WP_Query-based QueryBuilder.
+ * Repository for wp_posts queries using the WP_Query-based PostQueryBuilder.
  *
  * Use this for custom post type (CPT) persistence on wp_posts.
  *
@@ -63,10 +63,10 @@ class PostRepository
     }
 
     /**
-     * Get a fresh QueryBuilder instance scoped to this post type.
+     * Get a fresh PostQueryBuilder instance scoped to this post type.
      */
-    protected function newQuery(): QueryBuilder
+    protected function newQuery(): PostQueryBuilder
     {
-        return (new QueryBuilder())->postType($this->postType);
+        return (new PostQueryBuilder())->postType($this->postType);
     }
 }

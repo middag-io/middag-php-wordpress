@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Domain\Post;
 
 use Middag\WordPress\Domain\Post\PostRepository;
-use Middag\WordPress\Persistence\QueryBuilder;
+use Middag\WordPress\Persistence\PostQueryBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -23,9 +23,9 @@ use ReflectionMethod;
 /**
  * Tests the PostRepository class.
  *
- * Focuses on newQuery() returning a QueryBuilder scoped to the post type.
- * Does NOT test find/first/get/paginate/count (those delegate to QueryBuilder
- * which requires WP_Query runtime and is already tested in QueryBuilderTest).
+ * Focuses on newQuery() returning a PostQueryBuilder scoped to the post type.
+ * Does NOT test find/first/get/paginate/count (those delegate to PostQueryBuilder
+ * which requires WP_Query runtime and is already tested in PostQueryBuilderTest).
  *
  * @internal
  */
@@ -37,12 +37,12 @@ final class PostRepositoryTest extends TestCase
     // -------------------------------------------------------------------------
 
     #[Test]
-    public function newQueryReturnsQueryBuilderScopedToPostType(): void
+    public function newQueryReturnsPostQueryBuilderScopedToPostType(): void
     {
         $repo = new PostRepository('product');
         $builder = $this->callNewQuery($repo);
 
-        self::assertInstanceOf(QueryBuilder::class, $builder);
+        self::assertInstanceOf(PostQueryBuilder::class, $builder);
 
         $args = $builder->toArgs();
         self::assertSame('product', $args['post_type']);
@@ -143,7 +143,7 @@ final class PostRepositoryTest extends TestCase
     // Helpers
     // -------------------------------------------------------------------------
 
-    private function callNewQuery(PostRepository $repo): QueryBuilder
+    private function callNewQuery(PostRepository $repo): PostQueryBuilder
     {
         $reflection = new ReflectionClass($repo);
         $method = $reflection->getMethod('newQuery');

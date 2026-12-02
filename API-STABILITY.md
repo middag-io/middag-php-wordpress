@@ -270,7 +270,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Persistence
 
-- `Middag\WordPress\Persistence\QueryBuilder`
+- `Middag\WordPress\Persistence\PostQueryBuilder`
 - `Middag\WordPress\Persistence\Query\WpdbConditionCompiler`
 - `Middag\WordPress\Persistence\VersionTracker`
 
