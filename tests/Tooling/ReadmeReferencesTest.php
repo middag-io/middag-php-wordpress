@@ -30,6 +30,19 @@ use RecursiveIteratorIterator;
 #[CoversNothing]
 final class ReadmeReferencesTest extends TestCase
 {
+    /**
+     * Type-like names the README uses that live outside src/ (the framework,
+     * PHP, a PSR) or are not types at all.
+     *
+     * @var list<string>
+     */
+    private const array NOT_IN_SRC = [
+        'HostComponentContextInterface',
+        'LoggerFactory',
+        'LogicException',
+        'NOTICE',
+    ];
+
     #[Test]
     public function readmeNamesAtLeastOneClass(): void
     {
@@ -56,6 +69,33 @@ final class ReadmeReferencesTest extends TestCase
         preg_match_all('/Middag\\\WordPress\\\[A-Za-z0-9_\\\]*[A-Za-z0-9_]/', self::readme(), $m);
 
         foreach (array_unique($m[0]) as $name) {
+            yield $name => [$name];
+        }
+    }
+
+    #[Test]
+    #[DataProvider('shortNames')]
+    public function shortNameResolves(string $name): void
+    {
+        $known = array_merge(
+            array_map(static fn (string $fqcn): string => substr(strrchr($fqcn, '\\'), 1), $this->sourceTypes()),
+            $this->testClassNames(),
+            self::NOT_IN_SRC,
+        );
+
+        self::assertContains($name, $known, \sprintf('README names `%s`, which is not a type of src/, a test class or a listed external name.', $name));
+    }
+
+    /**
+     * CamelCase names in backticks, without a namespace separator.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function shortNames(): iterable
+    {
+        preg_match_all('/`([A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*)`/', self::readme(), $m);
+
+        foreach (array_unique($m[1]) as $name) {
             yield $name => [$name];
         }
     }
@@ -103,6 +143,23 @@ final class ReadmeReferencesTest extends TestCase
         self::assertIsString($text);
 
         return $text;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function testClassNames(): array
+    {
+        $names = [];
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(__DIR__), FilesystemIterator::SKIP_DOTS));
+
+        foreach ($files as $file) {
+            if ('php' === $file->getExtension()) {
+                $names[] = $file->getBasename('.php');
+            }
+        }
+
+        return $names;
     }
 
     /**
