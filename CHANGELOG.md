@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0-rc.3](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.2...v2.0.0-rc.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* report a key without translation as missing in WpTranslator::has() ([ea6cb52](https://github.com/middag-io/middag-php-wordpress/commit/ea6cb529b361db43077512c135c88cd9a925b140))
+
+
+### Documentation
+
+* add UPGRADING.md with the clean cut at 2.0.0 ([7180d55](https://github.com/middag-io/middag-php-wordpress/commit/7180d55a3b2adf1e921a53c5e3585dc889f5ba21))
+* align the release rule, the doctor report and the host version rule with the hub ([11f9dd4](https://github.com/middag-io/middag-php-wordpress/commit/11f9dd48c05e2e7b82810832f33559c03a76deea))
+* name WpBootstrap, WpTranslator and PrivacyRegistrar as public composition roots ([dba24f3](https://github.com/middag-io/middag-php-wordpress/commit/dba24f3fc9ac84380256355c35c57d7ce3830fda))
+* state the WordPress support window, the one library copy per process and the maintenance terms ([e0440b8](https://github.com/middag-io/middag-php-wordpress/commit/e0440b826c6f275033f1d2679f467fbd6d1c40c9))
+
 ## [2.0.0-rc.2](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.1...v2.0.0-rc.2) (2026-12-02)
 
 
