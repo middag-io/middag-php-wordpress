@@ -290,3 +290,28 @@ jobs:
 
       - name: Integration suite
         run: composer test:integration
+
+  # One stable check name for the branch rules: it fails if any job above
+  # failed or was cancelled, so the rules do not list each PHP version of the
+  # matrix. A skipped job does not fail it.
+  ci-required:
+    name: CI required
+    if: always()
+    needs: [php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail if a CI job failed or was cancelled
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *)
+                echo "::error::a required CI job ended as ${result}"
+                exit 1
+                ;;
+            esac
+          done
