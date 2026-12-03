@@ -26,7 +26,7 @@ use Middag\Framework\Translation\Contract\TranslatorInterface;
  * `singular|plural` pipe message or a single message that WordPress translates
  * via `_n()`. Remaining named params are interpolated into the result.
  *
- * @internal
+ * @api
  */
 final readonly class WpTranslator implements TranslatorInterface
 {
