@@ -41,14 +41,15 @@ builder: the consumer's composition root binds the framework contracts itself, s
 it *has* to name the host-bridge concretes it registers or instantiates at boot.
 Those are `@api` — `Database\WpdbConnectionAdapter`, `Database\WpdbSqlDialect`,
 `Config\WpConfigResolver`, `Bus\WpUserContext`,
-`Persistence\Query\WpdbConditionCompiler` — alongside the host-context,
+`Persistence\Query\WpdbConditionCompiler`, `Translation\WpTranslator`,
+`Runtime\WpBootstrap` and `Privacy\PrivacyRegistrar` — alongside the host-context,
 event-bridge and component-name seams. Type-hint the **framework** contract in
 your own code: the concrete is public because you must *name* it when wiring, not
 because you should depend on its shape.
 
 The concretes a consumer never names stay `@internal` wiring:
-`Translation\WpTranslator`, `Runtime\WpMaintenanceGate` and
-`Runtime\WpBootstrap`. The diagnostics helpers `Diagnostics\PackageInspector`
+`Runtime\WpMaintenanceGate`, `Http\PhpSapiEmitter` and `Support\HookSupport`.
+The diagnostics helpers `Diagnostics\PackageInspector`
 and `Diagnostics\BootReportRenderer` are `@internal` too, and so are the
 WooCommerce value objects `Domain\WooCommerce\OrderReference` and
 `Domain\WooCommerce\ProductReference`.
@@ -167,9 +168,9 @@ declared in `middag-io/framework`. Depend on the **framework**
 | `ConfigResolverInterface` | `Middag\WordPress\Config\WpConfigResolver` | `@api` |
 | `UserContextResolverInterface` | `Middag\WordPress\Bus\WpUserContext` | `@api` |
 | `ConditionCompilerInterface` | `Middag\WordPress\Persistence\Query\WpdbConditionCompiler` | `@api` |
-| `TranslatorInterface` | `Middag\WordPress\Translation\WpTranslator` | `@internal` |
+| `TranslatorInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
-| `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@internal` |
+| `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
 
 The adapter also implements the framework's host-context, event-bridge and
 component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
@@ -322,12 +323,14 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Privacy
 
 - `Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface`
+- `Middag\WordPress\Privacy\PrivacyRegistrar`
 
 ### Runtime
 
 - `Middag\WordPress\Runtime\Kernel`
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\PluginLifecycle`
+- `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
 
 ### Security
@@ -360,3 +363,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Support\ShortcodeSupport`
 - `Middag\WordPress\Support\TransientSupport`
 - `Middag\WordPress\Support\UploadSupport`
+
+### Translation
+
+- `Middag\WordPress\Translation\WpTranslator`

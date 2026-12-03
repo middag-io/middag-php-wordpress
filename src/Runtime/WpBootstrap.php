@@ -42,7 +42,7 @@ use wpdb;
  * loader. Governed concerns (signal/outbox, async job dispatch, Item EAV) are
  * NOT wired here — they live in a non-OSS MIDDAG layer, never in the OSS adapter.
  *
- * @internal
+ * @api
  */
 final class WpBootstrap implements BootstrapInterface
 {

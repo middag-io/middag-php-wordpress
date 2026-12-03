@@ -26,7 +26,7 @@ use Middag\WordPress\Support\PrivacySupport;
  * provider logic stays fully pluggable and OSS-clean — product packages
  * register against the contract without importing anything beyond this contract.
  *
- * @internal
+ * @api
  */
 final class PrivacyRegistrar
 {
