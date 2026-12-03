@@ -116,11 +116,24 @@ final class WpTranslatorTest extends TestCase
     }
 
     #[Test]
-    public function hasTreatsAnyNonEmptyKeyAsPresent(): void
+    public function hasIsFalseForAKeyWithoutTranslation(): void
     {
         $translator = new WpTranslator();
 
-        self::assertTrue($translator->has('anything'));
+        self::assertFalse($translator->has('anything'));
         self::assertFalse($translator->has(''));
+    }
+
+    #[Test]
+    public function hasIsTrueForATranslatedKeyInTheResolvedDomain(): void
+    {
+        $GLOBALS['__wp_test_translations']['middaglib']['greeting'] = 'Olá';
+        $GLOBALS['__wp_test_translations']['acme']['farewell'] = 'Tchau';
+
+        $translator = new WpTranslator();
+
+        self::assertTrue($translator->has('greeting'));
+        self::assertFalse($translator->has('farewell'));
+        self::assertTrue($translator->has('farewell', 'acme'));
     }
 }
