@@ -178,6 +178,23 @@ component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
 rule that makes the `@api` rows above public. It does not license depending on
 their shape: type-hint the framework contract, name the concrete only to wire it.
 
+## Route methods
+
+A route that declares no methods answers `GET` only (and `HEAD`, which the
+matcher allows with `GET`), on every path that matches a route:
+
+- a `#[Route]` without `methods`, read by the framework `RouteLoader` (from
+  `middag-io/framework` 2.0.0-rc.9) for the admin pages and by
+  `RestRouteAttributeRegistrar` for REST;
+- a route registered with `RouterInterface::register()` without its `methods`
+  argument.
+
+`WpHttpKernel` refuses any other method with `405`. On an admin page, a request
+whose method the route does not answer goes to the page fallback, as a path
+with no route does. A route that takes a `POST` or another method declares it.
+`PublicRouteRegistrar` routes are WordPress rewrite rules with a handler that
+owns its response, so the handler checks the method itself.
+
 ## Shortcode output
 
 A shortcode registered by the adapter, through

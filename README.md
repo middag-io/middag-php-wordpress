@@ -110,6 +110,12 @@ What the host must still do at boot:
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
 
+A route that declares no methods answers `GET` only (and `HEAD`): a `#[Route]`
+without `methods` and a route registered with `RouterInterface::register()`
+without its `methods` argument. A route that takes a form or JSON `POST`, or
+another method, declares it: `#[Route('/save', name: 'save', methods: ['POST'])]`
+or `$router->register('save', '/save', SaveController::class, 'save', methods: ['POST'])`.
+
 The `#[Auth]` guarantees below hold for REST routes declared with `#[Route]`
 and registered with `RestRouteAttributeRegistrar`. The imperative
 `RestRouteRegistrar` authorizes only through the permission callbacks a

@@ -89,11 +89,18 @@ final class WpRouter implements RouterInterface
         ]);
     }
 
-    public function register(string $name, string $path, string $controller, string $method, array $requirements = []): void
+    /**
+     * @param array<string, string> $requirements
+     * @param list<string>          $methods      empty means GET (HEAD rides along)
+     */
+    public function register(string $name, string $path, string $controller, string $method, array $requirements = [], array $methods = []): void
     {
-        $this->routes->add($name, new Route($path, [
-            '_controller' => [$controller, $method],
-        ], $requirements));
+        $this->routes->add($name, new Route(
+            $path,
+            ['_controller' => [$controller, $method]],
+            $requirements,
+            methods: $methods !== [] ? $methods : ['GET'],
+        ));
     }
 
     public function scanAnnotations(ContainerInterface $container, ?string $specificClass = null): void

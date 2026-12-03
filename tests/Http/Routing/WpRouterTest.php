@@ -51,6 +51,18 @@ final class WpRouterTest extends TestCase
         self::assertSame('/things/{id}', $route->getPath());
         self::assertSame([FixtureRoutedController::class, 'show'], $route->getDefault('_controller'));
         self::assertSame('[0-9]+', $route->getRequirement('id'));
+        self::assertSame(['GET'], $route->getMethods());
+    }
+
+    #[Test]
+    public function registerKeepsTheMethodsItIsGiven(): void
+    {
+        $this->router->register('things_save', '/things/{id}', FixtureRoutedController::class, 'show', methods: ['POST']);
+
+        $route = $this->router->getRoutes()->get('things_save');
+
+        self::assertNotNull($route);
+        self::assertSame(['POST'], $route->getMethods());
     }
 
     #[Test]
