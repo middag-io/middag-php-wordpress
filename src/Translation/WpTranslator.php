@@ -48,11 +48,11 @@ final readonly class WpTranslator implements TranslatorInterface
     {
         $domain = $component !== '' ? $component : $this->defaultDomain;
 
-        // WordPress has no "key exists" probe; a translation either returns the
-        // localised string or the original key. We treat a non-empty result as
-        // present. A round-trip equal to the key still counts (untranslated keys
-        // are valid messages in the Symfony pattern).
-        return $key !== '' && __($key, $domain) !== '';
+        // WordPress has no "key exists" probe: __() returns the localised
+        // string, or the key itself when the domain has no translation for it.
+        // A result equal to the key therefore means "missing", so callers can
+        // fall back to their own default message.
+        return $key !== '' && __($key, $domain) !== $key;
     }
 
     /**

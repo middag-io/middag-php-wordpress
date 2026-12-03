@@ -56,6 +56,7 @@ final class WpTranslatorIntegrationTest extends TestCase
         self::assertSame('Olá Ada', $translator->get('Hello %name%', params: ['name' => 'Ada']));
         self::assertSame('Untranslated', $translator->get('Untranslated'));
         self::assertTrue($translator->has('Hello %name%'));
+        self::assertFalse($translator->has('Untranslated'));
     }
 
     #[Test]
