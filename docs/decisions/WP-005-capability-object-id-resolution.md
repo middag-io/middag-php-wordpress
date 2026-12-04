@@ -8,8 +8,6 @@ domains: [wordpress, security, http]
 deciders: [leadership]
 decision: 'A capability requirement is checked with the object id of the highest source that has the `instanceid` key; context levels are ignored; a declaration without an instance id is a global check, never another declaration''s id.'
 related: [WP-001, WP-004, middag-php-framework:FW-018]
-supersedes: []
-superseded_by: null
 enforced_by:
   mdgstan: []
   docs: []

@@ -1,58 +1,154 @@
 ---
-title: 'CSRF default-on for admin pages'
+title: 'CSRF on WordPress: the nonce is the host verifier'
 status: accepted
-date: 2026-12-01
-last-updated: 2026-12-01
+date: 2026-12-04
+last-updated: 2026-12-04
 lang: en
 domains: [wordpress, security, http]
 deciders: [leadership]
-decision: 'Admin page mutations need the component nonce by default; #[Nonce] names another action or opts out explicitly.'
-related: [WP-001, middag-php-moodle:MDL-022]
-supersedes: []
-superseded_by: null
+decision: 'The WordPress nonce is the CSRF token behind the framework gate: WpNonceVerifier extends the framework verifier, uses wp_rest as the action on REST and the route token id (namespaced by the component) on admin and front pages, applies to every unsafe method on every surface by default, and does not apply to a REST request whose non-cookie credential WordPress validated.'
+related: ["middag-php-framework:FW-020", "middag-php-framework:FW-021", "middag-php-framework:FW-022", "middag-php-framework:FW-024", "middag-php-moodle:MDL-022", "middag-php-moodle:MDL-024", WP-001, WP-007, WP-008]
 enforced_by:
   mdgstan: []
   docs: []
 ---
 
-# WP-004: CSRF default-on for admin pages
+# WP-004: CSRF on WordPress: the nonce is the host verifier
 
 ## Context
 
-Admin pages registered with `AdminRouteRegistrar` run through the framework HTTP kernel. Up to `2.0.0-rc.1` the only nonce check on that path was the `#[Nonce]` attribute, read by `WpHttpKernel`: a POST, PUT, PATCH or DELETE to a page action without `#[Nonce]` reached the controller with no CSRF check. `CsrfGuard`, which verifies the component nonce that the Inertia adapter shares as `csrf_token`, had no caller in the package. The Moodle adapter checks the sesskey by default (MDL-022), so the two adapters gave a different default for the same controller code. The check also depended on the injected kernel: a consumer that passed the plain framework kernel lost `#[Nonce]` as well.
+Cross-site request forgery protection on WordPress is spread over four pieces that agree on nothing but the word "nonce".
+
+- **Two checks on admin pages.** `AdminRouteRegistrar::passesCsrf()` verifies a nonce before the kernel runs (`src/Admin/AdminRouteRegistrar.php:305-332`), and `WpHttpKernel::applyPlatformAuth()` verifies the `#[Nonce]` attribute again (`src/Http/WpHttpKernel.php:101-116`). Both read the superglobals (`:126`, `src/Http/Security/CsrfGuard.php:145`, `:148`), and each has its own path rules for the attribute (`src/Http/NonceDeclaration.php`, `src/Http/ControllerMethodOrigin.php`).
+- **One action for every route of a plugin.** `CsrfGuard::nonceAction()` returns `$component . '_inertia'` (`src/Http/Security/CsrfGuard.php:67`), and the Inertia adapter shares that nonce as the prop `csrf_token` (`src/Http/Inertia/InertiaAdapter.php:161-163`, `:207-208`). A nonce for one route is valid for every route of the component.
+- **No check on REST and on public routes.** The only REST check is WordPress core's, and it runs only when the caller authenticated with a cookie: `rest_cookie_check_errors()` (`wp-includes/rest-api.php:1109-1150`) is skipped when a non-cookie credential logged the user in (`:1120`), and a plugin can unhook it. `PublicRouteRegistrar` has no nonce check at all (`src/Http/Routing/PublicRouteRegistrar.php:116-125`).
+- **A parallel attribute.** `#[Nonce('action', param: '_wpnonce', require: true)]` (`src/Security/Attribute/Nonce.php:49-57`) is the WordPress counterpart of the Moodle sesskey attribute. The framework has one attribute for every host, `#[Csrf(id: ..., disabled: ...)]`, and one gate that reads it (`middag-php-framework:FW-021`).
+
+The framework fixes the shape. CSRF is part of the access gate and is active whenever an authenticator or a session is bound; the gate calls a verifier port, `CsrfTokenVerifierInterface`, with the route's token id; a host extends `AbstractCsrfTokenVerifier` with its own token (`middag-php-framework:FW-020`, `middag-php-framework:FW-021`). The Moodle adapter does this with the sesskey, which is one value per session (`middag-php-moodle:MDL-022`, `middag-php-moodle:MDL-024`). The WordPress nonce differs: it takes an action, so the route's token id can be honoured.
+
+What WordPress's nonce is, and is not, matters for the design (`wp-includes/pluggable.php:2468-2545`). It is the first ten hexadecimal characters of the end of an HMAC over a time tick, the action, the user id and the session token of the `logged_in` cookie (`wp-includes/user.php:3631`). It is valid for 12 to 24 hours (`wp_nonce_tick()`, `pluggable.php:2438`), it is not single-use, and it is not masked. A logged-out visitor has user id 0 and an empty token, so the nonce of every anonymous visitor for one action is the same value.
+
+Rejected alternatives:
+
+| Alternative | Why not |
+|---|---|
+| A Symfony `CsrfTokenManager` stored in a session | WordPress has no PHP session, and the framework fixes that a host verifier is a port (`middag-php-framework:FW-021`). The nonce is the token every WordPress client library already handles. |
+| One action per component | A token for any route would unlock every route of the plugin, and the framework's route token id would have no effect. |
+| The bare route token id as the action | The default id `middag` is the same for every plugin, so a nonce of one plugin would validate in another plugin in the same request. |
+| `check_admin_referer()` and `check_ajax_referer()` | Both end the request with `wp_die()` on failure (`pluggable.php:1368`, `:1413`), so the gate could not choose the 403 body. |
 
 ## Decision
 
-- `AdminRouteRegistrar::dispatch()` checks CSRF on every request before the kernel runs, except GET, HEAD and OPTIONS, which are the only safe methods (an allow-list: an unknown verb needs the nonce).
-- By default the request must carry the component nonce (`CsrfGuard::nonceAction($component)`, the `csrf_token` shared prop) in the `X-WP-Nonce` header or the `_wpnonce` field.
-- `#[Nonce('action')]` on the action or its class (method wins over class) replaces the default with that action, read from the attribute's `param` field, then the `X-WP-Nonce` header. The registrar verifies it whatever kernel is injected; `WpHttpKernel` keeps verifying it as before.
-- `#[Nonce(require: false)]` is the explicit opt-out. A required `#[Nonce]` without an action is refused when the attribute is built, so an empty action never means "no check".
-- A POST overridden to GET, HEAD or OPTIONS still needs the nonce: the check also judges the raw request method, while routing uses the effective one. A failed check answers 403 with the `CsrfGuard` JSON envelope (`csrf_check_failed`) and never reaches the controller. 403, not 419, because the Inertia client treats 419 as an expired session.
-- The check runs on the method the kernel will see: the registrar builds the request first and matches and checks with its method, so an `X-HTTP-Method-Override` header (or `_method`, when the application enables it) cannot route the request to an action other than the one checked. Method names are compared in upper case. An invalid method override (one Symfony rejects as suspicious) is answered with 403 and reaches neither the kernel nor the fallback.
-- A state change on `GET` is the consumer's responsibility: GET, HEAD and OPTIONS are never checked. The fallback that runs when no route matches gets no CSRF check, so it must only render.
-- `#[Nonce]` is read along the controller's path, with the rule the REST kernel applies to `#[Auth]`. An opt-out (`#[Nonce(require: false)]`) counts only in the body of the concrete class: on a method the class writes itself (a method rewritten there over a trait method included), which then decides alone, or on the class itself when no protective method-level declaration exists on the path. An opt-out on an inherited parent method, on a trait method, on a trait method aliased to the action, on a parent class or on a trait is ignored. Otherwise the nearest protective `#[Nonce('action')]` applies: on the declarations of the action method first (the executed method, then the same method on its traits, aliases and ancestors), then on the classes (the concrete class and its traits, then each ancestor and its traits). Only one nonce is checked per request, so the nearest declaration wins. With no protective declaration the component nonce applies. `AdminRouteRegistrar` and `WpHttpKernel` share this resolution, so it holds when the kernel runs without the registrar.
-- REST `#[Auth]` collects every declaration on the path: the executed method and the same method on every ancestor and trait (aliases included, names compared case-insensitively), the concrete class, every ancestor, and the traits of all of them (nested included). Every protective declaration must pass, each with its own `instanceId`, so a nearer declaration never weakens a stricter one. An opt-out (`login: false`) is honoured only in the body of the concrete class: on a method the class declares itself (not one it inherits or imports from a trait), which then decides alone, or on the class itself, and then only when no protective method-level declaration exists on the path. Anywhere else it is ignored, and with no protective declaration left login is required.
-- REST `#[Middleware]` accumulates over the same path and never replaces: for each class from the root ancestor down, its traits' middleware then its own, then each declaration of the action method from the root-most down to the executed one; the same middleware runs once.
-- `#[Auth]` or `#[Middleware]` on an implemented interface (on the interface or its method) is refused: authorization answers 403, and dispatch fails loudly without running the action.
-- `#[Nonce]` on an implemented interface (on the interface or its method) is refused the same way: `AdminRouteRegistrar` and `WpHttpKernel` throw a `LogicException` before the controller runs, instead of ignoring a nonce the interface seems to require.
-- Public routes (`PublicRouteRegistrar`) keep `#[Nonce]` as their only nonce check, and REST routes keep the WordPress REST cookie nonce (`X-WP-Nonce`), unchanged.
+1. **`Middag\WordPress\Security\WpNonceVerifier` is `final`, `@api`.** It extends `Middag\Framework\Http\Security\AbstractCsrfTokenVerifier` and is bound as `CsrfTokenVerifierInterface` by `WpBootstrap::configure()` (`WP-008`). `AbstractCsrfTokenVerifier::isRequestValid()` is the framework's: a request is safe only when `isMethodSafe()` and `getRealMethod()` are both safe, then the same-origin check runs, then any candidate that validates makes the request valid. The verifier supplies the token.
 
-## Consequences
+   ```php
+   public function __construct(HostComponentContextInterface $component, WpAuthenticator $authenticator);
+   public function isRequestValid(Request $request, string $tokenId): bool;
+   public function getToken(Request $request, string $tokenId): string;
+   public function actionFor(Request $request, string $tokenId): string;
+   public function actionUrl(string $url, string $tokenId): string;   // wp_nonce_url() with <componentName>:<tokenId>, for a GET action link (WP-008 rule 25)
+   protected function candidates(Request $request): array;
+   protected function isTokenValid(Request $request, string $tokenId, string $value): bool;
+   ```
 
-- (+) The same controller code gets a CSRF check on WordPress and on Moodle by default.
-- (+) The check no longer depends on the kernel the consumer injects.
-- (−) An admin action that cannot carry a nonce (a third-party callback posted to an admin URL) must opt out with `#[Nonce(require: false)]` and authenticate another way.
-- (−) A client that posted to admin pages without the shared `csrf_token` now gets a 403.
+2. **CSRF is on by default, for every unsafe method, on every surface.** Admin pages, front pages, public routes, REST routes and the callbacks that enter the kernel are checked in `AccessGate::decide()`, after login and capability, so an anonymous caller gets the login answer and never a CSRF answer. No registrar, controller base or attribute carries a nonce check of its own. A state change on a safe method is the consumer's responsibility: GET, HEAD, OPTIONS and the other safe methods are never checked.
+3. **The nonce action.** `actionFor()` returns `'wp_rest'` for a request whose `WpRequestFactory::SURFACE_ATTRIBUTE` is `rest`, and `<componentName>:<tokenId>` for every other request. `getToken()` creates the nonce with `SecuritySupport::createNonce($action)` and `isTokenValid()` verifies with `SecuritySupport::verifyNonce($value, $action)`, the adapter's seam over `wp_create_nonce()` and `wp_verify_nonce()` (`src/Support/SecuritySupport.php:36`, `:54`). No other class under `src/` calls a nonce function, and `check_admin_referer()` and `check_ajax_referer()` are never called.
+4. **On pages the route's token id is the nonce action.** The default id is `middag`, so a route with no declaration checks `<componentName>:middag`. `#[Csrf(id: 'delete_order')]` makes the route check `<componentName>:delete_order`. The client gets the default token as the shared prop `csrfToken` (`middag-php-framework:FW-021`); a route with its own id shares its token from `WpNonceVerifier::getToken()` in the action. A nonce of one plugin is never valid in another plugin, because the action differs and `wp_verify_nonce()` hashes the action.
+5. **On REST the token is `wp_rest`**, whatever id the route declares. `wp_rest` is the action that WordPress core verifies for a cookie-authenticated request (`wp-includes/rest-api.php:1141`) and the one every REST client already holds: WordPress core sends a fresh one in the `X-WP-Nonce` response header (`:1149`). The gate checks it again after core, so the protection does not depend on core's filter staying hooked.
+6. **Candidates.** `candidates()` returns, in order and without empty values: the header `X-WP-Nonce`, `_wpnonce` from the payload, `_wpnonce` from the query, then the framework's `X-CSRF-Token`, `X-XSRF-TOKEN` and `_token`. The first three are the sources that `rest_cookie_check_errors()` reads (`wp-includes/rest-api.php:1127-1132`).
+7. **A stateless request is not subject to CSRF; the capability still applies.** Only the authenticator says which request is stateless: `WpAuthenticator::isStateless(Request $request): bool` (`@internal`, `WP-008` rule 7). It is true only for a REST call on which WordPress validated a non-cookie credential (an application password, or a bearer token that the product's `bearerTokenCheck` confirms), with no WordPress login cookie, and never for an admin or front request or an anonymous caller. The verdict is computed once per process from WordPress's state and the physical request, and answered for every `Request` that `WpRequestFactory` built from that physical request (the permission callback, the kernel's listener, a batch item and a REST sub-request get the same answer); it is never read from the `Request` object, an attribute, a header or a candidate, so no value the client chooses decides it. A forged cross-site request rides the victim's ambient credentials (cookies, server Basic, an SSO cookie), so it is never stateless.
+   `WpNonceVerifier::isRequestValid()` is the one override of the framework method: it returns `true` for a stateless request before the origin check, and calls the framework method unchanged for every other request (Deliberate exceptions).
+8. **The nonce is bound to the login and to the clock.** It stops validating when the user logs in again (the session token changes), when the user changes, and after 24 hours at the latest. The verifier does not rotate or clear anything: the host rotates its own session and token (`middag-php-framework:FW-021`).
+9. **A failure is a 403 with `csrf_token_mismatch`**, thrown by the gate as `MiddagCsrfTokenMismatchException` and rendered as `error = csrf_token_mismatch` on every surface and every format. It is not a 419: the Inertia client treats 419 as an expired session.
+10. **Opt-out and token id are the framework's.** `#[Csrf(disabled: true)]` counts only in the body of the concrete controller class (on the class, or on a method the class itself declares) or on a closure, and an opt-out on an ancestor, in a trait or on an inherited method is ignored. `middag:routes:access` shows the state in its `csrf` column and `--strict` lists every exempt route. The attribute `#[Nonce]`, its `param` and `require` fields and `NonceDeclaration` are not part of the package; `#[Csrf(id: 'action')]` replaces `#[Nonce('action')]`, and `#[Csrf(disabled: true)]` replaces `#[Nonce(require: false)]`.
+11. **Public routes follow the same rule** (`WP-008`, rules 6 and 22): an unsafe request to a public route needs a nonce or `#[Csrf(disabled: true)]`. For an anonymous caller the nonce is not a secret, because every anonymous visitor holds the same value for one action. It protects no session, because there is none, and the same-origin check still applies. A webhook declares the opt-out and authenticates the request another way.
+12. **The Inertia adapter shares the token under the framework's prop name.** The prop is `csrfToken`, shared by the framework's `CsrfTokenShareListener` after the gate accepted the request; the adapter's own `csrf_token` prop and `InertiaAdapter::nonceAction()` are not part of the class.
 
-## Enforcement
+13. **The request origin is the site's, never the `Host` header.** This is the one rule, and `WP-007` follows it. The same-origin check compares `Origin` and `Referer` with the scheme, host and port that `WpRequestFactory` takes from the stored option `home` on front and REST requests and from the stored option `siteurl` on admin requests (`get_option()`, parsed with `parse_url()`). `home_url()` and `site_url()` are not used for this: both switch the scheme with `is_ssl()` (`wp-includes/link-template.php:3471-3476`, `:3543`, `:3933-3934`), so behind a TLS proxy with `is_ssl()` false they would answer `http://` and every admin POST would fail the origin check. A forged `Host` header changes neither the origin nor a generated absolute URL, a same-origin POST that arrives through a reverse proxy on an internal host name is accepted, and a site whose `siteurl` differs from `home` (another host, or `FORCE_SSL_ADMIN`) checks each surface against its own URL.
+14. **No `XSRF-TOKEN` cookie on WordPress; the request attribute stays.** The framework's `XsrfCookieListener` writes the `XSRF-TOKEN` cookie with the page nonce (`middag-php-framework:FW-021`). The cookie name is fixed, so two plugins on one site would overwrite each other's token, and on REST its value never validates. An `@internal` listener `Middag\WordPress\Http\Security\WpXsrfCookieGuard` on `kernel.response` at priority -150 (between `XsrfCookieListener` at -100 and `SessionCacheControlListener` at -1000) removes that cookie from every response with `ResponseHeaderBag::removeCookie()`. A client reads the token from the `csrfToken` prop or the `X-WP-Nonce` response header. The guard never removes the request attribute `_middag_csrf_token`, which makes `SessionCacheControlListener` mark a response that embeds a token `private`.
 
-| Decision clause | Verification | State |
+## Symfony reference
+
+Versions checked: `symfony/security-csrf` 7.4 v7.4.25 and 8.1 v8.1.0; `symfony/security-http` 7.4 v7.4.24 and 8.1 v8.1.12; `symfony/http-foundation` 7.4 v7.4.25 and 8.1 v8.1.13. Every line below was opened in the package: the 7.4 lines in the 7.4.25 tree of the framework's kernel worktree, the 8.1 lines in the v8.1.13 tree (`security-csrf` v8.1.0), not in the older 8.1.5 checkout of the framework repository, where `Request.php` lines differ. "Same" means the same line on both lines.
+
+| Behaviour | Symfony 7.4 | Symfony 8.1 |
 |---|---|---|
-| Mutating admin requests without the component nonce get a 403 and never reach the kernel | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
-| `#[Nonce('action')]` replaces the default; `#[Nonce(require: false)]` opts out; method wins over class | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
-| Only GET, HEAD and OPTIONS skip the nonce; an invalid method override answers 403 before the kernel | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
-| A method-level `#[Nonce(require: false)]` counts only in the concrete class body (a method rewritten there over a trait method included), in the registrar and in `WpHttpKernel`; a POST overridden to a safe method still needs the nonce | tests `tests/Admin/AdminRouteRegistrarTest.php`, `tests/Http/WpHttpKernelTest.php`, `tests/Http/ControllerMethodOriginTest.php` | coded |
-| REST `#[Auth]`: every protective declaration applies with its own instance id, an opt-out only in the concrete class body (a class-level one only without a protective method); interface refused | test `tests/Http/WpRestKernelTest.php` | coded |
-| REST `#[Middleware]` accumulates across ancestors, traits and overridden methods; interface refused | test `tests/Http/WpRestKernelTest.php` | coded |
-| A required `#[Nonce]` needs an action | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
-| Matching and the check use the method the kernel sees (method override, case, `HEAD`) | test `tests/Admin/AdminRouteRegistrarTest.php` | coded |
+| A token is created and validated by an id | `security-csrf CsrfTokenManager.php:66`, `:95` | same |
+| The same-origin check (`Sec-Fetch-Site`, `Origin`, `Referer`) is a separate logic from the token | `security-csrf SameOriginCsrfTokenManager.php:58`, `:236` | `SameOriginCsrfTokenManager.php:58`, `:261` |
+| CSRF is declared per route | `security-http Attribute/IsCsrfTokenValid.php:17` | `IsCsrfTokenValid.php:18` |
+| A method override applies to a POST; `_method` only after `enableHttpMethodParameterOverride()` | `http-foundation Request.php:1279`, `:1281`, `:723` | `Request.php:1279`, `:1281`, `:753` |
+| A request is safe by `isMethodSafe()`; the real method is separate | `Request.php:1516`, `:1311` | `Request.php:1509`, `:1311` |
+| `ResponseHeaderBag::removeCookie()` removes the `XSRF-TOKEN` cookie | `http-foundation ResponseHeaderBag.php:162`, `:171` | same |
+| `getSchemeAndHttpHost()` and `getPayload()` feed the origin target and the `_token` candidate | `Request.php:1075`, `:1611` | `Request.php:1075`, `:1604` |
+
+WordPress 6.9.4 host references (paths under the WordPress root):
+
+| Behaviour | Reference |
+|---|---|
+| `wp_verify_nonce()`: action, user id, session token and tick; 0 to 12 and 12 to 24 hours | `wp-includes/pluggable.php:2468-2500` |
+| `wp_create_nonce()`; `wp_nonce_tick()` | `wp-includes/pluggable.php:2531-2545`, `:2438` |
+| A logged-out visitor has user id 0 and the `nonce_user_logged_out` filter | `wp-includes/pluggable.php:2468-2475`, `:2531-2537` |
+| `wp_get_session_token()` reads the `logged_in` cookie | `wp-includes/user.php:3631` |
+| `rest_cookie_check_errors()`: `_wpnonce` or `X-WP-Nonce`; no nonce means user 0; `wp_rest` is the action | `wp-includes/rest-api.php:1109-1150`, `:1127-1141` |
+| A refreshed `wp_rest` nonce is sent in `X-WP-Nonce` | `wp-includes/rest-api.php:1149` |
+| The login cookie names | `wp-includes/default-constants.php:275-290` |
+| `home_url()`, `site_url()`; their scheme follows `is_ssl()` | `wp-includes/link-template.php:3441`, `:3513`, `:3471-3476`, `:3543`, `:3933-3934` |
+| `check_admin_referer()`, `check_ajax_referer()` end the request on failure | `wp-includes/pluggable.php:1368`, `:1413` |
+
+## Deliberate exceptions
+
+| Exception | Reason |
+|---|---|
+| The nonce action is `<componentName>:<tokenId>`, not the bare token id. | The default id `middag` is shared by every plugin, and the nonce has no other plugin-specific input. |
+| REST ignores the route's `#[Csrf(id: ...)]`. | `wp_rest` is the one action core verifies and a REST client holds. A per-route REST token needs a second delivery channel. |
+| The token is not masked per response. | Symfony masks its token to defeat compression side channels. The WordPress nonce is a fixed value for the tick, ten characters long, and WordPress itself delivers it in clear on every page. Masking would make the value unverifiable by `wp_verify_nonce()`. |
+| A nonce is valid for the whole 12 to 24 hour window and is not single-use. | It is WordPress's own contract, and Symfony's session token is also valid for the whole session. |
+| The nonce of a logged-out visitor is accepted as a CSRF token. | It is not a secret and protects no session. Keeping the check applies the same-origin step and one rule for every caller. |
+| `WpNonceVerifier::isRequestValid()` is overridden. | The framework owns `isRequestValid()` once for every host and has no seam to skip the origin check. The override returns `true` for a stateless request before the origin check; every other request goes through the framework method unchanged. |
+| A REST request with a validated non-cookie credential is exempt from the nonce. | An application password is HTTP Basic: a browser re-sends it on its own only after the user typed it into the browser's native dialog, which a REST client never asks for. A bearer token is never re-sent by a browser, and the product's `bearerTokenCheck` confirms it was validated. A header alone, an ambient credential or a login cookie never exempts a request. WordPress core skips its own nonce check on the same condition (`wp-includes/rest-api.php:1120`). |
+| The `XSRF-TOKEN` cookie is not sent. | Its name is fixed by the framework and shared by every plugin of the site, so the last plugin to write it would break the others' clients. The prop and `X-WP-Nonce` carry the token. |
+| The origin comes from the stored `home` or `siteurl` option, not from Symfony's trusted hosts. | WordPress configures its URLs, not a host list; the request's own `Host` header is never trusted for the origin (`WP-007`). |
+| Admin pages and REST share one verifier class with two actions. | The host has two token channels for one fact (the logged-in session): the page nonce and the REST nonce. One class keeps the origin check, the candidate rule and the failure code in one place. |
+
+## Tests that prove it
+
+Test classes live under `tests/` of `middag-io/wordpress`. The REST-specific nonce cases are in `RestNonceTest` of `WP-008`.
+
+| Clause | Test | State |
+|---|---|---|
+| `WpNonceVerifier` extends the framework verifier and is bound as the CSRF port | tests/Security/WpNonceVerifierTest::extendsTheFrameworkVerifier, tests/Runtime/WpBootstrapAccessTest::configureBindsEveryAccessPort | planned |
+| The nonce action is `wp_rest` on REST and `<component>:<tokenId>` on pages | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, ::theActionIsTheComponentAndTheTokenIdOnPages | planned |
+| `getToken()` and `isTokenValid()` go through `SecuritySupport`; no other class calls a nonce function | tests/Security/WpNonceVerifierTest::tokensGoThroughTheSecuritySeam, tests/Architecture/NoNonceFunctionOutsideTheSeamTest::onlySecuritySupportCallsNonceFunctions | planned |
+| A nonce of another plugin, another action, another user or an old login session is refused | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused, ::aNonceOfAnotherActionIsRefused, ::aNonceOfAnotherUserIsRefused, ::aNonceOfAnOldSessionIsRefused | planned |
+| The nonce stops validating after a new login, after a change of user and after 24 hours | tests/Security/WpNonceVerifierTest::aNonceStopsValidatingAfterANewLogin, ::aNonceStopsValidatingForAnotherUser, ::aNonceStopsValidatingAfter24Hours | planned |
+| Candidates are `X-WP-Nonce`, `_wpnonce` in the payload and the query, then the framework's | tests/Security/WpNonceVerifierTest::candidatesAreInTheDocumentedOrder | planned |
+| Safe methods pass; a method override never makes an unsafe request safe; a foreign origin is refused with a valid token | tests/Security/WpNonceVerifierTest::safeMethodsPass, ::aMethodOverrideNeverMakesAnUnsafeRequestSafe, ::aForeignOriginIsRefusedEvenWithAValidToken | planned |
+| The verifier passes the framework kit, honouring the token id on pages | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId (extends `CsrfTokenVerifierConformanceTestCase`; the kit methods run inherited) | planned |
+| Every unsafe method on admin, front, public and REST surfaces is checked in the gate, after login and capability | tests/Http/CsrfOnEverySurfaceTest::everyUnsafeMethodIsCheckedInTheGate, ::anAnonymousCallerGetsLoginRequiredNotCsrf | planned |
+| `#[Csrf(id: ...)]` makes the route check that id; `#[Csrf(disabled: true)]` opts out only in the concrete body | tests/Security/WpCsrfAttributeTest::csrfIdIsTheNonceAction, ::disabledCountsOnlyInTheConcreteBody | planned |
+| `#[Nonce]`, `NonceDeclaration` and `CsrfGuard` do not exist, and no registrar or controller base checks a nonce | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard, tests/Architecture/NoSecondGateTest::theAdminRegistrarHasNoAccessCode | planned |
+| A stateless request is valid before the origin check and still needs the capability | tests/Security/WpNonceVerifierTest::aStatelessRequestIsValidBeforeTheOriginCheck, tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, ::aStatelessRequestStillNeedsTheCapability | planned |
+| `isStateless()` is the authenticator's (WP-008); a header alone, an ambient credential with a header, an admin or front request and an anonymous caller stay cookie-based | tests/Http/Auth/WpAuthenticatorStatelessTest::aHeaderAloneIsNeverStateless, ::anAmbientCredentialWithAHeaderIsCookieBased, ::adminAndFrontAreNeverStateless, ::anonymousIsNeverStateless (WP-008) | planned |
+| The verdict is a per-process fact answered for the `Request` objects the factory built; no request attribute, header, query key or body key can claim it, and a `Request` a caller built is never stateless | tests/Http/Auth/WpAuthenticatorStatelessTest::aRequestTheFactoryDidNotBuildIsNotStateless (WP-008), tests/Security/RestNonceTest::aClientCannotClaimStatelessness | planned |
+| The only override of `isRequestValid()` is the stateless early return; every other request goes through the framework method | tests/Security/WpNonceVerifierTest::onlyTheStatelessCaseOverridesTheFrameworkMethod | planned |
+| A cookie, an anonymous and a page request are never stateless | tests/Security/RestNonceTest::aCookieRequestNeedsTheWpRestNonce, ::anAnonymousAndAPageRequestAreNeverStateless | planned |
+| The request origin, scheme included, is that of the stored `home` option on front and REST and the stored `siteurl` on admin, also behind a TLS proxy with `is_ssl()` false; a forged `Host` header changes neither the origin nor a generated URL; a same-origin POST behind a proxy is accepted; `siteurl` different from `home` checks each surface against its own URL | tests/Security/WpNonceVerifierTest::theOriginIsTheSiteUrl, ::aForgedHostHeaderChangesNothing, ::aSameOriginPostBehindAProxyIsAccepted, ::siteurlDifferentFromHomeChecksEachSurface, ::aTlsProxyWithIsSslFalseKeepsTheStoredScheme | planned |
+| The `XSRF-TOKEN` cookie is removed from every response; the request attribute `_middag_csrf_token` is never removed | tests/Http/Security/WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse, ::theRequestAttributeIsNeverRemoved | planned |
+| A failed token check is a 403 `csrf_token_mismatch`, never a 419 | tests/Http/CsrfFailureRendersForbiddenTest::everySurfaceAnswers403CsrfTokenMismatch | planned |
+| The Inertia adapter shares the nonce as `csrfToken` after the gate accepted the request, and has no `csrf_token` prop | tests/Http/Inertia/InertiaAdapterCsrfShareTest::sharesTheNonceAsCsrfToken, ::hasNoCsrfTokenProp | planned |
+| An unsafe request to a public route needs the nonce or the opt-out | tests/Http/PublicRouteCsrfTest::aPublicPostNeedsTheNonceOrTheOptOut | planned |
+| Two plugins in one request: a nonce of one is refused by the other | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce (WP-011) | planned |
+
+## Consumer impact
+
+**WordPress products (consumer plugins)**
+- An admin or front action that posts needs the `csrfToken` prop: the client sends it in `X-WP-Nonce`, `X-CSRF-Token`, `X-XSRF-TOKEN`, `_wpnonce` or `_token`. A client that posts without it gets a 403. A client that read the `XSRF-TOKEN` cookie reads the prop instead.
+- `#[Nonce('action')]` becomes `#[Csrf(id: 'action')]` and the client reads the token for that id from `WpNonceVerifier::getToken()`. `#[Nonce(require: false)]` becomes `#[Csrf(disabled: true)]`, with a reason in review, because `middag:routes:access --strict` lists it.
+- A REST client that already sends `X-WP-Nonce` keeps working. A client that authenticates with an application password, or with a bearer token that the product's `bearerTokenCheck` confirms, and sends no login cookie needs no nonce and no origin match. Any other request needs the nonce, whatever header it sends.
+- A product that logs a user in early (a plugin that calls `wp_set_current_user()`, signs in by a query parameter, or reads an SSO cookie) gets no CSRF exemption.
+
+**WordPress boilerplate**
+- The boilerplate's admin form posts with `csrfToken`, its REST controller is called with `X-WP-Nonce`, and its webhook declares `#[Csrf(disabled: true)]`. One test posts without a token and reads the 403 body.
+
+**Demo's WordPress shell**
+- The shell's forms use the same `csrfToken` prop as the standalone and Moodle shells. Its end-to-end suite posts with a valid token, with none, and with the nonce of the other plugin in the same request.
