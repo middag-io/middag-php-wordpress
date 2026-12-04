@@ -87,6 +87,35 @@ final class WpTableNamesTest extends TestCase
     }
 
     #[Test]
+    public function thePhysicalNameMayBeExactly64CharactersButNotMore(): void
+    {
+        $names = new WpTableNames(new wpdb(), 'acme_');
+        $fits = str_repeat('a', 64 - \strlen('wp_acme_'));
+
+        self::assertSame(64, \strlen($names->physical($fits)));
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $names->physical($fits . 'a');
+    }
+
+    #[Test]
+    public function aHugeHostileNameIsNotEchoedWhole(): void
+    {
+        $names = new WpTableNames(new wpdb(), 'acme_');
+        $huge = str_repeat('a', 5000) . ';DROP';
+
+        try {
+            $names->physical($huge);
+            self::fail('The name must be refused.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            self::assertLessThan(200, \strlen($invalidArgumentException->getMessage()));
+            self::assertStringContainsString(str_repeat('a', 64) . '…', $invalidArgumentException->getMessage());
+            self::assertStringNotContainsString(str_repeat('a', 65), $invalidArgumentException->getMessage());
+        }
+    }
+
+    #[Test]
     public function refusesAProductPrefixOutsideItsPattern(): void
     {
         $this->expectException(InvalidArgumentException::class);

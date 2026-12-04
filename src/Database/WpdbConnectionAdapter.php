@@ -347,8 +347,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private function assertColumns(array $columns): void
     {
         foreach (array_keys($columns) as $column) {
-            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', (string) $column) !== 1) {
-                throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]*.', $column));
+            if (!WpSqlIdentifier::isValid((string) $column)) {
+                throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt((string) $column)));
             }
         }
     }

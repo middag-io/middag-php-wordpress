@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Database\Schema;
 
 use InvalidArgumentException;
+use Middag\WordPress\Database\WpSqlIdentifier;
 
 /**
  * Renders a schema descriptor as the one `CREATE TABLE` statement `dbDelta()` parses.
@@ -34,8 +35,6 @@ use InvalidArgumentException;
  */
 final class WpSchemaSqlRenderer
 {
-    private const string IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*$/D';
-
     private const int INDEX_NAME_LIMIT = 64;
 
     /**
@@ -196,8 +195,8 @@ final class WpSchemaSqlRenderer
 
     private function assertIdentifier(string $name): void
     {
-        if (preg_match(self::IDENTIFIER_PATTERN, $name) !== 1) {
-            throw new InvalidArgumentException(sprintf('Name "%s" must match [A-Za-z_][A-Za-z0-9_]*.', $name));
+        if (!WpSqlIdentifier::isValid($name)) {
+            throw new InvalidArgumentException(sprintf('Name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($name)));
         }
     }
 }

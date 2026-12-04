@@ -84,6 +84,14 @@ final class WpdbIdentifierValidationTest extends TestCase
         yield 'find numeric key' => [static fn (WpdbConnectionAdapter $a): ?array => $a->find('t', [0 => 1])];
 
         yield 'find trailing newline' => [static fn (WpdbConnectionAdapter $a): ?array => $a->find('t', ["a\n" => 1])];
+
+        yield 'insert key over 64 characters' => [static fn (WpdbConnectionAdapter $a): int => $a->insert('t', [str_repeat('k', 65) => 1])];
+
+        yield 'find key over 64 characters' => [static fn (WpdbConnectionAdapter $a): ?array => $a->find('t', [str_repeat('k', 65) => 1])];
+
+        yield 'insert table over 64 characters' => [static fn (WpdbConnectionAdapter $a): int => $a->insert(str_repeat('t', 65), ['a' => 1])];
+
+        yield 'insert table whose physical name is over 64 characters' => [static fn (WpdbConnectionAdapter $a): int => $a->insert(str_repeat('t', 62), ['a' => 1])];
     }
 
     #[Test]
@@ -95,6 +103,24 @@ final class WpdbIdentifierValidationTest extends TestCase
         $adapter->insert('items', ['_a1' => 1, 'B2' => 2]);
 
         self::assertSame('insert', $wpdb->calls[0]['method']);
+    }
+
+    #[Test]
+    public function a64CharacterKeyIsAcceptedAndAHugeOneIsNotEchoedWhole(): void
+    {
+        $wpdb = new wpdb();
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        $adapter->insert('items', [str_repeat('k', 64) => 1]);
+        self::assertSame('insert', $wpdb->calls[0]['method']);
+
+        try {
+            $adapter->insert('items', [str_repeat('k', 4000) => 1]);
+            self::fail('The key must be refused.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            self::assertLessThan(200, \strlen($invalidArgumentException->getMessage()));
+            self::assertStringContainsString(str_repeat('k', 64) . '…', $invalidArgumentException->getMessage());
+        }
     }
 
     #[Test]

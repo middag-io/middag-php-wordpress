@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
 use wpdb;
 
@@ -269,8 +270,8 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
 
     private function assertIdentifier(string $name): void
     {
-        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $name) !== 1) {
-            throw new InvalidArgumentException(sprintf('Name "%s" must match [A-Za-z_][A-Za-z0-9_]*.', $name));
+        if (!WpSqlIdentifier::isValid($name)) {
+            throw new InvalidArgumentException(sprintf('Name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($name)));
         }
     }
 }

@@ -102,8 +102,8 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
         // and overwrites the listed columns with their inserted VALUES().
         // The names are written into SQL text: refuse, never escape.
         foreach ([...$uniqueBy, ...$update] as $column) {
-            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $column) !== 1) {
-                throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]*.', $column));
+            if (!WpSqlIdentifier::isValid($column)) {
+                throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($column)));
             }
         }
 
