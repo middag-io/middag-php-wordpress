@@ -195,7 +195,10 @@ framework's router contract and Symfony's `UrlGeneratorInterface`.
   factory built.
 - **No default routes.** `registerDefaultRoutes()` and the `/404` route are
   gone, and so are global requirements. Register every route you need.
-- **Class-level `#[Route]` is read** through Symfony's `AttributeClassLoader`.
+- **Class-level `#[Route]` contributes its path prefix and its name prefix
+  only.** With the current framework release, class-level methods and
+  requirements are discarded; declare them on each method-level `#[Route]`.
+  The attributes are read through Symfony's `AttributeClassLoader`.
   `RestPathTranslator` keeps route defaults, optional placeholders, escaped
   literals and the separator when it builds a REST path.
 
