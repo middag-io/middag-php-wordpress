@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Database\Schema;
+
+use InvalidArgumentException;
+use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
+use Middag\WordPress\Database\Schema\WpMigrationRunner;
+use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
+use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+/**
+ * @internal
+ */
+#[CoversClass(WpSchemaUpgrader::class)]
+final class WpSchemaUpgraderTest extends TestCase
+{
+    private const string VERSION = 'acme_schema_version';
+
+    private const string LOCK = 'acme_schema_version_lock';
+
+    private FakeSchemaWpdb $wpdb;
+
+    private WpSchemaUpgrader $upgrader;
+
+    protected function setUp(): void
+    {
+        require_once dirname(__DIR__, 2) . '/stubs/wp-schema-stubs.php';
+
+        $GLOBALS['__wp_test_options'] = [];
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $GLOBALS['__wp_test_dbdelta_messages'] = [];
+        unset($GLOBALS['__wp_test_dbdelta_throw']);
+
+        $this->wpdb = new FakeSchemaWpdb();
+        $builder = (new SchemaBuilder())->loadFromClasses([WidgetsSchema::class, OwnersSchema::class]);
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'acme_'), $builder);
+        $this->upgrader = new WpSchemaUpgrader(
+            WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION)),
+            3,
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        unset($GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_option_autoload'], $GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages'], $GLOBALS['__wp_test_dbdelta_throw']);
+    }
+
+    #[Test]
+    public function runsOnceUnderALockAndKeepsVersionOnFailure(): void
+    {
+        self::assertTrue($this->upgrader->isBehind());
+
+        // A version of 0 installs, sets the version last and releases the lock.
+        $this->upgrader->run();
+
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+        self::assertNotEmpty($GLOBALS['__wp_test_dbdelta']);
+        self::assertFalse($this->upgrader->isBehind());
+
+        // Once up to date, run() changes nothing.
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $this->upgrader->run();
+        self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+
+        // A lower version upgrades (never installs) and ends at the target.
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $this->wpdb->tables = ['wp_acme_widgets' => ['columns' => ['id'], 'indexes' => []], 'wp_acme_owners' => ['columns' => ['id', 'name'], 'indexes' => ['PRIMARY' => ['id']]]];
+        $this->upgrader->run();
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+
+        $this->wpdb->tables = [];
+
+        // A fresh lock held by another request: this run does nothing and leaves the lock alone.
+        $GLOBALS['__wp_test_options'][self::VERSION] = 0;
+        $GLOBALS['__wp_test_options'][self::LOCK] = time();
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $this->upgrader->run();
+        self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+        self::assertSame(0, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+
+        // A lock older than 120 seconds is replaced.
+        $GLOBALS['__wp_test_options'][self::LOCK] = time() - 121;
+        $this->upgrader->run();
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+
+        // A failure leaves the version unchanged, releases the lock and propagates.
+        $this->wpdb->tables = [];
+        $GLOBALS['__wp_test_options'][self::VERSION] = 0;
+        $GLOBALS['__wp_test_dbdelta_throw'] = 'disk full';
+
+        try {
+            $this->upgrader->run();
+            self::fail('The failure must propagate.');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame('disk full', $runtimeException->getMessage());
+        }
+
+        self::assertSame(0, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+
+        // The next request retries the step.
+        unset($GLOBALS['__wp_test_dbdelta_throw']);
+        $this->upgrader->run();
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
+    public function aLockIsNotTakenOverWhileItIsFresh(): void
+    {
+        $GLOBALS['__wp_test_options'][self::LOCK] = time() - 119;
+
+        $this->upgrader->run();
+
+        self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+        self::assertTrue($this->upgrader->isBehind());
+    }
+
+    #[Test]
+    public function aTargetBelowOneIsRefused(): void
+    {
+        $builder = new SchemaBuilder();
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, ''), $builder);
+        $runner = WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION));
+
+        $this->expectException(InvalidArgumentException::class);
+
+        new WpSchemaUpgrader($runner, 0);
+    }
+}

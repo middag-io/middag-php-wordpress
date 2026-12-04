@@ -233,7 +233,8 @@ versions belong to this adapter. See [`API-STABILITY.md`](API-STABILITY.md) and
 The `middag-php-*` libraries are maintained by MIDDAG for its own products.
 Issues and pull requests from outside are handled on a best-effort basis, with
 no response-time commitment. Security reports follow
-[`SECURITY.md`](SECURITY.md). Conduct reports go to opensource@middag.io.
+[`SECURITY.md`](SECURITY.md). Conduct reports and open-source questions go to opensource@middag.io;
+services and commercial enquiries go to services@middag.io.
 
 ## License
 

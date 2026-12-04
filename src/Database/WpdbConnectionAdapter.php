@@ -12,9 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Database;
 
+use InvalidArgumentException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use stdClass;
 use Throwable;
@@ -34,9 +36,14 @@ use wpdb;
  * repositories.
  *
  * The record helpers (`insert()`, `update()`, `delete()`, `find()`, `findAll()`)
- * accept a logical or an already-prefixed table name: the dialect prepends the
- * `$wpdb` prefix when it is missing (see {@see WpdbSqlDialect}). Raw SQL passed
- * to `execute()`, `fetch()` and `fetchAll()` is sent as written.
+ * accept a logical or an already-prefixed table name: {@see WpTableNames} builds
+ * the physical name. The table and every record or condition key are untrusted
+ * and are written into SQL text, so each must be a bare identifier
+ * (`[A-Za-z_][A-Za-z0-9_]*`): anything else throws an
+ * {@see InvalidArgumentException} before `$wpdb` is called, and is never
+ * escaped. `delete()` with empty conditions throws a
+ * {@see MiddagPersistenceException}. Raw SQL passed to `execute()`, `fetch()`
+ * and `fetchAll()` is sent as written.
  *
  * Public surface: the consumer's composition root registers it for the framework
  * {@see ConnectionAdapterInterface} and references it when wiring the
@@ -55,9 +62,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function __construct(
         private wpdb $wpdb,
+        private WpTableNames $tables,
         ?SqlDialectInterface $dialect = null,
     ) {
-        $this->dialect = $dialect ?? new WpdbSqlDialect($wpdb->prefix);
+        $this->dialect = $dialect ?? new WpdbSqlDialect($tables);
         $this->transactionState = new stdClass();
         $this->transactionState->depth = 0;
     }
@@ -143,7 +151,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function insert(string $table, array $record): int
     {
-        $result = $this->wpdb->insert($this->dialect->table($table), $record);
+        $physical = $this->physicalTable($table);
+        $this->assertColumns($record);
+
+        $result = $this->wpdb->insert($physical, $record);
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error));
@@ -154,6 +165,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function update(string $table, array $record): void
     {
+        $physical = $this->physicalTable($table);
+        $this->assertColumns($record);
+
         if (!isset($record['id'])) {
             throw new WordPressDatabaseException(sprintf('update() into [%s] requires an "id" element.', $table));
         }
@@ -161,7 +175,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $id = $record['id'];
         unset($record['id']);
 
-        $result = $this->wpdb->update($this->dialect->table($table), $record, ['id' => $id]);
+        $result = $this->wpdb->update($physical, $record, ['id' => $id]);
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error));
@@ -170,7 +184,16 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function delete(string $table, array $conditions): void
     {
-        $result = $this->wpdb->delete($this->dialect->table($table), $conditions);
+        $physical = $this->physicalTable($table);
+        $this->assertColumns($conditions);
+
+        if ($conditions === []) {
+            // Empty conditions would delete every row; an intentional bulk delete
+            // goes through the query builder.
+            throw new MiddagPersistenceException(sprintf('wpdb delete from [%s] refused: empty conditions would delete every row.', $table));
+        }
+
+        $result = $this->wpdb->delete($physical, $conditions);
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error));
@@ -179,16 +202,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function find(string $table, array $conditions): ?array
     {
+        $physical = $this->physicalTable($table);
+        $this->assertColumns($conditions);
         [$where, $params] = $this->compileConditions($conditions);
-        $sql = sprintf('SELECT * FROM %s%s LIMIT 1', $this->dialect->table($table), $where);
+        $sql = sprintf('SELECT * FROM %s%s LIMIT 1', $physical, $where);
 
         return $this->fetch($sql, $params);
     }
 
     public function findAll(string $table, array $conditions = []): array
     {
+        $physical = $this->physicalTable($table);
+        $this->assertColumns($conditions);
         [$where, $params] = $this->compileConditions($conditions);
-        $sql = sprintf('SELECT * FROM %s%s', $this->dialect->table($table), $where);
+        $sql = sprintf('SELECT * FROM %s%s', $physical, $where);
 
         return $this->fetchAll($sql, $params);
     }
@@ -294,6 +321,36 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         return $length;
+    }
+
+    /**
+     * Physical name of a table. The logical name is checked by
+     * {@see WpTableNames::physical()} first, so a dialect that was injected
+     * cannot let an unchecked name reach `$wpdb`.
+     *
+     * @throws InvalidArgumentException when the name is not a bare identifier
+     */
+    private function physicalTable(string $table): string
+    {
+        $this->tables->physical($table);
+
+        return $this->dialect->table($table);
+    }
+
+    /**
+     * Refuse a record or condition key that is not a bare column name.
+     *
+     * @param array<int|string, mixed> $columns
+     *
+     * @throws InvalidArgumentException
+     */
+    private function assertColumns(array $columns): void
+    {
+        foreach (array_keys($columns) as $column) {
+            if (!WpSqlIdentifier::isValid((string) $column)) {
+                throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt((string) $column)));
+            }
+        }
     }
 
     private function assertNoError(): void

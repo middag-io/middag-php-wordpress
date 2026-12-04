@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: mailto:security@middag.io
+    about: Please do not file public issues for security vulnerabilities. See SECURITY.md and email security@middag.io privately instead.
+  - name: Contact the maintainers
+    url: mailto:opensource@middag.io
+    about: For conduct reports and anything that does not belong in a public issue, email opensource@middag.io.
+  - name: Questions & project info
+    url: https://middag.io
+    about: For general questions and project information, visit the project homepage.

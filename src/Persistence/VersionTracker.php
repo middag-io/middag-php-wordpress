@@ -22,8 +22,9 @@ use Middag\Framework\Database\Contract\VersionTrackerInterface;
  * schema versions are stored independently (e.g. `acme_core_schema_version`,
  * `acme_billing_schema_version`).
  *
- * The option is written with `autoload = false`: the version is only read
- * during install/upgrade flows, never on the request hot path.
+ * The option is written with `autoload = true`: `plugins_loaded` reads the
+ * version on every request, so one query for all autoloaded options serves it.
+ * An option is per site on multisite.
  *
  * @api
  */
@@ -33,6 +34,14 @@ class VersionTracker implements VersionTrackerInterface
         private readonly string $optionName,
     ) {}
 
+    /**
+     * Name of the option that holds the version.
+     */
+    public function optionName(): string
+    {
+        return $this->optionName;
+    }
+
     public function getVersion(): int
     {
         return (int) get_option($this->optionName, 0);
@@ -40,6 +49,6 @@ class VersionTracker implements VersionTrackerInterface
 
     public function setVersion(int $version): void
     {
-        update_option($this->optionName, $version, false);
+        update_option($this->optionName, $version, true);
     }
 }

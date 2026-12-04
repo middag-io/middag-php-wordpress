@@ -41,11 +41,10 @@ return RectorConfig::configure()
         SetList::CODE_QUALITY,
         SetList::CODING_STYLE,
         SetList::DEAD_CODE,
-        SetList::NAMING,
+        // SetList::NAMING, EARLY_RETURN and INSTANCEOF are not listed: rector 2.9
+        // removes those constants (2.8 shipped NAMING as an empty set).
         SetList::PRIVATIZATION,
         SetList::TYPE_DECLARATION,
-        SetList::EARLY_RETURN,
-        SetList::INSTANCEOF,
     ])
     // Versioned PHPUnit sets (PHPUNIT_120) were removed in rector 2.6 —
     // composer-based detection replaces them and follows the installed

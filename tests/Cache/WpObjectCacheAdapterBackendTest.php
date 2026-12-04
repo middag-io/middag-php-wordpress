@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Cache;
+
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+
+/**
+ * @internal
+ */
+#[CoversClass(WpObjectCacheAdapter::class)]
+final class WpObjectCacheAdapterBackendTest extends WpCacheTestCase
+{
+    #[Test]
+    public function choosesBackendOnceByExtObjectCache(): void
+    {
+        // With a drop-in: wp_cache_* in the group, no transient.
+        $this->useDropIn(true);
+        $pool = new WpObjectCacheAdapter('acme');
+
+        $item = $pool->getItem('k')->set('v');
+        $pool->save($item);
+
+        self::assertSame('v', $pool->getItem('k')->get());
+        self::assertArrayHasKey('acme', $GLOBALS['__wp_test_object_cache']);
+        self::assertNotEmpty($GLOBALS['__wp_test_object_cache']['acme']);
+        self::assertSame([], $GLOBALS['__wp_test_transients'] ?? []);
+
+        // The answer is read once and kept for the life of the pool.
+        $GLOBALS['__wp_test_ext_object_cache'] = false;
+        $pool->save($pool->getItem('k2')->set('w'));
+        self::assertSame('w', $pool->getItem('k2')->get());
+        self::assertSame([], $GLOBALS['__wp_test_transients'] ?? []);
+        self::assertSame(1, $GLOBALS['__wp_test_ext_object_cache_calls']);
+
+        // Without a drop-in: transients named <group>_<id>, and the plain object cache is never used.
+        $this->useDropIn(false);
+        $GLOBALS['__wp_test_object_cache'] = [];
+        $transients = new WpObjectCacheAdapter('acme');
+        $transients->save($transients->getItem('k')->set('v'));
+
+        self::assertSame('v', $transients->getItem('k')->get());
+        self::assertSame([], $GLOBALS['__wp_test_object_cache']);
+        self::assertNotEmpty($GLOBALS['__wp_test_transients']);
+        foreach (array_keys($GLOBALS['__wp_test_transients']) as $name) {
+            self::assertStringStartsWith('acme_', $name);
+        }
+
+        $GLOBALS['__wp_test_ext_object_cache'] = true;
+        self::assertSame('v', $transients->getItem('k')->get());
+        self::assertSame([], $GLOBALS['__wp_test_object_cache']);
+    }
+
+    #[Test]
+    #[DataProvider('backends')]
+    public function aPoolReadsWhatAnotherInstanceOfTheSameGroupWrote(bool $persistent): void
+    {
+        $this->useDropIn($persistent);
+
+        $first = new WpObjectCacheAdapter('acme', 'ns');
+        $first->save($first->getItem('k')->set(['a' => 1]));
+
+        $second = new WpObjectCacheAdapter('acme', 'ns');
+
+        self::assertTrue($second->hasItem('k'));
+        self::assertSame(['a' => 1], $second->getItem('k')->get());
+
+        $second->deleteItem('k');
+        self::assertFalse($first->hasItem('k'));
+    }
+}

@@ -21,6 +21,8 @@ use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\NonceDeclaration;
 use Middag\WordPress\Http\Security\CsrfGuard;
 use Middag\WordPress\Http\WpHttpKernel;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\Attribute\Nonce;
 use Middag\WordPress\Support\AdminSupport;
 use Middag\WordPress\Support\SanitizeSupport;
@@ -35,7 +37,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
-use Symfony\Component\Routing\RequestContext;
 
 /**
  * Admin routing surface: registers a wp-admin menu tree whose pages all render
@@ -95,6 +96,7 @@ final class AdminRouteRegistrar
         private readonly HttpKernelInterface $kernel,
         private readonly ResponseEmitterInterface $emitter,
         callable $fallback,
+        private readonly WpRequestFactory $requests = new WpRequestFactory(),
     ) {
         $this->fallback = Closure::fromCallable($fallback);
     }
@@ -283,7 +285,7 @@ final class AdminRouteRegistrar
      */
     private function match(string $path, string $method): ?array
     {
-        $context = clone ($this->router->getContext() ?? new RequestContext());
+        $context = clone $this->router->getContext();
         $context->setMethod($method);
 
         try {
@@ -374,17 +376,11 @@ final class AdminRouteRegistrar
      */
     private function psrRequest(string $method, string $path): ServerRequestInterface
     {
-        $base = Request::createFromGlobals();
+        $physical = $this->requests->fromGlobals(WpSurface::Admin);
+        // The caller's method is the real method of this dispatch.
+        $physical->server->set('REQUEST_METHOD', $method);
 
-        $request = Request::create(
-            $path,
-            $method,
-            strtoupper($method) === 'GET' ? $base->query->all() : $base->request->all(),
-            $base->cookies->all(),
-            $base->files->all(),
-            $base->server->all(),
-            $base->getContent(),
-        );
+        $request = $this->requests->forRoute($physical, $path);
 
         $psr17 = new Psr17Factory();
 

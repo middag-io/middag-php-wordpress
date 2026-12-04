@@ -15,10 +15,12 @@ namespace Middag\WordPress\Tests\Persistence\Query;
 use InvalidArgumentException;
 use Middag\Framework\Shared\Enum\Operator;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\Query\WpdbConditionCompiler;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use wpdb;
 
 /**
  * @internal
@@ -183,7 +185,7 @@ final class WpdbConditionCompilerTest extends TestCase
 
     private function compiler(): WpdbConditionCompiler
     {
-        return new WpdbConditionCompiler(new WpdbSqlDialect());
+        return new WpdbConditionCompiler(new WpdbSqlDialect(new WpTableNames(new wpdb(), '')));
     }
 
     /**

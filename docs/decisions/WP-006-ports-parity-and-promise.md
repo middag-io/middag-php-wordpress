@@ -360,7 +360,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 16: HTTP decorator kit through the DNS seam | tests/Http/Client/WpHttpClientDecoratorConformanceTest::createDecoratedClient | planned |
 | Row 17: host events are native WordPress actions | tests/Bus/WpHostEventBridgeTest::dispatchBroadcastsANativePrefixedAction | coded |
 | Row 18: conditions compile to named placeholders | tests/Persistence/Query/WpdbConditionCompilerTest::equalityEmitsANamedPlaceholder | coded |
-| Row 19: `#[Table]` descriptors are applied through `dbDelta()` | tests/Database/Schema/WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration | planned |
+| Row 19: `#[Table]` descriptors are applied through `dbDelta()` | tests/Database/Schema/WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration | coded |
 | Row 20: host session storage kit | tests/Http/Session/WpSessionStorageConformanceTest::createStorage | planned |
 | Row 21: the atomic boundary rolls back and rethrows | tests/Database/WpTransactionManagerTest::executeAtomicRollsBackAndRethrows | planned |
 | Row 21: the graceful boundary returns the failure at depth 0 and rethrows when nested | tests/Database/WpTransactionManagerTest::executeGracefulReturnsAtDepthZeroAndRethrowsWhenNested | planned |
@@ -368,7 +368,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | planned |
 | Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | planned |
 | Rows 29 and 30: actor and origin values for each entry kind | tests/Logging/WpActorResolverTest::valuesByEntry, tests/Logging/WpOriginResolverTest::valuesByEntry | planned |
-| Row 31: the logger writes one line through the error log and creates no file | tests/Logging/WpErrorLogLoggerTest::createsNoFileAndRaisesNoError | planned |
+| Row 31: the logger writes one line through the error log and creates no file | tests/Logging/WpErrorLogLoggerTest::createsNoFileAndRaisesNoError | coded |
 | Row 28: WordPress keys reach the inner logger redacted | tests/Logging/WpSecretRedactionTest::wordpressKeysAreRedacted | planned |
 | Row 32: the renderer is the container's `ExceptionRendererInterface` | tests/Http/WpExceptionRendererTest::isBoundAsTheFrameworkRenderer | planned |
 | Row 33: host receiver kit | tests/Bus/WpHostReceiverConformanceTest::createReceiver | planned |

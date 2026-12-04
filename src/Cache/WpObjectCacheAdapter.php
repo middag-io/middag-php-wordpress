@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Cache;
+
+use Middag\WordPress\Exception\WordPressAdapterException;
+use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use wpdb;
+
+/**
+ * PSR-6 cache pool over the WordPress object cache or, without a persistent
+ * object cache, over transients.
+ *
+ * The backend is chosen once, at the first operation, by
+ * `wp_using_ext_object_cache()`: with a persistent drop-in the pool uses
+ * `wp_cache_get()`, `wp_cache_set()` and `wp_cache_delete()` in the group;
+ * without one it uses `get_transient()`, `set_transient()` and
+ * `delete_transient()` under the name `<group>_<id>`. The plain object cache
+ * lives for one request, so it is never used without a drop-in, and the pool
+ * never falls back to memory.
+ *
+ * `clear()` bumps a namespace version, so entries of the old version are never
+ * read again; it never flushes a group or the whole object cache, which would
+ * clear other namespaces or other plugins. The TTL is per item. A stored
+ * `false` is a hit: values are wrapped in a one-element array.
+ *
+ * Public surface: the constructor takes the cache group (`[a-z0-9_]{1,40}`),
+ * an optional namespace and default lifetime.
+ *
+ * @api
+ */
+final class WpObjectCacheAdapter extends AbstractAdapter
+{
+    private const string GROUP_PATTERN = '/^[a-z0-9_]{1,40}$/D';
+
+    /** Longest transient name WordPress stores (the option name column is 191, minus `_transient_timeout_`). */
+    private const int TRANSIENT_NAME_LIMIT = 172;
+
+    /** Longest key a Memcached-backed object cache accepts. */
+    private const int OBJECT_CACHE_KEY_LIMIT = 250;
+
+    /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
+    private ?bool $persistent = null;
+
+    /**
+     * @param string $group                     cache group, `[a-z0-9_]{1,40}`
+     * @param string $namespace                 pool namespace inside the group
+     * @param int    $defaultLifetime           default TTL in seconds, 0 for none
+     * @param int    $noExpiryTransientLifetime TTL written for a no-expiry item on the transient backend, so
+     *                                          that WordPress does not autoload its row
+     *
+     * @throws WordPressAdapterException when the group is empty or malformed
+     */
+    public function __construct(
+        private readonly string $group,
+        string $namespace = '',
+        int $defaultLifetime = 0,
+        private readonly int $noExpiryTransientLifetime = 2592000,
+    ) {
+        if (preg_match(self::GROUP_PATTERN, $group) !== 1) {
+            throw new WordPressAdapterException(sprintf(
+                'Cache group "%s" is invalid: it must match [a-z0-9_]{1,40}.',
+                $group,
+            ));
+        }
+
+        parent::__construct($namespace, $defaultLifetime);
+        $this->enableVersioning();
+    }
+
+    protected function doFetch(array $ids): iterable
+    {
+        $values = [];
+
+        foreach ($ids as $id) {
+            $id = (string) $id;
+            $stored = $this->read($id);
+
+            if (is_array($stored) && array_key_exists(0, $stored)) {
+                $values[$id] = $stored[0];
+            }
+        }
+
+        return $values;
+    }
+
+    protected function doHave(string $id): bool
+    {
+        $stored = $this->read($id);
+
+        return is_array($stored) && array_key_exists(0, $stored);
+    }
+
+    protected function doDelete(array $ids): bool
+    {
+        $persistent = $this->usesObjectCache();
+
+        foreach ($ids as $id) {
+            $id = (string) $id;
+
+            if ($persistent) {
+                wp_cache_delete($id, $this->group);
+            } else {
+                delete_transient($this->transientName($id));
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Garbage collection only: the version bump already made the old entries
+     * unreadable.
+     */
+    protected function doClear(string $namespace): bool
+    {
+        if ($this->usesObjectCache()) {
+            // Entries of the old version expire by their TTL.
+            return true;
+        }
+
+        global $wpdb;
+
+        if (!$wpdb instanceof wpdb) {
+            return true;
+        }
+
+        $prefix = $wpdb->esc_like($this->group . '_' . $namespace) . '%';
+        $transient = $wpdb->esc_like('_transient_') . $prefix;
+        $timeout = $wpdb->esc_like('_transient_timeout_') . $prefix;
+
+        $wpdb->query($wpdb->prepare(
+            sprintf('DELETE FROM %s WHERE option_name LIKE %%s OR option_name LIKE %%s', $wpdb->options),
+            $transient,
+            $timeout,
+        ));
+
+        return true;
+    }
+
+    protected function doSave(array $values, int $lifetime): array|bool
+    {
+        $persistent = $this->usesObjectCache();
+        $failed = [];
+
+        foreach ($values as $id => $value) {
+            $id = (string) $id;
+            $wrapped = [$value];
+
+            if ($persistent) {
+                $saved = wp_cache_set($id, $wrapped, $this->group, $lifetime);
+            } else {
+                $name = $this->transientName($id);
+                // A lifetime of 0 would make set_transient() autoload the row.
+                $saved = set_transient($name, $wrapped, $lifetime > 0 ? $lifetime : $this->noExpiryTransientLifetime);
+
+                // update_option() answers false when the value is unchanged.
+                if (!$saved && get_transient($name) === $wrapped) {
+                    $saved = true;
+                }
+            }
+
+            if (!$saved) {
+                $failed[] = $id;
+            }
+        }
+
+        return $failed === [] ? true : $failed;
+    }
+
+    /**
+     * Resolve the backend before the parent builds an id, because the id length
+     * limit depends on it.
+     */
+    protected function getId(mixed $key, ?string $namespace = null): string
+    {
+        $this->maxIdLength = $this->usesObjectCache()
+            ? self::OBJECT_CACHE_KEY_LIMIT
+            : self::TRANSIENT_NAME_LIMIT - strlen($this->group) - 1;
+
+        return parent::getId($key, $namespace);
+    }
+
+    private function usesObjectCache(): bool
+    {
+        return $this->persistent ??= wp_using_ext_object_cache();
+    }
+
+    private function read(string $id): mixed
+    {
+        if ($this->usesObjectCache()) {
+            $found = false;
+            $stored = wp_cache_get($id, $this->group, false, $found);
+
+            return $found ? $stored : false;
+        }
+
+        return get_transient($this->transientName($id));
+    }
+
+    private function transientName(string $id): string
+    {
+        return $this->group . '_' . $id;
+    }
+}

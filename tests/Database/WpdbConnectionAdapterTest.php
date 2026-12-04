@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Database;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -36,7 +37,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     protected function setUp(): void
     {
         $this->wpdb = new wpdb();
-        $this->adapter = new WpdbConnectionAdapter($this->wpdb);
+        $this->adapter = new WpdbConnectionAdapter($this->wpdb, new WpTableNames($this->wpdb, ''));
     }
 
     #[Test]
@@ -87,8 +88,8 @@ final class WpdbConnectionAdapterTest extends TestCase
     #[Test]
     public function anInjectedDialectIsReturnedAsIs(): void
     {
-        $custom = new WpdbSqlDialect('acme_');
-        $adapter = new WpdbConnectionAdapter($this->wpdb, $custom);
+        $custom = new WpdbSqlDialect(new WpTableNames($this->wpdb, 'acme_'));
+        $adapter = new WpdbConnectionAdapter($this->wpdb, new WpTableNames($this->wpdb, ''), $custom);
 
         self::assertSame($custom, $adapter->dialect());
     }
@@ -122,7 +123,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('syntax error');
 
-        (new WpdbConnectionAdapter($failing))->execute('UPDATE wp_t SET a = 1');
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->execute('UPDATE wp_t SET a = 1');
     }
 
     #[Test]
@@ -210,7 +211,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(WordPressDatabaseException::class);
         $this->expectExceptionMessage('Unknown column');
 
-        (new WpdbConnectionAdapter($failing))->fetch('SELECT nope FROM wp_t');
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->fetch('SELECT nope FROM wp_t');
     }
 
     #[Test]
@@ -227,7 +228,7 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         $this->expectException(WordPressDatabaseException::class);
 
-        (new WpdbConnectionAdapter($failing))->fetchAll('SELECT nope FROM wp_t');
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->fetchAll('SELECT nope FROM wp_t');
     }
 
     #[Test]
@@ -366,7 +367,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('duplicate entry');
 
-        (new WpdbConnectionAdapter($failing))->insert('wp_t', ['title' => 'x']);
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->insert('wp_t', ['title' => 'x']);
     }
 
     #[Test]
@@ -393,7 +394,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('lock timeout');
 
-        (new WpdbConnectionAdapter($failing))->update('wp_t', ['id' => 7, 'title' => 'x']);
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->update('wp_t', ['id' => 7, 'title' => 'x']);
     }
 
     #[Test]
@@ -422,7 +423,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('lock timeout');
 
-        (new WpdbConnectionAdapter($failing))->delete('wp_t', ['id' => 1]);
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->delete('wp_t', ['id' => 1]);
     }
 
     #[Test]

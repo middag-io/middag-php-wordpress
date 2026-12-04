@@ -58,11 +58,17 @@ final class VersionTrackerTest extends TestCase
     }
 
     #[Test]
-    public function setVersionWritesTheOptionWithoutAutoload(): void
+    public function storesTheVersionAutoloaded(): void
     {
         (new VersionTracker('middag_core_schema_version'))->setVersion(1);
 
-        self::assertFalse($GLOBALS['__wp_test_option_autoload']['middag_core_schema_version']);
+        self::assertTrue($GLOBALS['__wp_test_option_autoload']['middag_core_schema_version']);
+    }
+
+    #[Test]
+    public function exposesTheOptionName(): void
+    {
+        self::assertSame('middag_core_schema_version', (new VersionTracker('middag_core_schema_version'))->optionName());
     }
 
     #[Test]

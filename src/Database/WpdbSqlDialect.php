@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Database;
 
+use InvalidArgumentException;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 
 /**
@@ -19,30 +20,26 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  *
  * `$wpdb` exposes a prefixed, physical table namespace (`wp_`, `wp_2_`, …).
  * Unlike Moodle's `{tablename}` bracing, WordPress raw SQL uses fully-qualified
- * physical names, so {@see table()} prepends the configured prefix and returns
- * the name as-is for raw SQL. Everything else follows the idioms MySQL and
+ * physical names, so {@see table()} returns the physical name from
+ * {@see WpTableNames} for raw SQL. Everything else follows the idioms MySQL and
  * MariaDB share; the supported series of each are listed in API-STABILITY.md.
  *
- * Public surface: consumers instantiate it with `$wpdb->prefix` and register it
- * for the framework {@see SqlDialectInterface}.
+ * Public surface: consumers instantiate it with the product's {@see WpTableNames}
+ * and register it for the framework {@see SqlDialectInterface}.
  *
  * @api
  */
 final readonly class WpdbSqlDialect implements SqlDialectInterface
 {
     public function __construct(
-        private string $prefix = '',
+        private WpTableNames $tables,
     ) {}
 
     public function table(string $logicalName): string
     {
         // WordPress has no brace syntax — return the physical, prefixed name.
-        // Already-prefixed names are passed through unchanged.
-        if ($this->prefix !== '' && !str_starts_with($logicalName, $this->prefix)) {
-            return $this->prefix . $logicalName;
-        }
-
-        return $logicalName;
+        // A name that is not a bare identifier is refused by WpTableNames.
+        return $this->tables->physical($logicalName);
     }
 
     public function inClause(array $values, string $prefix = 'p'): array
@@ -103,6 +100,13 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
     {
         // MySQL ignores $uniqueBy (it keys off the table's unique/primary index)
         // and overwrites the listed columns with their inserted VALUES().
+        // The names are written into SQL text: refuse, never escape.
+        foreach ([...$uniqueBy, ...$update] as $column) {
+            if (!WpSqlIdentifier::isValid($column)) {
+                throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($column)));
+            }
+        }
+
         if ($update === []) {
             // "DO NOTHING": no-op assignment keyed to the first conflicting col.
             $col = $uniqueBy[0] ?? 'id';

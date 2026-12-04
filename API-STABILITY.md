@@ -79,12 +79,9 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
 
 ## Lifecycle
 
-- **`2.0.0` is the first supported release.** Support starts there.
-- **The `1.x` line is pre-stable and unsupported.** It carries no
-  compatibility promise, no deprecation cycle, no backports and no security
-  fixes. A breaking change may ship in a `1.x` minor.
-- **The cut to `2.0.0` is clean.** There is no upgrade path from `1.x`. The
-  `CHANGELOG` continues across the cut.
+- **Support starts at `2.0.0`.** The first supported release carries the
+  compatibility promise, the deprecation policy and the security fixes described
+  below. The `CHANGELOG` records every release.
 
 ## Versioning from `2.0.0`
 
@@ -149,7 +146,7 @@ A removal or incompatible change of an `@api` element ships only in a MAJOR. Whe
 
 ## Support
 
-Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first. Releases before `2.0.0` are unsupported.
+Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
 
 ## How releases are cut
 
@@ -178,6 +175,53 @@ component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
 rule that makes the `@api` rows above public. It does not license depending on
 their shape: type-hint the framework contract, name the concrete only to wire it.
 
+## Routing
+
+`Middag\WordPress\Http\Routing\WpRouter` follows the common surface of an
+adapter router declared by `middag-io/framework`. It implements the
+framework's router contract and Symfony's `UrlGeneratorInterface`.
+
+- **`register(..., array $requirements = [], array $methods = [])`.** An empty
+  `$methods` list means any method; it is passed to the Symfony `Route` as is,
+  and the `Route` upper-cases the methods you give. There is no default
+  method.
+- **`generateUrl()` and `generate()` return the same string.** An unknown route
+  name throws `RouteNotFoundException`; a missing mandatory parameter throws
+  `MissingMandatoryParametersException`; a parameter that fails its
+  requirement throws `InvalidParameterException`. Neither returns `''`.
+  `ABSOLUTE_URL` is the real admin URL; `NETWORK_PATH` throws.
+- **`getContext()` never returns `null`.** The router builds a context on
+  construction and `initializeContext()` replaces it with the one the request
+  factory built.
+- **No default routes.** `registerDefaultRoutes()` and the `/404` route are
+  gone, and so are global requirements. Register every route you need.
+- **Class-level `#[Route]` contributes its path prefix and its name prefix
+  only.** With the current framework release, class-level methods and
+  requirements are discarded; declare them on each method-level `#[Route]`.
+  The attributes are read through Symfony's `AttributeClassLoader`.
+  `RestPathTranslator` keeps route defaults, optional placeholders, escaped
+  literals and the separator when it builds a REST path.
+
+WordPress owns matching on its own surfaces, so a few results differ from a
+plain Symfony router:
+
+- **REST.** WordPress matches the route. A request with a method the route does
+  not declare gets `404` with code `rest_no_route`, not `405`.
+- **A route name does not generate a REST URL.** Use `rest_url()` for a REST
+  endpoint; `generate()` covers admin routes.
+- **Admin.** A trailing slash on the request path is trimmed before matching.
+
+## Database
+
+The `wpdb` adapter treats the table and every record or condition key as
+untrusted input. `WpdbConnectionAdapter` refuses, with
+`InvalidArgumentException` and before any query, a table or column identifier
+that does not match `[A-Za-z_][A-Za-z0-9_]*` (for `insert()`, `update()`,
+`delete()`, `find()` and `findAll()`). It never escapes a bad name into a
+query. `delete()` with empty conditions is refused with
+`Middag\Framework\Exception\MiddagPersistenceException`. The tests are
+`WpdbIdentifierValidationTest` and `WpdbDeleteRefusesEmptyConditionsTest`.
+
 ## Shortcode output
 
 A shortcode registered by the adapter, through
@@ -195,9 +239,7 @@ contract: turning it off would be a MAJOR change.
 
 - Depend only on `@api` types. If you need behaviour exposed only by an
   `@internal` symbol, open an issue to have it promoted rather than reaching in.
-- **On `1.x`:** the line is pre-stable and unsupported (see
-  [Lifecycle](#lifecycle)).
-- **From `2.0.0`:** require `middag-io/wordpress` with `^2.0`, or with the
+- **Support starts at `2.0.0`:** require `middag-io/wordpress` with `^2.0`, or with the
   MINOR whose features you use.
 - The dependency direction only points downward: the adapter depends on the OSS
   framework's published `@api` and never imports the proprietary layer.
@@ -217,6 +259,10 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Bus\WpHostEventBridge`
 - `Middag\WordPress\Bus\WpUserContext`
 
+### Cache
+
+- `Middag\WordPress\Cache\WpObjectCacheAdapter`
+
 ### Config
 
 - `Middag\WordPress\Config\WpConfigResolver`
@@ -233,6 +279,10 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Database
 
+- `Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter`
+- `Middag\WordPress\Database\Schema\WpMigrationRunner`
+- `Middag\WordPress\Database\Schema\WpSchemaUpgrader`
+- `Middag\WordPress\Database\WpTableNames`
 - `Middag\WordPress\Database\WpdbConnectionAdapter`
 - `Middag\WordPress\Database\WpdbSqlDialect`
 
@@ -306,7 +356,13 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\WpRouter`
 - `Middag\WordPress\Http\Security\CsrfGuard`
 - `Middag\WordPress\Http\WpHttpKernel`
+- `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
+- `Middag\WordPress\Http\WpSurface`
+
+### Logging
+
+- `Middag\WordPress\Logging\WpErrorLogLogger`
 
 ### Mail
 
@@ -332,6 +388,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\PluginLifecycle`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
+- `Middag\WordPress\Runtime\WpDebug`
 
 ### Security
 
