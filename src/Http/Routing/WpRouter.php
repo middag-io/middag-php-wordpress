@@ -12,13 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Routing;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Contract\RouteLoaderInterface;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\WordPress\Http\Contract\RouterInterface;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
 use Psr\Container\ContainerInterface;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
@@ -33,36 +33,49 @@ use Symfony\Component\Routing\RouteCollection;
  * framework {@see RouteLoaderInterface}, which reflection-scans controllers
  * for `#[Route]` attributes (class-level attribute = path/name group).
  * Controllers declare their own routes, and the same collection feeds matching
- * (`WpHttpKernel`) and URL generation.
+ * and URL generation.
  *
- * URL generation returns Symfony PATHS (`/collaborators/42`). The router does
- * not compose wp-admin URLs: the admin surface (`AdminRouteRegistrar`) passes
- * the path in the `route` query argument of its menu page
- * (`admin.php?page={slug}&route={path}`), and the consumer builds that URL.
+ * The router is a Symfony {@see UrlGeneratorInterface} (and so a
+ * `RequestContextAwareInterface`): `generate()` and `generateUrl()` return the
+ * same string, never an empty one, and throw Symfony's routing exceptions for
+ * an unknown route, a missing mandatory parameter or a parameter outside its
+ * requirement. `NETWORK_PATH` is not supported and throws.
+ *
+ * URL generation returns Symfony PATHS (`/collaborators/42`) by default. The
+ * router does not compose wp-admin URLs: the admin surface
+ * (`AdminRouteRegistrar`) passes the path in the `route` query argument of its
+ * menu page (`admin.php?page={slug}&route={path}`), and the consumer builds
+ * that URL. An absolute URL takes its scheme and host from the context.
  *
  * @api
  */
-final class WpRouter implements RouterInterface
+final class WpRouter implements RouterInterface, UrlGeneratorInterface
 {
     private readonly RouteCollection $routes;
 
-    private ?RequestContext $context = null;
+    private RequestContext $context;
 
-    private ?UrlGenerator $generator = null;
+    private readonly UrlGenerator $generator;
 
-    public function __construct(private readonly RouteLoaderInterface $loader = new RouteLoader())
-    {
+    public function __construct(
+        private readonly RouteLoaderInterface $loader = new RouteLoader(),
+        private readonly WpRequestFactory $requests = new WpRequestFactory(),
+    ) {
         $this->routes = new RouteCollection();
+        $this->context = $this->defaultContext();
+        $this->generator = new UrlGenerator($this->routes, $this->context);
     }
 
     public function initializeContext(): void
     {
-        $this->context = (new RequestContext())->fromRequest(Request::createFromGlobals());
+        $context = (new RequestContext())->fromRequest($this->requests->fromGlobals(WpSurface::Front));
 
         // Admin dispatch matches synthetic paths carried by the `route` query
         // parameter, not the physical /wp-admin/... URI — keep the base URL
         // empty so generated paths stay host-root-relative.
-        $this->context->setBaseUrl('');
+        $context->setBaseUrl('');
+
+        $this->setContext($context);
     }
 
     public function getRoutes(): RouteCollection
@@ -70,30 +83,33 @@ final class WpRouter implements RouterInterface
         return $this->routes;
     }
 
-    public function getContext(): ?RequestContext
+    public function getContext(): RequestContext
     {
         return $this->context;
     }
 
-    public function registerDefaultRoutes(): void
+    public function setContext(RequestContext $context): void
     {
-        $this->routes->add('route_not_found', new Route('/404', [
-            '_controller' => static fn (): Response => new Response('Page not found', 404),
-        ]));
-
-        // Global regex requirements for cleaner route definitions in attributes.
-        $this->routes->addRequirements([
-            'any' => '.*',
-            'id' => '[0-9]+',
-            'uuid' => '[0-9a-fA-F\-]{36}',
-        ]);
+        $this->context = $context;
+        $this->generator->setContext($context);
     }
 
-    public function register(string $name, string $path, string $controller, string $method, array $requirements = []): void
-    {
-        $this->routes->add($name, new Route($path, [
-            '_controller' => [$controller, $method],
-        ], $requirements));
+    public function register(
+        string $name,
+        string $path,
+        string $controller,
+        string $method,
+        array $requirements = [],
+        array $methods = [],
+    ): void {
+        // An empty list goes to the Route as it is: Symfony treats it as any
+        // method, and upper-cases every method it is given.
+        $this->routes->add($name, new Route(
+            path: $path,
+            defaults: ['_controller' => [$controller, $method]],
+            requirements: $requirements,
+            methods: $methods,
+        ));
     }
 
     public function scanAnnotations(ContainerInterface $container, ?string $specificClass = null): void
@@ -101,27 +117,54 @@ final class WpRouter implements RouterInterface
         $this->loader->loadRoutes($this->routes, $container, $specificClass);
     }
 
+    public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
+    {
+        if ($referenceType === self::NETWORK_PATH) {
+            throw new InvalidArgumentException('A network-path URL reference is not supported by the WordPress router; use ABSOLUTE_PATH or ABSOLUTE_URL.');
+        }
+
+        return $this->generator->generate($name, $parameters, $referenceType);
+    }
+
     public function generateUrl(
         string $route,
         array $parameters = [],
         int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH,
     ): string {
-        if (!$this->generator instanceof UrlGenerator) {
-            if (!$this->context instanceof RequestContext) {
-                $this->initializeContext();
+        return $this->generate($route, $parameters, $referenceType);
+    }
+
+    /**
+     * The context used before a request is known: the scheme, host and port of
+     * the site's admin URL when WordPress is loaded, Symfony's defaults
+     * otherwise. The base URL stays empty (see {@see initializeContext()}).
+     */
+    private function defaultContext(): RequestContext
+    {
+        $context = new RequestContext();
+
+        if (!function_exists('admin_url')) {
+            return $context;
+        }
+
+        $parts = parse_url(admin_url());
+
+        if (!is_array($parts) || !isset($parts['host'])) {
+            return $context;
+        }
+
+        $secure = ($parts['scheme'] ?? 'http') === 'https';
+        $context->setScheme($secure ? 'https' : 'http');
+        $context->setHost($parts['host']);
+
+        if (isset($parts['port'])) {
+            if ($secure) {
+                $context->setHttpsPort($parts['port']);
+            } else {
+                $context->setHttpPort($parts['port']);
             }
-
-            /** @var RequestContext $context */
-            $context = $this->context;
-            $this->generator = new UrlGenerator($this->routes, $context);
         }
 
-        try {
-            return $this->generator->generate($route, $parameters, $referenceType);
-        } catch (RouteNotFoundException) {
-            // Fall back to the 404 route instead of crashing the UI on a
-            // broken link; registerDefaultRoutes() provides it.
-            return $this->generator->generate('route_not_found', [], $referenceType);
-        }
+        return $context;
     }
 }

@@ -13,6 +13,9 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http\Contract;
 
 use Psr\Container\ContainerInterface;
+use Symfony\Component\Routing\Exception\InvalidParameterException;
+use Symfony\Component\Routing\Exception\MissingMandatoryParametersException;
+use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
@@ -30,7 +33,8 @@ use Symfony\Component\Routing\RouteCollection;
 interface RouterInterface
 {
     /**
-     * Initialize the routing context (base URL, host, scheme) from globals.
+     * Replace the routing context (base URL, host, scheme) with one built from
+     * the current request.
      */
     public function initializeContext(): void;
 
@@ -40,21 +44,25 @@ interface RouterInterface
     public function getRoutes(): RouteCollection;
 
     /**
-     * Get the current routing context (host, scheme, base path).
+     * Get the current routing context (host, scheme, base path). Never null:
+     * the router builds one at construction.
      */
-    public function getContext(): ?RequestContext;
-
-    /**
-     * Register default system routes (e.g. 404) and global regex requirements.
-     */
-    public function registerDefaultRoutes(): void;
+    public function getContext(): RequestContext;
 
     /**
      * Manually register a route.
      *
      * @param array<string, string> $requirements regex requirements for parameters
+     * @param list<string>          $methods      allowed HTTP methods; an empty list means any method
      */
-    public function register(string $name, string $path, string $controller, string $method, array $requirements = []): void;
+    public function register(
+        string $name,
+        string $path,
+        string $controller,
+        string $method,
+        array $requirements = [],
+        array $methods = [],
+    ): void;
 
     /**
      * Scan a controller class for `#[Route]` attributes and register the
@@ -63,9 +71,14 @@ interface RouterInterface
     public function scanAnnotations(ContainerInterface $container, ?string $specificClass = null): void;
 
     /**
-     * Generate a URL path for a named route.
+     * Generate a URL for a named route. Returns the same string as
+     * `UrlGeneratorInterface::generate()` and never an empty string.
      *
      * @param array<string, mixed> $parameters
+     *
+     * @throws RouteNotFoundException              unknown route name
+     * @throws MissingMandatoryParametersException a mandatory parameter is missing
+     * @throws InvalidParameterException           a parameter does not match its requirement
      */
     public function generateUrl(
         string $route,

@@ -32,6 +32,8 @@ use Psr\Http\Message\ServerRequestInterface;
 use RuntimeException;
 use Symfony\Component\Routing\Route;
 
+require_once __DIR__ . '/../stubs/wp-request-stubs.php';
+
 /**
  * @internal
  */
@@ -52,6 +54,8 @@ final class AdminRouteRegistrarTest extends TestCase
         $GLOBALS['__wp_test_admin_menus'] = [];
         $GLOBALS['__wp_test_admin_submenus'] = [];
         $GLOBALS['__wp_test_caps'] = [];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test/wp'];
+        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
 
         $this->router = new WpRouter();
         $this->kernel = new FakeHttpKernel();
@@ -67,6 +71,8 @@ final class AdminRouteRegistrarTest extends TestCase
             $GLOBALS['__wp_test_admin_menus'],
             $GLOBALS['__wp_test_admin_submenus'],
             $GLOBALS['__wp_test_caps'],
+            $GLOBALS['__wp_test_options'],
+            $GLOBALS['__wp_test_did_action'],
             $_GET['page'],
             $_GET['route'],
             $_SERVER['REQUEST_METHOD'],

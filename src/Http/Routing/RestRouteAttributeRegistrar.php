@@ -96,7 +96,7 @@ final class RestRouteAttributeRegistrar
                 $methods = $route->getMethods();
 
                 $specs[] = [
-                    'path' => RestPathTranslator::toWordPress($route->getPath(), $route->getRequirements()),
+                    'path' => RestPathTranslator::toWordPress($route->getPath(), $route->getRequirements(), $route->getDefaults()),
                     'methods' => $methods === [] ? ['GET'] : array_values($methods),
                     'controller' => $class,
                     'action' => $action,

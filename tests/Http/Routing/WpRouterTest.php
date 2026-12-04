@@ -20,6 +20,9 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\RequestContextAwareInterface;
 
 /**
  * @internal
@@ -38,6 +41,20 @@ final class WpRouterTest extends TestCase
     public function implementsTheAdapterContract(): void
     {
         self::assertInstanceOf(RouterInterface::class, $this->router);
+    }
+
+    #[Test]
+    public function theRouterIsASymfonyUrlGeneratorWithANeverNullContext(): void
+    {
+        self::assertInstanceOf(UrlGeneratorInterface::class, $this->router);
+        self::assertInstanceOf(RequestContextAwareInterface::class, $this->router);
+        self::assertInstanceOf(RequestContext::class, $this->router->getContext());
+    }
+
+    #[Test]
+    public function noDefaultRouteOrGlobalRequirementIsRegistered(): void
+    {
+        self::assertCount(0, $this->router->getRoutes());
     }
 
     #[Test]
@@ -92,36 +109,9 @@ final class WpRouterTest extends TestCase
     #[Test]
     public function generateUrlBuildsThePathForANamedRoute(): void
     {
-        $this->router->initializeContext();
         $this->router->register('things_show', '/things/{id}', FixtureRoutedController::class, 'show');
 
         self::assertSame('/things/42', $this->router->generateUrl('things_show', ['id' => 42]));
-    }
-
-    #[Test]
-    public function generateUrlFallsBackToTheNotFoundRoute(): void
-    {
-        $this->router->initializeContext();
-        $this->router->registerDefaultRoutes();
-
-        self::assertSame('/404', $this->router->generateUrl('route_that_does_not_exist'));
-    }
-
-    #[Test]
-    public function registerDefaultRoutesProvidesA404Route(): void
-    {
-        $this->router->registerDefaultRoutes();
-
-        $route = $this->router->getRoutes()->get('route_not_found');
-
-        self::assertNotNull($route);
-
-        $controller = $route->getDefault('_controller');
-        self::assertIsCallable($controller);
-
-        $response = $controller();
-        self::assertInstanceOf(Response::class, $response);
-        self::assertSame(404, $response->getStatusCode());
     }
 }
 
