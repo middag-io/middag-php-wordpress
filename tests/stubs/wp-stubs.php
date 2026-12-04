@@ -363,6 +363,7 @@ if (!function_exists('set_transient')) {
     function set_transient(string $transient, mixed $value, int $expiration = 0): bool
     {
         $GLOBALS['__wp_test_transients'][$transient] = $value;
+        $GLOBALS['__wp_test_transient_expiry'][$transient] = $expiration;
 
         return true;
     }
@@ -976,6 +977,7 @@ if (!function_exists('wp_cache_set')) {
     function wp_cache_set(string $key, mixed $data, string $group = '', int $expire = 0): bool
     {
         $GLOBALS['__wp_test_object_cache'][$group][$key] = $data;
+        $GLOBALS['__wp_test_object_cache_expire'][$group][$key] = $expire;
 
         return true;
     }
@@ -989,9 +991,27 @@ if (!function_exists('wp_cache_delete')) {
         return $existed;
     }
 }
+if (!function_exists('wp_using_ext_object_cache')) {
+    // Reads $__wp_test_ext_object_cache; every call is counted in $__wp_test_ext_object_cache_calls.
+    function wp_using_ext_object_cache(?bool $using = null): bool
+    {
+        $GLOBALS['__wp_test_ext_object_cache_calls'] = ($GLOBALS['__wp_test_ext_object_cache_calls'] ?? 0) + 1;
+
+        return (bool) ($GLOBALS['__wp_test_ext_object_cache'] ?? false);
+    }
+}
+if (!function_exists('wp_cache_flush_group')) {
+    function wp_cache_flush_group(string $group): bool
+    {
+        $GLOBALS['__wp_test_cache_flushes'][] = 'group:' . $group;
+
+        return true;
+    }
+}
 if (!function_exists('wp_cache_flush')) {
     function wp_cache_flush(): bool
     {
+        $GLOBALS['__wp_test_cache_flushes'][] = 'all';
         $GLOBALS['__wp_test_object_cache'] = [];
 
         return true;
