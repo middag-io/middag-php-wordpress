@@ -197,6 +197,11 @@ final readonly class WpRequestFactory
             return $server;
         }
 
+        // As in Symfony, a client X-HTTP-Method-Override header wins over _method.
+        if (isset($server['HTTP_X_HTTP_METHOD_OVERRIDE'])) {
+            return $server;
+        }
+
         $value = $request['_method'] ?? $query['_method'] ?? null;
 
         if (\is_string($value)) {

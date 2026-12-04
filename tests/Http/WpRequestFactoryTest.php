@@ -196,6 +196,17 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function theOverrideHeaderWinsOverTheMethodParameter(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'PATCH';
+        $_POST = ['_method' => 'DELETE'];
+
+        self::assertSame('PATCH', (new WpRequestFactory(honourMethodParameter: true))->fromGlobals(WpSurface::Front)->getMethod());
+        self::assertSame('PATCH', (new WpRequestFactory())->fromGlobals(WpSurface::Front)->getMethod());
+    }
+
+    #[Test]
     public function methodParameterIsPerRequestAndNeverTouchesTheProcessWideSwitch(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'POST';
