@@ -100,6 +100,35 @@ final class TraceFormatterTest extends TestCase
         self::assertStringNotContainsString("\n#9 forged", $out);
     }
 
+    #[Test]
+    public function controlBytesInClassNamesAndUnicodeLineBreaksAreEscaped(): void
+    {
+        // An anonymous class name carries a NUL byte.
+        $previous = new class('x') extends RuntimeException {};
+        self::assertStringContainsString("\0", $previous::class);
+
+        $holder = new class {
+            public function fail(): never
+            {
+                throw new RuntimeException("a\u{2028}b\u{2029}c\u{0085}d");
+            }
+        };
+
+        try {
+            $holder->fail();
+        } catch (RuntimeException $runtimeException) {
+            $out = TraceFormatter::format(new RuntimeException('outer', 0, new class("p\u{2028}q") extends RuntimeException {}));
+            $frames = TraceFormatter::format($runtimeException);
+        }
+
+        self::assertStringNotContainsString("\0", $out);
+        self::assertStringContainsString('\x00', $out);
+        self::assertStringNotContainsString("\u{2028}", $out);
+        self::assertStringContainsString('p\u2028q', $out);
+        self::assertStringNotContainsString("\0", $frames);
+        self::assertStringContainsString('\x00', $frames);
+    }
+
     private function thrownWithSecret(string $secret): Throwable
     {
         try {

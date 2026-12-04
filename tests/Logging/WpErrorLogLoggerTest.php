@@ -86,6 +86,23 @@ final class WpErrorLogLoggerTest extends TestCase
     }
 
     #[Test]
+    public function escapesUnicodeLineBreaks(): void
+    {
+        $logger = $this->logger('my-plugin', actor: "a\u{2028}b", origin: "o\u{0085}p");
+
+        $logger->warning("x\u{2028}y\u{2029}z\u{0085}w", ['k' => "c\u{2028}d\u{0085}e"]);
+
+        $lines = $this->lines();
+
+        self::assertCount(1, $lines);
+        self::assertStringContainsString('x\u2028y\u2029z\x85w', $lines[0]);
+        self::assertStringContainsString('actor=a\u2028b origin=o\x85p', $lines[0]);
+        self::assertStringNotContainsString("\u{2028}", $lines[0]);
+        self::assertStringNotContainsString("\u{2029}", $lines[0]);
+        self::assertStringNotContainsString("\u{0085}", $lines[0]);
+    }
+
+    #[Test]
     public function interpolatesPlaceholders(): void
     {
         $stringable = new class implements Stringable {

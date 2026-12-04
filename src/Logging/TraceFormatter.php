@@ -41,7 +41,7 @@ final class TraceFormatter
         while ($previous instanceof Throwable && $depth < self::MAX_PREVIOUS) {
             $lines[] = \sprintf(
                 'Caused by %s: %s at %s:%d',
-                $previous::class,
+                self::oneLine($previous::class),
                 self::oneLine($previous->getMessage()),
                 self::oneLine($previous->getFile()),
                 $previous->getLine(),
@@ -81,7 +81,7 @@ final class TraceFormatter
                 $index,
                 $file,
                 $line,
-                $frame['class'] ?? '',
+                isset($frame['class']) ? self::oneLine($frame['class']) : '',
                 $frame['type'] ?? '',
                 $frame['function'],
             );
@@ -92,7 +92,7 @@ final class TraceFormatter
 
     private static function oneLine(string $value): string
     {
-        return preg_replace_callback(
+        $escaped = preg_replace_callback(
             '/[\x00-\x1F\x7F]/',
             static fn (array $m): string => match ($m[0]) {
                 "\n" => '\n',
@@ -101,5 +101,8 @@ final class TraceFormatter
             },
             $value,
         ) ?? '';
+
+        // Unicode line breaks (LS, PS, NEL) split lines in some log viewers.
+        return str_replace(["\u{2028}", "\u{2029}", "\u{0085}"], ['\u2028', '\u2029', '\x85'], $escaped);
     }
 }
