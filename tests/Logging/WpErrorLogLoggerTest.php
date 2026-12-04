@@ -167,16 +167,20 @@ final class WpErrorLogLoggerTest extends TestCase
     public function exceptionEntryHasNoArguments(): void
     {
         $previousIgnore = ini_get('zend.exception_ignore_args');
+        $previousMaxLen = ini_get('zend.exception_string_param_max_len');
         ini_set('zend.exception_ignore_args', '0');
+        ini_set('zend.exception_string_param_max_len', '15');
 
         try {
             $exception = $this->failing('s3cr3t');
+
+            // The test must not pass vacuously: the argument is in the native trace.
+            // The trace string is rendered on demand, so it is read before the ini is restored.
+            self::assertStringContainsString('s3cr3t', $exception->getTraceAsString());
         } finally {
             ini_set('zend.exception_ignore_args', (string) $previousIgnore);
+            ini_set('zend.exception_string_param_max_len', (string) $previousMaxLen);
         }
-
-        // The test must not pass vacuously: the argument is in the native trace.
-        self::assertStringContainsString('s3cr3t', $exception->getTraceAsString());
 
         $outer = new RuntimeException('outer', 0, $exception);
         $this->logger('p')->error('Boom', ['exception' => $outer]);

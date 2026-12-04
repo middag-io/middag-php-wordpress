@@ -177,7 +177,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $sql = $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate());
 
         foreach (dbDelta($sql, false) as $message) {
-            if (preg_match('/^Changed (type|default value) of /', (string) $message) === 1) {
+            if ($this->isAlteration((string) $message)) {
                 throw new MiddagPersistenceException(sprintf(
                     'Refusing to alter an existing column of %s: %s. A type or default change is an explicit upgrade step.',
                     $physical,
@@ -192,6 +192,33 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         if ($this->wpdb->last_error !== '') {
             throw new MiddagPersistenceException(sprintf('dbDelta() failed for %s: %s', $physical, $this->wpdb->last_error));
         }
+    }
+
+    /**
+     * Tells whether a `dbDelta()` message reports a real type or default change.
+     *
+     * MariaDB and MySQL 5.7 report integer display widths and lowercase types
+     * (`bigint(20)`), while MySQL 8.0.19+ omits the widths; `dbDelta()` then
+     * says "Changed type" for a column that did not change. Types equal after
+     * lowercasing and dropping integer display widths are not a change. The
+     * length of `varchar`, `char` and `decimal` is meaningful and is kept.
+     */
+    private function isAlteration(string $message): bool
+    {
+        if (preg_match('/^Changed type of \S+ from (.+) to (.+)$/s', $message, $matches) === 1) {
+            return $this->normaliseType($matches[1]) !== $this->normaliseType($matches[2]);
+        }
+
+        return preg_match('/^Changed default value of /', $message) === 1;
+    }
+
+    private function normaliseType(string $type): string
+    {
+        $type = strtolower(trim($type));
+        $type = (string) preg_replace('/\b(tinyint|smallint|mediumint|bigint|int|integer)\s*\(\s*\d+\s*\)/', '$1', $type);
+        $type = (string) preg_replace('/\binteger\b/', 'int', $type);
+
+        return (string) preg_replace('/\s+/', ' ', $type);
     }
 
     /**

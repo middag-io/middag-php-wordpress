@@ -27,15 +27,20 @@ final class TraceFormatterTest extends TestCase
 {
     private false|string $previousIgnoreArgs = false;
 
+    private false|string $previousParamMaxLen = false;
+
     protected function setUp(): void
     {
         $this->previousIgnoreArgs = ini_get('zend.exception_ignore_args');
         ini_set('zend.exception_ignore_args', '0');
+        $this->previousParamMaxLen = ini_get('zend.exception_string_param_max_len');
+        ini_set('zend.exception_string_param_max_len', '15');
     }
 
     protected function tearDown(): void
     {
         ini_set('zend.exception_ignore_args', (string) $this->previousIgnoreArgs);
+        ini_set('zend.exception_string_param_max_len', (string) $this->previousParamMaxLen);
     }
 
     #[Test]

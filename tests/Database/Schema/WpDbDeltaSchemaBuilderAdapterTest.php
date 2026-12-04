@@ -103,6 +103,51 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
     }
 
     #[Test]
+    public function integerDisplayWidthAndCaseAreNotATypeChange(): void
+    {
+        $this->stubs();
+
+        foreach ([
+            'Changed type of wp_acme_widgets.id from bigint(20) to BIGINT',
+            'Changed type of wp_acme_widgets.id from bigint(20) unsigned to BIGINT UNSIGNED',
+            'Changed type of wp_acme_widgets.quantity from int(11) unsigned to INT UNSIGNED',
+            'Changed type of wp_acme_widgets.flag from tinyint(1) to TINYINT',
+            'Changed type of wp_acme_widgets.n from smallint(6) to SMALLINT',
+            'Changed type of wp_acme_widgets.n from mediumint(9) to MEDIUMINT',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['wp_acme_widgets.col' => $message];
+
+            $this->adapter->createTable($this->builder->table('widgets') ?? []);
+
+            self::assertCount(2, $GLOBALS['__wp_test_dbdelta'], $message);
+        }
+    }
+
+    #[Test]
+    public function aRealTypeChangeIsStillRefused(): void
+    {
+        $this->stubs();
+
+        foreach ([
+            'Changed type of wp_acme_widgets.title from varchar(100) to VARCHAR(255)',
+            'Changed type of wp_acme_widgets.price from decimal(10,2) to DECIMAL(12,2)',
+            'Changed type of wp_acme_widgets.id from int(11) unsigned to BIGINT UNSIGNED',
+            'Changed type of wp_acme_widgets.id from int(11) to INT UNSIGNED',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['wp_acme_widgets.col' => $message];
+
+            try {
+                $this->adapter->createTable($this->builder->table('widgets') ?? []);
+                self::fail('The alteration must be refused: ' . $message);
+            } catch (MiddagPersistenceException) {
+                self::assertCount(1, $GLOBALS['__wp_test_dbdelta']);
+            }
+        }
+    }
+
+    #[Test]
     public function aMessageThatIsNotAnAlterationDoesNotStopTheRun(): void
     {
         $this->stubs();
