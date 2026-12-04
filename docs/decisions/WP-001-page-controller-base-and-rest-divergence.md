@@ -1,60 +1,108 @@
 ---
-title: 'WordPress HTTP integration'
+title: 'WordPress page controller base'
 status: accepted
-date: 2026-07-24
-last-updated: 2026-12-02
+date: 2026-12-04
+last-updated: 2026-12-04
 lang: en
 domains: [wordpress, http]
 deciders: [leadership]
-decision: 'Three per-component routing surfaces; page controllers follow the framework lifecycle; REST keeps a WP-native kernel.'
-related: [WP-002, WP-003, middag-php-framework:FW-002, middag-php-framework:FW-014, middag-php-framework:FW-015]
-supersedes: []
-superseded_by: null
+decision: 'The page controller base extends the framework controller base, carries no access member, renders an Inertia page by returning a Response, and shares no parent with the REST controller base; every surface derives its namespace, slug and query var from the injected component name.'
+related: ["middag-php-framework:FW-002", "middag-php-framework:FW-005", "middag-php-framework:FW-006", "middag-php-framework:FW-014", "middag-php-framework:FW-015", "middag-php-framework:FW-020", "middag-php-framework:FW-022", "middag-php-moodle:MDL-024", WP-002, WP-003, WP-007, WP-008]
 enforced_by:
   mdgstan: []
-  docs: []
+  docs: [docs-middag-dev:docs/framework/reference/adapters/wordpress/controller-bases.md]
 ---
 
-# WP-001: WordPress HTTP integration
+# WP-001: WordPress page controller base
 
 ## Context
 
-WordPress reaches plugin code through three request paths with different lifecycles: the REST API (route registration with a permission callback, over `WP_REST_Request`), wp-admin menu pages, and public pretty URLs through the rewrite system. Several plugins built on this adapter can share one request, so they must not collide on a route namespace, a menu slug or a query var. The framework offers one HTTP lifecycle (PSR-15 kernel, controller base, declarative attributes), and the adapter has to decide how much of it each WordPress path adopts.
+A wp-admin page or a front page reaches a controller through the kernel, and the controller answers with a page. The page controller base of the adapter, `AbstractWpController`, has three jobs in the code as it stands, and only one of them belongs to a controller base.
 
-## Considered Options
+- **It decides access.** The class implements `CapabilityRequirementAwareInterface` (`src/Http/Controller/AbstractWpController.php:48`), and its members `setRequireLogin()` (`:66`), `setRequireCapabilities()` (`:92`), `setRequireCapabilityRequirements()` (`:127`), `beginRouteAuthorization()` (`:143`) and `completeRouteAuthorization()` (`:159`) apply login and capability checks with WordPress functions. `setRequireLogin()` calls `auth_redirect()` (`:69`), which ends the request. The framework has no such member and no such interface: access is one gate in front of the controller (`middag-php-framework:FW-014`, `middag-php-framework:FW-020`), and `WP-008` plugs WordPress into it.
+- **It reads the container privately.** `private function container(): ?ContainerInterface` (`:238`) hides the framework base's `container()`, which is `final` and returns the subscribed locator (`middag-php-framework:FW-022`).
+- **It renders by emitting.** `render(string $component, array $props = []): void` (`:182`) delegates to `InertiaAdapter::render()`, which echoes the page and ends the request when the request is an Inertia visit (`src/Http/Inertia/InertiaAdapter.php:84-97`). The kernel never sees a `Response` and cannot run `kernel.response` listeners over it, so `Vary: X-Inertia` and the headers that listeners add do not reach the page.
 
-1. Route every path, REST included, through the framework HTTP kernel and its PSR-15 pipeline.
-2. One controller base for pages and REST, with REST extending the page base as in the framework and the Moodle adapter.
-3. REST only; consumers hand-roll admin pages and the Inertia wiring.
-4. Three surfaces (REST, admin, public rewrite), each namespaced by the injected component name. Page controllers extend the framework controller base and run through the framework kernel. REST keeps WordPress's registration model with its own WP-native kernel and shares only the framework's declarative attributes. ← chosen
+The framework fixes the shape: a controller returns a `Response`, the base follows Symfony's `AbstractController` and reads only subscribed service ids, and access is not a controller concern (`middag-php-framework:FW-022`, `middag-php-framework:FW-014`). Moodle's page base keeps its host concerns (course and enrolment, page layout) and nothing else (`middag-php-moodle:MDL-024`). WordPress has no such concern for a page.
+
+Rejected alternatives:
+
+| Alternative | Why not |
+|---|---|
+| One controller base for pages and REST, with REST extending the page base | A REST action has no page, no Inertia render and no admin shell, and its request is handed to it by WordPress. A shared parent carries page members into REST. |
+| Keep the access members on the page base and have the gate call them | A second place that decides access. The members run after argument resolution, and a controller that does not extend the base would run with no check at all. |
+| Keep `render()` emitting and ending the request | The kernel cannot return, filter or test a response that has already been echoed, and the redirect after a POST cannot carry its `Location` (`WP-007`). |
+| Three routing surfaces with literal slugs | Several plugins share one request and would collide on a menu slug, a query variable or a route namespace. |
 
 ## Decision
 
-The adapter exposes three routing surfaces and derives every namespace, slug and query var from the component name the consumer injects, never from a literal. Admin pages run through the framework HTTP kernel, so page controllers extend the framework controller base and inherit its middleware pipeline, `#[Auth]` and helpers; the adapter adds only the WordPress login, capability and nonce gates. REST stays on WordPress's own model: a REST controller does not extend the page base, and attribute-routed REST actions are dispatched by a WP-native kernel that reads the same `#[Route]`, `#[Auth]` and `#[Middleware]` attributes but answers with WordPress REST responses and errors. REST has two registrars, both permanent: the attribute-driven one reads `#[Auth]`, and the imperative one authorizes only through the permission callbacks a controller passes to `register_rest_route()`, so it refuses a controller that declares `#[Auth]` instead of ignoring it. The public surface hands a matched route to the consumer's handler.
+1. **`Middag\WordPress\Http\Controller\AbstractWpController` extends `Middag\Framework\Http\Controller\AbstractController`**, `@api`, and implements no role of its own. It inherits the container role and the request role (`middag-php-framework:FW-014`) and the final `container()` of the framework base. It declares no `private` `container()`.
+2. **It carries no access member.** `setRequireLogin()`, `setRequireCapabilities()`, `setRequireCapabilityRequirements()`, `beginRouteAuthorization()`, `completeRouteAuthorization()`, `CapabilityRequirementAwareInterface` and every check they ran are not part of the class. A page controller declares access with `#[Auth]`, and the gate decides before the controller is called (`WP-008`).
+3. **`render()` returns the page as a `Response`.**
 
-Both surfaces give `#[Auth]` capabilities the same meaning: every listed capability is required, with the object id when one is given. They differ only in the user they check. An admin page checks the session user (`current_user_can()`). REST checks the user its authenticator resolved, a token user included (`user_can()`), so a REST capability check never reads the session. A REST requirement whose capability cannot be resolved is denied, never skipped.
+   ```php
+   protected function render(string $component, array $props = []): Response;
+   public static function getSubscribedServices(): array;
+   ```
 
-## Consequences
+   `getSubscribedServices()` returns `[...parent::getSubscribedServices(), '?' . InertiaAdapter::class]`, so the adapter arrives in the subscribed locator and nowhere else is read. `render()` reads it with `container()->get(InertiaAdapter::class)` and throws a `LogicException` that names the class when the locator holds no adapter. It returns `InertiaAdapter::render()`'s `Response`.
+4. **`InertiaAdapter` builds responses and does not emit.** `InertiaAdapter::render(string $component, array $props = []): Response` returns the page, and `InertiaAdapter::location(string $url): Response` returns the `409` with `X-Inertia-Location` for an Inertia request and a `RedirectResponse` otherwise. Neither calls an emitter, `exit` or `wp_redirect()`. The kernel emits through `WpResponseEmitter` (`WP-007`).
+5. **A page controller shares no parent with a REST controller.** `AbstractWpRestController` implements the container role only (`middag-php-framework:FW-014`), has no page, no render and no admin-shell member, and receives its request through the argument resolver (`WP-007`). Both bases are controllers of the same shared kernel and the same gate; they differ in what they offer to write a response.
+6. **Every surface derives its namespace from the injected component name, never from a literal.** The REST namespace is `<componentName>/<version>`, the menu slug and the page slugs derive from `componentName()`, and the public query variable is `<slug>_route`. The component is the `HostComponentContextInterface` the consumer injects (`middag-php-framework:FW-015`); the `HostContext` slot is never read. Two plugins in one request therefore expose disjoint REST roots, menus and query variables.
 
-- (+) Two plugins in one request expose disjoint REST roots, menus and query vars.
-- (+) Controllers declare routes, auth and middleware with one attribute vocabulary on every surface.
-- (+) A REST denial or failure stays inside the WordPress REST envelope instead of halting the request.
-- (+) Page controllers keep parity with the framework and Moodle bases, minus Moodle-only concerns.
-- (+) A capability in `#[Auth]` means the same on admin pages and on REST; a non-administrator who holds it passes, an administrator who lacks it does not.
-- (−) One `#[Middleware]` attribute maps to two middleware contracts: the framework's on admin pages and a WP-REST-native one on REST.
-- (−) The REST base is not container-aware. Composing a framework controller role into it is possible but deferred until a consumer needs it.
-- (−) Two REST registrars, imperative and attribute-driven, with different authorization models; a controller that needs `#[Auth]` has to use the attribute-driven one.
-- (−) A REST authenticator that resolves a user WordPress does not know (no roles, no capabilities) fails every capability check; the authenticator has to map a token to a real `WP_User`.
+## Symfony reference
 
-## Enforcement
+Versions checked: `symfony/http-kernel` 7.4 v7.4.25 and 8.1 v8.1.13; `symfony/service-contracts` v3.8.1 on both lines. Every line below was opened in the package.
 
-| Decision clause | Verification | State |
+| Behaviour | Symfony 7.4 | Symfony 8.1 |
 |---|---|---|
-| Every surface is namespaced by the component name, with no brand literal | test `tests/Architecture/RoutingBrandLiteralTest.php` | coded |
-| Page controllers extend the framework controller base and map the WordPress capability gate | test `tests/Http/Controller/AbstractWpControllerTest.php` | coded |
-| Admin pages run through the framework kernel with the WordPress nonce gate, on by default (WP-004) | tests `tests/Http/WpHttpKernelTest.php` and `tests/Admin/AdminRouteRegistrarTest.php` | coded |
-| REST keeps a WP-native kernel that reads the shared attributes | test `tests/Http/WpRestKernelTest.php` | coded |
-| REST requires every `#[Auth]` capability of the resolved user, with the object id, and denies an unresolvable requirement | test `tests/Http/WpRestKernelTest.php` | coded |
-| The imperative REST registrar refuses a controller that declares `#[Auth]` | test `tests/Http/Routing/RestRouteRegistrarTest.php` | coded |
-| Surfaces, registrars and dispatch | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/routing-surfaces.md` | coded |
-| Controller bases and why they do not share a parent | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/controller-bases.md` | coded |
+| A controller returns a `Response`; a value that is not one goes to `kernel.view`, and the kernel throws when no listener makes a `Response` | `http-kernel HttpKernel.php:195`, `:200`, `:205` | `HttpKernel.php:200`, `:205`, `:210` |
+| A controller class is instantiated by the controller resolver, with a check on its container | `http-kernel Controller/ControllerResolver.php:54`, `:150` | same |
+| A service subscriber lists the ids it reads | `service-contracts ServiceSubscriberInterface.php:31`, `:61` | same |
+| Controllers tagged `controller.service_arguments` get an argument locator | `http-kernel DependencyInjection/RegisterControllerArgumentLocatorsPass.php:37`, `:54` | same |
+| An argument typed with a service is resolved from that locator | `http-kernel Controller/ArgumentResolver/ServiceValueResolver.php:26`, `:33` | same |
+
+WordPress 6.9.4 host references (paths under the WordPress root):
+
+| Behaviour | Reference |
+|---|---|
+| `auth_redirect()` redirects and ends the request | `wp-includes/pluggable.php:1276` |
+| Several plugins load in one request, after `plugins_loaded` | `wp-settings.php:593` |
+
+## Deliberate exceptions
+
+| Exception | Reason |
+|---|---|
+| The page base has no `handle()` and no `preHandle()`. | Those are Moodle's page and course setup (`middag-php-framework:FW-014`). A WordPress page has no equivalent, and the framework's per-request hook `initializeRequest()` is enough. |
+| `AbstractWpRestController` and `AbstractWpController` do not share a parent although both extend the framework base's container role. | A shared parent carries page members into REST and REST registration members into pages. They share the gate, the kernel and the attributes, which is what a family needs. |
+
+## Tests that prove it
+
+Test classes live under `tests/` of `middag-io/wordpress`.
+
+| Clause | Test | State |
+|---|---|---|
+| `AbstractWpController` extends the framework base and implements no role of its own | tests/Http/Controller/AbstractWpControllerTest::extendsTheFrameworkControllerBase | planned |
+| The page base has no access member and does not implement `CapabilityRequirementAwareInterface` | tests/Http/Controller/AbstractWpControllerTest::hasNoAccessMember, tests/Architecture/NoSecondGateTest::theControllerBasesHaveNoAccessCode | planned |
+| The page base declares no `private` `container()` and inherits the final one | tests/Http/Controller/AbstractWpControllerTest::inheritsTheFinalContainerAccessor | planned |
+| `render()` returns a `Response` and reads the adapter from the subscribed locator | tests/Http/Controller/AbstractWpControllerTest::renderReturnsAResponse, ::getSubscribedServicesAddsTheInertiaAdapter | planned |
+| `render()` throws a `LogicException` that names the adapter when the locator holds none | tests/Http/Controller/AbstractWpControllerTest::renderThrowsWhenNoInertiaAdapterIsSubscribed | planned |
+| `InertiaAdapter::render()` and `location()` return a `Response` and never emit, exit or redirect | tests/Http/Inertia/InertiaAdapterRenderTest::renderReturnsAResponseAndEmitsNothing, tests/Http/Inertia/InertiaAdapterRenderTest::locationReturnsA409ForAnInertiaRequestAndARedirectOtherwise | planned |
+| A page response passes the `kernel.response` listeners (`Vary: X-Inertia`) | tests/Http/Inertia/InertiaAdapterRenderTest::aPageResponseCarriesVaryXInertia | planned |
+| The REST base implements the container role only and shares no parent with the page base | tests/Http/Controller/AbstractWpRestControllerTest::implementsTheContainerRoleOnly, tests/Http/Controller/ControllerBasesTest::theTwoBasesShareNoParentBeyondTheFrameworkRoles | planned |
+| Every surface is namespaced by the component name, with no brand literal | tests/Architecture/RoutingBrandLiteralTest::routingSourceFileHasNoBrandStringLiteral | coded |
+| Two plugins in one request expose disjoint REST roots, menu slugs and query variables | tests/Runtime/TwoPluginsOneRequestTest::restNamespacesAreDisjoint, ::menuSlugsAndQueryVarsAreDisjoint (WP-011) | planned |
+| Reference page of the controller bases and why they do not share a parent | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/controller-bases.md` | coded |
+
+## Consumer impact
+
+**WordPress products (consumer plugins)**
+- A page controller extends `AbstractWpController` and declares `#[Route]` and `#[Auth]`. It calls no login or capability member, and it returns `$this->render('Orders/Index', $props)`. A product that called `setRequireLogin()` or `setRequireCapabilities()` in a constructor or in an action declares the same requirement with `#[Auth]`.
+- A product that overrides `container()` removes the override and reads `$this->container()`.
+- A controller that needs another service lists it in `getSubscribedServices()` with `array_merge(parent::getSubscribedServices(), [...])`, or takes it as an action argument.
+
+**WordPress boilerplate**
+- The boilerplate's page controller extends `AbstractWpController`, declares `#[Auth]` and returns `render()`. It has no access call. One test drives it through the kernel and asserts the `Vary: X-Inertia` header.
+
+**Demo's WordPress shell**
+- The shell's page controllers are the shared `domain/` controllers on the framework base. Where the WordPress page needs the adapter, the shell uses `AbstractWpController` and nothing else from this package.

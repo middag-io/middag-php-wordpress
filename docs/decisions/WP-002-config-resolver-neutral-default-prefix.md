@@ -1,55 +1,59 @@
 ---
-title: 'Injected per-plugin identity, neutral defaults, no mutable static state'
+title: 'Config resolver neutral default prefix, injected per-plugin identity, and static state only in the closed list of the base kernel'
 status: accepted
 date: 2026-07-31
-last-updated: 2026-11-16
+last-updated: 2026-12-04
 lang: en
 domains: [wordpress, config, kernel]
 deciders: [leadership]
-decision: 'Each plugin injects its own identity and prefixes; adapter defaults stay neutral; no static property in the adapter.'
-related: [WP-001, WP-003, middag-php-framework:FW-015, middag-php-framework:FW-016, middag-php-moodle:MDL-001]
-supersedes: []
-superseded_by: null
+decision: 'Each plugin injects its own identity and prefixes; adapter defaults stay neutral or derive from the component name; the adapter''s only static state is the closed list of WP-011, keyed by product kernel class.'
+related: [WP-001, WP-003, WP-011, middag-php-framework:FW-015, middag-php-framework:FW-016, middag-php-moodle:MDL-026]
 enforced_by:
   mdgstan: []
   docs: []
 ---
 
-# WP-002: Injected per-plugin identity, neutral defaults, no mutable static state
+# WP-002: Config resolver neutral default prefix, injected per-plugin identity, and static state only in the closed list of the base kernel
 
 ## Context
 
-Several WordPress plugins built on this adapter can run in one PHP process and one request, and some of them are not MIDDAG products. Anything process-wide in the adapter (a static property, the framework's single host-identity slot, a default prefix) is then shared by all of them and the last writer wins. A default that carries a product name also hands that name to every consumer that configures nothing.
+Several WordPress plugins built on this adapter can run in one PHP process and one request, and some of them are not MIDDAG products. Anything process-wide in the adapter (a static property, the framework's single host-identity slot, a default prefix) is then shared by all of them and the last writer wins. A default that carries a product name also hands that name to every consumer that configures nothing. The rule has to make plugins in one request never share a kernel, identity, prefix, schedule or nonce action.
 
-## Considered Options
+Options considered:
 
-1. A static kernel singleton and the framework's process-wide host-identity slot, as in the Moodle adapter.
+1. One static kernel singleton for the process and the framework's process-wide host-identity slot.
 2. Product-named defaults (`MIDDAG_` / `middag_`), documented as "override in production".
 3. No defaults at all: every identity and prefix argument is required.
-4. Identity, prefixes and the kernel singleton belong to each consumer: the singleton lives on the consumer's kernel subclass, identity is an instance injected through the consumer's container, and the adapter's defaults are neutral library markers. ← chosen
+4. Identity, prefixes and the kernel instance belong to each product: the product declares its own kernel class over the adapter base, which keeps one instance per product class; identity is an instance injected through the product's container; the adapter's defaults are neutral library markers or derive from the component name. ← chosen
 
 ## Decision
 
-The adapter holds no static properties. The kernel is abstract and the consumer's subclass owns the singleton, so each plugin has its own kernel under its own namespace. Component identity (name, asset version, base path) is a value the consumer builds and injects through its own container into every service that needs it; WordPress consumers never use the framework's process-wide host-identity slot. Every adapter default is neutral: the config resolver defaults to `MIDDAGLIB_` / `middaglib_`, a marker meaning "this library, not configured"; the translator's default text domain, the host event hook prefix, the hookfile file and filter names and the object cache group carry the same `middaglib` marker; and every per-plugin namespace derives from the injected component name. Each product, MIDDAG's included, passes its real prefixes in its own composition root.
+The adapter's static state is the closed list of WP-011: the base kernel `WpKernel` keeps its instances, the serving-product record and the shutdown-guard flag, the first keyed by the product kernel class (`static::class`), each with a reset seam. No other class of the adapter declares a static property. Each product declares `final class Kernel extends WpKernel`, so each plugin has its own kernel under its own namespace (WP-011, FW-016). Component identity (name, asset version, base path) is a value the product builds and injects through its own container into every service that needs it; WordPress products never use the framework's process-wide host-identity slot. The config resolver defaults to `MIDDAGLIB_` / `middaglib_`, a marker meaning "this library, not configured", and the hookfile file and filter names carry the same marker. The text domain, the object cache group and the host event hook prefix derive from the injected component name (WP-011, WP-012). Each product, MIDDAG's included, passes its real prefixes in `WpProductOptions`.
 
-This is the deliberate opposite of the Moodle adapter, whose kernel keeps a static singleton (MDL-001): Moodle loads one component per request and its `lib.php` callbacks, hooks and scheduled tasks cannot receive injected services, while WordPress hosts many plugins per request and each one boots its own container.
+The Moodle adapter follows the same model: every product boots its own kernel there too (MDL-026, FW-016).
 
-## Consequences
+## Symfony reference
 
-- (+) Plugins in one request never share a kernel, identity, prefix, schedule or nonce action.
-- (+) A third-party consumer that configures nothing inherits no product's names, and an unconfigured key is recognisable as such.
-- (+) Per-plugin state is visible in constructors and containers instead of hidden in globals.
-- (−) Every consumer writes a kernel subclass with its own singleton storage and registers its own config prefixes.
-- (−) A consumer that forgets to register its prefixes reads library-marked keys, with no error or log.
-- (−) The Inertia adapter still writes the framework's static Inertia configuration on each render, which is safe only because wp-admin serves one component per request.
+This record uses no Symfony component of its own. The container that carries the injected identity is the framework's (FW-012, FW-022), and WP-011 holds the references.
 
-## Enforcement
+## Deliberate exceptions
 
-| Decision clause | Verification | State |
+- **The base kernel keeps static state.** `KernelInterface` has static entries, so `WpKernel` keeps a closed list of three static points, keyed by product class where they hold product state (WP-011).
+- **The config resolver and the hookfile names default to a library marker.** A product that configures nothing reads `MIDDAGLIB_` / `middaglib_` keys, with no error or log; an unconfigured key is recognisable as such, and no product name reaches a third-party consumer.
+- **The Inertia configuration is process-wide.** Only the serving product's `InertiaRequestListener` writes it, on the main request (WP-011).
+
+## Tests that prove it
+
+| Clause | Test | State |
 |---|---|---|
-| No static property under `src/` | test `tests/Architecture/NoStaticMutableStateTest.php` | coded |
-| The kernel holds no singleton; the consumer subclass owns it and boot is per kernel | test `tests/Runtime/KernelTest.php` | coded |
+| The adapter's static points are the closed list of WP-011 | test `tests/Architecture/WpStaticSurfaceListTest.php` | planned |
+| The base kernel keeps one instance per product kernel class, and boot is per product | test `tests/Runtime/KernelSlotPerProductTest.php` | planned |
 | Config prefixes default to the neutral marker and are injectable | test `tests/Config/WpConfigResolverTest.php` | coded |
 | Routing namespaces derive from the injected component name | test `tests/Architecture/RoutingBrandLiteralTest.php` | coded |
 | No product-named default anywhere in `src/`, comments and docblocks included | test `tests/Architecture/NoProductNamedDefaultTest.php` | coded |
 | Kernel, identity injection, config resolution and defaults | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/configuration.md` | coded |
+
+## Consumer impact
+
+- **WordPress products built on middag-io/wordpress:** declare their own kernel class over `WpKernel`, pass their real prefixes, text domain and cache group in `WpProductOptions`, and never read the framework's host-identity slot.
+- **The WordPress boilerplate:** ships a product kernel with its own prefixes and the configuration documentation of this record.
