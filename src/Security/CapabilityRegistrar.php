@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Security;
 
+use InvalidArgumentException;
 use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\NormalizesCapability;
 use Middag\WordPress\Support\CapabilitySupport;
@@ -37,6 +38,8 @@ final readonly class CapabilityRegistrar
 {
     use NormalizesCapability;
 
+    private const string NAME_PATTERN = '/^[a-z][a-z0-9_]*$/D';
+
     /**
      * @param array<string, list<CapabilityEnumInterface|string>> $capabilitiesByRole role slug =>
      *                                                                                capabilities to grant (raw
@@ -52,9 +55,22 @@ final readonly class CapabilityRegistrar
      * WooCommerce's `shop_manager`.
      *
      * @return array<string, bool> "role:capability" => granted
+     *
+     * @throws InvalidArgumentException when a capability name does not match `^[a-z][a-z0-9_]*$`
      */
     public function register(): array
     {
+        // Check every name before the first grant, so a bad name grants nothing.
+        foreach ($this->capabilitiesByRole as $capabilities) {
+            foreach ($capabilities as $capability) {
+                $name = self::capabilityString($capability);
+
+                if (preg_match(self::NAME_PATTERN, $name) !== 1) {
+                    throw new InvalidArgumentException(sprintf('Capability name "%s" must match ^[a-z][a-z0-9_]*$.', $name));
+                }
+            }
+        }
+
         return $this->apply(granting: true);
     }
 

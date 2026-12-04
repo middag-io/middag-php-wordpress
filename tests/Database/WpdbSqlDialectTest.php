@@ -12,10 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Database;
 
+use InvalidArgumentException;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpTableNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use wpdb;
 
 /**
  * @internal
@@ -26,7 +29,7 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function tablePrependsThePrefixToLogicalNames(): void
     {
-        $dialect = new WpdbSqlDialect('wp_');
+        $dialect = $this->dialect();
 
         self::assertSame('wp_posts', $dialect->table('posts'));
     }
@@ -34,23 +37,24 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function tablePassesAlreadyPrefixedNamesThrough(): void
     {
-        $dialect = new WpdbSqlDialect('wp_');
+        $dialect = $this->dialect();
 
         self::assertSame('wp_posts', $dialect->table('wp_posts'));
     }
 
     #[Test]
-    public function tableWithoutPrefixReturnsTheNameAsIs(): void
+    public function tableAppliesTheProductPrefixAfterTheSitePrefix(): void
     {
-        $dialect = new WpdbSqlDialect();
+        $dialect = new WpdbSqlDialect(new WpTableNames(new wpdb(), 'acme_'));
 
-        self::assertSame('posts', $dialect->table('posts'));
+        self::assertSame('wp_acme_items', $dialect->table('items'));
+        self::assertSame('wp_acme_items', $dialect->table('wp_acme_items'));
     }
 
     #[Test]
     public function inClauseEmitsNamedPlaceholdersAndParams(): void
     {
-        [$sql, $params] = (new WpdbSqlDialect())->inClause([10, 20, 30]);
+        [$sql, $params] = $this->dialect()->inClause([10, 20, 30]);
 
         self::assertSame('IN (:p0,:p1,:p2)', $sql);
         self::assertSame(['p0' => 10, 'p1' => 20, 'p2' => 30], $params);
@@ -59,7 +63,7 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function inClauseHonoursACustomPrefix(): void
     {
-        [$sql, $params] = (new WpdbSqlDialect())->inClause(['a'], 'x');
+        [$sql, $params] = $this->dialect()->inClause(['a'], 'x');
 
         self::assertSame('IN (:x0)', $sql);
         self::assertSame(['x0' => 'a'], $params);
@@ -68,7 +72,7 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function emptyInClauseEmitsANeverTruePredicate(): void
     {
-        [$sql, $params] = (new WpdbSqlDialect())->inClause([]);
+        [$sql, $params] = $this->dialect()->inClause([]);
 
         self::assertSame('IN (NULL)', $sql);
         self::assertSame([], $params);
@@ -77,13 +81,13 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function compareTextIsAPassthroughOnMysql(): void
     {
-        self::assertSame('body', (new WpdbSqlDialect())->compareText('body'));
+        self::assertSame('body', $this->dialect()->compareText('body'));
     }
 
     #[Test]
     public function limitOffsetCoversAllCombinations(): void
     {
-        $dialect = new WpdbSqlDialect();
+        $dialect = $this->dialect();
 
         self::assertSame('', $dialect->limitOffset(null, null));
         self::assertSame(' LIMIT 5', $dialect->limitOffset(5, null));
@@ -96,7 +100,7 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function lockClauseMapsKnownModesAndIgnoresOthers(): void
     {
-        $dialect = new WpdbSqlDialect();
+        $dialect = $this->dialect();
 
         self::assertSame(' FOR UPDATE', $dialect->lockClause('update'));
         self::assertSame(' LOCK IN SHARE MODE', $dialect->lockClause('share'));
@@ -106,7 +110,7 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function upsertClauseOverwritesListedColumnsWithInsertedValues(): void
     {
-        $clause = (new WpdbSqlDialect())->upsertClause(['slug'], ['title', 'body']);
+        $clause = $this->dialect()->upsertClause(['slug'], ['title', 'body']);
 
         self::assertSame(' ON DUPLICATE KEY UPDATE title = VALUES(title), body = VALUES(body)', $clause);
     }
@@ -114,9 +118,22 @@ final class WpdbSqlDialectTest extends TestCase
     #[Test]
     public function upsertClauseWithNoUpdateColumnsEmitsANoOpAssignment(): void
     {
-        $dialect = new WpdbSqlDialect();
+        $dialect = $this->dialect();
 
         self::assertSame(' ON DUPLICATE KEY UPDATE slug = slug', $dialect->upsertClause(['slug'], []));
         self::assertSame(' ON DUPLICATE KEY UPDATE id = id', $dialect->upsertClause([], []), 'falls back to id');
+    }
+
+    #[Test]
+    public function upsertClauseRefusesAColumnThatIsNotABareIdentifier(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->dialect()->upsertClause(['slug'], ['title = 1; DROP TABLE x']);
+    }
+
+    private function dialect(): WpdbSqlDialect
+    {
+        return new WpdbSqlDialect(new WpTableNames(new wpdb(), ''));
     }
 }

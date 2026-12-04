@@ -24,6 +24,7 @@ use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
@@ -110,9 +111,11 @@ final class WpBootstrapTest extends TestCase
         self::assertTrue($definition->isPublic());
 
         $arguments = $definition->getArguments();
-        self::assertCount(1, $arguments);
+        self::assertCount(2, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame('wordpress.wpdb', (string) $arguments[0]);
+        self::assertInstanceOf(Reference::class, $arguments[1]);
+        self::assertSame(WpTableNames::class, (string) $arguments[1]);
     }
 
     #[Test]

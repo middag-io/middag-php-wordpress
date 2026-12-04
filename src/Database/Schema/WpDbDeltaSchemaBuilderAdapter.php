@@ -1,0 +1,249 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Database\Schema;
+
+use InvalidArgumentException;
+use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
+use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\WordPress\Database\WpTableNames;
+use wpdb;
+
+/**
+ * Applies a schema descriptor to WordPress through `dbDelta()`.
+ *
+ * `createTable()`, `addColumn()` and `addIndex()` render the whole statement of
+ * the table from the {@see SchemaBuilder} and run `dbDelta($sql, false)` first.
+ * When the messages hold a type change or a default change, the adapter throws
+ * a {@see MiddagPersistenceException} naming the column and runs nothing, so an
+ * upgrade stays additive and never alters an existing column; a type or default
+ * change is a step the product writes in its own upgrade code. Otherwise it
+ * runs `dbDelta($sql)`.
+ *
+ * The existence checks use `SHOW TABLES LIKE`, `SHOW COLUMNS` and `SHOW INDEX`
+ * with `$wpdb->prepare()` and `$wpdb->esc_like()`. `dropTable()` and its
+ * siblings exist for a product's `uninstall.php`; no upgrade path calls them.
+ *
+ * Table names given to this adapter are logical or physical: {@see WpTableNames}
+ * makes both the same physical name.
+ *
+ * @api
+ */
+final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapterInterface
+{
+    private WpSchemaSqlRenderer $renderer;
+
+    public function __construct(
+        private wpdb $wpdb,
+        private WpTableNames $tables,
+        private SchemaBuilder $builder,
+    ) {
+        $this->renderer = new WpSchemaSqlRenderer();
+    }
+
+    public function createTable(array $descriptor): void
+    {
+        $this->apply($descriptor);
+    }
+
+    public function addColumn(string $tableName, array $column): void
+    {
+        $descriptor = $this->descriptorFor($tableName);
+        $columns = $descriptor['columns'] ?? [];
+        $known = false;
+
+        foreach ($columns as $existing) {
+            if (($existing['name'] ?? null) === ($column['name'] ?? null)) {
+                $known = true;
+            }
+        }
+
+        if (!$known) {
+            $columns[] = $column;
+        }
+
+        $descriptor['columns'] = $columns;
+        $this->apply($descriptor);
+    }
+
+    public function addIndex(string $tableName, array $index): void
+    {
+        $descriptor = $this->descriptorFor($tableName);
+        $indexes = $descriptor['indexes'] ?? [];
+        $known = false;
+
+        foreach ($indexes as $existing) {
+            if (($existing['name'] ?? null) === ($index['name'] ?? null)) {
+                $known = true;
+            }
+        }
+
+        if (!$known) {
+            $indexes[] = $index;
+        }
+
+        $descriptor['indexes'] = $indexes;
+        $this->apply($descriptor);
+    }
+
+    public function dropTable(string $tableName): void
+    {
+        $this->run(sprintf('DROP TABLE IF EXISTS `%s`', $this->tables->physical($tableName)));
+    }
+
+    public function dropColumn(string $tableName, string $columnName): void
+    {
+        $this->assertIdentifier($columnName);
+        $this->run(sprintf('ALTER TABLE `%s` DROP COLUMN `%s`', $this->tables->physical($tableName), $columnName));
+    }
+
+    public function dropIndex(string $tableName, string $indexName, array $fields = []): void
+    {
+        $this->assertIdentifier($indexName);
+        $this->run(sprintf('ALTER TABLE `%s` DROP INDEX `%s`', $this->tables->physical($tableName), $indexName));
+    }
+
+    public function tableExists(string $tableName): bool
+    {
+        $physical = $this->tables->physical($tableName);
+        $found = $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($physical)));
+
+        return $found === $physical;
+    }
+
+    public function columnExists(string $tableName, string $columnName): bool
+    {
+        $physical = $this->tables->physical($tableName);
+
+        if (!$this->tableExists($tableName)) {
+            return false;
+        }
+
+        $found = $this->wpdb->get_var($this->wpdb->prepare(
+            sprintf('SHOW COLUMNS FROM `%s` LIKE %%s', $physical),
+            $this->wpdb->esc_like($columnName),
+        ));
+
+        return $found !== null && $found !== '';
+    }
+
+    public function indexExistsOnColumns(string $tableName, array $columns): bool
+    {
+        if (!$this->tableExists($tableName)) {
+            return false;
+        }
+
+        $rows = $this->wpdb->get_results(
+            sprintf('SHOW INDEX FROM `%s`', $this->tables->physical($tableName)),
+            ARRAY_A,
+        );
+
+        $byIndex = [];
+        foreach ($rows ?? [] as $row) {
+            $byIndex[(string) $row['Key_name']][(int) $row['Seq_in_index']] = (string) $row['Column_name'];
+        }
+
+        foreach ($byIndex as $indexColumns) {
+            ksort($indexColumns);
+
+            if (array_values($indexColumns) === array_values($columns)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $descriptor
+     *
+     * @throws MiddagPersistenceException when `dbDelta()` would alter a column type or default
+     */
+    private function apply(array $descriptor): void
+    {
+        $this->loadUpgradeFile();
+
+        $physical = $this->tables->physical((string) $descriptor['name']);
+        $sql = $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate());
+
+        foreach (dbDelta($sql, false) as $message) {
+            if (preg_match('/^Changed (type|default value) of /', (string) $message) === 1) {
+                throw new MiddagPersistenceException(sprintf(
+                    'Refusing to alter an existing column of %s: %s. A type or default change is an explicit upgrade step.',
+                    $physical,
+                    $message,
+                ));
+            }
+        }
+
+        $this->clearError();
+        dbDelta($sql);
+
+        if ($this->wpdb->last_error !== '') {
+            throw new MiddagPersistenceException(sprintf('dbDelta() failed for %s: %s', $physical, $this->wpdb->last_error));
+        }
+    }
+
+    /**
+     * Descriptor of a table that the builder knows, found by physical name.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws MiddagPersistenceException when the builder holds no such table
+     */
+    private function descriptorFor(string $tableName): array
+    {
+        $physical = $this->tables->physical($tableName);
+
+        foreach ($this->builder->all() as $name => $descriptor) {
+            if ($this->tables->physical((string) $name) === $physical) {
+                return $descriptor;
+            }
+        }
+
+        throw new MiddagPersistenceException(sprintf('No schema descriptor is registered for table "%s".', $tableName));
+    }
+
+    private function loadUpgradeFile(): void
+    {
+        if (!function_exists('dbDelta')) {
+            if (!defined('ABSPATH')) {
+                throw new MiddagPersistenceException('WordPress is not loaded: ABSPATH is not defined.');
+            }
+
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
+    }
+
+    private function run(string $sql): void
+    {
+        $this->clearError();
+        $this->wpdb->query($sql);
+
+        if ($this->wpdb->last_error !== '') {
+            throw new MiddagPersistenceException(sprintf('Schema statement failed: %s', $this->wpdb->last_error));
+        }
+    }
+
+    private function clearError(): void
+    {
+        $this->wpdb->last_error = '';
+    }
+
+    private function assertIdentifier(string $name): void
+    {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $name) !== 1) {
+            throw new InvalidArgumentException(sprintf('Name "%s" must match [A-Za-z_][A-Za-z0-9_]*.', $name));
+        }
+    }
+}

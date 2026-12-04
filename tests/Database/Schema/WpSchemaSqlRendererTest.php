@@ -1,0 +1,191 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Database\Schema;
+
+use InvalidArgumentException;
+use Middag\Framework\Database\Contract\ConnectionInterface;
+use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
+use Middag\Framework\Database\Schema\SchemaAttributeReader;
+use Middag\WordPress\Database\Schema\WpSchemaSqlRenderer;
+use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * @internal
+ */
+#[CoversClass(WpSchemaSqlRenderer::class)]
+final class WpSchemaSqlRendererTest extends TestCase
+{
+    private const string CHARSET = 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';
+
+    #[Test]
+    public function rendersDbDeltaFormAndTypeMap(): void
+    {
+        $descriptor = (new SchemaAttributeReader())->read(WidgetsSchema::class);
+
+        $sql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_acme_widgets', self::CHARSET);
+
+        self::assertSame(
+            "CREATE TABLE wp_acme_widgets (\n"
+            . "  id BIGINT NOT NULL AUTO_INCREMENT,\n"
+            . "  title VARCHAR(100) NOT NULL DEFAULT 'untitled',\n"
+            . "  quantity INT(10) NOT NULL DEFAULT '0',\n"
+            . "  notes TEXT,\n"
+            . "  PRIMARY KEY  (id),\n"
+            . "  KEY owner (owner_id),\n"
+            . "  KEY title_idx (title),\n"
+            . "  UNIQUE KEY quantity_uniq (quantity,title)\n"
+            . ') ' . self::CHARSET . ';',
+            $sql,
+        );
+
+        // A foreign key is a plain KEY, never a constraint.
+        self::assertStringNotContainsString('FOREIGN KEY', $sql);
+        self::assertStringNotContainsString('REFERENCES', $sql);
+        // PRIMARY KEY is followed by two spaces, as dbDelta() requires.
+        self::assertStringContainsString('PRIMARY KEY  (id)', $sql);
+    }
+
+    /**
+     * @param array<string, mixed> $column
+     */
+    #[Test]
+    #[DataProvider('typeMap')]
+    public function mapsTypesAsTheFrameworkMysqlAdapterDoes(array $column): void
+    {
+        $descriptor = ['name' => 't', 'columns' => [['name' => 'c', 'notnull' => false, 'sequence' => false] + $column]];
+
+        $wpSql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
+        $frameworkSql = $this->frameworkSql($descriptor);
+
+        preg_match('/^  c (\S+)/m', $wpSql, $wp);
+        preg_match('/^  c (\S+)/m', $frameworkSql, $framework);
+
+        self::assertNotEmpty($wp);
+        self::assertSame($framework[1], $wp[1]);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function typeMap(): iterable
+    {
+        foreach ([
+            ['int', 11], ['int', null], ['integer', null], ['bigint', null], ['smallint', null], ['char', 20], ['varchar', null],
+            ['text', null], ['longtext', null], ['float', null], ['number', null], ['decimal', 8], ['numeric', null],
+            ['datetime', null], ['date', null], ['boolean', null], ['bool', null], ['blob', null], ['binary', null], ['unknown', null],
+        ] as [$type, $length]) {
+            yield $type . ($length === null ? '' : '(' . $length . ')') => [['type' => $type, 'length' => $length] + ($type === 'decimal' ? ['decimals' => 3] : [])];
+        }
+    }
+
+    #[Test]
+    public function everyDefaultIsInSingleQuotesAndEscaped(): void
+    {
+        $descriptor = ['name' => 't', 'columns' => [
+            ['name' => 'a', 'type' => 'int', 'default' => 5],
+            ['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => "it's"],
+            ['name' => 'c', 'type' => 'text', 'default' => 'ignored'],
+        ]];
+
+        $sql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
+
+        self::assertStringContainsString("a INT DEFAULT '5'", $sql);
+        self::assertStringContainsString("b VARCHAR(10) DEFAULT 'it\\'s'", $sql);
+        self::assertStringNotContainsString('ignored', $sql);
+    }
+
+    #[Test]
+    public function aPrimaryKeyOfTheDescriptorIsUsedWhenThereIsNoSequenceColumn(): void
+    {
+        $descriptor = ['name' => 't', 'columns' => [
+            ['name' => 'a', 'type' => 'int', 'notnull' => true],
+            ['name' => 'b', 'type' => 'int', 'notnull' => true],
+        ], 'keys' => [['type' => 'primary', 'fields' => ['a', 'b'], 'name' => 'primary']]];
+
+        self::assertStringContainsString('PRIMARY KEY  (a,b)', (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', ''));
+    }
+
+    /**
+     * @param array<string, mixed> $descriptor
+     */
+    #[Test]
+    #[DataProvider('badDescriptors')]
+    public function refusesANameThatIsNotABareIdentifier(array $descriptor, string $physical): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        (new WpSchemaSqlRenderer())->render($descriptor, $physical, '');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function badDescriptors(): iterable
+    {
+        yield 'table' => [['name' => 't', 'columns' => []], 'wp_t; DROP'];
+
+        yield 'column' => [['name' => 't', 'columns' => [['name' => 'a b', 'type' => 'int']]], 'wp_t'];
+
+        yield 'index field' => [['name' => 't', 'columns' => [], 'indexes' => [['name' => 'i', 'fields' => ['a`']]]], 'wp_t'];
+
+        yield 'index name' => [['name' => 't', 'columns' => [], 'indexes' => [['name' => 'i x', 'fields' => ['a']]]], 'wp_t'];
+
+        yield 'index without columns' => [['name' => 't', 'columns' => [], 'indexes' => [['name' => 'i', 'fields' => []]]], 'wp_t'];
+    }
+
+    /**
+     * @param array<string, mixed> $descriptor
+     */
+    private function frameworkSql(array $descriptor): string
+    {
+        $captured = '';
+        $connection = new class($captured) implements ConnectionInterface {
+            public function __construct(public string &$sql) {}
+
+            public function execute(string $sql, array $params = []): int
+            {
+                $this->sql = $sql;
+
+                return 0;
+            }
+
+            public function fetch(string $sql, array $params = []): ?array
+            {
+                return null;
+            }
+
+            public function fetchAll(string $sql, array $params = []): array
+            {
+                return [];
+            }
+
+            public function transaction(callable $work): mixed
+            {
+                return $work($this);
+            }
+
+            public function cursor(string $sql, array $params = []): iterable
+            {
+                return [];
+            }
+        };
+
+        (new MysqlSchemaBuilderAdapter($connection))->createTable($descriptor);
+
+        return $captured;
+    }
+}

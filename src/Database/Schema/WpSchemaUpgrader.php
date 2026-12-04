@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Database\Schema;
+
+use InvalidArgumentException;
+
+/**
+ * Brings the plugin's tables to a target schema version.
+ *
+ * `isBehind()` is a cheap check of the stored version against the target.
+ * `run()` takes a lock first (`add_option()` of the lock option, which is
+ * atomic; a lock older than 120 seconds is replaced), installs when the stored
+ * version is 0, upgrades when it is lower, and sets the version last. A request
+ * that does not get the lock returns, and the next request retries. A failure
+ * leaves the stored version unchanged, so the next request retries the
+ * idempotent step, and the lock is always released.
+ *
+ * @api
+ */
+final readonly class WpSchemaUpgrader
+{
+    private const int LOCK_TIMEOUT = 120;
+
+    /**
+     * @param int $targetVersion schema version to reach, 1 or more
+     *
+     * @throws InvalidArgumentException when the target is lower than 1
+     */
+    public function __construct(
+        private WpMigrationRunner $runner,
+        private int $targetVersion,
+    ) {
+        if ($targetVersion < 1) {
+            throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
+        }
+    }
+
+    /**
+     * Whether the stored version is lower than the target.
+     */
+    public function isBehind(): bool
+    {
+        return $this->runner->getInstalledVersion() < $this->targetVersion;
+    }
+
+    public function run(): void
+    {
+        $lock = $this->runner->lockOptionName();
+
+        if (!$this->acquire($lock)) {
+            return;
+        }
+
+        try {
+            // Another request may have finished while this one waited.
+            $stored = $this->runner->getInstalledVersion();
+
+            if ($stored >= $this->targetVersion) {
+                return;
+            }
+
+            if ($stored === 0) {
+                $this->runner->install();
+            } else {
+                $this->runner->upgrade($stored);
+            }
+
+            $this->runner->setInstalledVersion($this->targetVersion);
+        } finally {
+            delete_option($lock);
+        }
+    }
+
+    private function acquire(string $lock): bool
+    {
+        if (add_option($lock, time(), '', false)) {
+            return true;
+        }
+
+        if (time() - (int) get_option($lock, 0) <= self::LOCK_TIMEOUT) {
+            return false;
+        }
+
+        // A stale lock: replace it. add_option() stays the arbiter, so two
+        // requests that see the stale lock cannot both take it.
+        delete_option($lock);
+
+        return add_option($lock, time(), '', false);
+    }
+}

@@ -24,6 +24,7 @@ use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Translation\WpTranslator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -61,8 +62,11 @@ final class WpBootstrap implements BootstrapInterface
         // The adapter self-builds its prefixed dialect from $wpdb->prefix at
         // runtime; SqlDialectInterface resolves to that same instance so callers
         // share the correct (prefixed) dialect rather than a prefix-less default.
+        $builder->register(WpTableNames::class, WpTableNames::class)
+            ->setArguments([new Reference('wordpress.wpdb'), ''])
+            ->setPublic(true);
         $builder->register(ConnectionAdapterInterface::class, WpdbConnectionAdapter::class)
-            ->setArguments([new Reference('wordpress.wpdb')])
+            ->setArguments([new Reference('wordpress.wpdb'), new Reference(WpTableNames::class)])
             ->setPublic(true);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect'])

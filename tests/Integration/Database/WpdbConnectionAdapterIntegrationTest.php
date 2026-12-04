@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Database;
 
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -41,7 +42,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         $wpdb = $GLOBALS['wpdb'];
         self::assertInstanceOf(wpdb::class, $wpdb);
 
-        $this->adapter = new WpdbConnectionAdapter($wpdb);
+        $this->adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
         $this->table = $this->adapter->dialect()->table('middaglib_it_items');
         $this->adapter->execute(sprintf(
             'CREATE TABLE %s (
