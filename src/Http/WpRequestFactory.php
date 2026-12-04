@@ -28,7 +28,10 @@ use WP_REST_Request;
  * The scheme, host and port of every request come from the stored `home`
  * option (front end and REST) or the stored `siteurl` option (admin), never from
  * `is_ssl()`, `home_url()`, `site_url()` or the client's `Host` header. The
- * factory sets no trusted proxy and reads no `X-Forwarded-*` header.
+ * factory sets no trusted proxy and removes the `X-Forwarded-Host`,
+ * `X-Forwarded-Proto`, `X-Forwarded-Port`, `X-Forwarded-Prefix` and `Forwarded`
+ * headers from the request it builds, so the origin does not depend on trusted
+ * proxies that other code set process-wide. `X-Forwarded-For` is kept.
  *
  * The factory does not classify credentials and sets no credential attribute.
  *
@@ -50,17 +53,30 @@ final readonly class WpRequestFactory
 
     private const array BODY_METHODS = ['PUT', 'PATCH', 'DELETE'];
 
+    private const array FORWARDED_SERVER_KEYS = [
+        'HTTP_X_FORWARDED_HOST',
+        'HTTP_X_FORWARDED_PROTO',
+        'HTTP_X_FORWARDED_PORT',
+        'HTTP_X_FORWARDED_PREFIX',
+        'HTTP_FORWARDED',
+    ];
+
+    private const array FORWARDED_HEADERS = [
+        'x-forwarded-host',
+        'x-forwarded-proto',
+        'x-forwarded-port',
+        'x-forwarded-prefix',
+        'forwarded',
+    ];
+
     /**
-     * @param bool                 $honourMethodParameter whether the `_method` form/query parameter may override
-     *                                                    the method of a POST. Off by default; the product turns it
-     *                                                    on. Symfony keeps this switch process-wide, so turning it
-     *                                                    on enables it for every `Request` of the process
-     * @param null|resource|string $body                  raw body for contexts without `php://input` (CLI workers,
-     *                                                    tests); `null` reads `php://input` lazily
+     * @param bool $honourMethodParameter whether the `_method` form/query parameter may override the method of a
+     *                                    POST. Off by default; the product turns it on. It works per request: the
+     *                                    factory copies `_method` into the `X-HTTP-Method-Override` header of the
+     *                                    request it builds and never touches Symfony's process-wide switch
      */
     public function __construct(
         private bool $honourMethodParameter = false,
-        private mixed $body = null,
     ) {}
 
     /**
@@ -72,19 +88,19 @@ final readonly class WpRequestFactory
     {
         $this->assertInit();
 
+        $get = wp_unslash($_GET);
+        $post = wp_unslash($_POST);
+        $server = $this->withOrigin(wp_unslash($_SERVER), $surface);
+
+        // The raw body (null) is read lazily from php://input.
         $request = new Request(
-            wp_unslash($_GET),
-            wp_unslash($_POST),
+            $get,
+            $post,
             [],
             wp_unslash($_COOKIE),
             $_FILES,
-            $this->withOrigin(wp_unslash($_SERVER), $surface),
-            $this->body,
+            $this->withMethodOverride($server, $post, $get),
         );
-
-        if ($this->honourMethodParameter) {
-            Request::enableHttpMethodParameterOverride();
-        }
 
         $this->parseUrlencodedBody($request);
         $request->attributes->set(self::SURFACE_ATTRIBUTE, $surface->value);
@@ -116,6 +132,7 @@ final readonly class WpRequestFactory
         $server = wp_unslash($_SERVER);
         $server['REQUEST_METHOD'] = $request->get_method();
         $server = $this->withOrigin($server, WpSurface::Rest);
+        $server = $this->withMethodOverride($server, $request->get_body_params(), $request->get_query_params());
 
         // Route captures first: the two reserved attributes below can never
         // be shadowed by a capture, and a capture can never be shadowed by a
@@ -141,11 +158,16 @@ final readonly class WpRequestFactory
         }
 
         $converted->headers->replace($headers);
+
+        foreach (self::FORWARDED_HEADERS as $name) {
+            $converted->headers->remove($name);
+        }
+
         // The origin, not the client, decides the host.
         $converted->headers->set('host', $server['HTTP_HOST']);
 
-        if ($this->honourMethodParameter) {
-            Request::enableHttpMethodParameterOverride();
+        if (isset($server['HTTP_X_HTTP_METHOD_OVERRIDE']) && $this->honourMethodParameter && 'POST' === $converted->getRealMethod()) {
+            $converted->headers->set('X-HTTP-Method-Override', $server['HTTP_X_HTTP_METHOD_OVERRIDE']);
         }
 
         return $converted;
@@ -156,6 +178,32 @@ final readonly class WpRequestFactory
         if (0 === did_action('init')) {
             throw new LogicException('A request cannot be built before the WordPress "init" action: the superglobals are only slashed after "plugins_loaded".');
         }
+    }
+
+    /**
+     * When the product honours `_method` and the real method is POST, copy the
+     * parameter (request bag first, then query) into the override header of
+     * this request's server bag. Symfony's process-wide switch is never used.
+     *
+     * @param array<string, mixed> $server
+     * @param array<mixed>         $request
+     * @param array<mixed>         $query
+     *
+     * @return array<string, mixed>
+     */
+    private function withMethodOverride(array $server, array $request, array $query): array
+    {
+        if (!$this->honourMethodParameter || 'POST' !== strtoupper((string) ($server['REQUEST_METHOD'] ?? ''))) {
+            return $server;
+        }
+
+        $value = $request['_method'] ?? $query['_method'] ?? null;
+
+        if (\is_string($value)) {
+            $server['HTTP_X_HTTP_METHOD_OVERRIDE'] = $value;
+        }
+
+        return $server;
     }
 
     /**
@@ -184,6 +232,11 @@ final readonly class WpRequestFactory
         $server['SERVER_NAME'] = $parts['host'];
         $server['SERVER_PORT'] = (string) $port;
         $server['HTTP_HOST'] = $port === $default ? $parts['host'] : $parts['host'] . ':' . $port;
+
+        // Whatever trusted proxies other code set process-wide, the origin never follows a forwarded header.
+        foreach (self::FORWARDED_SERVER_KEYS as $key) {
+            unset($server[$key]);
+        }
 
         return $server;
     }

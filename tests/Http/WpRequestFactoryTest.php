@@ -72,6 +72,7 @@ final class WpRequestFactoryTest extends TestCase
         $flag = new ReflectionProperty(Request::class, 'httpMethodParameterOverride');
         $flag->setValue(null, false);
         Request::setTrustedProxies([], Request::HEADER_X_FORWARDED_FOR);
+        FakePhpInputWrapper::restore();
     }
 
     #[Test]
@@ -105,9 +106,10 @@ final class WpRequestFactoryTest extends TestCase
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_SERVER['CONTENT_TYPE'] = 'application/json';
         $raw = '{"q":"O\\\\\'Reilly","p":"a\\\\\\\b"}';
+        FakePhpInputWrapper::register($raw);
 
         try {
-            $request = (new WpRequestFactory(body: $raw))->fromGlobals(WpSurface::Front);
+            $request = (new WpRequestFactory())->fromGlobals(WpSurface::Front);
             $file = $request->files->get('f');
 
             self::assertSame($raw, $request->getContent());
@@ -134,8 +136,9 @@ final class WpRequestFactoryTest extends TestCase
     {
         $_SERVER['REQUEST_METHOD'] = $method;
         $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+        FakePhpInputWrapper::register('name=O%27Reilly&path=a%5Cb&list%5B%5D=1&list%5B%5D=2');
 
-        $request = (new WpRequestFactory(body: 'name=O%27Reilly&path=a%5Cb&list%5B%5D=1&list%5B%5D=2'))->fromGlobals(WpSurface::Front);
+        $request = (new WpRequestFactory())->fromGlobals(WpSurface::Front);
 
         self::assertSame($method, $request->getMethod());
         self::assertSame("O'Reilly", $request->request->get('name'));
@@ -160,8 +163,9 @@ final class WpRequestFactoryTest extends TestCase
     {
         $_SERVER['REQUEST_METHOD'] = 'PUT';
         $_SERVER['CONTENT_TYPE'] = 'application/json';
+        FakePhpInputWrapper::register('{"a":1}');
 
-        $request = (new WpRequestFactory(body: '{"a":1}'))->fromGlobals(WpSurface::Front);
+        $request = (new WpRequestFactory())->fromGlobals(WpSurface::Front);
 
         self::assertSame([], $request->request->all());
         self::assertSame(['a' => 1], $request->getPayload()->all());
@@ -192,6 +196,71 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function methodParameterIsPerRequestAndNeverTouchesTheProcessWideSwitch(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST = ['_method' => 'PUT'];
+        $_GET = ['_method' => 'DELETE'];
+
+        $on = new WpRequestFactory(honourMethodParameter: true);
+        $off = new WpRequestFactory();
+
+        self::assertSame('PUT', $on->fromGlobals(WpSurface::Front)->getMethod());
+        self::assertSame('POST', $off->fromGlobals(WpSurface::Front)->getMethod());
+        self::assertFalse(Request::getHttpMethodParameterOverride());
+
+        $_POST = [];
+
+        self::assertSame('DELETE', $on->fromGlobals(WpSurface::Front)->getMethod());
+        self::assertSame('POST', $off->fromGlobals(WpSurface::Front)->getMethod());
+
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = ['_method' => 'DELETE'];
+
+        self::assertSame('GET', $on->fromGlobals(WpSurface::Front)->getMethod());
+        self::assertFalse(Request::getHttpMethodParameterOverride());
+    }
+
+    #[Test]
+    public function anInvalidMethodParameterThrowsOnGetMethod(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST = ['_method' => 'GE T!'];
+
+        $request = (new WpRequestFactory(honourMethodParameter: true))->fromGlobals(WpSurface::Front);
+
+        $this->expectException(SuspiciousOperationException::class);
+
+        $request->getMethod();
+    }
+
+    #[Test]
+    public function trustedProxiesSetByOtherCodeDoNotMoveTheOrigin(): void
+    {
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        $_SERVER['HTTP_X_FORWARDED_HOST'] = 'evil.test';
+        $_SERVER['HTTP_X_FORWARDED_PROTO'] = 'http';
+        $_SERVER['HTTP_X_FORWARDED_PORT'] = '8080';
+        $_SERVER['HTTP_X_FORWARDED_PREFIX'] = '/evil';
+        $_SERVER['HTTP_FORWARDED'] = 'host=evil.test;proto=http';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '6.6.6.6';
+
+        Request::setTrustedProxies(['10.0.0.1', '127.0.0.1'], Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO | Request::HEADER_X_FORWARDED_PREFIX | Request::HEADER_FORWARDED);
+
+        $request = (new WpRequestFactory())->fromGlobals(WpSurface::Front);
+
+        self::assertSame('example.test', $request->getHost());
+        self::assertTrue($request->isSecure());
+        self::assertSame('https://example.test', $request->getSchemeAndHttpHost());
+        self::assertSame(443, $request->getPort());
+        self::assertSame('', $request->getBaseUrl());
+        self::assertFalse($request->headers->has('x-forwarded-host'));
+        self::assertFalse($request->headers->has('forwarded'));
+        self::assertSame('6.6.6.6', $request->headers->get('x-forwarded-for'));
+        self::assertSame('6.6.6.6', $request->getClientIp());
+    }
+
+    #[Test]
     public function anInvalidMethodOverrideThrowsOnGetMethod(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -209,8 +278,9 @@ final class WpRequestFactoryTest extends TestCase
     {
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_SERVER['CONTENT_TYPE'] = 'application/json';
+        FakePhpInputWrapper::register('{not json');
 
-        $request = (new WpRequestFactory(body: '{not json'))->fromGlobals(WpSurface::Front);
+        $request = (new WpRequestFactory())->fromGlobals(WpSurface::Front);
 
         $this->expectException(JsonException::class);
 

@@ -184,6 +184,46 @@ final class WpRequestFactoryRestTest extends TestCase
     }
 
     #[Test]
+    public function forwardedHeadersNeverMoveTheOriginOnRestEvenWithTrustedProxies(): void
+    {
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        Request::setTrustedProxies(['10.0.0.1'], Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO | Request::HEADER_X_FORWARDED_PREFIX | Request::HEADER_FORWARDED);
+
+        try {
+            $rest = new ConfigurableRestRequest();
+            $rest->restHeaders = [
+                'x_forwarded_host' => ['evil.test'],
+                'x_forwarded_proto' => ['http'],
+                'x_forwarded_port' => ['8080'],
+                'forwarded' => ['host=evil.test'],
+                'x_forwarded_for' => ['6.6.6.6'],
+            ];
+
+            $request = (new WpRequestFactory())->fromRestRequest($rest);
+
+            self::assertSame('https://example.test', $request->getSchemeAndHttpHost());
+            self::assertFalse($request->headers->has('x-forwarded-host'));
+            self::assertFalse($request->headers->has('forwarded'));
+            self::assertSame('6.6.6.6', $request->headers->get('x-forwarded-for'));
+        } finally {
+            Request::setTrustedProxies([], Request::HEADER_X_FORWARDED_FOR);
+        }
+    }
+
+    #[Test]
+    public function theMethodParameterIsPerRequestOnRest(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $rest = new ConfigurableRestRequest();
+        $rest->bodyParams = ['_method' => 'PATCH'];
+        $rest->set_method('POST');
+
+        self::assertSame('PATCH', (new WpRequestFactory(honourMethodParameter: true))->fromRestRequest($rest)->getMethod());
+        self::assertSame('POST', (new WpRequestFactory())->fromRestRequest($rest)->getMethod());
+        self::assertFalse(Request::getHttpMethodParameterOverride());
+    }
+
+    #[Test]
     public function anInvalidJsonBodyMakesGetPayloadThrow(): void
     {
         $rest = new ConfigurableRestRequest();
