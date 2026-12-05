@@ -110,11 +110,19 @@ final readonly class WpRequestFactory
 
     /**
      * Re-target a physical request at a synthetic route path, keeping its bags.
+     * With `$method`, the request carries that method (the one the caller
+     * dispatches), so the factory stays the one place that writes the server
+     * bag of a request; a method override header of the physical request still
+     * applies on top of a POST, as Symfony does. Null keeps the physical method.
      */
-    public function forRoute(Request $physical, string $path): Request
+    public function forRoute(Request $physical, string $path, ?string $method = null): Request
     {
         $server = $physical->server->all();
         $server['REQUEST_URI'] = $path;
+
+        if (null !== $method) {
+            $server['REQUEST_METHOD'] = strtoupper($method);
+        }
 
         return $physical->duplicate(null, null, null, null, null, $server);
     }
