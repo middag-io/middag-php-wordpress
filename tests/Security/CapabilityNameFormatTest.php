@@ -29,7 +29,7 @@ final class CapabilityNameFormatTest extends TestCase
 {
     protected function setUp(): void
     {
-        $GLOBALS['__wp_test_roles'] = ['administrator' => new WP_Role('administrator')];
+        $GLOBALS['__wp_test_roles'] = ['administrator' => new WP_Role('administrator', [])];
     }
 
     protected function tearDown(): void

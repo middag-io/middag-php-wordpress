@@ -178,6 +178,34 @@ final class AdminRouteRegistrarTest extends TestCase
     }
 
     #[Test]
+    public function theDispatchedMethodWinsOverThePhysicalRequestMethod(): void
+    {
+        $this->router->getRoutes()->add('things_create', new Route(
+            '/things',
+            ['_controller' => [FixtureAdminController::class, 'create']],
+            [],
+            [],
+            '',
+            [],
+            ['POST'],
+        ));
+        $registrar = $this->makeRegistrar();
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
+
+        $registrar->dispatch('acme-things', '/things', 'POST');
+
+        self::assertNotNull($this->kernel->handled);
+        self::assertSame('POST', $this->kernel->handled->getMethod());
+        // The registrar never writes the server bag: the factory applies the method.
+        self::assertSame('GET', $_SERVER['REQUEST_METHOD']);
+        self::assertStringNotContainsString(
+            "->server->set('REQUEST_METHOD'",
+            (string) file_get_contents(__DIR__ . '/../../src/Admin/AdminRouteRegistrar.php'),
+        );
+    }
+
+    #[Test]
     public function dispatchRespectsTheHttpMethodWhenMatching(): void
     {
         $this->router->getRoutes()->add('things_create', new Route(

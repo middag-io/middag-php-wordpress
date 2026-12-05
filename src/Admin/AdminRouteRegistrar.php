@@ -376,11 +376,9 @@ final class AdminRouteRegistrar
      */
     private function psrRequest(string $method, string $path): ServerRequestInterface
     {
-        $physical = $this->requests->fromGlobals(WpSurface::Admin);
-        // The caller's method is the real method of this dispatch.
-        $physical->server->set('REQUEST_METHOD', $method);
-
-        $request = $this->requests->forRoute($physical, $path);
+        // The caller's method is the real method of this dispatch; the factory
+        // applies it while re-targeting the request.
+        $request = $this->requests->forRoute($this->requests->fromGlobals(WpSurface::Admin), $path, $method);
 
         $psr17 = new Psr17Factory();
 

@@ -321,6 +321,34 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function forRouteAppliesTheDispatchedMethodWithoutTouchingThePhysicalRequest(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $factory = new WpRequestFactory();
+        $physical = $factory->fromGlobals(WpSurface::Admin);
+
+        $routed = $factory->forRoute($physical, '/things/1', 'post');
+
+        self::assertSame('POST', $routed->getMethod());
+        self::assertSame('POST', $routed->server->get('REQUEST_METHOD'));
+        self::assertSame('GET', $physical->getMethod());
+        self::assertSame('GET', $physical->server->get('REQUEST_METHOD'));
+        self::assertSame('GET', $factory->forRoute($physical, '/things/1')->getMethod());
+    }
+
+    #[Test]
+    public function aMethodOverrideHeaderStillAppliesOnTopOfTheDispatchedPost(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'DELETE';
+        $factory = new WpRequestFactory();
+
+        $routed = $factory->forRoute($factory->fromGlobals(WpSurface::Admin), '/things/1', 'POST');
+
+        self::assertSame('DELETE', $routed->getMethod());
+    }
+
+    #[Test]
     public function theOriginIsTheSiteUrlPerSurface(): void
     {
         $GLOBALS['__wp_test_options'] = ['home' => 'https://front.test:8443', 'siteurl' => 'http://admin.test'];

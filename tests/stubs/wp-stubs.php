@@ -103,10 +103,10 @@ if (!class_exists('WP_REST_Request')) {
 
 // Stubbed register_rest_route() — records registrations in $__wp_test_rest_routes.
 if (!function_exists('register_rest_route')) {
-    function register_rest_route(string $namespace, string $route, array $args = []): bool
+    function register_rest_route(string $route_namespace, string $route, array $args = []): bool
     {
         $GLOBALS['__wp_test_rest_routes'][] = [
-            'namespace' => $namespace,
+            'namespace' => $route_namespace,
             'route' => $route,
             'args' => $args,
         ];
@@ -172,8 +172,14 @@ if (!class_exists('WP_Query')) {
         /**
          * @param array<string, mixed> $query_vars
          */
-        public function __construct(public array $query_vars = [])
+        public array $query_vars = [];
+
+        public function __construct(array $query = [])
         {
+            if ([] !== $query) {
+                $this->query_vars = $query;
+            }
+
             // Tests inject a canned result set via $__wp_test_wp_query_result.
             $canned = $GLOBALS['__wp_test_wp_query_result'] ?? null;
             if (is_array($canned)) {
@@ -276,21 +282,21 @@ if (!class_exists('wpdb')) {
             return 1;
         }
 
-        public function get_row(string $query, string $output = 'OBJECT', int $y = 0): mixed
+        public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): mixed
         {
             $this->calls[] = ['method' => 'get_row', 'args' => [$query, $output, $y]];
 
             return $this->mock_row;
         }
 
-        public function get_results(string $query, string $output = 'OBJECT'): ?array
+        public function get_results(?string $query = null, string $output = 'OBJECT'): ?array
         {
             $this->calls[] = ['method' => 'get_results', 'args' => [$query, $output]];
 
             return $this->mock_results;
         }
 
-        public function get_var(string $query, int $x = 0, int $y = 0): ?string
+        public function get_var(?string $query = null, int $x = 0, int $y = 0): ?string
         {
             $this->calls[] = ['method' => 'get_var', 'args' => [$query, $x, $y]];
 
@@ -332,9 +338,9 @@ if (!function_exists('get_current_user_id')) {
 
 // Stubbed get_option() — reads from global $__wp_test_options.
 if (!function_exists('get_option')) {
-    function get_option(string $option, mixed $default = false): mixed
+    function get_option(string $option, mixed $default_value = false): mixed
     {
-        return $GLOBALS['__wp_test_options'][$option] ?? $default;
+        return $GLOBALS['__wp_test_options'][$option] ?? $default_value;
     }
 }
 
@@ -440,15 +446,15 @@ if (!function_exists('is_wp_error')) {
  * directly. When no entry exists, returns $value unchanged.
  */
 if (!function_exists('apply_filters')) {
-    function apply_filters(string $tag, mixed $value, mixed ...$args): mixed
+    function apply_filters(string $hook_name, mixed $value, mixed ...$args): mixed
     {
         $registry = $GLOBALS['__middag_test_wp_filters'] ?? [];
 
-        if (!array_key_exists($tag, $registry)) {
+        if (!array_key_exists($hook_name, $registry)) {
             return $value;
         }
 
-        $callback = $registry[$tag];
+        $callback = $registry[$hook_name];
 
         return is_callable($callback) ? $callback($value, ...$args) : $callback;
     }
@@ -478,15 +484,22 @@ if (!class_exists('WP_User')) {
         /** @var array<int, string> */
         public array $roles = [];
 
-        public function __construct(public int $ID = 0) {}
+        public int $ID = 0;
+
+        public function __construct(int $id = 0)
+        {
+            if (0 !== $id) {
+                $this->ID = $id;
+            }
+        }
     }
 }
 
 // Stubbed add_action() — records calls in global $__wp_test_actions.
 if (!function_exists('add_action')) {
-    function add_action(string $hook, callable $callback, int $priority = 10, int $accepted_args = 1): bool
+    function add_action(string $hook_name, callable $callback, int $priority = 10, int $accepted_args = 1): bool
     {
-        $GLOBALS['__wp_test_actions'][$hook][] = [
+        $GLOBALS['__wp_test_actions'][$hook_name][] = [
             'callback' => $callback,
             'priority' => $priority,
             'accepted_args' => $accepted_args,
@@ -500,13 +513,13 @@ if (!function_exists('add_action')) {
 // invokes callbacks registered through the add_action() stub, mirroring real
 // WP semantics closely enough for bridge/dispatch tests.
 if (!function_exists('do_action')) {
-    function do_action(string $hook, mixed ...$args): void
+    function do_action(string $hook_name, mixed ...$arg): void
     {
-        $GLOBALS['__wp_test_dispatched'][] = ['hook' => $hook, 'args' => $args];
+        $GLOBALS['__wp_test_dispatched'][] = ['hook' => $hook_name, 'args' => $arg];
 
-        foreach ($GLOBALS['__wp_test_actions'][$hook] ?? [] as $registered) {
+        foreach ($GLOBALS['__wp_test_actions'][$hook_name] ?? [] as $registered) {
             $accepted = $registered['accepted_args'];
-            ($registered['callback'])(...array_slice($args, 0, $accepted));
+            ($registered['callback'])(...array_slice($arg, 0, $accepted));
         }
     }
 }
@@ -515,11 +528,11 @@ if (!function_exists('do_action')) {
 // global $__wp_test_actions; returns whether a callback was removed (mirrors
 // real WP semantics).
 if (!function_exists('remove_action')) {
-    function remove_action(string $hook, callable $callback, int $priority = 10): bool
+    function remove_action(string $hook_name, callable $callback, int $priority = 10): bool
     {
-        foreach ($GLOBALS['__wp_test_actions'][$hook] ?? [] as $index => $registered) {
+        foreach ($GLOBALS['__wp_test_actions'][$hook_name] ?? [] as $index => $registered) {
             if ($registered['callback'] === $callback && $registered['priority'] === $priority) {
-                unset($GLOBALS['__wp_test_actions'][$hook][$index]);
+                unset($GLOBALS['__wp_test_actions'][$hook_name][$index]);
 
                 return true;
             }
@@ -531,9 +544,9 @@ if (!function_exists('remove_action')) {
 
 // Stubbed add_filter() — records calls in global $__wp_test_filters.
 if (!function_exists('add_filter')) {
-    function add_filter(string $hook, callable $callback, int $priority = 10, int $accepted_args = 1): bool
+    function add_filter(string $hook_name, callable $callback, int $priority = 10, int $accepted_args = 1): bool
     {
-        $GLOBALS['__wp_test_filters'][$hook][] = [
+        $GLOBALS['__wp_test_filters'][$hook_name][] = [
             'callback' => $callback,
             'priority' => $priority,
             'accepted_args' => $accepted_args,
@@ -700,11 +713,14 @@ if (!class_exists('WP_Role', false)) {
         /** @var array<string, bool> capability name => granted */
         public array $capabilities;
 
+        public string $name;
+
         /**
          * @param array<int, string>|array<string, bool> $capabilities
          */
-        public function __construct(public string $name, array $capabilities = [])
+        public function __construct(string $role, array $capabilities)
         {
+            $this->name = trim($role);
             foreach ($capabilities as $key => $value) {
                 if (is_int($key)) {
                     $this->capabilities[(string) $value] = true;
@@ -1114,7 +1130,7 @@ if (!function_exists('delete_metadata')) {
 
 // Stubbed admin menu registration — records in $__wp_test_admin_menus.
 if (!function_exists('add_menu_page')) {
-    function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable $callback, string $icon_url = '', ?int $position = null): string
+    function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', ?int $position = null): string
     {
         $GLOBALS['__wp_test_admin_menus'][$menu_slug] = ['page_title' => $page_title, 'menu_title' => $menu_title, 'capability' => $capability, 'icon_url' => $icon_url, 'position' => $position];
 
@@ -1122,7 +1138,7 @@ if (!function_exists('add_menu_page')) {
     }
 }
 if (!function_exists('add_submenu_page')) {
-    function add_submenu_page(string $parent_slug, string $page_title, string $menu_title, string $capability, string $menu_slug, callable $callback): string
+    function add_submenu_page(string $parent_slug, string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = ''): string
     {
         $GLOBALS['__wp_test_admin_submenus'][$menu_slug] = ['parent_slug' => $parent_slug, 'page_title' => $page_title, 'menu_title' => $menu_title, 'capability' => $capability];
 
@@ -1145,9 +1161,9 @@ if (!function_exists('flush_rewrite_rules')) {
     }
 }
 if (!function_exists('get_query_var')) {
-    function get_query_var(string $var, mixed $default = ''): mixed
+    function get_query_var(string $query_var, mixed $default_value = ''): mixed
     {
-        return $GLOBALS['__wp_test_query_vars'][$var] ?? $default;
+        return $GLOBALS['__wp_test_query_vars'][$query_var] ?? $default_value;
     }
 }
 
@@ -1206,9 +1222,15 @@ if (!function_exists('get_user_by')) {
 if (!class_exists('WP_User_Query')) {
     class WP_User_Query
     {
-        public function __construct(public array $query_vars = [])
+        public array $query_vars = [];
+
+        public function __construct(array $query = [])
         {
-            $GLOBALS['__wp_test_user_queries'][] = $query_vars;
+            if ([] !== $query) {
+                $this->query_vars = $query;
+            }
+
+            $GLOBALS['__wp_test_user_queries'][] = $query;
         }
 
         public function get_results(): array

@@ -27,7 +27,7 @@ class FakeSchemaWpdb extends wpdb
     /** @var array<string, array{columns: list<string>, indexes: array<string, list<string>>}> */
     public array $tables = [];
 
-    public function get_var(string $query, int $x = 0, int $y = 0): ?string
+    public function get_var(?string $query = null, int $x = 0, int $y = 0): ?string
     {
         $this->calls[] = ['method' => 'get_var', 'args' => [$query, $x, $y]];
 
@@ -46,7 +46,7 @@ class FakeSchemaWpdb extends wpdb
         return null;
     }
 
-    public function get_results(string $query, string $output = 'OBJECT'): ?array
+    public function get_results(?string $query = null, string $output = 'OBJECT'): ?array
     {
         $this->calls[] = ['method' => 'get_results', 'args' => [$query, $output]];
 

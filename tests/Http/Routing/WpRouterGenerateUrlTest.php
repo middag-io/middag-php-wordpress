@@ -110,17 +110,74 @@ final class WpRouterGenerateUrlTest extends TestCase
     #[Test]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function theContextBuiltAtConstructionTakesTheAdminUrlOfTheSite(): void
+    public function theContextBuiltAtConstructionTakesTheStoredSiteurl(): void
     {
+        // admin_url() answers another origin: the router must not read it,
+        // because it goes through is_ssl() and the admin_url/site_url filters.
         require_once __DIR__ . '/Fixture/admin_url.php';
+        $GLOBALS['__wp_test_options'] = ['siteurl' => 'https://site.example:8443/wp', 'home' => 'https://home.example'];
 
         $router = new WpRouter();
         $router->register('things_show', '/things/{id}', FixtureRoutedController::class, 'show');
 
         self::assertSame(
-            'https://admin.example:8443/things/9',
+            'https://site.example:8443/things/9',
             $router->generateUrl('things_show', ['id' => 9], UrlGeneratorInterface::ABSOLUTE_URL),
         );
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function aForgedHostHeaderDoesNotReachTheDefaultContext(): void
+    {
+        $_SERVER['HTTP_HOST'] = 'attacker.test';
+        $_SERVER['SERVER_NAME'] = 'attacker.test';
+        $_SERVER['HTTP_X_FORWARDED_HOST'] = 'attacker.test';
+        $GLOBALS['__wp_test_options'] = ['siteurl' => 'http://site.example/wp'];
+
+        $router = new WpRouter();
+        $router->register('things_show', '/things/{id}', FixtureRoutedController::class, 'show');
+
+        self::assertSame(
+            'http://site.example/things/9',
+            $router->generateUrl('things_show', ['id' => 9], UrlGeneratorInterface::ABSOLUTE_URL),
+        );
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function aTlsProxyWithIsSslFalseKeepsTheStoredHttpsScheme(): void
+    {
+        require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
+        // Behind a TLS-terminating proxy WordPress sees plain HTTP: is_ssl() is false.
+        $GLOBALS['__wp_test_is_ssl'] = false;
+        unset($_SERVER['HTTPS']);
+        $_SERVER['SERVER_PORT'] = '80';
+        $GLOBALS['__wp_test_options'] = ['siteurl' => 'https://site.example'];
+
+        $router = new WpRouter();
+        $router->register('things_show', '/things/{id}', FixtureRoutedController::class, 'show');
+
+        self::assertFalse(is_ssl());
+        self::assertSame(
+            'https://site.example/things/9',
+            $router->generateUrl('things_show', ['id' => 9], UrlGeneratorInterface::ABSOLUTE_URL),
+        );
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function anUnusableStoredSiteurlKeepsTheNeutralContext(): void
+    {
+        $GLOBALS['__wp_test_options'] = ['siteurl' => 'not a url'];
+
+        $context = (new WpRouter())->getContext();
+
+        self::assertSame('localhost', $context->getHost());
+        self::assertSame('http', $context->getScheme());
     }
 
     #[Test]

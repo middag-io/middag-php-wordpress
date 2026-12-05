@@ -110,11 +110,19 @@ final readonly class WpRequestFactory
 
     /**
      * Re-target a physical request at a synthetic route path, keeping its bags.
+     * With `$method`, the request carries that method (the one the caller
+     * dispatches), so the factory stays the one place that writes the server
+     * bag of a request; a method override header of the physical request still
+     * applies on top of a POST, as Symfony does. Null keeps the physical method.
      */
-    public function forRoute(Request $physical, string $path): Request
+    public function forRoute(Request $physical, string $path, ?string $method = null): Request
     {
         $server = $physical->server->all();
         $server['REQUEST_URI'] = $path;
+
+        if (null !== $method) {
+            $server['REQUEST_METHOD'] = strtoupper($method);
+        }
 
         return $physical->duplicate(null, null, null, null, null, $server);
     }
@@ -173,6 +181,37 @@ final readonly class WpRequestFactory
         return $converted;
     }
 
+    /**
+     * The origin of a surface: scheme, host and port of the stored `siteurl`
+     * option (admin) or `home` option (front end and REST). Never `is_ssl()`,
+     * a URL filter or the client's `Host` header, so a forged header and a TLS
+     * proxy that leaves `is_ssl()` false change nothing. The router's default
+     * context reads the same origin.
+     *
+     * @return array{scheme: 'http'|'https', host: string, port: int}
+     *
+     * @throws LogicException when the stored option is not an absolute http(s) URL
+     */
+    public function origin(WpSurface $surface): array
+    {
+        $option = WpSurface::Admin === $surface ? 'siteurl' : 'home';
+        $url = get_option($option);
+        $parts = \is_string($url) ? parse_url($url) : false;
+
+        if (!\is_array($parts) || !isset($parts['host']) || '' === $parts['host']
+            || !isset($parts['scheme']) || !\in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+            throw new LogicException(sprintf('The stored "%s" option is not an absolute http(s) URL.', $option));
+        }
+
+        $scheme = 'https' === strtolower($parts['scheme']) ? 'https' : 'http';
+
+        return [
+            'scheme' => $scheme,
+            'host' => $parts['host'],
+            'port' => $parts['port'] ?? ('https' === $scheme ? 443 : 80),
+        ];
+    }
+
     private function assertInit(): void
     {
         if (0 === did_action('init')) {
@@ -220,23 +259,14 @@ final readonly class WpRequestFactory
      */
     private function withOrigin(array $server, WpSurface $surface): array
     {
-        $option = WpSurface::Admin === $surface ? 'siteurl' : 'home';
-        $url = get_option($option);
-        $parts = \is_string($url) ? parse_url($url) : false;
-
-        if (!\is_array($parts) || !isset($parts['host']) || '' === $parts['host']
-            || !isset($parts['scheme']) || !\in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
-            throw new LogicException(sprintf('The stored "%s" option is not an absolute http(s) URL.', $option));
-        }
-
-        $https = 'https' === strtolower($parts['scheme']);
-        $port = $parts['port'] ?? ($https ? 443 : 80);
+        ['scheme' => $scheme, 'host' => $host, 'port' => $port] = $this->origin($surface);
+        $https = 'https' === $scheme;
         $default = $https ? 443 : 80;
 
         $server['HTTPS'] = $https ? 'on' : 'off';
-        $server['SERVER_NAME'] = $parts['host'];
+        $server['SERVER_NAME'] = $host;
         $server['SERVER_PORT'] = (string) $port;
-        $server['HTTP_HOST'] = $port === $default ? $parts['host'] : $parts['host'] . ':' . $port;
+        $server['HTTP_HOST'] = $port === $default ? $host : $host . ':' . $port;
 
         // Whatever trusted proxies other code set process-wide, the origin never follows a forwarded header.
         foreach (self::FORWARDED_SERVER_KEYS as $key) {

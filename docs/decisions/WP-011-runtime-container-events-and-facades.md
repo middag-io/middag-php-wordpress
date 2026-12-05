@@ -191,7 +191,7 @@ abstract class WpKernel implements KernelInterface
 public function __construct(
     public string $pluginFile,                // the main file: its header gives the version, its directory the base path
     public string $componentName,             // ^[a-z][a-z0-9_-]{0,39}$
-    public string $tablePrefix = '',          // ^[a-z0-9_]*$ (WP-012)
+    public string $tablePrefix,               // ^[a-z0-9_]+$, never empty (WP-012)
     public int $schemaVersion = 0,            // 0 means the product has no tables
     public WpCapabilityMap $capabilities = new WpCapabilityMap([], []),
     public ?string $cacheGroup = null,        // the component name with '-' as '_' when null (WP-012)
@@ -201,7 +201,7 @@ public function __construct(
     public ?string $vendorDirectory = null,   // the product's own vendor directory; <plugin directory>/vendor when null
     public ?string $containerDirectory = null,
 );
-public function versionOption(): string;      // <tablePrefix>schema_version, or <componentName>_schema_version
+public function versionOption(): string;      // <tablePrefix>schema_version
 ```
 
 The constructor validates each value against its pattern and throws `InvalidArgumentException`. The default capability map is empty and denies every key: it grants nothing, so it is not a default capability (WP-008).

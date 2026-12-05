@@ -1,0 +1,16 @@
+{
+  "name": "example/purity-outside-allowlist",
+  "description": "CI fixture: a package that leaves the runtime allowlist of middag-io/wordpress by depending on another host adapter. The purity gate must fail on it.",
+  "type": "library",
+  "license": "Apache-2.0",
+  "require": {
+    "php": "^8.3",
+    "middag-io/framework": "^2.0",
+    "middag-io/moodle": "^2.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "Example\\PurityFixture\\": "src/"
+    }
+  }
+}
