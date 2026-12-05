@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
@@ -30,6 +31,7 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -47,13 +49,13 @@ final class WpBootstrapTest extends TestCase
     protected function setUp(): void
     {
         $this->builder = new ContainerBuilder();
-        (new WpBootstrap())->configure($this->builder);
+        (new WpBootstrap('acme_'))->configure($this->builder);
     }
 
     #[Test]
     public function implementsTheFrameworkContract(): void
     {
-        self::assertInstanceOf(BootstrapInterface::class, new WpBootstrap());
+        self::assertInstanceOf(BootstrapInterface::class, new WpBootstrap('acme_'));
     }
 
     #[Test]
@@ -119,6 +121,37 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
+    public function theTableNamesTakeTheProductPrefixOfTheBootstrap(): void
+    {
+        $arguments = $this->builder->getDefinition(WpTableNames::class)->getArguments();
+
+        self::assertSame('wordpress.wpdb', (string) $arguments[0]);
+        self::assertSame('acme_', $arguments[1]);
+    }
+
+    #[Test]
+    #[DataProvider('refusedPrefixes')]
+    public function anEmptyOrMalformedProductPrefixIsRefused(string $prefix): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new WpBootstrap($prefix);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function refusedPrefixes(): array
+    {
+        return [
+            'empty' => [''],
+            'upper case' => ['Acme_'],
+            'dash' => ['acme-'],
+            'space' => ['acme '],
+        ];
+    }
+
+    #[Test]
     public function bindsTheSqlDialectViaTheConnectionAdapterFactory(): void
     {
         $definition = $this->builder->getDefinition(SqlDialectInterface::class);
@@ -145,18 +178,18 @@ final class WpBootstrapTest extends TestCase
     #[Test]
     public function platformIdentifierIsWordpress(): void
     {
-        self::assertSame('wordpress', (new WpBootstrap())->platform());
+        self::assertSame('wordpress', (new WpBootstrap('acme_'))->platform());
     }
 
     #[Test]
     public function projectRootIsEmptyForThisAdapter(): void
     {
-        self::assertSame('', (new WpBootstrap())->getProjectRoot());
+        self::assertSame('', (new WpBootstrap('acme_'))->getProjectRoot());
     }
 
     #[Test]
     public function optionsAreEmptyForThisAdapter(): void
     {
-        self::assertSame([], (new WpBootstrap())->getOptions());
+        self::assertSame([], (new WpBootstrap('acme_'))->getOptions());
     }
 }

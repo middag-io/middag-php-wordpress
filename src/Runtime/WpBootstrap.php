@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
+use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
@@ -47,6 +48,26 @@ use wpdb;
  */
 final class WpBootstrap implements BootstrapInterface
 {
+    /**
+     * @param string $tablePrefix prefix of the product's own tables, after the
+     *                            site's `$wpdb->prefix` (for example `acme_`):
+     *                            `[a-z0-9_]+`, never empty, so the product's
+     *                            tables never share a name with the site's or
+     *                            another plugin's
+     *
+     * @throws InvalidArgumentException when the prefix is empty or malformed
+     */
+    public function __construct(
+        private readonly string $tablePrefix,
+    ) {
+        if (preg_match('/^[a-z0-9_]+$/', $tablePrefix) !== 1) {
+            throw new InvalidArgumentException(sprintf(
+                'The product table prefix must match [a-z0-9_]+ and not be empty, "%s" given.',
+                substr($tablePrefix, 0, 32),
+            ));
+        }
+    }
+
     public function configure(ContainerBuilder $builder): void
     {
         // Synthetic services — injected at runtime from WordPress globals.
@@ -60,11 +81,12 @@ final class WpBootstrap implements BootstrapInterface
 
         // Database seam — $wpdb behind ConnectionAdapterInterface + dialect.
         // WpTableNames is the one place that maps a logical table to its physical
-        // name (site prefix + product prefix, read on each call). The adapter takes
+        // name (site prefix + the product prefix of this bootstrap, read on each
+        // call). The adapter takes
         // it and builds its dialect from it; SqlDialectInterface resolves to that
         // same dialect, so callers share one table-name mapping.
         $builder->register(WpTableNames::class, WpTableNames::class)
-            ->setArguments([new Reference('wordpress.wpdb'), ''])
+            ->setArguments([new Reference('wordpress.wpdb'), $this->tablePrefix])
             ->setPublic(true);
         $builder->register(ConnectionAdapterInterface::class, WpdbConnectionAdapter::class)
             ->setArguments([new Reference('wordpress.wpdb'), new Reference(WpTableNames::class)])
