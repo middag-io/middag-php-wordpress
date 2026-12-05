@@ -46,7 +46,7 @@ use wpdb;
  *
  * @api
  */
-final class WpBootstrap implements BootstrapInterface
+final readonly class WpBootstrap implements BootstrapInterface
 {
     /**
      * @param string $tablePrefix prefix of the product's own tables, after the
@@ -58,7 +58,7 @@ final class WpBootstrap implements BootstrapInterface
      * @throws InvalidArgumentException when the prefix is empty or malformed
      */
     public function __construct(
-        private readonly string $tablePrefix,
+        private string $tablePrefix,
     ) {
         if (preg_match('/^[a-z0-9_]+$/', $tablePrefix) !== 1) {
             throw new InvalidArgumentException(sprintf(
