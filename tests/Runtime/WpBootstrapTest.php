@@ -148,6 +148,7 @@ final class WpBootstrapTest extends TestCase
             'upper case' => ['Acme_'],
             'dash' => ['acme-'],
             'space' => ['acme '],
+            'trailing newline' => ["acme_\n"],
         ];
     }
 

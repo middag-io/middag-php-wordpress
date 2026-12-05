@@ -189,7 +189,9 @@ framework's router contract and Symfony's `UrlGeneratorInterface`.
   name throws `RouteNotFoundException`; a missing mandatory parameter throws
   `MissingMandatoryParametersException`; a parameter that fails its
   requirement throws `InvalidParameterException`. Neither returns `''`.
-  `ABSOLUTE_URL` is the real admin URL; `NETWORK_PATH` throws.
+  `ABSOLUTE_URL` takes scheme, host and port from the context (the stored
+  `siteurl` before `initializeContext()`, the request's front origin after);
+  the base URL is empty, so it is not a wp-admin URL. `NETWORK_PATH` throws.
 - **`getContext()` never returns `null`.** The router builds a context on
   construction and `initializeContext()` replaces it with the one the request
   factory built.

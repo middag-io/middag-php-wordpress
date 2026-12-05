@@ -25,6 +25,7 @@ use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
+use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Translation\WpTranslator;
@@ -60,10 +61,10 @@ final readonly class WpBootstrap implements BootstrapInterface
     public function __construct(
         private string $tablePrefix,
     ) {
-        if (preg_match('/^[a-z0-9_]+$/', $tablePrefix) !== 1) {
+        if (preg_match('/^[a-z0-9_]+$/D', $tablePrefix) !== 1) {
             throw new InvalidArgumentException(sprintf(
                 'The product table prefix must match [a-z0-9_]+ and not be empty, "%s" given.',
-                substr($tablePrefix, 0, 32),
+                WpSqlIdentifier::excerpt($tablePrefix),
             ));
         }
     }
