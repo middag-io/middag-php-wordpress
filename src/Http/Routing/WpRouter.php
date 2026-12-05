@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http\Routing;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Http\Contract\RouteLoaderInterface;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\WordPress\Http\Contract\RouterInterface;
@@ -45,7 +46,9 @@ use Symfony\Component\Routing\RouteCollection;
  * router does not compose wp-admin URLs: the admin surface
  * (`AdminRouteRegistrar`) passes the path in the `route` query argument of its
  * menu page (`admin.php?page={slug}&route={path}`), and the consumer builds
- * that URL. An absolute URL takes its scheme and host from the context.
+ * that URL. An absolute URL (`ABSOLUTE_URL`) takes its scheme, host and port
+ * from the context: the stored `siteurl` until {@see initializeContext()}
+ * reads the request, never `is_ssl()` or the client's `Host` header.
  *
  * @api
  */
@@ -136,33 +139,35 @@ final class WpRouter implements RouterInterface, UrlGeneratorInterface
 
     /**
      * The context used before a request is known: the scheme, host and port of
-     * the site's admin URL when WordPress is loaded, Symfony's defaults
-     * otherwise. The base URL stays empty (see {@see initializeContext()}).
+     * the stored `siteurl` option, read through the request factory's origin
+     * rule (never `is_ssl()`, the `admin_url` or `site_url` filters, or the
+     * client's `Host` header). Symfony's defaults when WordPress is not loaded
+     * or the option is unusable. The base URL stays empty (see
+     * {@see initializeContext()}).
      */
     private function defaultContext(): RequestContext
     {
         $context = new RequestContext();
 
-        if (!function_exists('admin_url')) {
+        if (!function_exists('get_option')) {
             return $context;
         }
 
-        $parts = parse_url(admin_url());
-
-        if (!is_array($parts) || !isset($parts['host'])) {
+        try {
+            ['scheme' => $scheme, 'host' => $host, 'port' => $port] = $this->requests->origin(WpSurface::Admin);
+        } catch (LogicException) {
+            // No usable stored URL yet (for example during installation):
+            // keep Symfony's neutral context rather than guess from the request.
             return $context;
         }
 
-        $secure = ($parts['scheme'] ?? 'http') === 'https';
-        $context->setScheme($secure ? 'https' : 'http');
-        $context->setHost($parts['host']);
+        $context->setScheme($scheme);
+        $context->setHost($host);
 
-        if (isset($parts['port'])) {
-            if ($secure) {
-                $context->setHttpsPort($parts['port']);
-            } else {
-                $context->setHttpPort($parts['port']);
-            }
+        if ('https' === $scheme) {
+            $context->setHttpsPort($port);
+        } else {
+            $context->setHttpPort($port);
         }
 
         return $context;
