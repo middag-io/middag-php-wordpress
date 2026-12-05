@@ -29,8 +29,8 @@ final class CapabilityRegistrarTest extends TestCase
     protected function setUp(): void
     {
         $GLOBALS['__wp_test_roles'] = [
-            'administrator' => new WP_Role('administrator'),
-            'shop_manager' => new WP_Role('shop_manager'),
+            'administrator' => new WP_Role('administrator', []),
+            'shop_manager' => new WP_Role('shop_manager', []),
         ];
     }
 

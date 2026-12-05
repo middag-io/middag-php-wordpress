@@ -27,9 +27,9 @@ if (!function_exists('wp_unslash')) {
 
 // Stubbed did_action(): reads $__wp_test_did_action (hook => count).
 if (!function_exists('did_action')) {
-    function did_action(string $hook): int
+    function did_action(string $hook_name): int
     {
-        return $GLOBALS['__wp_test_did_action'][$hook] ?? 0;
+        return $GLOBALS['__wp_test_did_action'][$hook_name] ?? 0;
     }
 }
 
