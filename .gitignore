@@ -5,3 +5,4 @@ composer.lock
 .cache/
 .idea/
 .wordpress/
+/.docs-dist/
