@@ -1,5 +1,41 @@
 # Changelog
 
+## [2.0.0-rc.4](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.3...v2.0.0-rc.4) (2026-12-05)
+
+
+### Features
+
+* plugin schema through dbDelta; wpdb adapter refuses unsafe identifiers ([cf4062d](https://github.com/middag-io/middag-php-wordpress/commit/cf4062dce259367feede197a5aba6e42362137ea))
+* WpDebug, WpErrorLogLogger and a trace formatter without arguments ([c0b7222](https://github.com/middag-io/middag-php-wordpress/commit/c0b72223dcc334edcac7900317a969279e59babf))
+* WpObjectCacheAdapter over the object cache or transients ([b34409d](https://github.com/middag-io/middag-php-wordpress/commit/b34409d9760fc3f226b5633f7e15612277840b6f))
+* WpRequestFactory builds the Symfony request from WordPress state ([411ac89](https://github.com/middag-io/middag-php-wordpress/commit/411ac894c9eed901e9a5515e33e5bd19f6fbda49))
+
+
+### Bug Fixes
+
+* a client method override header wins over _method ([50e03ab](https://github.com/middag-io/middag-php-wordpress/commit/50e03ab621f13ca9963c14ae460a60ccce5719e3))
+* **deps:** cap middag-io/framework below 2.0.0-rc.10 ([f237746](https://github.com/middag-io/middag-php-wordpress/commit/f237746dd14082e9cce53bba07bb92ff49b65962))
+* escape class names and Unicode line separators in log lines ([44a4f00](https://github.com/middag-io/middag-php-wordpress/commit/44a4f00028f647ff155cee9bf398f6faef069d28))
+* forRoute() applies the dispatched method; the admin registrar no longer writes the server bag ([002e074](https://github.com/middag-io/middag-php-wordpress/commit/002e0742a0e1e272f5d0f16a12f6ad3c5e45c4aa))
+* integer display widths are not a type change; trace tests under a production php.ini ([28432fa](https://github.com/middag-io/middag-php-wordpress/commit/28432fa0429ca274688349172f2d271c1d9a041c))
+* method override and forwarded headers per request in WpRequestFactory ([8001921](https://github.com/middag-io/middag-php-wordpress/commit/8001921e7c093d9cdbfcc78f9ef4fe0f6b6c3aab))
+* refuse a trailing newline in the table prefix; document ABSOLUTE_URL and the required prefix ([78e33b6](https://github.com/middag-io/middag-php-wordpress/commit/78e33b6ed34d06f823981447b0f0e753ad8b57a9))
+* SQL identifiers capped at 64 characters, echoed truncated ([3651228](https://github.com/middag-io/middag-php-wordpress/commit/365122834e99f2bfa9be6a0034a452707b6d5a36))
+* the router's default context comes from the stored siteurl ([e53b558](https://github.com/middag-io/middag-php-wordpress/commit/e53b5586f4771959dc800f3b438ec85f27ce8182))
+
+
+### Refactoring
+
+* WpBootstrap is a readonly class ([e505030](https://github.com/middag-io/middag-php-wordpress/commit/e5050301ea5eb55d109b966f02bb0390f7ac8c2c))
+* WpBootstrap takes the product table prefix and refuses an empty one ([544629b](https://github.com/middag-io/middag-php-wordpress/commit/544629bc38c2407eb953626f338af26b3d81e0c9))
+* WpRouter on the common adapter router surface ([0ae2dd0](https://github.com/middag-io/middag-php-wordpress/commit/0ae2dd06f87b4ccd9b27c1431d8d28b55579a3fc))
+
+
+### Documentation
+
+* class-level routes contribute only path and name prefixes ([0d396c7](https://github.com/middag-io/middag-php-wordpress/commit/0d396c74d66fe8f7ad9a2f6dfe1e4adec883e588))
+* stability list, routing and identifier rules; pre-2.0 wording removed ([f71a441](https://github.com/middag-io/middag-php-wordpress/commit/f71a44172d43c0b710e42ef5b09a5713c881ef9b))
+
 ## [2.0.0-rc.3](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.2...v2.0.0-rc.3) (2026-12-03)
 
 
