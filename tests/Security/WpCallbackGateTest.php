@@ -96,6 +96,7 @@ final class WpCallbackGateTest extends FrontEntryTestCase
         self::assertSame(403, $this->fire('admin_post_acme_approve_link', 'GET', ['_wpnonce' => wp_create_nonce('approve-link')]));
         self::assertSame(403, $this->fire('admin_post_acme_approve_link', 'GET', ['_wpnonce' => wp_create_nonce('wp_rest')]));
         self::assertSame(403, $this->fire('admin_post_acme_approve_link', 'GET', [], [], ['HTTP_X_WP_NONCE' => (string) $query['_wpnonce']]));
+        self::assertSame(403, $this->fire('admin_post_acme_approve_link', 'GET', ['action' => 'acme_approve_link'], ['_wpnonce' => (string) $query['_wpnonce']]));
         self::assertSame([], $this->ran);
 
         self::assertNull($this->fire('admin_post_acme_approve_link', 'GET', ['action' => 'acme_approve_link', '_wpnonce' => (string) $query['_wpnonce']]));
