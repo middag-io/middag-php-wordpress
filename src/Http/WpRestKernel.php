@@ -24,6 +24,7 @@ use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
+use stdClass;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -68,7 +69,8 @@ final class WpRestKernel
     /** @var WeakMap<WP_REST_Response, Response> responses whose body WordPress cannot carry */
     private WeakMap $kept;
 
-    private readonly string $token;
+    /** The identity of this kernel on the endpoints it registered. */
+    private readonly stdClass $token;
 
     private bool $hooked = false;
 
@@ -88,7 +90,7 @@ final class WpRestKernel
     ) {
         $this->converted = new WeakMap();
         $this->kept = new WeakMap();
-        $this->token = spl_object_hash($this);
+        $this->token = new stdClass();
     }
 
     /**
