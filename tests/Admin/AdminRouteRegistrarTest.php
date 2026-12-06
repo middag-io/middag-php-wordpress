@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Admin;
 
 use InvalidArgumentException;
 use LogicException;
-use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
@@ -22,13 +21,13 @@ use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\Attribute\Nonce;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Request;
 use RuntimeException;
 use Symfony\Component\Routing\Route;
 
@@ -135,7 +134,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->dispatch('acme-things', '/things', 'GET');
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
         self::assertSame('GET', $this->kernel->handled->getMethod());
         self::assertSame([], $this->fallbackCalls);
     }
@@ -144,7 +143,7 @@ final class AdminRouteRegistrarTest extends TestCase
     public function dispatchEmitsTheKernelResponse(): void
     {
         $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $this->kernel->respondWith = new Response(201, ['X-Custom' => 'yes'], 'created');
+        $this->kernel->respondWith = new Response('created', 201, ['X-Custom' => 'yes']);
         $registrar = $this->makeRegistrar();
 
         $registrar->dispatch('acme-things', '/things', 'GET');
@@ -750,7 +749,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->dispatch('acme-things', '', 'GET');
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
     }
 
     #[Test]
@@ -770,7 +769,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->renderApp();
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
         self::assertFalse($this->emitter->terminated);
     }
 
@@ -790,7 +789,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->renderApp();
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
     }
 
     #[Test]
@@ -1009,15 +1008,18 @@ final class FixtureInvalidNonceController
 
 final class FakeHttpKernel implements HttpKernelInterface
 {
-    public ?ServerRequestInterface $handled = null;
+    public ?Request $handled = null;
 
-    public ?ResponseInterface $respondWith = null;
+    public ?int $handledType = null;
 
-    public function handle(ServerRequestInterface $request): ResponseInterface
+    public ?Response $respondWith = null;
+
+    public function handle(Request $request, int $type = self::MAIN_REQUEST, bool $catch = true): Response
     {
         $this->handled = $request;
+        $this->handledType = $type;
 
-        return $this->respondWith ?? new Response(200, [], 'ok');
+        return $this->respondWith ?? new Response('ok', 200);
     }
 }
 

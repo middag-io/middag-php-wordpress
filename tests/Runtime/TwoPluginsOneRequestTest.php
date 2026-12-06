@@ -29,6 +29,11 @@ use Middag\WordPress\Tests\Runtime\Fixture\AcmeModel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\WordPress\Http\PhpSapiEmitter;
+use Middag\WordPress\Http\Routing\WpRouter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -135,10 +140,18 @@ final class TwoPluginsOneRequestTest extends TestCase
         $other = OtherKernel::get(WpKernel::class)->component();
 
         // The admin menu slug is the component name and the submenu slug
-        // `<component>-<suffix>` (AdminRouteRegistrar); the registrar itself cannot
-        // load until the HttpKernelInterface it types is replaced for rc.10.
-        self::assertSame('acme', $acme->componentName());
-        self::assertSame('other', $other->componentName());
+        // `<component>-<suffix>`; each registrar dispatches through its own
+        // product's kernel.
+        $registrar = static fn (string $kernel, HostComponentContextInterface $component): AdminRouteRegistrar => new AdminRouteRegistrar(
+            $component,
+            new WpRouter(),
+            $kernel::get(HttpKernelFactory::KERNEL_ID),
+            new PhpSapiEmitter(),
+            static function (): void {},
+        );
+        self::assertSame('acme', $registrar(AcmeKernel::class, $acme)->menuSlug());
+        self::assertSame('other-settings', $registrar(OtherKernel::class, $other)->submenuSlug('settings'));
+        self::assertNotSame(AcmeKernel::get(HttpKernelFactory::KERNEL_ID), OtherKernel::get(HttpKernelFactory::KERNEL_ID));
 
         self::assertSame('acme_route', (new PublicRouteRegistrar($acme))->queryVar());
         self::assertSame('other_route', (new PublicRouteRegistrar($other))->queryVar());

@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Admin;
 
 use Closure;
-use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\NonceDeclaration;
 use Middag\WordPress\Http\Security\CsrfGuard;
-use Middag\WordPress\Http\WpHttpKernel;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\Attribute\Nonce;
@@ -28,12 +26,10 @@ use Middag\WordPress\Support\AdminSupport;
 use Middag\WordPress\Support\SanitizeSupport;
 use Middag\WordPress\Support\SecuritySupport;
 use Middag\WordPress\Support\UserSupport;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
@@ -43,8 +39,9 @@ use Symfony\Component\Routing\Matcher\UrlMatcher;
  * through one dispatch pipeline — the current page/route resolves against the
  * adapter {@see RouterInterface} route collection (controller-declared
  * `#[Route]` attributes or imperative registrations) and executes through the
- * framework HTTP kernel, inheriting its middleware pipeline and the
- * `#[Auth]`/`#[Middleware]`/`#[Nonce]` attributes.
+ * product's Symfony HTTP kernel (WP-007), whose `RouteAccessListener` applies
+ * `#[Auth]` through the access gate and whose listeners apply `#[Middleware]`;
+ * the `#[Nonce]` of the matched action is checked here, before the kernel.
  *
  * Generalizes the admin-page pattern a plugin would otherwise hand-roll: the menu slug
  * derives from the host component name (no brand literal), unmatched routes
@@ -214,7 +211,7 @@ final class AdminRouteRegistrar
         // X-HTTP-Method-Override header to a POST (and `_method` when the
         // application enables it), so the raw REQUEST_METHOD may differ.
         try {
-            $request = $this->psrRequest($method, $path);
+            $request = $this->request($method, $path);
             $effectiveMethod = strtoupper($request->getMethod());
         } catch (SuspiciousOperationException) {
             // An invalid method override: fail closed, never reach the kernel or the fallback.
@@ -237,7 +234,7 @@ final class AdminRouteRegistrar
             return;
         }
 
-        $this->emit($this->kernel->handle($request));
+        $this->emit($this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST));
     }
 
     /**
@@ -299,12 +296,12 @@ final class AdminRouteRegistrar
      * Whether the request may reach the kernel. GET, HEAD and OPTIONS always
      * pass. Any other method needs the nonce the matched action declares with
      * `#[Nonce('action')]` (read from its `param` field, then the `X-WP-Nonce`
-     * header, as {@see WpHttpKernel} reads it), no
+     * header), no
      * nonce when the action opts out with `#[Nonce(require: false)]`, and the
      * component nonce otherwise. The check runs here whatever kernel is
      * injected, so it does not depend on the kernel reading `#[Nonce]`.
      */
-    private function passesCsrf(string $rawMethod, string $effectiveMethod, mixed $controller, ServerRequestInterface $request): bool
+    private function passesCsrf(string $rawMethod, string $effectiveMethod, mixed $controller, Request $request): bool
     {
         // Judged by the raw request method too: a POST overridden to a safe
         // method is still a POST, so it needs the nonce.
@@ -313,9 +310,8 @@ final class AdminRouteRegistrar
         }
 
         $declared = $this->declaredNonce($controller);
-        $server = $request->getServerParams();
-        $body = $request->getParsedBody();
-        $body = is_array($body) ? $body : [];
+        $server = $request->server->all();
+        $body = $request->request->all();
 
         if (!$declared instanceof Nonce) {
             return SecuritySupport::verifyNonce(
@@ -370,37 +366,38 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Build the PSR-7 request the kernel dispatches: the current request's
-     * query/body/cookies/files/server, re-targeted at the synthetic admin
-     * route path (the kernel matches paths, not `admin.php?page=...&route=...`).
+     * The request the product's kernel handles: the request the factory built
+     * once for this entry, re-targeted at the synthetic admin route path (the
+     * kernel matches paths, not `admin.php?page=...&route=...`).
      */
-    private function psrRequest(string $method, string $path): ServerRequestInterface
+    private function request(string $method, string $path): Request
     {
         // The caller's method is the real method of this dispatch; the factory
         // applies it while re-targeting the request.
-        $request = $this->requests->forRoute($this->requests->fromGlobals(WpSurface::Admin), $path, $method);
-
-        $psr17 = new Psr17Factory();
-
-        return (new PsrHttpFactory($psr17, $psr17, $psr17, $psr17))->createRequest($request);
+        return $this->requests->forRoute($this->requests->fromGlobals(WpSurface::Admin), $path, $method);
     }
 
     /**
-     * Emit a PSR-7 response through the emitter seam (status, headers, body).
+     * Emit the kernel's response through the emitter seam (status, headers,
+     * cookies, body).
      */
-    private function emit(ResponseInterface $response): void
+    private function emit(Response $response): void
     {
         $this->emitter->status($response->getStatusCode());
 
-        foreach ($response->getHeaders() as $name => $values) {
+        foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
             foreach ($values as $value) {
-                $this->emitter->header($name, $value);
+                $this->emitter->header($name, (string) $value);
             }
         }
 
-        $body = (string) $response->getBody();
+        foreach ($response->headers->getCookies() as $cookie) {
+            $this->emitter->header('Set-Cookie', (string) $cookie);
+        }
 
-        if ($body !== '') {
+        $body = $response->getContent();
+
+        if ($body !== false && $body !== '') {
             $this->emitter->write($body);
         }
     }

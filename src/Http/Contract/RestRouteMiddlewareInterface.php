@@ -20,8 +20,7 @@ use WP_REST_Response;
  *
  * The WP-REST-native counterpart of the framework's
  * {@see Middag\Framework\Http\Contract\RouteMiddlewareInterface}: that contract
- * is HttpFoundation-native and composes with the admin
- * {@see Middag\WordPress\Http\WpHttpKernel}; this one speaks `WP_REST_Request` /
+ * is HttpFoundation-native and runs in the product's Symfony kernel; this one speaks `WP_REST_Request` /
  * `WP_REST_Response` so it composes directly with the {@see WpRestKernel}
  * dispatch without a per-route HttpFoundation bridge, and a denial stays in the
  * product's REST envelope (e.g. {@see Middag\WordPress\Http\Response\RestResponse::forbidden()}).

@@ -16,7 +16,6 @@ use Attribute;
 use InvalidArgumentException;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Security\CsrfGuard;
-use Middag\WordPress\Http\WpHttpKernel;
 
 /**
  * Declares the WordPress nonce a controller action (or every action of a
@@ -35,11 +34,9 @@ use Middag\WordPress\Http\WpHttpKernel;
  *
  * - `#[Nonce('my_action')]` requires a nonce for `my_action` instead. The
  *   WordPress counterpart of the Moodle adapter's `#[Sesskey]`:
- *   {@see WpHttpKernel} reads it after the framework
- *   `#[Auth]` attribute, resolves the nonce from the request (`$param` request
- *   field, then the `X-WP-Nonce` header) and rejects the request with a 403
- *   when verification fails. On routes outside the admin pages this attribute
- *   is the only nonce check.
+ *   {@see AdminRouteRegistrar} reads it before the kernel runs, resolves the
+ *   nonce from the request (`$param` request field, then the `X-WP-Nonce`
+ *   header) and rejects the request with a 403 when verification fails.
  * - `#[Nonce(require: false)]` turns the nonce check off for that action or
  *   controller, including the admin default. Use it only for a request that
  *   cannot carry a nonce and is authenticated another way.
