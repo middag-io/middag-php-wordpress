@@ -20,7 +20,9 @@ use Middag\WordPress\Security\WpCapabilityMap;
  *
  * The menu slug is NOT stored here — it is derived from the host component name
  * by the registrar, so the brand never appears as a literal. `routeBase` is the
- * path this page dispatches to when no explicit `?route` is present.
+ * path this page dispatches to when no explicit `?route` is present, and the
+ * base of the routes it owns: a route outside it is not served through this
+ * page (WP-008, rule 23).
  *
  * `capabilityKey` is a domain capability key of the product's
  * {@see WpCapabilityMap}, never a WordPress capability: the registrar passes

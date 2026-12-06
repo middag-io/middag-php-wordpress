@@ -116,10 +116,16 @@ must be a service the container passed to `scanAnnotations()` has (list it in
   registered, never in `admin-post.php` or `admin-ajax.php`, and handles the
   request once. The request's path is the `route` query value, or the page's
   route base.
+- A route belongs to its page: a page owns its route base and the paths below
+  it on a segment boundary, and the longest route base decides (a main page on
+  `/` does not own a sub-page's routes). A route or a path outside the requested
+  page's route base answers 404, before the gate, alike whether a route exists
+  there or not; the fallback serves only its own page's paths. Two pages on the
+  same route base must share the capability key.
 - The kernel's gate decides once on the page's key joined with the action's
   `#[Auth]` and `#[Csrf]`: a route without a capability of its own is still
   behind its page's. A refusal is the framework's 401 or 403.
-- A safe request that matches no route renders the product's
+- A safe request on a path of the page that matches no route renders the product's
   `AdminPageFallbackInterface`, bound in `services()`
   (`$builder->setAlias(AdminPageFallbackInterface::class, OrdersHome::class)`);
   without one, or for a POST, the kernel answers 404 or 405.

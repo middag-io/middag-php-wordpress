@@ -27,9 +27,10 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 /**
  * A product with admin routes: its controller is discovered from
  * `Fixture/Admin` and read by id to load its routes into the router. Its
- * `wire()` registers the menu on `admin_menu` (main page on `things.view`, a
- * `things` sub-page that inherits it, a `reports` sub-page on
- * `things.report`) and the admin early entry on `admin_init`.
+ * `wire()` registers the menu on `admin_menu` (main page on `/` and
+ * `things.view`, a `things` sub-page on `/things` that inherits the key, a
+ * `reports` sub-page on `/things/report` and `things.report`) and the admin
+ * early entry on `admin_init`.
  *
  * @internal
  */
@@ -52,7 +53,7 @@ final class AdminKernel extends FixtureProductKernel
     public static function menu(): array
     {
         return [
-            new MenuPage('Admin fixture', 'Admin fixture', 'things.view', routeBase: '/things'),
+            new MenuPage('Admin fixture', 'Admin fixture', 'things.view', routeBase: '/'),
             [
                 new SubMenuPage('things', 'Things', 'Things', '/things'),
                 new SubMenuPage('reports', 'Reports', 'Reports', '/things/report', 'things.report'),

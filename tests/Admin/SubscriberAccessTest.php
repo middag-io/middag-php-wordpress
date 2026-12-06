@@ -31,7 +31,7 @@ final class SubscriberAccessTest extends AdminEntryTestCase
     #[Test]
     public function aSubscriberWithoutTheCapabilityGets403OnAdminPhp(): void
     {
-        foreach (['/things', '/things/open', '/things/report', '/nowhere'] as $route) {
+        foreach (['/things', '/things/open', '/things/audit', '/things/nowhere'] as $route) {
             $this->reboot();
             $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => $route]);
             $this->adminInit();

@@ -27,9 +27,11 @@ use Symfony\Component\Routing\Attribute\Route;
 
 /**
  * A product controller with admin routes: a page render, a state change that
- * redirects, an action whose own `#[Auth]` adds a second capability to the
- * page's, state changes with their own `#[Csrf]`, and a streamed and a file
- * body. The CORS policy lets the tests probe the preflight lookup.
+ * redirects, actions whose own `#[Auth]` adds a second capability to the
+ * page's, state changes with their own `#[Csrf]`, a streamed and a file body,
+ * and routes that probe which page a route belongs to: an open route of the
+ * `reports` page, a `things` pattern whose parameters reach into the
+ * `reports` base, and `/thingsx` next to the `/things` base. The CORS policy lets the tests probe the preflight lookup.
  *
  * @internal
  */
@@ -100,6 +102,40 @@ final class ThingsController
         self::$ran[] = 'open';
 
         return new Response('<p>open</p>');
+    }
+
+    #[Route('/things/audit', name: 'things_audit', methods: ['GET'])]
+    #[Auth(capabilities: ['things.report'])]
+    public function audit(): Response
+    {
+        self::$ran[] = 'audit';
+
+        return new Response('<p>audit</p>');
+    }
+
+    #[Route('/things/{group}/{id}/detail', name: 'things_detail', methods: ['GET'])]
+    public function detail(): Response
+    {
+        self::$ran[] = 'detail';
+
+        return new Response('<p>detail</p>');
+    }
+
+    #[Route('/things/report/open', name: 'things_report_open', methods: ['GET', 'POST'])]
+    public function reportOpen(): Response
+    {
+        self::$ran[] = 'report_open';
+
+        return new Response('<p>report open</p>');
+    }
+
+    #[Route('/thingsx', name: 'things_x', methods: ['GET'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function thingsX(): Response
+    {
+        self::$ran[] = 'things_x';
+
+        return new Response('<p>thingsx</p>');
     }
 
     #[Route('/things/hook', name: 'things_hook', methods: ['POST'])]

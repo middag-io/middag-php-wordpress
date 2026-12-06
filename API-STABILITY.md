@@ -265,6 +265,12 @@ What a product built on this adapter does when it moves to the kernel:
   `manage_options`) and `SubMenuPage` with a domain key of the capability map
   (`$capabilityKey`, required on `MenuPage`, null on `SubMenuPage` for the main
   page's key); an unmapped key fails the registration.
+- declare every admin route under the route base of the page that serves it:
+  a route belongs to the page with the longest route base that owns its path
+  (on a segment boundary), and a route outside the requested page's base is
+  unreachable through that page (404). A main page on `/` does not reach a
+  sub-page's routes. Two pages on the same route base under different keys
+  fail the registration.
 
 ## Lifecycle
 

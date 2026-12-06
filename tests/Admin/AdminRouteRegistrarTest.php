@@ -201,41 +201,43 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
         self::assertSame(403, $this->emitter()->status);
         self::assertSame([], ThingsController::$ran);
 
-        // The page passes (reports: things.report), the action does not
-        // (index: things.view).
+        // The action passes (audit: things.report), the page does not
+        // (things: things.view).
         $this->reboot();
-        $this->request('admin.php', ['page' => 'admin-fixture-reports', 'route' => '/things']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/audit']);
         $this->adminInit();
 
         self::assertSame(403, $this->emitter()->status);
         self::assertSame([], ThingsController::$ran);
 
-        // The action passes (report: things.report), the page does not
-        // (things: things.view).
+        // The page passes (things: things.view), the action does not
+        // (audit: things.report).
+        $GLOBALS['__wp_test_caps'] = [];
+        $this->grant('things.view');
         $this->reboot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/report']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/audit']);
         $this->adminInit();
 
         self::assertSame(403, $this->emitter()->status);
         self::assertSame([], ThingsController::$ran);
 
         // Both granted: the action runs.
-        $this->grant('things.view');
+        $this->grant('things.report');
         $this->reboot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/report']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/audit']);
         $this->adminInit();
         $this->renderPage();
 
         self::assertSame(200, $this->emitter()->status);
-        self::assertSame(['report'], ThingsController::$ran);
-        self::assertSame('<p>report</p>', $this->emitter()->body);
+        self::assertSame(['audit'], ThingsController::$ran);
+        self::assertSame('<p>audit</p>', $this->emitter()->body);
     }
 
     #[Test]
     public function theFallbackIsGated(): void
     {
         $this->boot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/nowhere']);
         $this->adminInit();
 
         self::assertSame(403, $this->emitter()->status);
@@ -243,11 +245,11 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
 
         $this->grant('things.view');
         $this->reboot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/nowhere']);
         $this->adminInit();
         $this->renderPage();
 
-        self::assertSame([['admin-fixture-things', '/nowhere']], PageFallback::$calls);
+        self::assertSame([['admin-fixture-things', '/things/nowhere']], PageFallback::$calls);
         self::assertSame(200, $this->emitter()->status);
         self::assertSame('<p>fallback</p>', $this->emitter()->body);
         self::assertSame([], ThingsController::$ran);
@@ -258,7 +260,7 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
     {
         $this->grant('things.view');
         $this->boot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere'], 'POST', ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/nowhere'], 'POST', ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
 
         $this->adminInit();
 
@@ -276,7 +278,7 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
         };
         $this->grant('things.view');
         $this->boot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/nowhere']);
 
         $this->adminInit();
 

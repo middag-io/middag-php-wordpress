@@ -172,7 +172,7 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
     {
         $this->grant('things.view');
         $this->boot();
-        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere'], 'POST', [], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'NOT A METHOD']);
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/nowhere'], 'POST', [], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'NOT A METHOD']);
 
         $this->adminInit();
 

@@ -41,12 +41,14 @@ use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
 use Throwable;
 
 /**
@@ -71,6 +73,10 @@ use Throwable;
  *   framework renderer. A matched route is handled by the kernel as the main
  *   request; a safe request that matches no route runs the product's
  *   {@see AdminPageFallbackInterface}, and without one the kernel answers.
+ *   Before the gate is asked, the path is bound to the page: a path, or a
+ *   matched route, that belongs to another page (or to none) answers 404
+ *   without the gate, the kernel or the fallback, alike whether a route
+ *   exists there or not ({@see belongsTo()}).
  * - **Emission.** A 200 HTML render of a safe, non-Inertia request is split:
  *   status, headers and cookies leave on `admin_init`, before WordPress prints
  *   the admin header, and {@see renderApp()}, the menu page callback, emits the
@@ -93,7 +99,7 @@ final class AdminRouteRegistrar
     private array $pageHookSuffixes = [];
 
     /**
-     * @var array<string, array{routeBase: string, capabilityKey: string}> page slug => its route base and capability key
+     * @var array<string, array{routeBase: string, scope: string, capabilityKey: string}> page slug => its route base, the path it owns and its capability key
      */
     private array $pages = [];
 
@@ -139,7 +145,7 @@ final class AdminRouteRegistrar
      *
      * @param list<SubMenuPage> $subPages
      *
-     * @throws LogicException when a page's capability key is not in the product's capability map
+     * @throws LogicException when a page's capability key is not in the product's capability map, or when two pages own the same route base under different keys
      */
     public function register(MenuPage $main, array $subPages): void
     {
@@ -154,9 +160,28 @@ final class AdminRouteRegistrar
 
         // Every key is checked before WordPress receives a page: a failed
         // registration adds no menu entry.
+        $pages = $this->pages;
+
         foreach ($entries as [$slug, $routeBase, $key]) {
-            $this->pages[$slug] = ['routeBase' => $routeBase, 'capabilityKey' => $key];
+            $scope = $this->scopeOf($routeBase);
+
+            foreach ($pages as $otherSlug => $other) {
+                if ($otherSlug !== $slug && $other['scope'] === $scope && $other['capabilityKey'] !== $key) {
+                    throw new LogicException(sprintf(
+                        'The admin pages "%s" and "%s" own the same route base "%s" under different capability keys ("%s", "%s"): a route of that base would be reachable with either key. Give them the same key or different route bases.',
+                        $otherSlug,
+                        $slug,
+                        $scope,
+                        $other['capabilityKey'],
+                        $key,
+                    ));
+                }
+            }
+
+            $pages[$slug] = ['routeBase' => $routeBase, 'scope' => $scope, 'capabilityKey' => $key];
         }
+
+        $this->pages = $pages;
 
         $this->pageHookSuffixes[] = AdminSupport::addMenuPage(
             $main->pageTitle,
@@ -249,6 +274,14 @@ final class AdminRouteRegistrar
         // the kernel read one route for one request.
         $path = $request->getPathInfo();
 
+        // A route belongs to its page. The binding runs first, before the
+        // method, the gate and the fallback: a path of another page answers
+        // 404 without a gate decision, so no 401 or 403 tells an existing
+        // route of another page from a missing one.
+        if (!$this->belongsTo($page, $this->matchedPath($path))) {
+            return $this->notFound($request);
+        }
+
         try {
             $method = $request->getMethod();
         } catch (SuspiciousOperationException $suspiciousOperationException) {
@@ -258,6 +291,13 @@ final class AdminRouteRegistrar
         }
 
         $parameters = $this->match($request, $path, $method);
+
+        // The matched route must belong to the page too: a pattern of another
+        // page whose parameters reach into this page's route base is not
+        // served under this page's key.
+        if ($parameters !== null && !$this->routeBelongsTo($page, $parameters)) {
+            return $this->notFound($request);
+        }
 
         try {
             $requirements = $this->requirementsOf($page, $parameters['_controller'] ?? null);
@@ -282,6 +322,89 @@ final class AdminRouteRegistrar
         }
 
         return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
+    }
+
+    /**
+     * Whether the path belongs to the page. A page owns its route base and
+     * every path below it on a segment boundary (`/things` owns `/things` and
+     * `/things/x`, not `/thingsx`; `/` owns every path). When several pages
+     * own a path, the longest route base decides: the main page on `/` does
+     * not own a sub-page's routes. Pages with the same route base share it,
+     * and register() requires them to share the key. The comparison is exact
+     * and case-sensitive, on the string the matcher matches.
+     */
+    private function belongsTo(string $page, string $path): bool
+    {
+        $owner = null;
+
+        foreach ($this->pages as ['scope' => $scope]) {
+            if ($this->owns($scope, $path) && ($owner === null || \strlen($scope) > \strlen($owner))) {
+                $owner = $scope;
+            }
+        }
+
+        return $owner !== null && $owner === $this->pages[$page]['scope'];
+    }
+
+    /**
+     * Whether the matched route belongs to the page: the static prefix of its
+     * pattern, which every path it matches starts with, belongs to the page.
+     *
+     * @param array<string, mixed> $parameters
+     */
+    private function routeBelongsTo(string $page, array $parameters): bool
+    {
+        $name = $parameters['_route'] ?? null;
+        $route = \is_string($name) ? $this->router->getRoutes()->get($name) : null;
+
+        if (!$route instanceof Route) {
+            return false;
+        }
+
+        $prefix = $route->compile()->getStaticPrefix();
+
+        return $this->belongsTo($page, $prefix === '' ? '/' : $prefix);
+    }
+
+    private function owns(string $scope, string $path): bool
+    {
+        return $scope === '/'
+            ? str_starts_with($path, '/')
+            : $path === $scope || str_starts_with($path, $scope . '/');
+    }
+
+    /**
+     * The path a route base owns: one leading slash, no trailing slash.
+     */
+    private function scopeOf(string $routeBase): string
+    {
+        return '/' . trim($routeBase, '/');
+    }
+
+    /**
+     * The string Symfony's `UrlMatcher::match()` matches for a path info: the
+     * path decoded once, and `/` for an empty one. Ownership is decided on
+     * this string, so an encoded segment cannot reach another page's route.
+     */
+    private function matchedPath(string $path): string
+    {
+        $decoded = rawurldecode($path);
+
+        return $decoded === '' ? '/' : $decoded;
+    }
+
+    /**
+     * The 404 of a path or a route outside the page: the router's not-found
+     * error (a `NotFoundHttpException` over a `ResourceNotFoundException`)
+     * rendered by the framework renderer with the status, code and text the
+     * kernel's exception listener gives it for the router's 404. One response
+     * for every such request, whether a route exists there or not.
+     */
+    private function notFound(Request $request): Response
+    {
+        $exception = new NotFoundHttpException('No route found.', new ResourceNotFoundException('No route found.'));
+
+        return $this->renderer->render($exception, $request, Response::HTTP_NOT_FOUND, ErrorCode::resolve(Response::HTTP_NOT_FOUND), Response::$statusTexts[Response::HTTP_NOT_FOUND], ExpectsJson::check($request));
     }
 
     /**
