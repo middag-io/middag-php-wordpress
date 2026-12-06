@@ -953,13 +953,16 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Integration\Bus\WpMessengerIntegrationTest::aFatalErrorIsRedelivered`.
 - **The failure transport is durable and runs a message once.** It is a table
   of the product, checked at compile (`wp-failure://default?table=<name>`, the
-  product's own table, never in memory); a retry claims each row with one
-  conditional update, so two runners never run the same failed message
+  product's own `<table prefix>messenger_failures`, never in memory, never a
+  WordPress table); a retry claims each row with one conditional update, so
+  two runners never run the same failed message
   within one claim of `WpFailureTransport::CLAIM_SECONDS` (300 seconds, not
   renewed while the handler runs: keep retried handlers shorter).
   `Bus\WpFailureTransportFactoryTest::validatesTheTable`,
   `Bus\DependencyInjection\WpMessengerPassTest::failsForAnInMemoryFailureTransport`,
-  `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`.
+  `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`,
+  `Bus\WpFailureTableTest::aCoreTableNameIsRefused`,
+  `Integration\Bus\WpMessengerUninstallerTest::uninstallNeverDropsAWordPressTable`.
 - **No message is lost while the product can boot.** A plumbing failure, a
   fatal error, a run past the failure period and a failed boot are redelivered
   once (the runner that claims the failed action with one conditional update
@@ -979,17 +982,24 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
 
 ### Consumer impact
 
-- `WpProductOptions::$failureTable` matches `^[a-z][a-z0-9_]{0,40}$`, starts
-  with the table prefix and needs a schema version of 1 or more.
+- `WpProductOptions` takes `failureTable: true`, not a name: the failure
+  table is `<table prefix>messenger_failures`, read from the `$failureTable`
+  property, and needs a schema version of 1 or more and a table prefix of at
+  most 23 characters that starts with a letter. Passing a name is a
+  `TypeError`.
 - A product with an async transport declares a `wp-failure://` failure
   transport on that table; the compile fails otherwise.
+- `WpFailureTable`, `WpFailureTransport`, its factory and
+  `WpMessengerUninstaller` refuse any failure table name that does not end
+  with `messenger_failures`, so none of them creates, reads or drops a
+  WordPress table such as `options` or `users`.
 - A stamped user that is not an integer id goes to the failure transport
   unhandled.
 - A `#[RecurringCommand]` declaration fails the compile: no WordPress
   scheduler runs one yet.
 - `woocommerce/action-scheduler` is suggested, never required.
-- Give each product a table prefix that is not the start of another
-  product's: the uninstall drops the failure table by its name.
+- Two products share a failure table only when they share a table prefix;
+  the uninstall drops the product's own by its derived name.
 - On a site where a `rewrite_rules_array` filter strips a product's public
   routes, the first request after the upgrade flushes the rewrite rules once
   (soft) more: the recorded hash of the stored rules is now taken over JSON,

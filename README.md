@@ -304,13 +304,13 @@ product's logger.
 ### Queued messages
 
 The bus is Symfony Messenger (WP-010). A product declares its transports in
-`messengerOptions()` and the table of its failure transport in
-`WpProductOptions`:
+`messengerOptions()` and that it has a failure table in `WpProductOptions`;
+the table is always `<table prefix>messenger_failures`:
 
 ```php
 protected static function product(): WpProductOptions
 {
-    return new WpProductOptions(__FILE__, 'acme', 'acme_', schemaVersion: 1, failureTable: 'acme_failed');
+    return new WpProductOptions(__FILE__, 'acme', 'acme_', schemaVersion: 1, failureTable: true);
 }
 
 protected static function messengerOptions(): MessengerOptions
@@ -318,7 +318,7 @@ protected static function messengerOptions(): MessengerOptions
     return new MessengerOptions(
         transports: [
             'async' => new TransportOptions('wp-action-scheduler://default'),
-            'failed' => new TransportOptions('wp-failure://default?table=acme_failed'),
+            'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures'),
         ],
         failureTransport: 'failed',
     );

@@ -51,7 +51,7 @@ final class Kernel extends WpKernel
             tablePrefix: 'acme_orders_',
             schemaVersion: 3,
             capabilities: new WpCapabilityMap(self::CAPABILITIES, own: array_values(self::CAPABILITIES)),
-            failureTable: 'acme_orders_failed',
+            failureTable: true,
             containerDirectory: \defined('ACME_ORDERS_CONTAINER_DIR') ? ACME_ORDERS_CONTAINER_DIR : null,
         );
     }
@@ -68,7 +68,7 @@ final class Kernel extends WpKernel
         return new MessengerOptions(
             transports: [
                 'async' => new TransportOptions(dsn: 'wp-action-scheduler://default'),
-                'failed' => new TransportOptions(dsn: 'wp-failure://default?table=acme_orders_failed'),
+                'failed' => new TransportOptions(dsn: 'wp-failure://default?table=acme_orders_messenger_failures'),
             ],
             failureTransport: 'failed',
         );
@@ -198,7 +198,7 @@ public function __construct(
     public WpCapabilityMap $capabilities = new WpCapabilityMap([], []),
     ?string $cacheGroup = null,               // resolved into public string $cacheGroup: the component name with '-' as '_' when null (WP-012)
     ?string $textDomain = null,               // resolved into public string $textDomain: the component name when null (WP-012)
-    public ?string $failureTable = null,      // the durable failure table (WP-010); null when nothing is async
+    bool $failureTable = false,               // resolved into public ?string $failureTable: <tablePrefix>messenger_failures when true, null when nothing is async (WP-010)
     public ?Closure $bearerTokenCheck = null, // Closure(): bool, "a token plugin authenticated this request" (WP-008 rule 7)
     public ?string $vendorDirectory = null,   // the product's own vendor directory; <plugin directory>/vendor when null
     public ?string $containerDirectory = null,
@@ -206,7 +206,7 @@ public function __construct(
 public function versionOption(): string;      // <tablePrefix>schema_version
 ```
 
-The constructor validates each value against its pattern and throws `InvalidArgumentException`: the plugin file is a `.php` path; the component name and the text domain match `^[a-z][a-z0-9_-]{0,39}$`; the table prefix, the cache group and the failure table match `^[a-z0-9_]+$`, so the prefix is never empty; the schema version is 0 or more; a directory is `null` or a non-empty path. `cacheGroup` and `textDomain` are public `string` properties, resolved from their defaults. The default capability map is empty and denies every key: it grants nothing, so it is not a default capability (WP-008).
+The constructor validates each value against its pattern and throws `InvalidArgumentException`: the plugin file is a `.php` path; the component name and the text domain match `^[a-z][a-z0-9_-]{0,39}$`; the table prefix and the cache group match `^[a-z0-9_]+$`, so the prefix is never empty; with a failure table, the prefix starts with a letter and has at most 23 characters, so `<tablePrefix>messenger_failures` matches `^[a-z][a-z0-9_]{0,22}messenger_failures$` and is never a WordPress table, and the schema version is 1 or more; the schema version is 0 or more; a directory is `null` or a non-empty path. `cacheGroup` and `textDomain` are public `string` properties, resolved from their defaults, and `failureTable` a public `?string` one, derived from the prefix. The default capability map is empty and denies every key: it grants nothing, so it is not a default capability (WP-008).
 
 ### Boot sequence
 
@@ -518,6 +518,7 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
 | `PluginLifecycle` does not exist | tests/Architecture/NoPluginLifecycleTest::pluginLifecycleDoesNotExist | coded |
 | The product's static `onActivate()` runs on activation without a boot; its static `onUninstall()` runs on uninstall | tests/Runtime/FixturePluginLifecycleTest::activationRunsTheProductHookWithoutBooting, ::uninstallRunsTheProductHook | coded |
 | `WpProductOptions` validates its values; the default capability map is empty and denies | tests/Runtime/WpProductOptionsTest::invalidValuesThrow, ::theDefaultMapDeniesEveryKey | coded |
+| The failure table derives from the table prefix as `<tablePrefix>messenger_failures`, so a product never names a WordPress table | tests/Runtime/WpProductOptionsTest::theFailureTableDerivesFromTheTablePrefix, tests/Bus/WpFailureTableTest::aCoreTableNameIsRefused (WP-010) | coded |
 | The build order is the documented one; explicit definitions come after discovery and win; `KernelPasses::register()` is last; a root without the configured source directory (`src/` by default) fails; a row's `exclude` and `sourceDirectory` reach discovery | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder, ::explicitDefinitionsWinOverDiscovery, ::kernelPassesRegisterLast, ::aRootWithoutSrcFails, ::anExcludeOfAModuleRowReachesDiscovery, ::aSourceDirectoryOfAModuleRowIsDiscovered | coded |
 | A warm boot never calls `configure()` and resolves the same services as the cold build | tests/Runtime/Composition/WarmBootParityTest::aWarmBootNeverCallsConfigure, ::coldAndWarmResolveTheSameServices | planned |
 | A facade class on the default slot, `HookFacade` without a subclass included, is refused at the first boot with `LogicException`; an occupied slot is replaced with a warning | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot, ::aHookFacadeWithoutSubclassIsRefusedAtBoot, ::anOccupiedSlotIsReplacedWithAWarning | coded |
