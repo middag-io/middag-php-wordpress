@@ -198,10 +198,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $this->beforeWrite();
         $result = $this->wpdb->query($final);
+        // Read before the session check, which may send a query of its own.
+        $failure = $result === false ? $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
 
         if ($result === true || $this->isDdl($statements)) {
@@ -262,15 +264,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * The transaction belongs to the connection: a call on another adapter
      * over the same `$wpdb`, such as another product's, nests in it.
      *
-     * A deadlock, a lock wait timeout or a DDL statement ends the whole
-     * transaction on the server: the savepoint is then gone, so its rollback
-     * or release throws a {@see WordPressDatabaseException}, no nested call
-     * opens, and the outermost call rolls back and throws instead of
-     * committing. `execute()` refuses DDL inside a call, and every write
-     * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
-     * transaction is known to be ended, since it would run in autocommit.
-     * DDL or a write sent straight through `$wpdb` is not seen: the work
-     * before and after it may then be committed, as the exception says.
+     * A deadlock, a DDL statement, a lock wait timeout when
+     * `innodb_rollback_on_timeout` is ON (with InnoDB's default, OFF, the
+     * timeout rolls back only its statement), or a session the server
+     * dropped and wpdb replaced ends the whole transaction on the server:
+     * the savepoint is then gone, so its rollback or release throws a
+     * {@see WordPressDatabaseException}, no nested call opens, and the
+     * outermost call rolls back and throws instead of committing. A deadlock
+     * or such a timeout that the work catches, from a statement this adapter
+     * sent, is recorded too. `execute()` refuses DDL inside a call, and
+     * every write (`execute()`, `insert()`, `update()`, `delete()`) is
+     * refused once the transaction is known to be ended, since it would run
+     * in autocommit. DDL, a deadlock or a write sent straight through `$wpdb`
+     * is not seen: the work before and after it may then be committed, as
+     * the exception says.
      */
     public function transaction(callable $work): mixed
     {
@@ -323,10 +330,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $this->beforeWrite();
         $result = $this->wpdb->insert($physical, $record);
+        $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
 
         return $this->wpdb->insert_id;
@@ -346,10 +354,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $this->beforeWrite();
         $result = $this->wpdb->update($physical, $record, ['id' => $id]);
+        $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
     }
 
@@ -366,10 +375,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $this->beforeWrite();
         $result = $this->wpdb->delete($physical, $conditions);
+        $failure = $result === false ? $this->failure(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
     }
 
@@ -1122,8 +1132,75 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private function assertNoError(): void
     {
         if ($this->wpdb->last_error !== '') {
-            throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
+            throw $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
         }
+    }
+
+    /**
+     * The exception for a statement that failed. Inside an open transaction
+     * it first marks the transaction ended when the server rolled it back
+     * whole: on a deadlock (1213), and on a lock wait timeout (1205) only
+     * when `innodb_rollback_on_timeout` is ON. With InnoDB's default (OFF)
+     * the timeout rolls back the statement alone and the transaction goes
+     * on. So a failure the work catches cannot let the outermost boundary
+     * report a commit.
+     */
+    private function failure(string $message): WordPressDatabaseException
+    {
+        $exception = new WordPressDatabaseException($message);
+        $state = $this->transactionState;
+
+        if ($state->depth > 0) {
+            $errno = $this->errno();
+
+            if ($errno === 1213 || ($errno === 1205 && $this->rollsBackOnTimeout())) {
+                $state->ended = true;
+            }
+        }
+
+        return $exception;
+    }
+
+    /**
+     * The error number of the statement that just failed: from the mysqli
+     * handle of `$wpdb`, or, for a drop-in that keeps none, read from the
+     * server's English message wpdb kept in `last_error`.
+     */
+    private function errno(): int
+    {
+        $connection = $this->mysqli();
+
+        if ($connection instanceof mysqli) {
+            try {
+                return mysqli_errno($connection);
+            } catch (Error) {
+                return 0;
+            }
+        }
+
+        return match (true) {
+            str_starts_with($this->wpdb->last_error, 'Deadlock found when trying to get lock') => 1213,
+            str_starts_with($this->wpdb->last_error, 'Lock wait timeout exceeded') => 1205,
+            default => 0,
+        };
+    }
+
+    /**
+     * Whether the server rolls back the whole transaction on a lock wait
+     * timeout (`innodb_rollback_on_timeout`, read-only at runtime), read
+     * once per connection when a timeout first happens. Unknown counts as
+     * ON, so the outermost boundary does not commit.
+     */
+    private function rollsBackOnTimeout(): bool
+    {
+        $state = $this->transactionState;
+
+        if (!\is_bool($state->rollbackOnTimeout ?? null)) {
+            $value = $this->wpdb->get_var('SELECT @@innodb_rollback_on_timeout');
+            $state->rollbackOnTimeout = !\in_array(strtoupper((string) $value), ['0', 'OFF'], true);
+        }
+
+        return $state->rollbackOnTimeout;
     }
 
     /**

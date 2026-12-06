@@ -16,6 +16,7 @@ use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Exception\WordPressDatabaseException;
+use mysqli;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -253,6 +254,58 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aDeadlockTheWorkCaughtIsNeverReportedAsCommitted(): void
+    {
+        // The deadlock victim's whole transaction is rolled back by the
+        // server; a write after the work caught it would run in autocommit.
+        $table = $this->table();
+        $this->wpdb->query("INSERT INTO {$table} (id, label) VALUES (1, 'one'), (2, 'two')");
+        $other = $this->secondConnection();
+        $manager = new WpTransactionManager($this->connection);
+        $deadlock = null;
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            // The other transaction holds row 2 and is the heavier one, so
+            // the server picks this one as the victim.
+            self::assertTrue($other->query('START TRANSACTION'));
+            self::assertTrue($other->query("INSERT INTO {$table} (label) VALUES " . implode(', ', array_fill(0, 50, "('other')"))));
+            self::assertTrue($other->query("UPDATE {$table} SET label = 'other 2' WHERE id = 2"));
+
+            $manager->executeAtomic(function () use ($other, $table, &$deadlock): void {
+                $this->connection->execute("UPDATE {$table} SET label = 'this 1' WHERE id = 1");
+                $other->query("UPDATE {$table} SET label = 'other 1' WHERE id = 1", MYSQLI_ASYNC);
+                $this->awaitALockWait();
+
+                try {
+                    $this->connection->execute("UPDATE {$table} SET label = 'this 2' WHERE id = 2");
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    $deadlock = $wordPressDatabaseException;
+                }
+
+                try {
+                    $this->connection->insert('items', ['label' => 'after']);
+                    self::fail('A write ran after the deadlock rolled the transaction back.');
+                } catch (WordPressDatabaseException) {
+                    // It would run in autocommit.
+                }
+            });
+            self::fail('The outer boundary reported a commit after a deadlock.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+            $other->reap_async_query();
+            $other->query('ROLLBACK');
+            $other->close();
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $deadlock);
+        self::assertStringContainsString('Deadlock', $deadlock->getMessage());
+        self::assertSame(['one', 'two'], $this->labels());
+    }
+
+    #[Test]
     public function aRollbackDoesNotUndoAWriteToATableWithoutTransactions(): void
     {
         // The documented limit: MyISAM has no transactions, so its write
@@ -301,6 +354,36 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         } finally {
             $second->close();
         }
+    }
+
+    /**
+     * A mysqli connection of its own to the site's database.
+     */
+    private function secondConnection(): mysqli
+    {
+        [$host, $port] = array_pad(explode(':', DB_HOST, 2), 2, '3306');
+        $connection = mysqli_init();
+        self::assertInstanceOf(mysqli::class, $connection);
+        self::assertTrue($connection->real_connect($host, DB_USER, DB_PASSWORD, DB_NAME, (int) $port));
+
+        return $connection;
+    }
+
+    /**
+     * Waits until the other connection's update runs on the server, where it
+     * waits for the row lock (a user sees its own sessions there).
+     */
+    private function awaitALockWait(): void
+    {
+        for ($i = 0; $i < 100; ++$i) {
+            if ((int) $this->wpdb->get_var("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID() AND INFO LIKE 'UPDATE % SET label = ''other 1''%'") > 0) {
+                return;
+            }
+
+            usleep(50_000);
+        }
+
+        self::fail('No transaction waited for the row lock.');
     }
 
     /**

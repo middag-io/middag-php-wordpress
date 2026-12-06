@@ -30,8 +30,12 @@ use Throwable;
  * transaction is not doomed, so it may catch the failure and commit. A
  * failure of the outer boundary rolls back everything, the work of a nested
  * boundary that succeeded included.
- * When the server ends the transaction (deadlock, lock wait timeout, DDL),
- * the outer boundary throws instead of committing
+ * The transaction belongs to the `$wpdb` connection, not to this manager:
+ * a boundary another product opens inside this one is a savepoint.
+ * When the server ends the transaction (a deadlock, DDL, a lock wait
+ * timeout when `innodb_rollback_on_timeout` is ON, or a dropped session
+ * wpdb replaced), the outer boundary throws instead of committing, and work
+ * before and after that point may be committed
  * ({@see WpdbConnectionAdapter::transaction()}).
  *
  * Atomicity holds only for tables whose engine has transactions (InnoDB). A
