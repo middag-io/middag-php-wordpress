@@ -1057,8 +1057,8 @@ turns the guard off.
 
 The proof runs on a real WordPress with real curl, with no WordPress
 function stubbed: `WpDestinationGuardRangesTest`, `WpDestinationGuardPinTest`
-(pin on every hop, rebinding, a redirect to a private address or to `file`,
-`gopher`, `ftp` or `dict`), `WpDestinationGuardAssertConnectedTest`,
+(pin on every hop, rebinding, a redirect to a private address refused, and
+one to `file`, `gopher`, `ftp` or `dict` returned unfollowed), `WpDestinationGuardAssertConnectedTest`,
 `WpDestinationGuardProxyTest`, `WpDestinationGuardBlockRequestTest`,
 `WpDestinationGuardValidateUrlTest`, `WpDestinationGuardSiteHostTest`,
 `WpDestinationGuardNoSwitchTest`, `WpHttpFailureRulesTest` and
