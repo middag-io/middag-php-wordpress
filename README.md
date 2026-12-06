@@ -3,7 +3,8 @@
 [![CI](https://github.com/middag-io/middag-php-wordpress/actions/workflows/ci.yml/badge.svg)](https://github.com/middag-io/middag-php-wordpress/actions/workflows/ci.yml) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) [![PHP](https://img.shields.io/badge/php-%5E8.3-777BB4.svg)](https://www.php.net/)
 
 MIDDAG WordPress adapter — persistence, three routing surfaces (REST / admin /
-public rewrite), hooks, cron, Inertia frontend, and email implementations of the
+public rewrite), hooks, a Messenger transport over Action Scheduler and WP-Cron,
+Inertia frontend, and email implementations of the
 [`middag-io/framework`](https://github.com/middag-io/middag-php-framework)
 contracts for WordPress.
 
@@ -14,12 +15,13 @@ on docs.middag.dev.
 
 `middag-io/wordpress` is the WordPress host adapter for the MIDDAG framework. It
 provides the WordPress-side implementations of the framework's adapter contracts:
-`$wpdb` connection and SQL dialect, REST controllers, hooks, wp-cron, config and
-user context, translation, Inertia frontend glue, `wp_mail` email, an outgoing
-HTTP client guarded against private destinations (the framework's guarded
-client with a WordPress destination guard), a cache pool over the
-object cache or transients, a protected file store, transaction boundaries, and
-native post/user persistence.
+`$wpdb` connection and SQL dialect, REST controllers, hooks, a Symfony Messenger
+transport over Action Scheduler with a WP-Cron fallback, a durable failure
+transport, config and user context, translation, Inertia frontend glue,
+`wp_mail` email, an outgoing HTTP client guarded against private destinations
+(the framework's guarded client with a WordPress destination guard), a cache
+pool over the object cache or transients, a protected file store, transaction
+boundaries, and native post/user persistence.
 
 It binds the framework to a WordPress site. A WordPress plugin provides the
 composition root that wires it in.
@@ -333,6 +335,50 @@ for the details.
 Logging needs no priming: a class of the adapter that logs takes
 `Psr\Log\LoggerInterface` by constructor, and the container injects the
 plugin's logger.
+
+### Queued messages
+
+The bus is Symfony Messenger (WP-010). A plugin declares its transports in
+`messengerOptions()` and that it has a failure table in `WpPluginOptions`;
+the table is always `<table prefix>messenger_failures`:
+
+```php
+protected static function plugin(): WpPluginOptions
+{
+    return new WpPluginOptions(__FILE__, 'acme', 'acme_', schemaVersion: 1, failureTable: true);
+}
+
+protected static function messengerOptions(): MessengerOptions
+{
+    return new MessengerOptions(
+        transports: [
+            'async' => new TransportOptions('wp-action-scheduler://default'),
+            'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures'),
+        ],
+        failureTransport: 'failed',
+    );
+}
+```
+
+- Each queued message is one Action Scheduler action on
+  `<component>_messenger_envelope`, in the group `<component>`. Without Action
+  Scheduler the transport falls back to WP-Cron single events, each with a
+  lease that redelivers it when its run dies. A message is JSON of at most
+  8000 characters; no PHP serialization is written or read.
+- Handler retries are Symfony's retry strategy. A failed message goes to the
+  failure table, which the schema step creates, with its stamps; a retry from
+  it claims the row so two runners never run it twice. The compile fails when
+  a host transport has no durable failure transport, or one on another table.
+- A message runs as the user of its `UserContextStamp`; a WordPress user is an
+  integer id above zero, and any other id sends the message to the failure
+  transport unhandled.
+- No recurring command runs on WordPress yet: a `#[RecurringCommand]`
+  declaration fails the compile.
+- `Kernel::deactivate()` parks the WP-Cron messages; `Kernel::activate()`
+  restores them; `Kernel::uninstall()` removes the plugin's actions, events,
+  options and failure table, and nothing of another plugin.
+- Set `action_scheduler_failure_period` above the longest handler and keep
+  handlers idempotent: delivery is at least once.
 
 ### Boot diagnostics
 

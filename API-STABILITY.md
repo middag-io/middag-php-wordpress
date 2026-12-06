@@ -1100,6 +1100,67 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,
   `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOnePluginIsNotConsumedByTheOther`.
 
+## Messenger guarantees
+
+Each guarantee names the tests that prove it (WP-010); the tests under
+`tests/Integration/Bus/` run on a real WordPress with Action Scheduler 3.9.3.
+
+- **S10: no PHP serialization.** The host queue, the WP-Cron fallback and the
+  failure table store the JSON of the framework's `CommandSerializer`; no file
+  of `src/` calls `serialize()` or `unserialize()`, and the adapter defines no
+  retry strategy, attempt counter or stamp of its own: handler retries are
+  Symfony's listeners.
+  `Architecture\NoOwnRetryOrSerializeTest::busUsesNeitherSerializeNorAHandlerRetry`.
+- **The task is a system callback.** It reads the argument its host passes,
+  no request input and no current user.
+  `Bus\WpMessengerTaskTest::ignoresPoisonedSuperglobals`,
+  `Architecture\NoSuperglobalsInBusTest::busReadsNoSuperglobal`.
+- **The user of a message.** A transport keeps the id of the
+  `UserContextStamp` with its type (42 stays 42, a UUID stays the same string)
+  through the queue, the failure table, a retry and a redelivery, and refuses
+  an id no transport carries before anything is written. A WordPress user is
+  an integer above zero that `get_userdata()` knows; any other id is
+  unrecoverable, reaches the failure transport with its stamp, and runs no
+  handler.
+  `Bus\WpActionSchedulerTransportTest::refusesABadUserId`,
+  `Bus\WpUserContextMiddlewareTest::anInvalidUserIsUnrecoverable`,
+  `Bus\WpUserContextMiddlewareTest::anUnknownUserIsUnrecoverable`,
+  `Integration\Bus\WpMessengerIntegrationTest::aFatalErrorIsRedelivered`.
+- **The failure transport is durable and runs a message once.** It is a table
+  of the product, checked at compile (`wp-failure://default?table=<name>`, the
+  product's own table, never in memory); a retry claims each row with one
+  conditional update, so two runners never run the same failed message.
+  `Bus\WpFailureTransportFactoryTest::validatesTheTable`,
+  `Bus\DependencyInjection\WpMessengerPassTest::failsForAnInMemoryFailureTransport`,
+  `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`.
+- **No message is lost while the product can boot.** A plumbing failure, a
+  fatal error, a run past the failure period and a failed boot are redelivered
+  once, after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
+  lease and are parked while the plugin is inactive. Delivery is at least
+  once. `Integration\Bus\WpRedeliveryTest`, `Integration\Bus\WpCronLeaseTest`.
+- **Each product runs only its own work.** Hooks, the Action Scheduler group,
+  options and the failure table derive from the component; the
+  uninstall removes only the product's.
+  `Runtime\TwoPluginsOneRequestTest::eachPluginRunsOnlyItsOwnActions`,
+  `Integration\Bus\WpMessengerUninstallerTest::uninstallCleansEverything`.
+
+The host transport (`wp-action-scheduler://default`) pushes each action to a
+hook: its `get()` yields nothing, and no Worker polls it. No recurring
+command runs on WordPress yet: the compile fails on a `#[RecurringCommand]`
+declaration. Deliberate exceptions, with their reasons, are in WP-010.
+
+### Consumer impact
+
+- `WpProductOptions::$failureTable` matches `^[a-z][a-z0-9_]{0,40}$`, starts
+  with the table prefix and needs a schema version of 1 or more.
+- A product with an async transport declares a `wp-failure://` failure
+  transport on that table; the compile fails otherwise.
+- A stamped user that is not an integer id goes to the failure transport
+  unhandled.
+- A `#[RecurringCommand]` declaration fails the compile: no WordPress
+  scheduler runs one yet.
+- `woocommerce/action-scheduler` is suggested, never required.
+
 ## Database
 
 The `wpdb` adapter treats the table and every record or condition key as
@@ -1340,7 +1401,16 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Bus
 
+- `Middag\WordPress\Bus\ActionSchedulerRequirement`
+- `Middag\WordPress\Bus\WpActionSchedulerTransport`
+- `Middag\WordPress\Bus\WpActionSchedulerTransportFactory`
+- `Middag\WordPress\Bus\WpFailureTable`
+- `Middag\WordPress\Bus\WpFailureTransport`
+- `Middag\WordPress\Bus\WpFailureTransportFactory`
 - `Middag\WordPress\Bus\WpHostEventBridge`
+- `Middag\WordPress\Bus\WpMessengerHooks`
+- `Middag\WordPress\Bus\WpMessengerTask`
+- `Middag\WordPress\Bus\WpMessengerUninstaller`
 - `Middag\WordPress\Bus\WpUserContext`
 
 ### Cache
@@ -1390,6 +1460,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Diagnostics\DoctorCommandRegistrar`
 - `Middag\WordPress\Diagnostics\Enum\CheckScope`
 - `Middag\WordPress\Diagnostics\Enum\CheckStatus`
+- `Middag\WordPress\Diagnostics\FailureTableCheck`
 - `Middag\WordPress\Diagnostics\PackageProbe`
 - `Middag\WordPress\Diagnostics\PackageReport`
 
@@ -1411,8 +1482,10 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Exception\KernelBootException`
 - `Middag\WordPress\Exception\SettingsRenderException`
 - `Middag\WordPress\Exception\WordPressAdapterException`
+- `Middag\WordPress\Exception\WordPressConfigurationException`
 - `Middag\WordPress\Exception\WordPressDatabaseException`
 - `Middag\WordPress\Exception\WpSessionPayloadException`
+- `Middag\WordPress\Exception\WpTransportException`
 
 ### Filesystem
 
