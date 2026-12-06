@@ -41,6 +41,7 @@ use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
+use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
@@ -506,7 +507,15 @@ abstract class WpKernel implements HostKernelInterface
 
         $hookRegisters->register($modules->hookRegisters());
 
-        // 7. Library hooks (session, messenger) are registered here (WP-010, WP-013).
+        // 7. Library hooks: the session's login and logout rotation and its
+        //    sweep (WP-013); the storage is resolved lazily, so the boot builds none.
+        $sessionHooks = $container->get(WpSessionHooks::class);
+
+        if (!$sessionHooks instanceof WpSessionHooks) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpSessionHooks::class, static::class, WpSessionHooks::class));
+        }
+
+        $sessionHooks->register();
 
         // 8. Entries.
         $this->wire();
