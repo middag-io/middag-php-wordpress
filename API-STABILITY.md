@@ -743,6 +743,8 @@ Each guarantee names the tests that prove it; a test under
   header that names another origin is refused, and a login cookie, an early
   user, an anonymous caller or a page stays cookie-based.
   `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordWriteNeedsNoNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aBearerTheProductConfirmsWritesWithNoNonce`,
+  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aBrowserHeaderNamingAnotherOriginIsStillRefused`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aLoginCookieWithoutANonceIsRefusedWhateverAuthorizationHeaderComesWithIt`,
   `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::aStatelessRequestIsGrantedByBoth`,
