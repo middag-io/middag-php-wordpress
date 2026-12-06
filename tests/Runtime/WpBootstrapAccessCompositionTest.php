@@ -24,6 +24,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Runtime\WpAccessCheck;
@@ -576,6 +577,89 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         yield 'integer gap' => [[3 => new Reference('product.hijack')]];
 
         yield 'one too many' => [[new Reference('product.hijack'), 0]];
+    }
+
+    #[Test]
+    public function theAdminEntryDispatchesThroughTheHttpKernelAndDecidesWithTheGate(): void
+    {
+        AccessPortsKernel::init();
+
+        $registrar = AccessPortsKernel::get(AdminRouteRegistrar::class);
+        self::assertInstanceOf(AdminRouteRegistrar::class, $registrar);
+        self::assertSame(AccessPortsKernel::get(HttpKernelFactory::KERNEL_ID), (new ReflectionProperty(AdminRouteRegistrar::class, 'kernel'))->getValue($registrar));
+        self::assertSame(AccessPortsKernel::get(HttpKernelFactory::ACCESS_GATE_ID), (new ReflectionProperty(AdminRouteRegistrar::class, 'gate'))->getValue($registrar));
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotPointTheAdminEntryAtAnotherKernel(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('product.kernel'));
+            }),
+            sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductCannotRegisterTheAdminEntryOnAnotherKernel(): void
+    {
+        // Product services() run after the library binding: a definition of
+        // its own, wired on another kernel, fails the boot too.
+        $this->assertTheBootFails(
+            static function (ContainerBuilder $builder): void {
+                $builder->register('product.kernel', ProductHttpKernel::class);
+                $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('product.kernel'));
+            },
+            sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotPointTheAdminEntryAtAnotherGate(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->setDefinition('product.gate', clone $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID));
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.gate'));
+            }),
+            sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
+        );
+    }
+
+    #[Test]
+    public function theAdminEntryArgumentsMustBeAPositionalList(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $definition = $container->getDefinition(AdminRouteRegistrar::class);
+                $arguments = $definition->getArguments();
+                $arguments[20] = new Reference(HttpKernelFactory::KERNEL_ID);
+                $definition->setArguments($arguments);
+            }),
+            sprintf('The definition of %s passes constructor arguments that are not a list', AdminRouteRegistrar::class),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotReplaceOrRemoveTheAdminEntry(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->getDefinition(AdminRouteRegistrar::class)->setFactory([new Reference('product.factory'), 'build']);
+            }),
+            sprintf('The admin entry "%s" must be built as', AdminRouteRegistrar::class),
+        );
+
+        WpKernel::resetAll();
+
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->removeDefinition(AdminRouteRegistrar::class);
+            }),
+            sprintf('The admin entry "%s" is not a public definition', AdminRouteRegistrar::class),
+        );
     }
 
     #[Test]
