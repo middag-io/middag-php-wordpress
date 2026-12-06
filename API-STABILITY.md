@@ -593,9 +593,14 @@ What a product built on this adapter does when it moves to the kernel:
   https, a port outside `http_allowed_safe_ports`, and such a destination on
   any redirect hop. A site reaches an internal service by allowing its host
   through `http_request_host_is_external`. The client reads its proxy from
-  `WP_PROXY_*`, never from the environment variables, and refuses a `proxy`
-  or `no_proxy` option in `request()` and in `withOptions()` with Symfony's
-  `InvalidArgumentException` (a `TransportExceptionInterface`);
+  `WP_PROXY_*`, never from the environment variables, and refuses, in
+  `request()` and in `withOptions()`, a `proxy`, `no_proxy` or `bindto`
+  option and the `extra.curl` options that send the request to another
+  address, proxy, socket, resolver or URL (`CURLOPT_CONNECT_TO`,
+  `CURLOPT_PRE_PROXY`, `CURLOPT_PROXYTYPE`, `CURLOPT_PROXYPORT`,
+  `CURLOPT_ABSTRACT_UNIX_SOCKET`, `CURLOPT_DOH_URL`, `CURLOPT_DNS_SERVERS`,
+  `CURLOPT_REQUEST_TARGET`), with Symfony's `InvalidArgumentException` (a
+  `TransportExceptionInterface`);
 - replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
   `Psr16Cache` over the `cache.app` pool the container binds over
   `WpProductOptions::$cacheGroup`. The transient backend of
@@ -616,7 +621,14 @@ What a product built on this adapter does when it moves to the kernel:
   media library;
 - type-hint `TransactionManagerInterface` for the transaction boundaries:
   the container binds `Database\WpTransactionManager` (`@experimental`) over
-  the connection adapter;
+  the connection adapter. Inside an open boundary a failure rethrows and
+  undoes only the inner work; the outer boundary decides. `executeGraceful()`
+  refuses an operation that returns a `Throwable` with a `LogicException`. When
+  the server ends the transaction (a deadlock, a lock wait timeout or DDL),
+  the adapter throws `WordPressDatabaseException` and never reports a commit.
+  A rollback does not undo a write to a table without transactions (MyISAM).
+  `WpdbConnectionAdapter::transactionDepth()` and the nullable
+  `WpProductOptions::$privateDirectory` are new and additive;
 - expect the plugin schema SQL to quote every name and to carry the integer
   display width MariaDB reports (`BIGINT(20)`), so on MariaDB an upgrade no
   longer reports a type change for the integer columns, and a reserved word
@@ -1047,9 +1059,10 @@ uses (the `resolve` pin), so a DNS answer given after the check is never
 connected to, and the address the transport reports is checked again. With a
 proxy the destination is checked the same way and only the proxy's own
 addresses are accepted as the connected one; a client and a guard that
-disagree fail closed. The proxy is only the site's: a `proxy` or `no_proxy`
-option of the caller, in a request or in `withOptions()`, is refused before
-any connection, because the guarded client would accept the address of any
+disagree fail closed. The proxy is only the site's: a `proxy`, `no_proxy` or
+`bindto` option of the caller, or an `extra.curl` option that picks another
+address, proxy, socket, resolver or URL, in a request or in `withOptions()`,
+is refused before any connection, because the guarded client would accept the address of any
 proxy it is given. `http_request_host_is_external` is the one switch, as
 for any WordPress request; WordPress core uses it to allow the site's own
 host and the `allowed_redirect_hosts`. No option, constant or other filter
