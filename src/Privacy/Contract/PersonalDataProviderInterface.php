@@ -26,6 +26,11 @@ namespace Middag\WordPress\Privacy\Contract;
  * repeatedly with an increasing 1-based page number until the returned
  * `done` flag is `true`.
  *
+ * `export()` and `erase()` are the provider's named domain actions: each
+ * declares `#[Auth(capabilities: [...])]` with a key of the product's
+ * capability map, and the registrar runs it only when the gate grants it
+ * (WP-008, rule 24). A method without a capability is refused at every call.
+ *
  * @api
  */
 interface PersonalDataProviderInterface
