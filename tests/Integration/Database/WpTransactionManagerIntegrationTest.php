@@ -140,11 +140,49 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function ddlThroughTheAdapterIsRefusedInsideABoundary(): void
+    {
+        $manager = new WpTransactionManager($this->connection);
+        $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
+        $refused = null;
+
+        try {
+            $manager->executeAtomic(function () use ($manager, $ddl, &$refused): void {
+                $this->connection->insert('items', ['label' => 'outer']);
+
+                try {
+                    $manager->executeAtomic(function () use ($ddl): never {
+                        $this->connection->insert('items', ['label' => 'nested']);
+                        $this->connection->execute("CREATE TABLE {$ddl} (id INT)");
+
+                        throw new RuntimeException('not reached');
+                    });
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    $refused = $wordPressDatabaseException;
+                }
+
+                self::assertSame(0, $this->countOnASecondConnection(), 'Work was committed before the outer boundary ended.');
+            });
+        } finally {
+            $this->wpdb->query("DROP TABLE IF EXISTS {$ddl}");
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $refused);
+        self::assertStringContainsString('DDL', $refused->getMessage());
+        // The refusal rolled back the nested savepoint alone; the outer
+        // boundary committed its own row.
+        self::assertSame(['outer'], $this->labels());
+    }
+
+    #[Test]
     public function aTransactionEndedByTheServerIsNeverReportedAsCommitted(): void
     {
-        // DDL commits implicitly, as a deadlock rolls back: the savepoint is
-        // gone, so the nested rollback fails and the outer boundary cannot
-        // catch that failure and report a commit.
+        // DDL sent past the adapter, straight through $wpdb, commits the
+        // transaction implicitly, as a deadlock rolls it back: the savepoint
+        // is gone, so the nested rollback fails and the outer boundary cannot
+        // catch that failure and report a commit. The work before the DDL was
+        // committed by it, and the write after it ran in autocommit before the
+        // adapter could know: both rows stay, as the message warns.
         $manager = new WpTransactionManager($this->connection);
         $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
         $inner = null;
@@ -164,10 +202,18 @@ final class WpTransactionManagerIntegrationTest extends TestCase
                 } catch (Throwable $throwable) {
                     $inner = $throwable;
                 }
+
+                try {
+                    $this->connection->insert('items', ['label' => 'refused']);
+                    self::fail('A write ran after the server ended the transaction.');
+                } catch (WordPressDatabaseException) {
+                    // It would run in autocommit.
+                }
             });
             self::fail('The outer boundary reported a commit the server never made.');
         } catch (WordPressDatabaseException $wordPressDatabaseException) {
             self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('may be committed', $wordPressDatabaseException->getMessage());
         } finally {
             $this->wpdb->query("DROP TABLE IF EXISTS {$ddl}");
             $this->wpdb->suppress_errors($shown);
@@ -176,6 +222,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         self::assertInstanceOf(WordPressDatabaseException::class, $inner);
         self::assertSame('nested', $inner->getPrevious()?->getMessage());
         self::assertSame(0, $this->connection->transactionDepth());
+        self::assertSame(['outer', 'nested'], $this->labels());
     }
 
     #[Test]
@@ -251,6 +298,20 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
         try {
             self::assertNotFalse($second->query('KILL ' . $id));
+        } finally {
+            $second->close();
+        }
+    }
+
+    /**
+     * The committed rows, read on a connection of its own.
+     */
+    private function countOnASecondConnection(): int
+    {
+        $second = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+
+        try {
+            return (int) $second->get_var("SELECT COUNT(*) FROM {$this->table()}");
         } finally {
             $second->close();
         }

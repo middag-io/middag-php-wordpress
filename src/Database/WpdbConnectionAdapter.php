@@ -191,6 +191,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function execute(string $sql, array $params = []): int
     {
         $final = $this->finalSql($sql, $params, $statements);
+
+        if ($this->transactionState->depth > 0 && $this->isDdl($statements)) {
+            throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
+        }
+
         $this->beforeWrite();
         $result = $this->wpdb->query($final);
         $this->afterWrite();
@@ -254,12 +259,18 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * failure rolls back its own work and is rethrown, and an outer
      * transaction is not doomed by it. A write to a table whose engine has no
      * transactions (MyISAM, on old installs) is not undone by the rollback.
+     * The transaction belongs to the connection: a call on another adapter
+     * over the same `$wpdb`, such as another product's, nests in it.
+     *
      * A deadlock, a lock wait timeout or a DDL statement ends the whole
      * transaction on the server: the savepoint is then gone, so its rollback
      * or release throws a {@see WordPressDatabaseException}, no nested call
      * opens, and the outermost call rolls back and throws instead of
-     * committing. A write in the outer work after such a failure is caught
-     * runs outside any transaction.
+     * committing. `execute()` refuses DDL inside a call, and every write
+     * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
+     * transaction is known to be ended, since it would run in autocommit.
+     * DDL or a write sent straight through `$wpdb` is not seen: the work
+     * before and after it may then be committed, as the exception says.
      */
     public function transaction(callable $work): mixed
     {
@@ -297,7 +308,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         if ($depth === 0 && $state->ended) {
             $this->control('ROLLBACK');
 
-            throw new WordPressDatabaseException('The transaction was ended by the server inside a nested boundary; it was rolled back, not committed.');
+            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.');
         }
 
         $this->control($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint, null, true);
@@ -998,13 +1009,21 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Checks a write in an open transaction before it is sent.
+     * Checks a write in an open transaction before it is sent: once the
+     * server ended the transaction, a write would run in autocommit and stay
+     * whatever the outermost boundary does, so it is refused.
      */
     private function beforeWrite(): void
     {
-        if ($this->transactionState->depth > 0) {
-            $this->assertSession();
+        if ($this->transactionState->depth === 0) {
+            return;
         }
+
+        if ($this->transactionState->ended) {
+            throw new WordPressDatabaseException('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
+        }
+
+        $this->assertSession();
     }
 
     /**
