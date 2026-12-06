@@ -104,9 +104,11 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
         $this->assertRefused(fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['extra' => ['curl' => [\CURLOPT_PROXY => $proxy]]])->getStatusCode(), 'curl proxy option', 'Cannot set "CURLOPT_PROXY"');
 
         // Symfony accepts these in extra.curl; a public CONNECT_TO target
-        // would pass the check of the connected address.
+        // would pass the check of the connected address, and a REQUEST_TARGET
+        // asks a proxy for a URL never checked.
         $this->assertRefused(fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['extra' => ['curl' => [\CURLOPT_CONNECT_TO => [self::HOME . ':' . self::$port . ':127.0.0.1:' . self::$port]]]])->getStatusCode(), 'curl connect_to option', '"CURLOPT_CONNECT_TO" option is refused');
         $this->assertRefused(fn (): int => $client->withOptions(['extra' => ['curl' => [\CURLOPT_PRE_PROXY => $proxy]]])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(), 'withOptions curl pre_proxy option', '"CURLOPT_PRE_PROXY" option is refused');
+        $this->assertRefused(fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['extra' => ['curl' => [\CURLOPT_REQUEST_TARGET => 'http://169.254.169.254/latest/meta-data/']]])->getStatusCode(), 'curl request_target option', '"CURLOPT_REQUEST_TARGET" option is refused');
 
         self::assertSame([], $this->hits());
     }

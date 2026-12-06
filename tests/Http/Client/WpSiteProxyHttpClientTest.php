@@ -82,6 +82,7 @@ final class WpSiteProxyHttpClientTest extends TestCase
             'CURLOPT_ABSTRACT_UNIX_SOCKET' => 'docker',
             'CURLOPT_DOH_URL' => 'https://127.0.0.1/dns-query',
             'CURLOPT_DNS_SERVERS' => '127.0.0.1',
+            'CURLOPT_REQUEST_TARGET' => 'http://169.254.169.254/latest/meta-data/',
         ] as $name => $value) {
             if (\defined($name)) {
                 yield 'extra.curl ' . $name => [$name, ['extra' => ['curl' => [\constant($name) => $value]]]];

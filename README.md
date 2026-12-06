@@ -263,10 +263,10 @@ What the host must still do at boot:
   destination; allow the host through WordPress's
   `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.
   The `proxy`, `no_proxy` and `bindto` options, and the `extra.curl` options
-  that pick another address, proxy, socket or resolver (`CURLOPT_CONNECT_TO`
-  and the others of WP-012 rule 20), are refused in a request and in
-  `withOptions()`: a request connects only to its destination or to the
-  site's proxy.
+  that pick another address, proxy, socket, resolver or proxied URL
+  (`CURLOPT_CONNECT_TO` and the others of WP-012 rule 20), are refused in a
+  request and in `withOptions()`: a request connects only to its destination
+  or to the site's proxy.
 
 REST routes have one authorization model on both registrars: a
 `RestControllerInterface` controller lists its routes (`routes()`, a list of

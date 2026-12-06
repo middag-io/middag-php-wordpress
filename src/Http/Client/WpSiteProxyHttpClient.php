@@ -36,7 +36,8 @@ use Symfony\Contracts\HttpClient\ResponseStreamInterface;
  * only refuse once connected. So are the curl options of `extra.curl` that
  * Symfony accepts and that choose another address (`CURLOPT_CONNECT_TO`,
  * whose public target the guarded client would accept), another proxy or
- * socket, or another resolver.
+ * socket, another resolver, or another URL for the proxy to fetch
+ * (`CURLOPT_REQUEST_TARGET`).
  *
  * @internal built by {@see WpHttpClientFactory}
  */
@@ -48,11 +49,13 @@ final class WpSiteProxyHttpClient implements HttpClientInterface
     /**
      * The curl options Symfony accepts in `extra.curl` that send the
      * connection, or the resolution of a name, elsewhere than the pinned
-     * address or the site's proxy. Symfony refuses the others itself.
+     * address or the site's proxy, or that ask the proxy for another URL
+     * than the checked one (`CURLOPT_REQUEST_TARGET`). Symfony refuses the
+     * others itself.
      */
     private const array REFUSED_CURL_OPTIONS = [
         'CURLOPT_CONNECT_TO', 'CURLOPT_PRE_PROXY', 'CURLOPT_PROXYTYPE', 'CURLOPT_PROXYPORT',
-        'CURLOPT_ABSTRACT_UNIX_SOCKET', 'CURLOPT_DOH_URL', 'CURLOPT_DNS_SERVERS',
+        'CURLOPT_ABSTRACT_UNIX_SOCKET', 'CURLOPT_DOH_URL', 'CURLOPT_DNS_SERVERS', 'CURLOPT_REQUEST_TARGET',
     ];
 
     public function __construct(private HttpClientInterface $client) {}
