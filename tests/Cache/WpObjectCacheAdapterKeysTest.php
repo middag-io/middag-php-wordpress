@@ -63,6 +63,30 @@ final class WpObjectCacheAdapterKeysTest extends WpCacheTestCase
     }
 
     #[Test]
+    public function aLongGroupShortensTheObjectCacheIdLimit(): void
+    {
+        // A Memcached drop-in builds '<WP_CACHE_KEY_SALT><blog id>:<group>:<id>'
+        // and refuses a key over 250 bytes: with a 52-byte salt and the
+        // largest blog id, every stored id still fits.
+        $this->useDropIn(true);
+        $group = str_repeat('g', 40);
+        $pool = new WpObjectCacheAdapter($group, 'ns');
+
+        // Ids of every length up to and over the bare 250-byte limit.
+        foreach ([100, 150, 200, 231, 241, 300] as $length) {
+            $pool->save($pool->getItem(str_repeat('k', $length))->set($length));
+            self::assertSame($length, $pool->getItem(str_repeat('k', $length))->get());
+        }
+
+        $ids = array_keys($GLOBALS['__wp_test_object_cache'][$group]);
+        self::assertNotEmpty($ids);
+
+        foreach ($ids as $id) {
+            self::assertLessThanOrEqual(250, \strlen(str_repeat('s', 52) . '4294967295:' . $group . ':' . $id), $id);
+        }
+    }
+
+    #[Test]
     public function aLongGroupShortensTheTransientIdLimit(): void
     {
         $this->useDropIn(false);

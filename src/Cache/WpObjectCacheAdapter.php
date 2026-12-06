@@ -56,6 +56,13 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     private const int OBJECT_CACHE_KEY_LIMIT = 250;
 
     /**
+     * Bytes left for what a Memcached drop-in puts before the group in its
+     * key (`<WP_CACHE_KEY_SALT><blog id>:`): a salt of up to 52 bytes and
+     * the largest blog id.
+     */
+    private const int OBJECT_CACHE_KEY_RESERVE = 64;
+
+    /**
      * A namespace version as Symfony writes it: five characters of base64
      * (with `/` as `_`) and the separator, or `1:` when saving it failed.
      */
@@ -241,8 +248,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     protected function getId(mixed $key, ?string $namespace = null): string
     {
+        // The drop-in key is '<salt><blog id>:<group>:<id>'; the transient name is '<group>_<id>'.
         $this->maxIdLength = $this->usesObjectCache()
-            ? self::OBJECT_CACHE_KEY_LIMIT
+            ? self::OBJECT_CACHE_KEY_LIMIT - self::OBJECT_CACHE_KEY_RESERVE - strlen($this->group) - 1
             : self::TRANSIENT_NAME_LIMIT - strlen($this->group) - 1;
 
         return parent::getId($key, $namespace);
