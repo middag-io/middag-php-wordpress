@@ -73,20 +73,32 @@ final class WpSiteProxyHttpClientTest extends TestCase
         yield 'bindto interface' => ['bindto', ['bindto' => '127.0.0.1:0']];
 
         // Curl options Symfony accepts in extra.curl that send the
-        // connection, or the name resolution, elsewhere.
+        // connection, or the name resolution, elsewhere. Keyed by number, as
+        // curl reads them, so a build that lacks the constant is covered too.
         foreach ([
-            'CURLOPT_CONNECT_TO' => ['example.com:443:93.184.215.14:443'],
-            'CURLOPT_PRE_PROXY' => 'socks5h://127.0.0.1:1080',
-            'CURLOPT_PROXYTYPE' => 4,
-            'CURLOPT_PROXYPORT' => 22,
-            'CURLOPT_ABSTRACT_UNIX_SOCKET' => 'docker',
-            'CURLOPT_DOH_URL' => 'https://127.0.0.1/dns-query',
-            'CURLOPT_DNS_SERVERS' => '127.0.0.1',
-            'CURLOPT_REQUEST_TARGET' => 'http://169.254.169.254/latest/meta-data/',
-        ] as $name => $value) {
+            'CURLOPT_CONNECT_TO' => [10243, ['example.com:443:93.184.215.14:443']],
+            'CURLOPT_PRE_PROXY' => [10262, 'socks5h://127.0.0.1:1080'],
+            'CURLOPT_PROXYTYPE' => [101, 4],
+            'CURLOPT_PROXYPORT' => [59, 22],
+            'CURLOPT_ABSTRACT_UNIX_SOCKET' => [10264, 'docker'],
+            'CURLOPT_DOH_URL' => [10279, 'https://127.0.0.1/dns-query'],
+            'CURLOPT_DNS_SERVERS' => [10211, '127.0.0.1'],
+            'CURLOPT_REQUEST_TARGET' => [10266, 'http://169.254.169.254/latest/meta-data/'],
+            // An Alt-Svc answer of the origin may move the connection to another host and port.
+            'CURLOPT_ALTSVC' => [10287, '/tmp/altsvc.txt'],
+            'CURLOPT_ALTSVC_CTRL' => [286, 1 << 3],
+            'CURLOPT_HSTS' => [10300, '/tmp/hsts.txt'],
+            'CURLOPT_HSTS_CTRL' => [299, 1],
+            // The interface and source addresses the proxy name is resolved from.
+            'CURLOPT_DNS_INTERFACE' => [10221, 'lo'],
+            'CURLOPT_DNS_LOCAL_IP4' => [10222, '127.0.0.1'],
+            'CURLOPT_DNS_LOCAL_IP6' => [10223, '::1'],
+        ] as $name => [$number, $value]) {
             if (\defined($name)) {
-                yield 'extra.curl ' . $name => [$name, ['extra' => ['curl' => [\constant($name) => $value]]]];
+                self::assertSame($number, \constant($name), $name);
             }
+
+            yield 'extra.curl ' . $name => [$name, ['extra' => ['curl' => [$number => $value]]]];
         }
     }
 

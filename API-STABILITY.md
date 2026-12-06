@@ -599,7 +599,10 @@ What a product built on this adapter does when it moves to the kernel:
   address, proxy, socket, resolver or URL (`CURLOPT_CONNECT_TO`,
   `CURLOPT_PRE_PROXY`, `CURLOPT_PROXYTYPE`, `CURLOPT_PROXYPORT`,
   `CURLOPT_ABSTRACT_UNIX_SOCKET`, `CURLOPT_DOH_URL`, `CURLOPT_DNS_SERVERS`,
-  `CURLOPT_REQUEST_TARGET`), with Symfony's `InvalidArgumentException` (a
+  `CURLOPT_DNS_INTERFACE`, `CURLOPT_DNS_LOCAL_IP4`, `CURLOPT_DNS_LOCAL_IP6`,
+  `CURLOPT_ALTSVC`, `CURLOPT_ALTSVC_CTRL`, `CURLOPT_HSTS`,
+  `CURLOPT_HSTS_CTRL`, `CURLOPT_REQUEST_TARGET`, matched by curl's option
+  number), with Symfony's `InvalidArgumentException` (a
   `TransportExceptionInterface`);
 - replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
   `Psr16Cache` over the `cache.app` pool the container binds over
