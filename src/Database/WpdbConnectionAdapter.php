@@ -681,8 +681,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `0xbf 0x27` is escaped for utf8mb4 and read as GBK, and its quote ends
      * the literal. `wpdb::set_charset()` and `DB_CHARSET` go through
      * `mysqli_set_charset()`, which mysqli does know. A charset change the
-     * server runs from text the walker reads as a literal (`PREPARE s FROM
-     * @q` then `EXECUTE s`, or MariaDB's `EXECUTE IMMEDIATE 'SET NAMES gbk'`
+     * server runs from text the walker reads as a literal
+     * (`PREPARE s FROM @q` then `EXECUTE s`, or MariaDB's `EXECUTE IMMEDIATE 'SET NAMES gbk'`
      * in one query) is not seen; that SQL is written by its author, since a
      * bound value never reaches this check, and stays a host limit.
      *
