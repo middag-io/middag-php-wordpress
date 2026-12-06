@@ -33,7 +33,10 @@ use RecursiveIteratorIterator;
  * - `middaglib`, the neutral library marker ("came from this library, not
  *   configured"), used by every neutral default;
  * - `middag-io`, `middag.io` and `middag.dev`, the package, the copyright
- *   header and the documentation site.
+ *   header and the documentation site;
+ * - `middag.<id>`, the framework's service, tag and parameter ids
+ *   (`middag.host_entry`, `middag.controller_locator`), which the adapter
+ *   must name to bind to them.
  *
  * The PHP namespace (`Middag\`) and the uppercase product name are not
  * matched. The guard fails closed when `src/` holds no PHP file.
@@ -43,7 +46,7 @@ use RecursiveIteratorIterator;
 #[CoversNothing]
 final class NoProductNamedDefaultTest extends TestCase
 {
-    private const string PRODUCT_NAME = '/middag(?!lib|-io|\.io|\.dev)/';
+    private const string PRODUCT_NAME = '/middag(?!lib|-io|\.[a-z][a-z_.]*)/';
 
     /** @var list<int> */
     private const array SCANNED_TOKENS = [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_COMMENT, T_DOC_COMMENT];
@@ -109,6 +112,7 @@ final class NoProductNamedDefaultTest extends TestCase
         self::assertMatchesRegularExpression(self::PRODUCT_NAME, "'middag_hooks.php'");
         self::assertMatchesRegularExpression(self::PRODUCT_NAME, '// loads middag_hookfiles');
         self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, "'middaglib_hookfiles'");
+        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, "'middag.host_entry'");
         self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * @author      MIDDAG <opensource@middag.io>');
         self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * middag-io/wordpress, see https://docs.middag.dev');
     }

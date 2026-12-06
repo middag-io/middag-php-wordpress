@@ -12,30 +12,51 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
-use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\NullUserContextResolver;
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\VersionTrackerInterface;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
+use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Kernel\Version\LibraryVersionGuard;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\NullErrorReporter;
+use Middag\Framework\Security\Contract\SignatureVerifierInterface;
+use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
+use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpGlobals;
+use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
-use Middag\WordPress\Translation\WpTranslator;
+use Middag\WordPress\Runtime\WpProductOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use wpdb;
 
 /**
@@ -49,59 +70,50 @@ final class WpBootstrapTest extends TestCase
     protected function setUp(): void
     {
         $this->builder = new ContainerBuilder();
-        (new WpBootstrap('acme_'))->configure($this->builder);
+        $this->bootstrap()->configure($this->builder);
     }
 
     #[Test]
     public function implementsTheFrameworkContract(): void
     {
-        self::assertInstanceOf(BootstrapInterface::class, new WpBootstrap('acme_'));
+        self::assertInstanceOf(BootstrapInterface::class, $this->bootstrap());
     }
 
     #[Test]
-    public function registersTheSyntheticWpdbService(): void
+    public function registersWpdbAsARuntimeFactory(): void
     {
-        self::assertTrue($this->builder->hasDefinition('wordpress.wpdb'));
+        $definition = $this->builder->getDefinition(WpBootstrap::WPDB_ID);
 
-        $definition = $this->builder->getDefinition('wordpress.wpdb');
         self::assertSame(wpdb::class, $definition->getClass());
-        self::assertTrue($definition->isSynthetic());
+        self::assertFalse($definition->isSynthetic());
+        self::assertSame([WpGlobals::class, 'wpdb'], $definition->getFactory());
     }
 
     #[Test]
-    public function bindsTheConfigResolverContractPublicly(): void
+    public function bindsTheConfigResolverContract(): void
     {
         $definition = $this->builder->getDefinition(ConfigResolverInterface::class);
 
         self::assertSame(WpConfigResolver::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
-    public function bindsTheUserContextResolverContractPublicly(): void
+    public function bindsTheUserContextResolverContract(): void
     {
         $definition = $this->builder->getDefinition(UserContextResolverInterface::class);
 
         self::assertSame(WpUserContext::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
-    public function bindsTheTranslatorContractPublicly(): void
-    {
-        $definition = $this->builder->getDefinition(TranslatorInterface::class);
-
-        self::assertSame(WpTranslator::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
-    }
-
-    #[Test]
-    public function bindsTheMaintenanceGateContractPublicly(): void
+    public function bindsTheMaintenanceGateContract(): void
     {
         $definition = $this->builder->getDefinition(MaintenanceGateInterface::class);
 
         self::assertSame(WpMaintenanceGate::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
@@ -110,12 +122,12 @@ final class WpBootstrapTest extends TestCase
         $definition = $this->builder->getDefinition(ConnectionAdapterInterface::class);
 
         self::assertSame(WpdbConnectionAdapter::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
 
         $arguments = $definition->getArguments();
         self::assertCount(2, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
-        self::assertSame('wordpress.wpdb', (string) $arguments[0]);
+        self::assertSame(WpBootstrap::WPDB_ID, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);
         self::assertSame(WpTableNames::class, (string) $arguments[1]);
     }
@@ -125,31 +137,8 @@ final class WpBootstrapTest extends TestCase
     {
         $arguments = $this->builder->getDefinition(WpTableNames::class)->getArguments();
 
-        self::assertSame('wordpress.wpdb', (string) $arguments[0]);
+        self::assertSame(WpBootstrap::WPDB_ID, (string) $arguments[0]);
         self::assertSame('acme_', $arguments[1]);
-    }
-
-    #[Test]
-    #[DataProvider('refusedPrefixes')]
-    public function anEmptyOrMalformedProductPrefixIsRefused(string $prefix): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new WpBootstrap($prefix);
-    }
-
-    /**
-     * @return array<string, array{string}>
-     */
-    public static function refusedPrefixes(): array
-    {
-        return [
-            'empty' => [''],
-            'upper case' => ['Acme_'],
-            'dash' => ['acme-'],
-            'space' => ['acme '],
-            'trailing newline' => ["acme_\n"],
-        ];
     }
 
     #[Test]
@@ -158,7 +147,7 @@ final class WpBootstrapTest extends TestCase
         $definition = $this->builder->getDefinition(SqlDialectInterface::class);
 
         self::assertSame(WpdbSqlDialect::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
 
         $factory = $definition->getFactory();
         self::assertIsArray($factory);
@@ -168,29 +157,157 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function bindsTheHookfileLoaderContractPublicly(): void
+    public function bindsTheHookfileLoaderContract(): void
     {
         $definition = $this->builder->getDefinition(HookfileLoaderInterface::class);
 
         self::assertSame(WpHookfileLoader::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
     public function platformIdentifierIsWordpress(): void
     {
-        self::assertSame('wordpress', (new WpBootstrap('acme_'))->platform());
+        self::assertSame('wordpress', $this->bootstrap()->platform());
     }
 
     #[Test]
-    public function projectRootIsEmptyForThisAdapter(): void
+    public function projectRootIsThePluginDirectory(): void
     {
-        self::assertSame('', (new WpBootstrap('acme_'))->getProjectRoot());
+        self::assertSame('/var/www/wp-content/plugins/acme', $this->bootstrap()->getProjectRoot());
     }
 
     #[Test]
-    public function optionsAreEmptyForThisAdapter(): void
+    public function optionsCarryTheProductValuesByName(): void
     {
-        self::assertSame([], (new WpBootstrap('acme_'))->getOptions());
+        self::assertSame(
+            [
+                'componentName' => 'acme',
+                'tablePrefix' => 'acme_',
+                'cacheGroup' => 'acme',
+                'textDomain' => 'acme',
+                'failureTable' => null,
+                'debug' => false,
+            ],
+            $this->bootstrap()->getOptions(),
+        );
+    }
+
+    #[Test]
+    public function implementsBootstrapInterfaceWithNoStaticMember(): void
+    {
+        $class = new ReflectionClass(WpBootstrap::class);
+
+        self::assertTrue($class->implementsInterface(BootstrapInterface::class));
+        self::assertSame([], $class->getStaticProperties());
+
+        foreach ($class->getMethods() as $method) {
+            self::assertFalse($method->isStatic(), $method->getName() . '() must not be static.');
+        }
+    }
+
+    #[Test]
+    public function bindsEveryPort(): void
+    {
+        // The ports whose WordPress end exists at this point. A later area adds
+        // its row here when it binds its class.
+        $ports = [
+            ConfigResolverInterface::class => WpConfigResolver::class,
+            UserContextResolverInterface::class => WpUserContext::class,
+            MaintenanceGateInterface::class => WpMaintenanceGate::class,
+            HookfileLoaderInterface::class => WpHookfileLoader::class,
+            HostEventBridgeInterface::class => WpHostEventBridge::class,
+            ConnectionAdapterInterface::class => WpdbConnectionAdapter::class,
+            SqlDialectInterface::class => WpdbSqlDialect::class,
+            VersionTrackerInterface::class => VersionTracker::class,
+            FilesystemInterface::class => WpUploadsFilesystem::class,
+            CacheBindings::SERVICE_ID => WpObjectCacheAdapter::class,
+        ];
+
+        foreach ($ports as $id => $class) {
+            self::assertTrue($this->builder->hasDefinition($id), $id . ' is not bound.');
+            self::assertSame($class, $this->builder->getDefinition($id)->getClass(), $id);
+        }
+    }
+
+    #[Test]
+    public function theProductIdentityReachesTheEndsThatHoldOne(): void
+    {
+        self::assertSame(['acme/'], $this->builder->getDefinition(HostEventBridgeInterface::class)->getArguments());
+        self::assertSame(['acme_schema_version'], $this->builder->getDefinition(VersionTrackerInterface::class)->getArguments());
+        self::assertSame(['acme'], $this->builder->getDefinition(FilesystemInterface::class)->getArguments());
+        self::assertSame(['acme'], $this->builder->getDefinition(CacheBindings::SERVICE_ID)->getArguments());
+    }
+
+    #[Test]
+    public function theLibraryHostEntriesAreTaggedOnce(): void
+    {
+        $tagged = [];
+
+        foreach ($this->builder->getDefinitions() as $id => $definition) {
+            if ($id === 'service_container') {
+                continue;
+            }
+
+            if ($definition->hasTag(HostVisibilityPass::HOST_ENTRY_TAG)) {
+                self::assertCount(1, $definition->getTag(HostVisibilityPass::HOST_ENTRY_TAG), $id . ' carries the tag more than once.');
+                $tagged[] = $id;
+            }
+
+            self::assertFalse($definition->isPublic(), $id . ' must stay private: the framework pass publishes the tagged ones.');
+        }
+
+        sort($tagged);
+
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, PublicRouteRegistrar::class, WpHookRegisters::class], $tagged);
+    }
+
+    #[Test]
+    public function leavesClassCDefaultsToFrameworkDefaults(): void
+    {
+        $classC = [
+            PasswordHasherInterface::class,
+            SignatureVerifierInterface::class,
+            ErrorReporterInterface::class,
+            ProfileCollectorInterface::class,
+        ];
+
+        foreach ($classC as $id) {
+            self::assertFalse($this->builder->has($id), $id . ' must be left to the framework default.');
+        }
+
+        FrameworkDefaults::register($this->builder);
+
+        self::assertTrue($this->builder->has(PasswordHasherInterface::class), 'The framework default of the hasher stays bound.');
+        self::assertSame(NativePasswordHasher::class, $this->builder->findDefinition(PasswordHasherInterface::class)->getClass());
+        self::assertSame(NullErrorReporter::class, $this->builder->findDefinition(ErrorReporterInterface::class)->getClass(), 'The framework default of the error reporter stays bound.');
+    }
+
+    #[Test]
+    public function theWordPressUserContextWinsOverTheFrameworkNullDefault(): void
+    {
+        FrameworkDefaults::register($this->builder);
+
+        self::assertSame(WpUserContext::class, $this->builder->findDefinition(UserContextResolverInterface::class)->getClass());
+        self::assertFalse($this->builder->hasDefinition(NullUserContextResolver::class), 'The null resolver is not registered when the WordPress one is bound.');
+    }
+
+    #[Test]
+    public function bindsTheHostComponentContextFromTheComponentNameAndThePluginFile(): void
+    {
+        $definition = $this->builder->getDefinition(HostComponentContextInterface::class);
+
+        self::assertSame(WpComponentContext::class, $definition->getClass());
+        self::assertSame(['acme', '1.0.0', '/var/www/wp-content/plugins/acme'], $definition->getArguments());
+    }
+
+    private function bootstrap(): WpBootstrap
+    {
+        $pluginFile = '/var/www/wp-content/plugins/acme/acme.php';
+
+        return new WpBootstrap(
+            new WpComponentContext('acme', '1.0.0', \dirname($pluginFile)),
+            new WpProductOptions(pluginFile: $pluginFile, componentName: 'acme', tablePrefix: 'acme_'),
+        );
     }
 }

@@ -54,6 +54,21 @@ final class ShortcodeSupport
         add_shortcode($tag, self::isTrusted($callback) ? $callback : self::sanitizing($callback));
     }
 
+    /**
+     * Put back a tag's earlier callable as it was, without the sanitizing
+     * wrapper of {@see add()}: the callable was already registered once.
+     */
+    public static function restore(string $tag, callable $callback): void
+    {
+        if (!\function_exists('add_shortcode')) {
+            // @codeCoverageIgnoreStart
+            return;
+            // @codeCoverageIgnoreEnd
+        }
+
+        add_shortcode($tag, $callback);
+    }
+
     public static function remove(string $tag): void
     {
         if (!\function_exists('remove_shortcode')) {

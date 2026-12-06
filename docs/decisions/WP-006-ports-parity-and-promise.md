@@ -2,7 +2,7 @@
 title: 'Ports parity and the promise of each port'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [wordpress, adapters, ports, stability]
 deciders: [leadership]
@@ -42,7 +42,7 @@ WordPress shapes the problem in three ways. Several plugins share one process an
 7. **One binding point.** `Middag\WordPress\Runtime\WpBootstrap` is the only place where the package binds ports. It implements the framework's `BootstrapInterface` (class A, FW-024), has no static member and is `@api`. WP-011 owns its declaration, `__construct(HostComponentContextInterface $component, WpProductOptions $options)`, the table of what `configure()` binds, the list of ids it tags `middag.host_entry`, the runtime factory of `\wpdb` and the rule that the dump holds no site value. This record does not repeat them.
 8. **`WpBootstrap` runs the bootstrap kit.** `WpBootstrapConformanceTest` extends the framework's `BootstrapConformanceTestCase` (FW-024): `platform()` is `'wordpress'`, `getProjectRoot()` is an existing directory, and `configure()` on a fresh `ContainerBuilder` compiles with `KernelPasses::register()`, because every port is bound and the capability map of the default `WpProductOptions` is the empty map that denies every key (WP-011).
 9. **No parallel contract.** No WordPress interface duplicates a framework port or a Symfony contract. `Http\Contract\RequestAuthenticatorInterface`, `Http\Contract\ResponseEmitterInterface`, `Mail\WpMailer`, `Http\Client\HttpClient` with `HttpResponse`, `Support\CacheSupportPsr16`, `Http\Auth\WpSessionAuthenticator`, `Security\Attribute\Nonce` with `CsrfGuard`, and the own `get()` and `has()` contract of `WpTranslator` leave the public surface in the record named in the table, with no alias. The interfaces that stay are class D concepts with no framework port: `Http\Contract\RouterInterface`, `Privacy\Contract\PersonalDataProviderInterface`, `Security\Enum\CapabilityEnumInterface` and `Diagnostics\Contract\DiagnosticCheckInterface`.
-10. **Class C defaults stay bound.** For a class C port where WordPress already solves the matter, the package binds nothing, the framework default stays, and the table says what WordPress offers instead. `WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults` asserts that `configure()` leaves the definitions of rows 24 to 27 to `FrameworkDefaults`.
+10. **Class C defaults stay bound.** For a class C port where WordPress already solves the matter, the package binds nothing, the framework default stays, and the table says what WordPress offers instead. `WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults` asserts that `configure()` defines none of the four ids and that the hasher and error reporter defaults are bound once `FrameworkDefaults::register()` has run. From rc.12 the framework binds the hasher (`NativePasswordHasher`) and the error reporter (`NullErrorReporter`) in the builder when nothing else is bound; the signature verifier and the profile collector are classes (`HmacSignatureVerifier`, `ProfileCollector`) that a host binds when it wants them, so for those two "the default stays" means that the package binds nothing. The framework's rc.12 null default of `UserContextResolverInterface` (`NullUserContextResolver`) is a fallback for class A row 9 only when no host binding exists: `configure()` binds `WpUserContext` first, so the null resolver is never registered in a product container (`WpBootstrapTest::theWordPressUserContextWinsOverTheFrameworkNullDefault`, `HostBindingsCompositionTest::theUserContextIsTheWordPressOneNotTheNullDefault`).
 11. **The promise is written in `API-STABILITY.md`.** The section "Ports and promise" below is the text that goes into that file. The table is copied into it as the section "Ports", and `PortMatrixTest` keeps the copy and this record equal.
 
 ### Ports and their WordPress ends
@@ -88,7 +88,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 |---|---|---|---|---|---|
 | 24 | `PasswordHasherInterface` | none bound; the default stays. WordPress offers `wp_hash_password()` (`pluggable.php:2747`) for its own users, and the adapter never hashes a WordPress user's password | full | `WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults` | WP-006 |
 | 25 | `SignatureVerifierInterface` | none bound; the default stays. `wp_hash()` (`pluggable.php:2713`) is a site-keyed hash, not a verifier of a third party's signature | full | same test | WP-006 |
-| 26 | `ErrorReporterInterface` | none bound; the default stays. WordPress offers the PHP error log through `WP_DEBUG_LOG` (`load.php:578`) | full | same test | WP-009 |
+| 26 | `ErrorReporterInterface` | none bound; the framework default `NullErrorReporter` stays. WordPress offers the PHP error log through `WP_DEBUG_LOG` (`load.php:578`) | full | same test | WP-009 |
 | 27 | `ProfileCollectorInterface` | none bound; the default stays | full | same test | WP-006 |
 | 28 | `SecretRedactorInterface` | the framework's `DefaultSecretRedactor`, bound by `configure()` with the WordPress fragments (`nonce`, `cookie`, `session`, `wordpress_logged_in`, `wordpress_sec`, `salt`); no WordPress class | full | `WpSecretRedactionTest::wordpressKeysAreRedacted` | WP-009 |
 | 29 | `ActorResolverInterface` | `Logging\WpActorResolver` | full | `WpActorResolverTest::valuesByEntry` | WP-009 |
@@ -118,7 +118,7 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 
 | # | Framework port | WordPress end | Mark | Proof | Owner |
 |---|---|---|---|---|---|
-| 44 | `KernelInterface` | `Runtime\WpKernel`, the abstract base of each product's `final class Kernel`, with the static entries keyed by `static::class` | `@experimental` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance` | WP-011 |
+| 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each product's `final class Kernel`, with the static entries keyed by `static::class` | `@experimental` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance` | WP-011 |
 | 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@experimental` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
 | 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@experimental` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
 
@@ -129,7 +129,7 @@ The framework contracts give every method of the ends below. This table gives th
 | Class | Declaration | Constructor |
 |---|---|---|
 | `Runtime\WpComponentNameResolver` | `final readonly class WpComponentNameResolver implements ComponentNameResolverInterface`; `public function nativeComponent(): string` returns `$component->componentName()` | `__construct(HostComponentContextInterface $component)` |
-| `Runtime\WpFacadeLoader` | `final readonly class WpFacadeLoader implements FacadeLoaderInterface`; `public function getDefinitions(): array` checks every facade and returns the classes for `KernelPasses::register()` (WP-011) | `__construct(string $productKernel, string $facadeBase, string $hookFacade, array $facades)`; `$facades` is `list<class-string<FacadeInterface>>` |
+| `Runtime\WpFacadeLoader` | `final readonly class WpFacadeLoader implements FacadeLoaderInterface`; `public function getDefinitions(): array` checks every facade and returns `array<string, class-string<FacadeInterface>>`, each class once by short name, whose values go to `KernelPasses::register()` (WP-011) | `__construct(string $productKernel, string $facadeBase, string $hookFacade, array $facades)`; `$facades` is `list<class-string<FacadeInterface>>` |
 | `Runtime\WpKernel` | `abstract class WpKernel implements KernelInterface` (WP-011) | none: each product declares `final class Kernel extends WpKernel` |
 | `Runtime\WpProductOptions` | `final readonly class WpProductOptions` (WP-011) | see WP-011 |
 | `Database\WpTransactionManager` | `final readonly class WpTransactionManager implements TransactionManagerInterface`; `executeAtomic(callable $operation): mixed`; `executeGraceful(callable $operation): mixed` | `__construct(WpdbConnectionAdapter $connection)` |
@@ -154,7 +154,7 @@ The framework contracts give every method of the ends below. This table gives th
 | `Bus\WpRecurringProjection` | `final class WpRecurringProjection`; `public static function plan(RecurringCommandCatalog $catalog, string $component, ?Closure $cronProbe = null): array` returns `list<WpScheduledCommand>` (WP-010) | none |
 | `Bus\WpRecurringScheduler`, `Bus\WpMessengerHooks`, `Bus\FailedMessagesConsole` | `@api` classes of WP-010; `WpRecurringScheduler::clear(string $component): void` is a static method that holds no state | see WP-010 |
 | `Runtime\WpBootstrap` | `final class WpBootstrap implements BootstrapInterface`; `configure(ContainerBuilder $builder): void`; `platform(): string`; `getProjectRoot(): string`; `getOptions(): array` (WP-011) | `__construct(HostComponentContextInterface $component, WpProductOptions $options)` |
-| `Runtime\WpContainerCache` | `final readonly class WpContainerCache`; `static keyFor(string $componentName, string $pluginVersion, string $environment, bool $debug, string $basePath, string $libraryFingerprint): string` (WP-011) | `__construct(HostComponentContextInterface $component, ?string $directory, string $environment, bool $debug)` |
+| `Runtime\WpContainerCache` | `final readonly class WpContainerCache`; `static keyFor(string $componentName, string $pluginVersion, string $environment, bool $debug, string $basePath, string $libraryFingerprint): string` (WP-011) | `__construct(HostComponentContextInterface $component, ?string $directory, string $key, bool $debug)` |
 | `Runtime\WpLibraryVersionNotice` | `final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface` (`@internal`); `notify(LibraryVersionMismatch $mismatch): bool`; `render(): void` (WP-011) | bound by `WpBootstrap::configure()` |
 | `Database\WpTableNames`, `Database\Schema\WpMigrationRunner`, `Database\Schema\WpSchemaUpgrader` | `@api` classes of WP-012; `WpMigrationRunner::make(SchemaBuilder $builder, WpDbDeltaSchemaBuilderAdapter $adapter, VersionTrackerInterface $tracker): self`; `WpSchemaUpgrader::forProduct(WpProductOptions $options, array $schemaClasses): self`, `isBehind(): bool` and `run(): void` | see WP-012 |
 | `Logging\WpErrorLogLogger` | `final class WpErrorLogLogger extends AbstractLogger`; `log(mixed $level, string\|\Stringable $message, array $context = []): void` | `__construct(string $channel, ActorResolverInterface $actor, OriginResolverInterface $origin, bool $debug = false)` |
@@ -164,7 +164,7 @@ The framework contracts give every method of the ends below. This table gives th
 
 Rules for the classes this record owns:
 
-- **`WpFacadeLoader`.** `getDefinitions()` reads the slot of every facade class with `AbstractFacade::slotOf()` and refuses a class on the default slot, `HookFacade` without a subclass included, with `LogicException` naming the product kernel and the class (WP-011, FW-022). The loader is the second implementation of `FacadeLoaderInterface`; the framework keeps its mark until its kit has a piece for it.
+- **`WpFacadeLoader`.** `getDefinitions()` reads the slot of every facade class with `AbstractFacade::slotOf()` and refuses a class on the default slot, `HookFacade` without a subclass included, with `LogicException` naming the product kernel and the class (WP-011, FW-022). It returns the classes keyed by short name, as the port states from framework rc.12, and refuses two distinct classes with one short name with `LogicException` naming both. The loader is the second implementation of `FacadeLoaderInterface`; the framework keeps its mark until its kit has a piece for it.
 - **`WpTransactionManager`.** `executeAtomic()` runs the operation in `$connection->transaction()` and lets the exception propagate after the rollback. `executeGraceful()` follows the contract of the interface: when `$connection->transactionDepth()` is 0 before the call, a failure is rolled back and the `Throwable` is returned; when it is above 0, the `Throwable` is rethrown, so the outer boundary decides.
 - **`WpComponentNameResolver`.** The native component of a WordPress plugin is its slug, which is `componentName()` of the plugin's own context.
 
@@ -210,7 +210,7 @@ The list is closed. A test fails when the list and the tags in `src/` differ.
 | `Database\WpTransactionManager` | implements `TransactionManagerInterface` | the framework promotes it |
 | `Runtime\WpComponentNameResolver` | implements `ComponentNameResolverInterface` | the framework promotes it |
 | `Runtime\WpFacadeLoader` | implements `FacadeLoaderInterface` | the framework promotes it |
-| `Runtime\WpKernel` | implements `KernelInterface` | the framework promotes it |
+| `Runtime\WpKernel` | implements `HostKernelInterface` | the framework promotes it |
 
 A type enters the list only if it has never been `@api` in a stable release, and the CHANGELOG
 says so. A type leaves it, and becomes `@api`, in a MINOR.
@@ -289,7 +289,7 @@ WordPress 6.9.4 host references (`/wp-includes` unless the path says otherwise):
 | Transients carry their own expiry in the options table | `option.php:1431`, `:1509` | row 15 |
 | Locale switching around a lookup | `l10n.php:30`, `:124`, `:1835`, `:1876`; `l10n.php:726`, `:999`, `:1443` | row 14 |
 | `dbDelta()` creates tables and adds or changes columns and indexes, and never drops a column | `wp-admin/includes/upgrade.php:2907`, `:3208`, `:3235`, `:3312` | row 19 |
-| `$wpdb` runs statements and prepares them | `class-wpdb.php:55`, `:1464`, `:2218` | rows 6, 21 |
+| `$wpdb` runs statements and prepares them; `_real_escape()` escapes a string with the connection charset and hides its `%`, which the `query` filter restores | `class-wpdb.php:55`, `:1271`, `:1458`, `:2214`, `:2230`, `:2413` | rows 6, 21 |
 | Options, the uploads directory and the maintenance drop-in | `option.php:78`, `:847`; `functions.php:2330`, `:2371`; `load.php:437` | rows 3, 4, 8 |
 | The current user and the login URL | `pluggable.php:27`, `:69`, `:1258`; `user.php:726`; `general-template.php:446` | rows 9, 10 |
 | The environment type and the debug switch | `load.php:250`, `:578`; `default-constants.php:92` | rows 26, 31 |
@@ -306,7 +306,7 @@ WordPress 6.9.4 host references (`/wp-includes` unless the path says otherwise):
 | `ModuleLoaderInterface` has no WordPress class. | The framework's `ModuleLoader` takes the rows the consumer builds. A WordPress loader would copy it. |
 | Class C ports of rows 24 to 27 stay on the framework default. | WordPress offers no better answer than the default for a hasher, a webhook signature check, an error reporter and a profiler. The documentation says what it offers instead. |
 | Eleven ports are proved by a test of this package and not by a kit piece. | FW-024 ships no kit piece for them (rule 5). The rows name the tests, and a kit piece that arrives replaces the test in the next MINOR. |
-| Four types are `@experimental` in a package that otherwise carries the full promise. | Three are the one-ended class B ends and one implements the class E `KernelInterface`. Each has a WordPress class and a test, so no type is experimental for want of an implementation (rule 2). |
+| Four types are `@experimental` in a package that otherwise carries the full promise. | Three are the one-ended class B ends and one implements the class E `HostKernelInterface`. Each has a WordPress class and a test, so no type is experimental for want of an implementation (rule 2). |
 | The host HTTP client is `GuardedHttpClient` over Symfony's client, so the filters `pre_http_request`, `http_request_args` and `http_response` do not fire. Discarded alternative: a client over `WP_Http` that keeps those filters. | `WP_Http::request()` blocks and returns the whole response, streams only to a file, and offers no concurrent response objects (`class-wp-http.php:169`, `:230`, `:310`, `:355`). The alternative loses streaming and concurrency, and a decorator over it checks an address that the transport can then replace by resolving again. A plugin test suite uses `MockHttpClient` in place of the filter. |
 | The nonce action is built from the plugin's component name and the token id, except on REST, where the action is `wp_rest`. | Two plugins that both use the default token id would accept each other's nonce for the same user. The prefix keeps the check per plugin, so a nonce of one plugin never validates in another. |
 | `WpTransactionManager::executeGraceful()` rethrows from a nested boundary, although savepoints could neutralise the failure. | The contract of the interface says a nested boundary rethrows. A caller that holds the outer boundary decides. |
@@ -326,13 +326,13 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | planned |
 | Rule 4: every kit piece has one `final` subclass of the package, and none skips or overrides a clause | tests/Tooling/KitCoverageTest::everyKitPieceHasAFinalWordPressSubclass | planned |
 | Rule 4: no kit subclass, found by its parent class anywhere under `tests/`, calls a skip or an incomplete marker | tests/Architecture/NoSkippedClauseTest::noKitSubclassSkipsAClause | planned |
-| Row 2: host component context kit | tests/Conformance/WpComponentContextConformanceTest::createContext | planned |
+| Row 2: host component context kit | tests/Conformance/WpComponentContextConformanceTest::createContext | coded |
 | Row 2: the context exposes its values | tests/Runtime/WpComponentContextTest::exposesTheConfiguredValues | coded |
-| Row 3: config resolver kit | tests/Conformance/WpConfigResolverConformanceTest::createResolver | planned |
+| Row 3: config resolver kit | tests/Conformance/WpConfigResolverConformanceTest::createResolver | coded |
 | Row 3: the resolver order of variable, option, default | tests/Config/WpConfigResolverTest::envVarWinsOverOptionAndDefault | coded |
-| Row 4: maintenance gate kit | tests/Conformance/WpMaintenanceGateConformanceTest::createGate | planned |
+| Row 4: maintenance gate kit | tests/Conformance/WpMaintenanceGateConformanceTest::createGate | coded |
 | Row 4: the gate follows the drop-in timestamp | tests/Runtime/WpMaintenanceGateTest::isUnderMaintenanceWhenDropInTimestampIsRecent | coded |
-| Row 5: hookfile loader kit | tests/Conformance/WpHookfileLoaderConformanceTest::createLoader | planned |
+| Row 5: hookfile loader kit | tests/Conformance/WpHookfileLoaderConformanceTest::createLoader | coded |
 | Row 5: discovery over content, theme and filtered paths | tests/Runtime/Loader/WpHookfileLoaderTest::testDiscoverFindsContentAndThemeAndFilterPathsInOrder | coded |
 | Row 6: connection and dialect kit | tests/Conformance/WpConnectionDialectConformanceTest::createConnection | planned |
 | Row 6: a capability the adapter does not know answers false | tests/Database/WpdbConnectionAdapterTest::supportsAnswersFalseForACapabilityTheAdapterDoesNotKnow | coded |
@@ -349,12 +349,12 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | planned |
 | Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | planned |
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | planned |
-| Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | planned |
+| Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | coded |
 | Row 11: on REST the verified action is `wp_rest`; on a page it is built from the component and the token id | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, tests/Security/WpNonceVerifierTest::theActionIsTheComponentAndTheTokenIdOnPages | planned |
 | Row 11: an application-password request is stateless and skips CSRF, a login cookie with an `Authorization` header does not | tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, tests/Security/RestNonceTest::aLoginCookieWithAnAuthorizationHeaderNeedsTheNonce | planned |
 | Row 12: response emitter kit over a child web server | tests/Conformance/WpResponseEmitterConformanceTest::hostBootstrapFile | planned |
-| Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | planned |
-| Row 14: translator kit | tests/Translation/WpTranslatorConformanceTest::createTranslator | planned |
+| Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | coded |
+| Row 14: translator kit | tests/Translation/WpTranslatorConformanceTest::createTranslator | coded |
 | Row 15: cache adapter kit on both backends, `persistsAcrossInstances()` true | tests/Cache/WpObjectCacheAdapterConformanceTest::createAdapter, tests/Cache/WpTransientCacheAdapterConformanceTest::createAdapter | planned |
 | Row 15: an empty group throws and there is no default group | tests/Cache/WpObjectCacheAdapterConstructionTest::requiresAGroupAndIsBoundByTheConsumer | planned |
 | Row 16: HTTP decorator kit through the DNS seam | tests/Http/Client/WpHttpClientDecoratorConformanceTest::createDecoratedClient | planned |
@@ -365,8 +365,10 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 21: the atomic boundary rolls back and rethrows | tests/Database/WpTransactionManagerTest::executeAtomicRollsBackAndRethrows | planned |
 | Row 21: the graceful boundary returns the failure at depth 0 and rethrows when nested | tests/Database/WpTransactionManagerTest::executeGracefulReturnsAtDepthZeroAndRethrowsWhenNested | planned |
 | Row 22: the native component is the plugin slug | tests/Runtime/WpComponentNameResolverTest::returnsThePluginSlug | planned |
-| Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | planned |
-| Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | planned |
+| Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | coded |
+| Row 23: `getDefinitions()` returns each class once keyed by its short name and refuses two classes with one short name | tests/Runtime/WpFacadeLoaderTest::everyClassIsReturnedOnceByShortNameWithTheHookFacadeLast, ::twoFacadesWithOneShortNameAreRefusedNamingBoth | coded |
+| Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
+| Rows 9 and 26: in the compiled container of a product, `UserContextResolverInterface` resolves to `WpUserContext`, never the framework's null resolver, and `ErrorReporterInterface` to the framework's `NullErrorReporter` | tests/Runtime/WpBootstrapTest::theWordPressUserContextWinsOverTheFrameworkNullDefault, tests/Runtime/Composition/HostBindingsCompositionTest::theUserContextIsTheWordPressOneNotTheNullDefault, ::theErrorReporterIsTheFrameworkDefaultOfAClassCPort | coded |
 | Rows 29 and 30: actor and origin values for each entry kind | tests/Logging/WpActorResolverTest::valuesByEntry, tests/Logging/WpOriginResolverTest::valuesByEntry | planned |
 | Row 31: the logger writes one line through the error log and creates no file | tests/Logging/WpErrorLogLoggerTest::createsNoFileAndRaisesNoError | coded |
 | Row 28: WordPress keys reach the inner logger redacted | tests/Logging/WpSecretRedactionTest::wordpressKeysAreRedacted | planned |
@@ -374,13 +376,13 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 33: host receiver kit | tests/Bus/WpHostReceiverConformanceTest::createReceiver | planned |
 | Row 33: host task failure semantics kit | tests/Bus/WpHostTaskFailureSemanticsTest::runTask | planned |
 | Row 34: the plan refuses what Action Scheduler cannot express | tests/Bus/WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros, tests/Bus/WpMessengerHooksTest::bootAssertsForACronDeclaration | planned |
-| Row 35: router common surface kit | tests/Conformance/WpRouterSignatureConformanceTest::createRouter | planned |
+| Row 35: router common surface kit | tests/Conformance/WpRouterSignatureConformanceTest::createRouter | coded |
 | Row 36: no second authentication contract and no WordPress object outside the authenticator | tests/Http/Auth/WpAuthenticatorTest::implementsTheFrameworkInterface, tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard | planned |
 | Rows 37, 39 to 41: class D ends keep their own tests | tests/Security/CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole, tests/Settings/FieldRendererTest, tests/Privacy/PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd | coded |
 | Row 38: the schema upgrade runs once under a lock, keeps the version on failure, builds physical names per site and checks the schema against the domain | tests/Database/Schema/WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure, tests/Database/Schema/WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter, tests/Database/WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog, tests/Database/Schema/Conformance/FixtureDomainSchemaTest | planned |
-| Row 42: the version notice is the WordPress channel of the guard | tests/Runtime/WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice (WP-011) | planned |
+| Row 42: the version notice is the WordPress channel of the guard | tests/Runtime/WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice (WP-011) | coded |
 | Row 43: no host CSRF attribute exists | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard (WP-004) | planned |
-| Row 44: the base kernel implements `KernelInterface` and keeps one instance per product class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance (WP-011) | planned |
+| Row 44: the base kernel implements `HostKernelInterface` and keeps one instance per product class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance (WP-011) | coded |
 | Row 45: the build loads module rows of a plugin directory through the framework loader | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder | planned |
 | Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | planned |
 | Rule 6: the package's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList (WP-011) | planned |
@@ -388,12 +390,12 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | planned |
 | Rule 6: cache groups, session keys and text domains do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix (WP-011), tests/Runtime/TwoProductsInfrastructureTest::eachProductReadsOnlyItsOwnValues | planned |
 | Rule 6: capability maps and facade slots do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce, ::facadeSlotsDoNotCrossRead (WP-011) | planned |
-| Rule 7: `configure()` binds every port of classes A to C by interface id, all private except host entries | tests/Runtime/WpBootstrapTest::bindsEveryPort, tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault (WP-011) | planned |
+| Rule 7: `configure()` binds every port of classes A to C by interface id, all private except host entries | tests/Runtime/WpBootstrapTest::bindsEveryPort, tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault (WP-011) | coded |
 | Rule 7: `configure()` binds `cache.app` over the group option and the translator over the text-domain option, the component name when null | tests/Runtime/WpBootstrapInfrastructureBindingsTest::bindsTheHostPiecesAndTheCacheOverTheGroupOption | planned |
 | Rule 7: no `wordpress.*` synthetic service and no binding reads a WordPress global | tests/Runtime/ContainerDumpHoldsNoConfigTest::onlyTheKernelIsSynthetic, ::noDefinitionArgumentHoldsAWordPressValue (WP-011) | planned |
-| Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | planned |
-| Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | planned |
-| Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | planned |
+| Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | coded |
+| Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | coded |
+| Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
 | Rule 11: the matrix of `API-STABILITY.md` equals the table | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
 | Rule 9: no WordPress interface duplicates a framework port | tests/Architecture/NoParallelPortTest::noWordPressInterfaceDuplicatesAFrameworkPort | planned |
 

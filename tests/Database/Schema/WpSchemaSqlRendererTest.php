@@ -72,7 +72,7 @@ final class WpSchemaSqlRendererTest extends TestCase
         $frameworkSql = $this->frameworkSql($descriptor);
 
         preg_match('/^  c (\S+)/m', $wpSql, $wp);
-        preg_match('/^  c (\S+)/m', $frameworkSql, $framework);
+        preg_match('/^  `?c`? (\S+)/m', $frameworkSql, $framework);
 
         self::assertNotEmpty($wp);
         self::assertSame($framework[1], $wp[1]);

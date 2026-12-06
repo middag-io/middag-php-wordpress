@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Runtime;
+
+use LogicException;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+/**
+ * Keeps site values out of the dumped container.
+ *
+ * A container parameter is written into the dump. Only the parameters of a
+ * closed list may exist: `kernel.debug` and the framework's own names. Any
+ * other parameter fails the compile and names itself, so no value of
+ * `wp-config.php` or of an option reaches the file. A product reads its
+ * configuration at run time through `ConfigResolverInterface`.
+ *
+ * @internal
+ */
+final readonly class WpDumpParametersPass implements CompilerPassInterface
+{
+    /** The parameters a container of the adapter may hold. */
+    public const array ALLOWED = [
+        'kernel.debug',
+        'event_dispatcher.event_aliases',
+        'middag.auth_challenge',
+        'middag.controller_classes',
+        'middag.event_dispatcher.registered',
+        'middag.messenger.failure_transport',
+        'middag.messenger.routing',
+        'middag.messenger.transports',
+        'middag.session.csrf_namespace',
+        'middag.session.errors_key',
+        'middag.session.flash_key',
+    ];
+
+    /**
+     * @throws LogicException when a parameter outside the list exists
+     */
+    public function process(ContainerBuilder $container): void
+    {
+        foreach (array_keys($container->getParameterBag()->all()) as $name) {
+            if (!\in_array($name, self::ALLOWED, true)) {
+                throw new LogicException(sprintf(
+                    'The container parameter "%s" is not allowed: the dumped container holds no site value. Read configuration at run time through ConfigResolverInterface.',
+                    $name,
+                ));
+            }
+        }
+    }
+}

@@ -12,24 +12,19 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
-use InvalidArgumentException;
-use LogicException;
-use Middag\Framework\Http\Contract\HttpKernelInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Security\Attribute\Nonce;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Route;
 
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';
@@ -135,7 +130,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->dispatch('acme-things', '/things', 'GET');
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
         self::assertSame('GET', $this->kernel->handled->getMethod());
         self::assertSame([], $this->fallbackCalls);
     }
@@ -144,7 +139,7 @@ final class AdminRouteRegistrarTest extends TestCase
     public function dispatchEmitsTheKernelResponse(): void
     {
         $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $this->kernel->respondWith = new Response(201, ['X-Custom' => 'yes'], 'created');
+        $this->kernel->respondWith = new Response('created', 201, ['X-Custom' => 'yes']);
         $registrar = $this->makeRegistrar();
 
         $registrar->dispatch('acme-things', '/things', 'GET');
@@ -233,508 +228,30 @@ final class AdminRouteRegistrarTest extends TestCase
     }
 
     #[Test]
-    public function aMutatingRequestWithoutANonceIsRejectedBeforeTheKernel(): void
+    public function theRegistrarCarriesNoCsrfCheckAndTheKernelDecides(): void
     {
+        // The access gate of the product's kernel checks the nonce (WP-004,
+        // rule 2): a mutating request without one still reaches the kernel.
         $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $registrar = $this->makeRegistrar();
+        unset($_SERVER['HTTP_X_WP_NONCE'], $_POST['_wpnonce']);
 
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-        self::assertStringContainsString('csrf_check_failed', implode('', $this->emitter->written));
-    }
-
-    #[Test]
-    public function everyMutatingVerbNeedsTheComponentNonce(): void
-    {
-        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $verb) {
-            $this->addRoute('things_' . strtolower($verb), '/things', FixtureAdminController::class, 'create', [$verb]);
-        }
-        $registrar = $this->makeRegistrar();
-
-        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $verb) {
-            $registrar->dispatch('acme-things', '/things', $verb);
-        }
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403, 403, 403, 403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aMutatingRequestWithAWrongNonceIsRejected(): void
-    {
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-other_inertia';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aMutatingRequestWithTheComponentNonceHeaderReachesTheKernel(): void
-    {
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
+        $this->makeRegistrar()->dispatch('acme-things', '/things', 'POST');
 
         self::assertNotNull($this->kernel->handled);
+        self::assertSame(HttpKernelInterface::MAIN_REQUEST, $this->kernel->handledType);
         self::assertSame([200], $this->emitter->statuses);
     }
 
     #[Test]
-    public function aMutatingRequestWithTheComponentNonceFieldReachesTheKernel(): void
+    public function anInvalidMethodOverrideGoesToTheKernelAndNeverToTheFallback(): void
     {
         $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $_POST['_wpnonce'] = 'nonce-acme_inertia';
-        $registrar = $this->makeRegistrar();
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'NOT A METHOD';
 
-        $registrar->dispatch('acme-things', '/things', 'POST');
+        $this->makeRegistrar()->dispatch('acme-things', '/things', 'POST');
 
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function aSafeRequestNeedsNoNonce(): void
-    {
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'GET');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function anActionOptsOutExplicitly(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureOptOutController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function aControllerOptsOutExplicitly(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureOptOutClassController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function aMethodLevelNonceWinsOverAClassLevelOptOut(): void
-    {
-        $this->addRoute('hook_guarded', '/hook', FixtureOptOutClassController::class, 'guarded', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-
-        $_POST['_wpnonce'] = 'nonce-acme_hook';
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function anActionWithItsOwnNonceNeedsThatNonceNotTheComponentOne(): void
-    {
-        $this->addRoute('things_store', '/things', FixtureOwnNonceController::class, 'store', ['POST']);
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_things_store';
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function aRequiredNonceWithoutAnActionIsRefused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new Nonce();
-    }
-
-    #[Test]
-    public function aMethodOverrideHeaderIsCheckedAsTheMethodTheKernelSees(): void
-    {
-        $this->addRoute('hook_post', '/things', FixtureOptOutController::class, 'receive', ['POST']);
-        $this->addRoute('things_put', '/things', FixtureAdminController::class, 'create', ['PUT']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'PUT';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aMethodOverrideToDeleteNeedsTheNonce(): void
-    {
-        $this->addRoute('things_delete', '/things', FixtureAdminController::class, 'create', ['DELETE']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'DELETE';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('DELETE', $this->kernel->handled->getMethod());
-    }
-
-    #[Test]
-    public function aMethodFieldDoesNotChangeTheCheckedRoute(): void
-    {
-        // Symfony honours _method only when the application enables it; the
-        // registrar and the kernel then see the same method either way.
-        $this->addRoute('hook_post', '/things', FixtureOptOutController::class, 'receive', ['POST']);
-        $this->addRoute('things_delete', '/things', FixtureAdminController::class, 'create', ['DELETE']);
-        $_POST['_method'] = 'DELETE';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('POST', $this->kernel->handled->getMethod());
-    }
-
-    #[Test]
-    public function aLowerCaseMutatingMethodNeedsTheNonce(): void
-    {
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'post');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aHeadRequestIsSafe(): void
-    {
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'HEAD');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function renderAppRejectsAPostWithoutTheNonce(): void
-    {
-        $GLOBALS['__wp_test_caps']['manage_options'] = true;
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
-
-        $_GET['page'] = 'acme-things';
-        $_SERVER['REQUEST_METHOD'] = 'POST';
-
-        $registrar->renderApp();
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function handleInertiaRequestRejectsAPostWithoutTheNonce(): void
-    {
-        $GLOBALS['__wp_test_caps']['manage_options'] = true;
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
-
-        $_GET['page'] = 'acme-things';
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
-        $_SERVER['REQUEST_METHOD'] = 'POST';
-
-        try {
-            $registrar->handleInertiaRequest();
-            self::fail('Expected the recording emitter to signal termination.');
-        } catch (EmitterTerminated) {
-            // expected
-        }
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function anOptOutOnAParentClassIsNotInherited(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureChildOfOptOutController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function anUnknownVerbNeedsTheNonce(): void
-    {
-        $this->addRoute('things_propfind', '/things', FixtureAdminController::class, 'create', ['PROPFIND']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'PROPFIND');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function anOptionsRequestIsSafe(): void
-    {
-        $this->addRoute('things_options', '/things', FixtureAdminController::class, 'index', ['OPTIONS']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'OPTIONS');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function anInvalidMethodOverrideIsRejectedBeforeTheKernel(): void
-    {
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'GET<script>';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
         self::assertSame([], $this->fallbackCalls);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aNonceOptOutOnAnInheritedParentMethodIsIgnored(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureChildOfMethodOptOutController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aNonceOptOutOnATraitMethodIsIgnored(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureTraitOptOutController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function anInheritedNamedNonceIsStillRequired(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureChildOfOwnNonceController::class, 'store', ['POST']);
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_things_store';
-        $registrar->dispatch('acme', '/hook', 'POST');
-
         self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function aPostOverriddenToASafeMethodStillNeedsTheNonce(): void
-    {
-        $this->addRoute('things_options', '/things', FixtureAdminController::class, 'index', ['OPTIONS']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'OPTIONS';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('OPTIONS', $this->kernel->handled->getMethod());
-    }
-
-    #[Test]
-    public function aNonceOptOutOnAnOverriddenParentMethodIsGone(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureOverridingMethodOptOutController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aNonceOptOutOnAMethodTheConcreteRewritesOverATraitMethodCounts(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureRewritingTraitOptOutController::class, 'receive', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertNotContains(403, $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aNonceOptOutCarriedByATraitAliasIsIgnored(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureAliasedTraitOptOutController::class, 'accept', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    #[IgnoreDeprecations]
-    public function aMethodOverrideToGetStillNeedsTheNonce(): void
-    {
-        // Symfony 7.4 still applies (and deprecates) an override to a safe
-        // method; 8.x ignores it. Either way the raw POST needs the nonce.
-        $this->addRoute('things_any', '/things', FixtureAdminController::class, 'index', ['GET', 'HEAD', 'POST']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'GET';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    #[IgnoreDeprecations]
-    public function aMethodOverrideToHeadStillNeedsTheNonce(): void
-    {
-        // Symfony 7.4 still applies (and deprecates) an override to a safe
-        // method; 8.x ignores it. Either way the raw POST needs the nonce.
-        $this->addRoute('things_any', '/things', FixtureAdminController::class, 'index', ['GET', 'HEAD', 'POST']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'HEAD';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    #[IgnoreDeprecations]
-    public function aLowerCaseRawMethodOverriddenToGetStillNeedsTheNonce(): void
-    {
-        // Symfony 7.4 still applies (and deprecates) an override to a safe
-        // method; 8.x ignores it. Either way the raw POST needs the nonce.
-        $this->addRoute('things_any', '/things', FixtureAdminController::class, 'index', ['GET', 'HEAD', 'POST']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'get';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'post');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function aChildOfAClassWithANamedNonceNeedsThatNonce(): void
-    {
-        $this->addRoute('hook_store', '/hook', FixtureChildOfClassNonceController::class, 'store', ['POST']);
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([403], $this->emitter->statuses);
-
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_parent';
-        $registrar->dispatch('acme', '/hook', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function aNonceOnAnInterfaceStopsTheDispatchBeforeTheKernel(): void
-    {
-        $this->addRoute('iface_store', '/iface', FixtureInterfaceNonceAdminController::class, 'store', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        try {
-            $registrar->dispatch('acme', '/iface', 'POST');
-            self::fail('Expected the #[Nonce] on an interface to be refused.');
-        } catch (LogicException) {
-            // expected
-        }
-
-        self::assertNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function anInvalidNonceAttributeStopsTheDispatchBeforeTheKernel(): void
-    {
-        $this->addRoute('broken_store', '/broken', FixtureInvalidNonceController::class, 'store', ['POST']);
-        $registrar = $this->makeRegistrar();
-
-        try {
-            $registrar->dispatch('acme', '/broken', 'POST');
-            self::fail('Expected the invalid #[Nonce] to be refused.');
-        } catch (InvalidArgumentException) {
-            // expected
-        }
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([], $this->emitter->statuses);
     }
 
     #[Test]
@@ -750,7 +267,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->dispatch('acme-things', '', 'GET');
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
     }
 
     #[Test]
@@ -770,7 +287,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->renderApp();
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
         self::assertFalse($this->emitter->terminated);
     }
 
@@ -790,7 +307,7 @@ final class AdminRouteRegistrarTest extends TestCase
         $registrar->renderApp();
 
         self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getUri()->getPath());
+        self::assertSame('/things', $this->kernel->handled->getPathInfo());
     }
 
     #[Test]
@@ -912,112 +429,20 @@ final class FixtureAdminController
     public function create(): void {}
 }
 
-final class FixtureOptOutController
-{
-    #[Nonce(require: false)]
-    public function receive(): void {}
-}
-
-#[Nonce(require: false)]
-final class FixtureOptOutClassController
-{
-    public function receive(): void {}
-
-    #[Nonce('acme_hook')]
-    public function guarded(): void {}
-}
-
-class FixtureOwnNonceController
-{
-    #[Nonce('acme_things_store')]
-    public function store(): void {}
-}
-
-#[Nonce(require: false)]
-class FixtureOptOutParentController
-{
-    public function receive(): void {}
-}
-
-final class FixtureChildOfOptOutController extends FixtureOptOutParentController {}
-
-class FixtureMethodOptOutParentController
-{
-    #[Nonce(require: false)]
-    public function receive(): void {}
-}
-
-final class FixtureChildOfMethodOptOutController extends FixtureMethodOptOutParentController {}
-
-final class FixtureOverridingMethodOptOutController extends FixtureMethodOptOutParentController
-{
-    public function receive(): void {}
-}
-
-trait FixtureOptOutTrait
-{
-    #[Nonce(require: false)]
-    public function receive(): void {}
-}
-
-final class FixtureTraitOptOutController
-{
-    use FixtureOptOutTrait;
-}
-
-final class FixtureRewritingTraitOptOutController
-{
-    use FixtureOptOutTrait;
-
-    #[Nonce(require: false)]
-    public function receive(): void {}
-}
-
-final class FixtureAliasedTraitOptOutController
-{
-    use FixtureOptOutTrait {
-        receive as accept;
-    }
-}
-
-final class FixtureChildOfOwnNonceController extends FixtureOwnNonceController {}
-
-interface FixtureNonceAdminContract
-{
-    #[Nonce('acme_iface')]
-    public function store(): void;
-}
-
-final class FixtureInterfaceNonceAdminController implements FixtureNonceAdminContract
-{
-    public function store(): void {}
-}
-
-#[Nonce('acme_parent')]
-class FixtureClassNonceParentController
-{
-    public function store(): void {}
-}
-
-final class FixtureChildOfClassNonceController extends FixtureClassNonceParentController {}
-
-final class FixtureInvalidNonceController
-{
-    #[Nonce(action: '')]
-    public function store(): void {}
-}
-
 final class FakeHttpKernel implements HttpKernelInterface
 {
-    public ?ServerRequestInterface $handled = null;
+    public ?Request $handled = null;
 
-    public ?ResponseInterface $respondWith = null;
+    public ?int $handledType = null;
 
-    public function handle(ServerRequestInterface $request): ResponseInterface
+    public ?Response $respondWith = null;
+
+    public function handle(Request $request, int $type = self::MAIN_REQUEST, bool $catch = true): Response
     {
         $this->handled = $request;
+        $this->handledType = $type;
 
-        return $this->respondWith ?? new Response(200, [], 'ok');
+        return $this->respondWith ?? new Response('ok', 200);
     }
 }
 

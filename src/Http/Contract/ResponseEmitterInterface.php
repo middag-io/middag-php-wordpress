@@ -18,7 +18,7 @@ namespace Middag\WordPress\Http\Contract;
  * response body, and terminating the request.
  *
  * Centralising these primitives behind one seam lets the pipeline classes
- * (InertiaAdapter, CsrfGuard, ...) build their responses as pure data and route
+ * (InertiaAdapter, AdminRouteRegistrar, ...) build their responses as pure data and route
  * the actual emit through an injected implementation: the production
  * PhpSapiEmitter, or a recording fake in tests. This makes the previously
  * untestable exit/echo/header paths assertable in-process.

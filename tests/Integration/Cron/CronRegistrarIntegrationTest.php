@@ -18,7 +18,6 @@ use Middag\WordPress\Cron\JobScheduler;
 use Middag\WordPress\Cron\WpCronDriver;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Integration\Translation\WpTranslatorIntegrationTest;
-use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -48,7 +47,7 @@ final class CronRegistrarIntegrationTest extends TestCase
 
         $this->registrar = new CronRegistrar(
             new WpComponentContext(self::COMPONENT, '1.0.0'),
-            new WpTranslator(WpTranslatorIntegrationTest::DOMAIN),
+            WpTranslatorIntegrationTest::translator(),
         );
         $this->registrar->addEvent(self::HOOK, CronInterval::FiveMinutes, static function (): void {});
     }

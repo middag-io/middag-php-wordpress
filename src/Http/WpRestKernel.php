@@ -20,14 +20,15 @@ use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Http\Response\RestResponse;
-use Middag\WordPress\Support\LogSupport;
 use Middag\WordPress\Support\UserSupport;
-use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionNamedType;
 use RuntimeException;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Throwable;
 use WP_Error;
 use WP_REST_Request;
@@ -37,7 +38,7 @@ use WP_User;
 /**
  * Dispatch kernel for attribute-routed WordPress REST controllers.
  *
- * The counterpart of the admin {@see WpHttpKernel} for the REST surface. WP
+ * The REST surface's dispatch. WP
  * splits a route into a `permission_callback` (a boolean gate) and a `callback`
  * (the handler); this kernel supplies both from the controller's PHP 8
  * attributes:
@@ -49,7 +50,7 @@ use WP_User;
  *    lists of that user, with `user_can()`.
  *  - {@see handle()} composes the route-middleware chain declared with
  *    `#[Middleware]` (an authorization or rate-limit gate) around the action,
- *    resolves the controller from the container, injects the method arguments
+ *    reads the controller from the controller locator, injects the method arguments
  *    (the request plus named path parameters) and returns its
  *    {@see WP_REST_Response}, preserving the controller's response envelope.
  *
@@ -62,9 +63,18 @@ use WP_User;
  */
 final readonly class WpRestKernel
 {
+    /**
+     * @param ServiceLocator<mixed> $controllers the framework's `middag.controller_locator`
+     * @param ServiceLocator<mixed> $middleware  the framework's `middag.route_middleware_locator`
+     */
     public function __construct(
-        private ContainerInterface $container,
         private RequestAuthenticatorInterface $authenticator,
+        #[Autowire(service: 'middag.controller_locator')]
+        private ServiceLocator $controllers,
+        #[Autowire(service: 'middag.route_middleware_locator')]
+        private ServiceLocator $middleware,
+        private CapabilityDefinitionLocator $capabilityDefinitions,
+        private LoggerInterface $logger,
     ) {}
 
     /**
@@ -173,7 +183,12 @@ final readonly class WpRestKernel
      */
     private function invokeAction(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response
     {
-        $controller = ControllerResolver::resolve($this->container, $controllerClass);
+        $controller = $this->controllers->get($controllerClass);
+
+        if (!\is_object($controller)) {
+            throw new LogicException(sprintf('The controller "%s" is not an object.', $controllerClass));
+        }
+
         $reflection = new ReflectionMethod($controllerClass, $action);
 
         /** @var mixed $result */
@@ -190,8 +205,9 @@ final readonly class WpRestKernel
      * class, the middleware of its traits and then its own; then the
      * method-level middleware of each declaration of the action method, from
      * the root-most declaring ancestor down to the executed method. Each entry
-     * is fetched from the container, falling back to a zero-argument `new`
-     * when unregistered, and must implement {@see RestRouteMiddlewareInterface}.
+     * is read from the route middleware locator (a service tagged
+     * `middag.route_middleware`; an id the locator does not hold throws) and
+     * must implement {@see RestRouteMiddlewareInterface}.
      * A `#[Middleware]` on an implemented interface is refused.
      *
      * @param class-string $controllerClass
@@ -230,9 +246,7 @@ final readonly class WpRestKernel
 
                 $seen[$id] = true;
 
-                $instance = $this->container->has($id)
-                    ? $this->container->get($id)
-                    : (class_exists($id) ? new $id() : null);
+                $instance = $this->middleware->get($id);
 
                 if (!$instance instanceof RestRouteMiddlewareInterface) {
                     throw new RuntimeException(sprintf(
@@ -280,7 +294,7 @@ final readonly class WpRestKernel
     private function denyOnFailure(Throwable $throwable, string $controllerClass, string $action): WP_Error
     {
         try {
-            LogSupport::resolve($this->container, 'wordpress', 'http')->error(
+            $this->logger->error(
                 'REST authorization failed while resolving the route requirements; the request is denied.',
                 ['exception' => $throwable, 'controller' => $controllerClass, 'action' => $action],
             );
@@ -304,7 +318,7 @@ final readonly class WpRestKernel
      */
     private function userMeets(WP_User $user, CapabilityRequirement $requirement, int $instanceId): bool
     {
-        $definition = RequirementResolver::definitionOf($requirement, $this->container);
+        $definition = RequirementResolver::definitionOf($requirement, $this->capabilityDefinitions);
         $capability = RequirementResolver::capabilityOf($requirement, $definition);
         $objectId = RequirementResolver::objectIdOf($requirement, $definition, $instanceId);
 

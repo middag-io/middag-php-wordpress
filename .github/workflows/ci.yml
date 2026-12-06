@@ -23,16 +23,29 @@ concurrency:
 
 # The runtime allowlist of the OSS purity check, shared by the purity job and
 # by the red-fixture job, so both read one list. The packages are the runtime
-# closure of composer.json. WordPress's own classes and functions are global
-# names, which the check never reads, so no host namespace is listed.
+# closure of composer.json: the direct requirements and what
+# middag-io/framework requires at run time (the cron expression parser, the
+# email validator with its lexer, and the docblock reader with its type
+# resolver, phpdoc parser, assertion and deprecation helpers). WordPress's own
+# classes and functions are global names, which the check never reads, so no
+# host namespace is listed.
 env:
   PURITY_ALLOWED_PACKAGES: |
+    doctrine/deprecations
+    doctrine/lexer
+    dragonmantank/cron-expression
+    egulias/email-validator
     middag-io/framework
     middag-io/ui
     monolog/monolog
     nyholm/psr7
+    phpdocumentor/reflection-common
+    phpdocumentor/reflection-docblock
+    phpdocumentor/type-resolver
+    phpstan/phpdoc-parser
     psr/*
     symfony/*
+    webmozart/assert
 
 jobs:
   # The reusable CI of the library family (php-library-ci of
@@ -53,8 +66,9 @@ jobs:
     name: ci
     permissions:
       contents: read
-    uses: middag-io/actions/.github/workflows/php-library-ci.yml@78f8c08a49a9afeb014fe1e3f9e2596f3c5fda1f # php-library-check-v1.6.0
+    uses: middag-io/actions/.github/workflows/php-library-ci.yml@0e29fec97046d8df82922b99a9d0e45a2d7f0f28 # php-library-check-v1.7.0
     with:
+      audit-blocking-severities: critical,high
       php-versions: '["8.3","8.4","8.5","8.6"]'
       static-checks-php: "8.3"
       composer-scripts: |

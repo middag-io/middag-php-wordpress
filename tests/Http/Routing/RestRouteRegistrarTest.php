@@ -17,11 +17,12 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
+use Middag\WordPress\Tests\Http\RestKernelFixture;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
+use Psr\Container\NotFoundExceptionInterface;
 
 /**
  * @internal
@@ -43,7 +44,7 @@ final class RestRouteRegistrarTest extends TestCase
     #[Test]
     public function getNamespaceDerivesFromComponentNameWithDefaultVersion(): void
     {
-        $registrar = new RestRouteRegistrar($this->createStub(ContainerInterface::class), $this->context('acme'));
+        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'));
 
         self::assertSame('acme/v1', $registrar->getNamespace());
     }
@@ -51,7 +52,7 @@ final class RestRouteRegistrarTest extends TestCase
     #[Test]
     public function getNamespaceHonoursTheConfiguredApiVersion(): void
     {
-        $registrar = new RestRouteRegistrar($this->createStub(ContainerInterface::class), $this->context('acme'), 'v2');
+        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'), 'v2');
 
         self::assertSame('acme/v2', $registrar->getNamespace());
     }
@@ -59,31 +60,23 @@ final class RestRouteRegistrarTest extends TestCase
     #[Test]
     public function registerDoesNothingWhenNoControllersAreRegistered(): void
     {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->expects($this->never())->method('has');
-        $container->expects($this->never())->method('get');
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'));
+        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'));
         $registrar->register();
 
         self::assertSame([], RouteRegistrarTestController::$namespaces);
     }
 
     #[Test]
-    public function registerResolvesAControllerFromTheContainerWhenItIsAvailable(): void
+    public function registerReadsTheControllerFromTheLocator(): void
     {
         $controller = new RouteRegistrarTestController();
-        // Ignore the manual construction above; only the register() path matters.
         RouteRegistrarTestController::$constructions = 0;
 
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->with(RouteRegistrarTestController::class)->willReturn(true);
-        $container->expects($this->once())
-            ->method('get')
-            ->with(RouteRegistrarTestController::class)
-            ->willReturn($controller);
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'), 'v2');
+        $registrar = new RestRouteRegistrar(
+            RestKernelFixture::locator([RouteRegistrarTestController::class => $controller]),
+            $this->context('acme'),
+            'v2',
+        );
         $registrar->addController(RouteRegistrarTestController::class);
         $registrar->register();
 
@@ -92,59 +85,43 @@ final class RestRouteRegistrarTest extends TestCase
     }
 
     #[Test]
-    public function registerInstantiatesTheControllerWhenItIsNotInTheContainer(): void
+    public function aControllerOutsideTheLocatorIsAnError(): void
     {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->with(RouteRegistrarTestController::class)->willReturn(false);
-        $container->expects($this->never())->method('get');
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'));
+        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'));
         $registrar->addController(RouteRegistrarTestController::class);
-        $registrar->register();
 
-        self::assertSame(1, RouteRegistrarTestController::$constructions);
-        self::assertSame(['acme/v1'], RouteRegistrarTestController::$namespaces);
+        try {
+            $registrar->register();
+            self::fail('A controller the locator does not hold must not be built.');
+        } catch (NotFoundExceptionInterface) {
+            self::assertSame(0, RouteRegistrarTestController::$constructions);
+            self::assertSame([], RouteRegistrarTestController::$namespaces);
+        }
     }
 
     #[Test]
-    public function registerSkipsAContainerServiceThatIsNotARestController(): void
+    public function registerSkipsALocatorServiceThatIsNotARestController(): void
     {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->willReturn(true);
-        $container->method('get')->willReturn(new RouteRegistrarTestPlainClass());
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'));
+        $registrar = new RestRouteRegistrar(
+            RestKernelFixture::locator([RouteRegistrarTestPlainClass::class => new RouteRegistrarTestPlainClass()]),
+            $this->context('acme'),
+        );
         $registrar->addController(RouteRegistrarTestPlainClass::class);
         $registrar->register();
 
-        self::assertSame([], RouteRegistrarTestController::$namespaces);
-    }
-
-    #[Test]
-    public function registerSkipsAnInstantiatedClassThatIsNotARestController(): void
-    {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->willReturn(false);
-        $container->expects($this->never())->method('get');
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'));
-        $registrar->addController(RouteRegistrarTestPlainClass::class);
-        $registrar->register();
-
-        self::assertSame(1, RouteRegistrarTestPlainClass::$constructions);
         self::assertSame([], RouteRegistrarTestController::$namespaces);
     }
 
     #[Test]
     public function registerProcessesEveryRegisteredControllerWithTheDerivedNamespace(): void
     {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->willReturn(true);
-        $container->method('get')->willReturnCallback(
-            static fn (): RouteRegistrarTestController => new RouteRegistrarTestController(),
+        $registrar = new RestRouteRegistrar(
+            RestKernelFixture::locator([
+                RouteRegistrarTestController::class => static fn (): RouteRegistrarTestController => new RouteRegistrarTestController(),
+            ]),
+            $this->context('acme'),
+            'v2',
         );
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'), 'v2');
         $registrar->addController(RouteRegistrarTestController::class);
         $registrar->addController(RouteRegistrarTestController::class);
         $registrar->register();
@@ -164,10 +141,10 @@ final class RestRouteRegistrarTest extends TestCase
     #[DataProvider('controllersDeclaringAuth')]
     public function registerRefusesAControllerThatDeclaresAuth(string $controllerClass): void
     {
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturn(false);
-
-        $registrar = new RestRouteRegistrar($container, $this->context('acme'));
+        $registrar = new RestRouteRegistrar(
+            RestKernelFixture::locator([$controllerClass => static fn (): object => new $controllerClass()]),
+            $this->context('acme'),
+        );
         $registrar->addController($controllerClass);
 
         try {

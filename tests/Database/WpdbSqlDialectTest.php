@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -112,7 +113,7 @@ final class WpdbSqlDialectTest extends TestCase
     {
         $clause = $this->dialect()->upsertClause(['slug'], ['title', 'body']);
 
-        self::assertSame(' ON DUPLICATE KEY UPDATE title = VALUES(title), body = VALUES(body)', $clause);
+        self::assertSame(' ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `body` = VALUES(`body`)', $clause);
     }
 
     #[Test]
@@ -120,8 +121,8 @@ final class WpdbSqlDialectTest extends TestCase
     {
         $dialect = $this->dialect();
 
-        self::assertSame(' ON DUPLICATE KEY UPDATE slug = slug', $dialect->upsertClause(['slug'], []));
-        self::assertSame(' ON DUPLICATE KEY UPDATE id = id', $dialect->upsertClause([], []), 'falls back to id');
+        self::assertSame(' ON DUPLICATE KEY UPDATE `slug` = `slug`', $dialect->upsertClause(['slug'], []));
+        self::assertSame(' ON DUPLICATE KEY UPDATE `id` = `id`', $dialect->upsertClause([], []), 'falls back to id');
     }
 
     #[Test]
@@ -130,6 +131,72 @@ final class WpdbSqlDialectTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->dialect()->upsertClause(['slug'], ['title = 1; DROP TABLE x']);
+    }
+
+    /**
+     * @param list<string> $uniqueBy
+     * @param list<string> $update
+     */
+    #[Test]
+    #[DataProvider('backtickBreakouts')]
+    public function upsertClauseRefusesABacktickBreakoutInEitherList(array $uniqueBy, array $update): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->dialect()->upsertClause($uniqueBy, $update);
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, list<string>}>
+     */
+    public static function backtickBreakouts(): iterable
+    {
+        $breakout = 'x` = 1; DROP TABLE y; --';
+
+        yield 'update column' => [['slug'], [$breakout]];
+
+        yield 'unique column with no update' => [[$breakout], []];
+
+        yield 'unique column with updates' => [[$breakout], ['title']];
+    }
+
+    #[Test]
+    public function quoteIdentifierWrapsAPlainNameInBackticks(): void
+    {
+        $dialect = $this->dialect();
+
+        self::assertSame('`title`', $dialect->quoteIdentifier('title'));
+        self::assertSame('`order`', $dialect->quoteIdentifier('order'));
+        self::assertSame('`createdAt`', $dialect->quoteIdentifier('createdAt'));
+    }
+
+    #[Test]
+    public function quoteIdentifierQuotesADottedNameAsOneSegment(): void
+    {
+        self::assertSame('`db.tbl`', $this->dialect()->quoteIdentifier('db.tbl'));
+        self::assertSame('`a``b.c`', $this->dialect()->quoteIdentifier('a`b.c'));
+    }
+
+    #[Test]
+    public function quoteIdentifierDoublesAnInnerBacktick(): void
+    {
+        self::assertSame('`a``b`', $this->dialect()->quoteIdentifier('a`b'));
+        self::assertSame('``````', $this->dialect()->quoteIdentifier('``'));
+    }
+
+    #[Test]
+    public function quoteIdentifierKeepsUnicodeAsIs(): void
+    {
+        self::assertSame('`título`', $this->dialect()->quoteIdentifier('título'));
+        self::assertSame('`表.列`', $this->dialect()->quoteIdentifier('表.列'));
+    }
+
+    #[Test]
+    public function quoteIdentifierRefusesANulByte(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->dialect()->quoteIdentifier("a\0b");
     }
 
     private function dialect(): WpdbSqlDialect

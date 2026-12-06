@@ -38,7 +38,7 @@ This record uses no Symfony component of its own. The container that carries the
 
 ## Deliberate exceptions
 
-- **The base kernel keeps static state.** `KernelInterface` has static entries, so `WpKernel` keeps a closed list of three static points, keyed by product class where they hold product state (WP-011).
+- **The base kernel keeps static state.** `HostKernelInterface` has static entries, so `WpKernel` keeps a closed list of three static points, keyed by product class where they hold product state (WP-011).
 - **The config resolver and the hookfile names default to a library marker.** A product that configures nothing reads `MIDDAGLIB_` / `middaglib_` keys, with no error or log; an unconfigured key is recognisable as such, and no product name reaches a third-party consumer.
 - **The Inertia configuration is process-wide.** Only the serving product's `InertiaRequestListener` writes it, on the main request (WP-011).
 

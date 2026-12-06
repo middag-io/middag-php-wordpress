@@ -13,11 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Inertia;
 
 use Middag\Framework\Http\Inertia\InertiaAdapter as FrameworkInertia;
-use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Tests\Http\RecordingEmitter;
-use Middag\WordPress\Tests\Http\TerminateSignal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -35,28 +32,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterWireTest extends TestCase
 {
-    /** @var array<string, mixed> */
-    private array $serverBackup;
-
-    protected function setUp(): void
-    {
-        $this->serverBackup = $_SERVER;
-        $GLOBALS['__wp_test_nonces'] = ['middag_inertia' => 'nonce-xyz'];
-        $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=middag';
-        $_SERVER['REQUEST_METHOD'] = 'GET';
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
-        unset(
-            $_SERVER['HTTP_X_INERTIA_PARTIAL_COMPONENT'],
-            $_SERVER['HTTP_X_INERTIA_PARTIAL_DATA'],
-            $_SERVER['HTTP_X_INERTIA_VERSION'],
-        );
-    }
-
-    protected function tearDown(): void
-    {
-        $_SERVER = $this->serverBackup;
-        unset($GLOBALS['__wp_test_nonces']);
-    }
+    use InertiaHarness;
 
     #[Test]
     public function deferredPropsAreAnnouncedAndWithheldOnTheInitialVisit(): void
@@ -65,7 +41,6 @@ final class InertiaAdapterWireTest extends TestCase
             'stats' => FrameworkInertia::defer(static fn (): array => [1, 2, 3], 'metrics'),
         ]);
 
-        // Absent from the initial payload, announced for a follow-up partial.
         self::assertArrayNotHasKey('stats', $page['props']);
         self::assertSame(['metrics' => ['stats']], $page['deferredProps'] ?? null);
     }
@@ -84,18 +59,18 @@ final class InertiaAdapterWireTest extends TestCase
     #[Test]
     public function assetVersionSkewOnAGetVisitReturns409WithLocation(): void
     {
-        $_SERVER['HTTP_X_INERTIA_VERSION'] = 'stale-hash';
-        $emitter = new RecordingEmitter();
-        $adapter = new InertiaAdapter(new WpComponentContext('middag', '5.0.0'), $emitter);
+        $response = $this->serve(new WpComponentContext('middag', '5.0.0'), ['X-Inertia' => 'true', 'X-Inertia-Version' => 'stale-hash'])
+            ->render('Dashboard', ['greeting' => 'hello']);
 
-        try {
-            $adapter->render('Dashboard', ['greeting' => 'hello']);
-        } catch (TerminateSignal) {
-            // expected — the Inertia branch terminates
-        }
+        self::assertSame(409, $response->getStatusCode());
+        self::assertTrue($response->headers->has('X-Inertia-Location'));
+    }
 
-        self::assertSame(409, $emitter->status);
-        self::assertArrayHasKey('X-Inertia-Location', $emitter->headers);
+    #[Test]
+    public function eachComponentCarriesItsOwnAssetVersion(): void
+    {
+        self::assertSame('1.0.0', self::page($this->serve(new WpComponentContext('plugin-a', '1.0.0'), ['X-Inertia' => 'true'])->render('A'))['version']);
+        self::assertSame('2.0.0', self::page($this->serve(new WpComponentContext('plugin-b', '2.0.0'), ['X-Inertia' => 'true'])->render('B'))['version']);
     }
 
     /**
@@ -105,15 +80,6 @@ final class InertiaAdapterWireTest extends TestCase
      */
     private function renderToPage(string $component, array $props): array
     {
-        $emitter = new RecordingEmitter();
-        $adapter = new InertiaAdapter(new WpComponentContext('middag', '5.0.0'), $emitter);
-
-        try {
-            $adapter->render($component, $props);
-        } catch (TerminateSignal) {
-            // expected — the Inertia (JSON) branch terminates
-        }
-
-        return (array) json_decode($emitter->body, true);
+        return self::page($this->serve(new WpComponentContext('middag', '5.0.0'), ['X-Inertia' => 'true'])->render($component, $props));
     }
 }

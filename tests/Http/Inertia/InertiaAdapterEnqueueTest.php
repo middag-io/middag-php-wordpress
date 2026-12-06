@@ -24,6 +24,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterEnqueueTest extends TestCase
 {
+    use InertiaHarness;
+
     protected function setUp(): void
     {
         $GLOBALS['__wp_test_enqueued_scripts'] = [];
@@ -40,7 +42,7 @@ final class InertiaAdapterEnqueueTest extends TestCase
     {
         // Sentinel version distinct from any hard-coded default so the assertion
         // proves the version is SOURCED FROM the injected component context.
-        $adapter = new InertiaAdapter(new WpComponentContext('my-plugin', 'sentinel-7.7.7'));
+        $adapter = $this->serve(new WpComponentContext('my-plugin', 'sentinel-7.7.7'));
 
         $adapter->enqueueAssets(
             'middag-app',
@@ -65,7 +67,7 @@ final class InertiaAdapterEnqueueTest extends TestCase
     #[Test]
     public function skipsTheStylesheetWhenNoStyleUrlIsGiven(): void
     {
-        $adapter = new InertiaAdapter(new WpComponentContext('my-plugin', '1.0.0'));
+        $adapter = $this->serve(new WpComponentContext('my-plugin', '1.0.0'));
 
         $adapter->enqueueAssets('middag-app', 'https://example.test/app.js');
 
