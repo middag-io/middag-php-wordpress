@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use LogicException;
+use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use wpdb;
 
@@ -27,8 +28,15 @@ use wpdb;
  */
 final class WpMessengerUninstaller
 {
+    /**
+     * @throws WordPressConfigurationException when the failure table is not a failure table name ({@see WpFailureTable::PATTERN}); nothing is removed then
+     */
     public static function uninstall(string $component, ?string $failureTable): void
     {
+        if ($failureTable !== null) {
+            WpFailureTable::assertName($failureTable);
+        }
+
         ActionSchedulerSupport::unscheduleAll('', $component);
 
         wp_unschedule_hook(WpMessengerHooks::hookFor($component));

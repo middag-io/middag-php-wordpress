@@ -41,6 +41,9 @@ final readonly class WpProductOptions
 
     public string $textDomain;
 
+    /** The failure table after the site prefix, <table prefix>messenger_failures; null when the product has none. */
+    public ?string $failureTable;
+
     /**
      * @param string       $pluginFile         the main file: its header gives the version, its directory the base path
      * @param string       $componentName      ^[a-z][a-z0-9_-]{0,39}$
@@ -48,7 +51,7 @@ final readonly class WpProductOptions
      * @param int          $schemaVersion      0 means the product has no tables
      * @param null|string  $cacheGroup         the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
-     * @param null|string  $failureTable       the durable failure table after the site prefix, starting with the table prefix; null when nothing is async
+     * @param bool         $failureTable       true when the product has an async transport: its failure table is <table prefix>messenger_failures
      * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
      * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
@@ -64,7 +67,7 @@ final readonly class WpProductOptions
         public WpCapabilityMap $capabilities = new WpCapabilityMap([], []),
         ?string $cacheGroup = null,
         ?string $textDomain = null,
-        public ?string $failureTable = null,
+        bool $failureTable = false,
         public ?Closure $bearerTokenCheck = null,
         public ?string $vendorDirectory = null,
         public ?string $containerDirectory = null,
@@ -97,11 +100,13 @@ final readonly class WpProductOptions
             throw new InvalidArgumentException(sprintf('The text domain must match ^[a-z][a-z0-9_-]{0,39}$, "%s" given.', WpSqlIdentifier::excerpt($this->textDomain)));
         }
 
-        if ($failureTable !== null && (preg_match(WpFailureTable::PATTERN, $failureTable) !== 1 || !str_starts_with($failureTable, $tablePrefix))) {
-            throw new InvalidArgumentException(sprintf('The failure table must match ^[a-z][a-z0-9_]{0,40}$ and start with the product table prefix, "%s" given.', WpSqlIdentifier::excerpt($failureTable)));
+        if ($failureTable && preg_match(WpFailureTable::PATTERN, $tablePrefix . WpFailureTable::SUFFIX) !== 1) {
+            throw new InvalidArgumentException(sprintf('A product with a failure table has a table prefix of at most 23 characters that starts with a letter, "%s" given.', WpSqlIdentifier::excerpt($tablePrefix)));
         }
 
-        if ($failureTable !== null && $schemaVersion < 1) {
+        $this->failureTable = $failureTable ? $tablePrefix . WpFailureTable::SUFFIX : null;
+
+        if ($failureTable && $schemaVersion < 1) {
             throw new InvalidArgumentException('The schema step creates the failure table: a product with a failure table has a schema version of 1 or more.');
         }
 

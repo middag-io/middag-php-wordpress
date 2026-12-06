@@ -38,7 +38,7 @@ final class WpBootstrapMessengerTest extends TestCase
     public function configureRegistersOnlyFactoriesAndPass(): void
     {
         $builder = new ContainerBuilder();
-        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: 'acme_failed')))->configure($builder);
+        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: true)))->configure($builder);
 
         $factories = [];
         foreach ($builder->getDefinitions() as $id => $definition) {

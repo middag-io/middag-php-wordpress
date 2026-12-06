@@ -31,7 +31,7 @@ final class QueueFixtureKernel extends FixtureProductKernel
 {
     public const string COMPONENT = 'queue_it';
 
-    public const string FAILURE_TABLE = 'queue_it_failed';
+    public const string FAILURE_TABLE = 'queue_it_messenger_failures';
 
     protected static function product(): WpProductOptions
     {
@@ -40,7 +40,7 @@ final class QueueFixtureKernel extends FixtureProductKernel
             componentName: self::COMPONENT,
             tablePrefix: 'queue_it_',
             schemaVersion: 1,
-            failureTable: self::FAILURE_TABLE,
+            failureTable: true,
         );
     }
 

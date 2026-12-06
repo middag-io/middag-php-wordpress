@@ -17,6 +17,7 @@ use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -41,7 +42,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
         foreach (self::OTHERS as $other) {
             self::resetQueue($other);
             delete_option($other . WpRedelivery::PARKED_OPTION_SUFFIX);
-            $GLOBALS['wpdb']->query('DROP TABLE IF EXISTS ' . $GLOBALS['wpdb']->prefix . $other . '_failed');
+            $GLOBALS['wpdb']->query('DROP TABLE IF EXISTS ' . $GLOBALS['wpdb']->prefix . $other . '_messenger_failures');
         }
 
         parent::tearDown();
@@ -56,7 +57,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             as_enqueue_async_action(WpMessengerHooks::hookFor($component), [['id' => $component]], $component);
             wp_schedule_single_event(time() + 60, WpMessengerHooks::hookFor($component), [['id' => $component . '-cron']]);
             update_option($component . WpRedelivery::PARKED_OPTION_SUFFIX, [['timestamp' => 1, 'args' => []]]);
-            dbDelta(WpFailureTable::createSql($GLOBALS['wpdb'], $component . '_failed'));
+            dbDelta(WpFailureTable::createSql($GLOBALS['wpdb'], $component . '_messenger_failures'));
         }
 
         // Another group on the product's own hook name is another product's.
@@ -73,7 +74,8 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             self::assertCount($other === 'globex' ? 2 : 1, self::actions('pending', $other), $other . ' keeps its actions');
             self::assertCount(1, self::cronEvents(WpMessengerHooks::hookFor($other)), $other);
             self::assertNotFalse(get_option($other . WpRedelivery::PARKED_OPTION_SUFFIX), $other);
-            self::assertSame($GLOBALS['wpdb']->prefix . $other . '_failed', $GLOBALS['wpdb']->get_var("SHOW TABLES LIKE '" . $GLOBALS['wpdb']->prefix . $other . "\\_failed'"), $other . ' keeps its table');
+            $table = $GLOBALS['wpdb']->prefix . $other . '_messenger_failures';
+            self::assertSame($table, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SHOW TABLES LIKE %s', $GLOBALS['wpdb']->esc_like($table))), $other . ' keeps its table');
         }
 
         try {
@@ -82,5 +84,28 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
         } catch (KernelBootException) {
             $this->addToAssertionCount(1);
         }
+    }
+
+    #[Test]
+    public function uninstallNeverDropsAWordPressTable(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $tables = array_values($wpdb->tables('all', false));
+        self::assertContains('options', $tables);
+
+        foreach ($tables as $table) {
+            try {
+                WpMessengerUninstaller::uninstall(self::GROUP, (string) $table);
+                self::fail('The uninstall must refuse the WordPress table ' . $table);
+            } catch (WordPressConfigurationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        foreach ($wpdb->tables('blog') as $physical) {
+            self::assertSame($physical, $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($physical))), $physical . ' is still there');
+        }
+
+        self::assertNotFalse(get_option('siteurl'));
     }
 }

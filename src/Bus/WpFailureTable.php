@@ -21,6 +21,11 @@ use wpdb;
  * `dbDelta()` when `WpProductOptions::$failureTable` is set, and
  * `WpMessengerUninstaller` drops it.
  *
+ * Its name is `<table prefix>messenger_failures` ({@see forPrefix()}), never
+ * a name the product chooses: every name this class accepts ends with
+ * {@see SUFFIX}, which no WordPress table does, so no table it creates,
+ * checks or drops is one of WordPress.
+ *
  * `claim_token` and `claimed_until` are the claim of a retry: a runner takes a
  * row with one conditional `UPDATE`, so two runners never run the same failed
  * message (rule 16).
@@ -29,8 +34,24 @@ use wpdb;
  */
 final class WpFailureTable
 {
-    /** The name after the site prefix. */
-    public const string PATTERN = '/^[a-z][a-z0-9_]{0,40}$/D';
+    /** The end of every failure table name. */
+    public const string SUFFIX = 'messenger_failures';
+
+    /** The name after the site prefix: the product's table prefix, then {@see SUFFIX}. */
+    public const string PATTERN = '/^[a-z][a-z0-9_]{0,22}messenger_failures$/D';
+
+    /**
+     * The failure table of a product: its table prefix, then {@see SUFFIX}.
+     *
+     * @throws WordPressConfigurationException when the prefix does not start with a letter or is longer than 23 characters
+     */
+    public static function forPrefix(string $tablePrefix): string
+    {
+        $table = $tablePrefix . self::SUFFIX;
+        self::assertName($table);
+
+        return $table;
+    }
 
     /**
      * @throws WordPressConfigurationException when the name does not match {@see PATTERN}
@@ -38,7 +59,7 @@ final class WpFailureTable
     public static function assertName(string $table): void
     {
         if (preg_match(self::PATTERN, $table) !== 1) {
-            throw new WordPressConfigurationException('The failure table name must match ^[a-z][a-z0-9_]{0,40}$, without the site prefix.');
+            throw new WordPressConfigurationException('The failure table name is the product table prefix (a letter, then at most 22 of [a-z0-9_]) followed by messenger_failures, without the site prefix.');
         }
     }
 

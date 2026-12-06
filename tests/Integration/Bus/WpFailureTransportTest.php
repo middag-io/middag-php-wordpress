@@ -40,7 +40,7 @@ use wpdb;
 #[CoversClass(FailureTableCheck::class)]
 final class WpFailureTransportTest extends TestCase
 {
-    private const string TABLE = 'failit_failed';
+    private const string TABLE = 'failit_messenger_failures';
 
     private wpdb $wpdb;
 

@@ -173,12 +173,12 @@ final readonly class WpMessengerPass implements CompilerPassInterface
         return new WordPressConfigurationException(sprintf(
             "The messenger of %s cannot run on WordPress: %s. Declare the failure transport in MessengerOptions and create its table in the schema step:\n"
             . "    transports: ['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=%s')], failureTransport: 'failed'\n"
-            . "    WpProductOptions(failureTable: '%s'); dbDelta(WpFailureTable::createSql(\$wpdb, '%s'))",
+            . "    WpProductOptions(failureTable: true), whose table is %s; dbDelta(WpFailureTable::createSql(\$wpdb, '%s'))",
             $this->component,
             $missing,
-            $this->failureTable ?? '<table>',
-            $this->failureTable ?? '<table>',
-            $this->failureTable ?? '<table>',
+            $this->failureTable ?? '<table prefix>messenger_failures',
+            $this->failureTable ?? '<table prefix>messenger_failures',
+            $this->failureTable ?? '<table prefix>messenger_failures',
         ));
     }
 }

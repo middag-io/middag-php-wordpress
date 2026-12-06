@@ -36,8 +36,8 @@ final class WpFailureTransportFactoryTest extends TestCase
     {
         $factory = new WpFailureTransportFactory(static fn (): wpdb => new wpdb());
 
-        self::assertTrue($factory->supports('wp-failure://default?table=acme_failed', []));
-        self::assertInstanceOf(WpFailureTransport::class, $factory->createTransport('wp-failure://default?table=acme_failed', ['transport_name' => 'failed'], new CommandSerializer()));
+        self::assertTrue($factory->supports('wp-failure://default?table=acme_messenger_failures', []));
+        self::assertInstanceOf(WpFailureTransport::class, $factory->createTransport('wp-failure://default?table=acme_messenger_failures', ['transport_name' => 'failed'], new CommandSerializer()));
 
         $refused = [
             ['wp-failure://default', ['transport_name' => 'failed']],
@@ -46,11 +46,13 @@ final class WpFailureTransportFactoryTest extends TestCase
             ['wp-failure://default?table=acme;drop', ['transport_name' => 'failed']],
             ['wp-failure://default?table=acme`x', ['transport_name' => 'failed']],
             ['wp-failure://default?table=1acme', ['transport_name' => 'failed']],
+            ['wp-failure://default?table=options', ['transport_name' => 'failed']],
+            ['wp-failure://default?table=acme_failed', ['transport_name' => 'failed']],
             ['wp-failure://default?table=' . str_repeat('a', 42), ['transport_name' => 'failed']],
-            ['wp-failure://default?table=acme_failed&other=1', ['transport_name' => 'failed']],
-            ['wp-failure://other?table=acme_failed', ['transport_name' => 'failed']],
-            ['wp-failure://default?table=acme_failed', []],
-            ['wp-failure://default?table=acme_failed', ['transport_name' => 'failed', 'auto_setup' => false]],
+            ['wp-failure://default?table=acme_messenger_failures&other=1', ['transport_name' => 'failed']],
+            ['wp-failure://other?table=acme_messenger_failures', ['transport_name' => 'failed']],
+            ['wp-failure://default?table=acme_messenger_failures', []],
+            ['wp-failure://default?table=acme_messenger_failures', ['transport_name' => 'failed', 'auto_setup' => false]],
         ];
 
         foreach ($refused as [$dsn, $options]) {
@@ -66,9 +68,9 @@ final class WpFailureTransportFactoryTest extends TestCase
     #[Test]
     public function createSqlIsDbDeltaFormatted(): void
     {
-        $sql = WpFailureTable::createSql(new wpdb(), 'acme_failed');
+        $sql = WpFailureTable::createSql(new wpdb(), 'acme_messenger_failures');
 
-        self::assertStringStartsWith("CREATE TABLE wp_acme_failed (\n", $sql);
+        self::assertStringStartsWith("CREATE TABLE wp_acme_messenger_failures (\n", $sql);
         self::assertStringContainsString("  PRIMARY KEY  (id),\n", $sql, 'dbDelta() needs two spaces after PRIMARY KEY');
         self::assertStringContainsString("  claim_token varchar(32) NOT NULL DEFAULT '',\n", $sql);
         self::assertStringContainsString("  KEY created_gmt (created_gmt)\n", $sql);

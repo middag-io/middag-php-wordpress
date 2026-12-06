@@ -63,7 +63,9 @@ final class WpProductOptionsTest extends TestCase
             'negative schema version' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', schemaVersion: -1)],
             'cache group with a dash' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', cacheGroup: 'acme-cache')],
             'text domain with upper case' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', textDomain: 'Acme')],
-            'failure table with a dot' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', failureTable: 'acme.failed')],
+            'failure table on a prefix starting with a digit' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', '1acme_', 1, failureTable: true)],
+            'failure table on a prefix of 24 characters' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'a' . str_repeat('b', 23), 1, failureTable: true)],
+            'failure table without a schema' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', failureTable: true)],
             'empty vendor directory' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', vendorDirectory: '')],
             'empty container directory' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', containerDirectory: '')],
         ];
@@ -88,6 +90,16 @@ final class WpProductOptionsTest extends TestCase
         self::assertSame('acme_orders', $options->cacheGroup);
         self::assertSame('acme-orders', $options->textDomain);
         self::assertSame('acme_orders_schema_version', $options->versionOption());
+    }
+
+    #[Test]
+    public function theFailureTableDerivesFromTheTablePrefix(): void
+    {
+        self::assertNull((new WpProductOptions(self::PLUGIN_FILE, 'acme', 'acme_', 1))->failureTable);
+        self::assertSame('acme_messenger_failures', (new WpProductOptions(self::PLUGIN_FILE, 'acme', 'acme_', 1, failureTable: true))->failureTable);
+
+        // A prefix named like a WordPress table still gives a table of the product.
+        self::assertSame('optionsmessenger_failures', (new WpProductOptions(self::PLUGIN_FILE, 'acme', 'options', 1, failureTable: true))->failureTable);
     }
 
     #[Test]
