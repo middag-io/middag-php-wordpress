@@ -55,7 +55,8 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  * as above but does not pin it, and accepts only the proxy's own addresses
  * from {@see self::resolveProxy()} as the connected address; any other
  * connected address goes through {@see self::assertConnected()}, so a client
- * and a guard that disagree about the proxy fail closed. The proxy is only
+ * and a guard that disagree about the proxy fail closed. It resolves only
+ * the host of `WP_PROXY_HOST` and refuses any other proxy host itself. The proxy is only
  * the site's: {@see WpSiteProxyHttpClient} refuses a `proxy` or `no_proxy`
  * of the caller, which the guarded client would otherwise trust.
  *
@@ -120,9 +121,41 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
         $this->addresses->assertConnected($ip, $url);
     }
 
+    /**
+     * The addresses of the site's proxy. Any other host is refused, so the
+     * guard by itself never trusts a proxy the site did not configure.
+     */
     public function resolveProxy(string $host): array
     {
-        return $this->addresses->resolveProxy($host);
+        $bare = $this->bare($host);
+        $site = $this->siteProxyHost();
+
+        if ($site === null || strcasecmp($bare, $site) !== 0) {
+            throw new TransportException(\sprintf('The proxy host "%s" is not the site proxy of WP_PROXY_HOST and WP_PROXY_PORT; a WordPress request connects only through that one.', $bare));
+        }
+
+        return $this->addresses->resolveProxy($bare);
+    }
+
+    /**
+     * The host of `WP_PROXY_HOST` when `WP_PROXY_HOST` and `WP_PROXY_PORT`
+     * are both set, as {@see WpHttpOptions} reads them; null otherwise.
+     * Constants, so the guard keeps no state.
+     */
+    private function siteProxyHost(): ?string
+    {
+        if (!\defined('WP_PROXY_HOST') || !\defined('WP_PROXY_PORT')) {
+            return null;
+        }
+
+        $host = $this->bare((string) \constant('WP_PROXY_HOST'));
+
+        return $host === '' || (string) \constant('WP_PROXY_PORT') === '' ? null : $host;
+    }
+
+    private function bare(string $host): string
+    {
+        return rtrim(trim($host, "[] \t\n\r\0\x0B"), '.');
     }
 
     /**
