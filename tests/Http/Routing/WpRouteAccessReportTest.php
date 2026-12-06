@@ -24,6 +24,7 @@ use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouteAccessReport;
 use Middag\WordPress\Http\Routing\WpRouter;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -69,6 +70,27 @@ final class WpRouteAccessReportTest extends TestCase
     }
 
     #[Test]
+    public function listsARouteRegisteredDirectlyThroughTheRestKernel(): void
+    {
+        $kernel = RestKernelHarness::kernel();
+        $kernel->registerRoute('acme/v1', '/direct', ['POST'], ReportDirectController::class, 'go');
+
+        $rows = [];
+
+        foreach ($this->report($kernel)->rows() as $row) {
+            $rows[$row->name] = [$row->path, $row->methods, $row->access, $row->capabilities];
+        }
+
+        self::assertSame(
+            ['/acme/v1/direct', ['POST'], 'login+capability', ['items.edit']],
+            $rows['rest:POST /acme/v1/direct ' . ReportDirectController::class . '::go'] ?? null,
+        );
+
+        // A route both a registrar builds and the kernel registered is one row.
+        self::assertCount(6, $rows);
+    }
+
+    #[Test]
     public function changedListsDefaultSourceRoutes(): void
     {
         $tester = new CommandTester(new RoutesAccessCommand($this->report()->routes(), new AccessRequirementReader(), true, true));
@@ -90,21 +112,26 @@ final class WpRouteAccessReportTest extends TestCase
         self::assertStringNotContainsString('CSRF exempt: rest:', $tester->getDisplay());
     }
 
-    private function report(): WpRouteAccessReport
+    private function report(?WpRestKernel $kernel = null): WpRouteAccessReport
     {
+        $kernel ??= RestKernelHarness::kernel();
         $router = new WpRouter();
         $router->register('reports_index', '/reports', ReportAdminController::class, 'index', [], ['GET']);
         $router->register('reports_open', '/reports/open', ReportAdminController::class, 'open', [], ['GET']);
         $router->getRoutes()->add('hook', new Route('/hooks/{source}', ['_controller' => [ReportAdminController::class, 'hook']], options: [PublicRouteRegistrar::FRONT_OPTION => true], methods: ['POST']));
 
         $context = new WpComponentContext('acme', '1.0.0');
-        $imperative = new RestRouteRegistrar(new ServiceLocator([ReportListedController::class => static fn (): ReportListedController => new ReportListedController()]), RestKernelHarness::kernel(), $context);
+        $imperative = new RestRouteRegistrar(new ServiceLocator([ReportListedController::class => static fn (): ReportListedController => new ReportListedController()]), $kernel, $context);
         $imperative->addController(ReportListedController::class);
 
-        $attribute = new RestRouteAttributeRegistrar(RestKernelHarness::kernel(), $context, new ServiceLocator([ReportAttributeController::class => static fn (): ReportAttributeController => new ReportAttributeController()]));
+        $attribute = new RestRouteAttributeRegistrar($kernel, $context, new ServiceLocator([ReportAttributeController::class => static fn (): ReportAttributeController => new ReportAttributeController()]));
         $attribute->addController(ReportAttributeController::class);
 
-        return new WpRouteAccessReport($router, $imperative, $attribute, new AccessRequirementReader());
+        // Register them as rest_api_init does, through the one kernel.
+        $imperative->register();
+        $attribute->register();
+
+        return new WpRouteAccessReport($router, $imperative, $attribute, $kernel, new AccessRequirementReader());
     }
 }
 
@@ -139,4 +166,11 @@ final class ReportAttributeController
     #[RouteAttribute('/status')]
     #[Auth(login: false)]
     public function status(): void {}
+}
+
+/** @internal */
+final class ReportDirectController
+{
+    #[Auth(capabilities: ['items.edit'])]
+    public function go(): void {}
 }

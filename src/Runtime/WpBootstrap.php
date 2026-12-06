@@ -331,6 +331,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(WpRouter::class),
                 new Reference(RestRouteRegistrar::class),
                 new Reference(RestRouteAttributeRegistrar::class),
+                new Reference(WpRestKernel::class),
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
             ]);
 
