@@ -119,11 +119,11 @@ On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
 registrar is a library host entry, so `Kernel::get(PublicRouteRegistrar::class)`
 reads it to add routes and call `register()` on `init`. `register()` adds the
 rewrite rules and the query variable and hooks nothing on `template_redirect`:
-`handle()` is the only front dispatcher, so a matched route runs once. The admin early entry
-is not wired in this release: on `admin_init`, `handle()` throws
-`LogicException` with the message "admin entry wiring lands in a later
-release", so do not hook it there yet. On any other action it throws
-`LogicException`.
+`handle()` is the only front dispatcher, so a matched route runs once. On
+`admin_init` it calls `AdminRouteRegistrar::handleEarlyRequest()`, which acts
+only on `admin.php` with a page slug the product registered; the registrar is a
+library host entry too, registered on `http_kernel` and the kernel's access
+gate. On any other action `handle()` throws `LogicException`.
 
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
@@ -251,6 +251,20 @@ What a product built on this adapter does when it moves to the kernel:
   allows it, or add the documented nginx rule;
 - keep every `middag-io` library at the version, and every Symfony package at
   the minor, of the other products on the site.
+- read the routes into `WpRouter` (`Kernel::get(WpRouter::class)`, the router
+  whose collection the kernel matches) and the admin entry through
+  `Kernel::get(AdminRouteRegistrar::class)`; hook `Kernel::handle()` on
+  `admin_init`. `new AdminRouteRegistrar(...)` in the product goes: the
+  constructor now takes the router, `http_kernel`, the access gate, the access
+  requirement reader, the capability map, the exception renderer, the emitter,
+  an optional `AdminPageFallbackInterface`, the request factory and a logger.
+  The fallback callable becomes an `AdminPageFallbackInterface` service bound
+  in `services()`, which returns a `Response` and runs only for a safe request;
+  `dispatch()` and `handleInertiaRequest()` are removed;
+- replace the WordPress capability of `MenuPage` (`$capability`, default
+  `manage_options`) and `SubMenuPage` with a domain key of the capability map
+  (`$capabilityKey`, required on `MenuPage`, null on `SubMenuPage` for the main
+  page's key); an unmapped key fails the registration.
 
 ## Lifecycle
 
