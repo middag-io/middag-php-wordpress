@@ -354,13 +354,15 @@ What a product built on this adapter does when it moves to the kernel:
   container used to build `WpAuthenticator` without it. The kernel now hands
   the product's closure to the authenticator at run time (the dump holds no
   closure), so the authenticator's stateless verdict (WP-008 rule 7) sees it.
-  No request outcome changes yet: the nonce exemption that verdict leads to
-  (WP-004 rule 7) takes effect only once the session storage of WP-013
-  (`WpSessionStorage`) is wired as the verifier's host session storage. Until
-  then a write by an application password or by a `Bearer` token the
-  closure confirms still needs `X-WP-Nonce` like any other write, and
-  without it is refused with 403 `csrf_token_mismatch`, so such a client
-  keeps sending the nonce;
+  With the session storage of WP-013 (`WpSessionStorage`) wired as the
+  verifier's host session storage, that verdict exempts the request from the
+  nonce (WP-004 rule 7): a write by an application password or by a `Bearer`
+  token the closure confirms, with no login cookie, needs no `X-WP-Nonce`.
+  The capability still applies, a `Sec-Fetch-Site`, `Origin` or `Referer`
+  header that names another origin is still refused with 403
+  `csrf_token_mismatch`, and a request that also sends a login cookie stays
+  cookie-based and needs the nonce. A client that keeps sending the nonce
+  keeps working;
 - expect every concrete `AbstractModule` under the `moduleDirectories()` rows
   to run: the kernel now composes it through the framework's `ModuleLoader`
   and calls its `register()` and `boot()` at boot step 6, where it was only a
@@ -752,6 +754,19 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\WpRestKernelAuthorizeTest::csrfRejectedIs403CsrfTokenMismatch`,
   `Http\Security\WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse`,
   `Security\RestNonceTest::aClientCannotClaimStatelessness`.
+- **A stateless REST write needs no nonce, and nothing else changes.** A write
+  WordPress authenticated with an application password, or with a bearer
+  token the product's `bearerTokenCheck` confirms, that sends no login cookie
+  is accepted without `X-WP-Nonce`; the capability still decides, a browser
+  header that names another origin is refused, and a login cookie, an early
+  user, an anonymous caller or a page stays cookie-based.
+  `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordWriteNeedsNoNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aBearerTheProductConfirmsWritesWithNoNonce`,
+  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aBrowserHeaderNamingAnotherOriginIsStillRefused`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aLoginCookieWithoutANonceIsRefusedWhateverAuthorizationHeaderComesWithIt`,
+  `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::aStatelessRequestIsGrantedByBoth`,
+  `Security\RestNonceTest::aStatelessRequestStillNeedsTheCapability`.
 - **A capability the host cannot evaluate answers 403**, never 200 and never
   500 (S12). `Security\WpCapabilityCheckerTest::anUnmappedKeyIsDenied`,
   `Conformance\UnknownCapabilityDeniesTest::anUnmappedKeyAnswers403`,

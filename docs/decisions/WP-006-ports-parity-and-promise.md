@@ -352,7 +352,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |
 | Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | coded |
 | Row 11: on REST the verified action is `wp_rest`; on a page it is built from the component and the token id | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, tests/Security/WpNonceVerifierTest::theActionIsTheComponentAndTheTokenIdOnPages | planned |
-| Row 11: an application-password request is stateless and skips CSRF, a login cookie with an `Authorization` header does not | tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, tests/Security/RestNonceTest::aLoginCookieWithAnAuthorizationHeaderNeedsTheNonce | planned |
+| Row 11: an application-password request is stateless and skips CSRF, a login cookie with an `Authorization` header does not | tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, tests/Security/RestNonceTest::aLoginCookieWithAnAuthorizationHeaderNeedsTheNonce | coded |
 | Row 12: response emitter kit over a child web server | tests/Conformance/WpResponseEmitterConformanceTest::hostBootstrapFile | planned |
 | Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | coded |
 | Row 14: translator kit | tests/Translation/WpTranslatorConformanceTest::createTranslator | coded |

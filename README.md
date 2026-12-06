@@ -255,7 +255,11 @@ A REST controller is a service tagged `middag.rest_controller` (a
 `RestControllerInterface` is tagged automatically). Its permission callback is
 the framework gate (`AccessGate::decide()`) on the request the factory
 converted: login, then capability, then the `wp_rest` nonce, with 401
-`unauthorized`, 403 `forbidden` and 403 `csrf_token_mismatch`. A route without
+`unauthorized`, 403 `forbidden` and 403 `csrf_token_mismatch`. A stateless
+write (an application password, or a bearer token the product's
+`bearerTokenCheck` confirms, with no login cookie) needs no nonce: the
+capability still applies, and a browser header that names another origin is
+still refused. A route without
 `#[Auth]` requires login, `#[Auth(login: false)]` in the concrete controller
 body makes it public, and the compile fails for a REST route that requires
 login and declares no capability. CORS headers come only from the route's

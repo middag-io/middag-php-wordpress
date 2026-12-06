@@ -18,6 +18,7 @@ use Middag\WordPress\Tests\Integration\Http\Session\Fixture\SessionFixtureKernel
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_Application_Passwords;
+use WP_User;
 
 /**
  * Stateless entries touch no session (WP-013, "The storage"): cron, Action
@@ -70,7 +71,10 @@ final class WpStatelessEntriesTest extends SessionHttpTestCase
     public function aStatelessRequestIsInactiveByTheAuthenticator(): void
     {
         // The same user and route with a logged-in cookie and its nonce: the
-        // request rides a cookie session, so the host session is open.
+        // request rides a cookie session, so the host session is open. The
+        // capability is granted here too, so the order of the tests does not
+        // decide the answer.
+        $this->grantTheStateRoute();
         $this->logInJar('alice');
         $_COOKIE[LOGGED_IN_COOKIE] = $this->jar[LOGGED_IN_COOKIE];
         wp_set_current_user(self::$users['alice']);
@@ -91,15 +95,22 @@ final class WpStatelessEntriesTest extends SessionHttpTestCase
      */
     private function applicationPasswordRequest(): array
     {
-        $user = get_user_by('id', self::$users['alice']);
-        self::assertNotFalse($user);
-        $user->add_cap(SessionFixtureKernel::capability());
+        $user = $this->grantTheStateRoute();
         $created = WP_Application_Passwords::create_new_application_password($user->ID, ['name' => 'session-suite-' . bin2hex(random_bytes(3))]);
         self::assertIsArray($created);
 
         $response = $this->http('GET', '/?rest_route=' . rawurlencode('/session-fixture/v1/state'), [], ['Authorization: Basic ' . base64_encode($user->user_login . ':' . $created[0])]);
 
         return [$response['status'], $response['body'], $response];
+    }
+
+    private function grantTheStateRoute(): WP_User
+    {
+        $user = get_user_by('id', self::$users['alice']);
+        self::assertInstanceOf(WP_User::class, $user);
+        $user->add_cap(SessionFixtureKernel::capability());
+
+        return $user;
     }
 
     /**
