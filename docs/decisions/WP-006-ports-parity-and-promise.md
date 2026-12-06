@@ -365,7 +365,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 21: the atomic boundary rolls back and rethrows | tests/Database/WpTransactionManagerTest::executeAtomicRollsBackAndRethrows | planned |
 | Row 21: the graceful boundary returns the failure at depth 0 and rethrows when nested | tests/Database/WpTransactionManagerTest::executeGracefulReturnsAtDepthZeroAndRethrowsWhenNested | planned |
 | Row 22: the native component is the plugin slug | tests/Runtime/WpComponentNameResolverTest::returnsThePluginSlug | planned |
-| Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | planned |
+| Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | coded |
 | Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
 | Rows 29 and 30: actor and origin values for each entry kind | tests/Logging/WpActorResolverTest::valuesByEntry, tests/Logging/WpOriginResolverTest::valuesByEntry | planned |
 | Row 31: the logger writes one line through the error log and creates no file | tests/Logging/WpErrorLogLoggerTest::createsNoFileAndRaisesNoError | coded |

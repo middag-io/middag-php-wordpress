@@ -15,6 +15,7 @@ namespace Middag\WordPress\Runtime;
 use LogicException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\HookFacade;
 
 /**
@@ -22,7 +23,9 @@ use Middag\Framework\Kernel\Facade\HookFacade;
  *
  * The base kernel hands it the product's facade base, its hook facade and the
  * facades discovery and the framework defaults found. {@see getDefinitions()}
- * checks each class and returns the list that reaches `KernelPasses::register()`
+ * checks each class, reads its slot with `AbstractFacade::slotOf()` and refuses
+ * a class on the default slot (`HookFacade` without a subclass included), then
+ * returns the list that reaches `KernelPasses::register()`
  * with every class once, the hook facade included. The library ships no facade
  * base and no concrete facade: a library base would put every product in one
  * slot.
@@ -47,7 +50,7 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
     /**
      * Run the check; the result is {@see getDefinitions()}.
      *
-     * @throws LogicException when a class is not a facade
+     * @throws LogicException when a class is not a facade or resolves through the default facade slot
      */
     public function load(): void
     {
@@ -59,7 +62,7 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
      *
      * @return list<class-string<FacadeInterface>>
      *
-     * @throws LogicException when a class is not a facade
+     * @throws LogicException when a class is not a facade or resolves through the default facade slot
      */
     public function getDefinitions(): array
     {
@@ -72,6 +75,15 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
                     $facade,
                     $this->productKernel,
                     FacadeInterface::class,
+                    $this->facadeBase,
+                ));
+            }
+
+            if (!is_subclass_of($facade, AbstractFacade::class) || AbstractFacade::slotOf($facade) === AbstractFacade::class) {
+                throw new LogicException(sprintf(
+                    'The facade "%s" of %s resolves through the default facade slot; a product facade extends the facade base "%s", which declares the product\'s own slot.',
+                    $facade,
+                    $this->productKernel,
                     $this->facadeBase,
                 ));
             }

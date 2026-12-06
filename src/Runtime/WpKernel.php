@@ -478,7 +478,7 @@ abstract class WpKernel implements HostKernelInterface
         static::services($builder);
 
         // 7. The framework defaults, each guarded so a binding above wins.
-        array_push($facades, ...FrameworkDefaults::register($builder));
+        array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
 
         // 8. The product's host entries.
         foreach (static::hostEntries() as $id) {

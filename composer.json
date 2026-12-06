@@ -60,7 +60,8 @@
       "Middag\\WordPress\\Tests\\Fixture\\Billing\\": "tests/Runtime/Fixture/modules/billing/src/",
       "Middag\\WordPress\\Tests\\Fixture\\Catalog\\": "tests/Runtime/Fixture/modules/catalog/classes/",
       "Middag\\WordPress\\Tests\\Fixture\\Orders\\": "tests/Runtime/Fixture/modules/orders/src/",
-      "Middag\\WordPress\\Tests\\Fixture\\Other\\": "tests/Runtime/Fixture/modules/other/src/"
+      "Middag\\WordPress\\Tests\\Fixture\\Other\\": "tests/Runtime/Fixture/modules/other/src/",
+      "Middag\\WordPress\\Tests\\Fixture\\Slotless\\": "tests/Runtime/Fixture/modules/slotless/src/"
     }
   },
   "config": {
