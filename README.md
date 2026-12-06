@@ -77,24 +77,65 @@ request. Activation never boots: it upgrades the schema with plain objects and
 runs your static `onActivate()`. See
 [WP-011](docs/decisions/WP-011-runtime-container-events-and-facades.md).
 
-**Hook the front entry.** The kernel's `wire()` registers the entry hooks.
+**Hook the entries.** The kernel's `wire()` registers the entry hooks.
 `PublicRouteRegistrar::register()` on `init` adds the rewrite rules and the
 query variable and hooks nothing else, so the only front dispatcher is
-`Kernel::handle()` on `template_redirect`. Without that hook no front route is
-served:
+`Kernel::handle()` on `template_redirect`. On `admin_init` the same
+`Kernel::handle()` runs the admin early entry. Without these hooks no front
+route and no admin page is served:
 
 ```php
 protected function wire(): void
 {
     $this->on('init', static fn () => static::get(PublicRouteRegistrar::class)->register(), 5);
+    $this->on('admin_menu', static function (): void {
+        static::get(WpRouter::class)->scanAnnotations(static::container(), OrdersAdminController::class);
+        static::get(AdminRouteRegistrar::class)->register(
+            new MenuPage('Orders', 'Orders', 'orders.view', routeBase: '/orders'),
+            [new SubMenuPage('reports', 'Reports', 'Reports', '/orders/reports', 'orders.report')],
+        );
+    });
+    $this->on('admin_init', static fn () => static::handle());          // admin entry
     $this->on('template_redirect', static fn () => static::handle());   // front entry
 }
 ```
 
-Do not hook `handle()` on `admin_init` yet: the admin early entry is not wired
-in this release, and `handle()` throws a `LogicException` there ("admin entry
-wiring lands in a later release"), as it does on any action other than
-`template_redirect`.
+**The admin entry** ([WP-007](docs/decisions/WP-007-http-entry-and-emission.md),
+[WP-008](docs/decisions/WP-008-rest-authorization-and-public-routes.md) rule 23).
+The library registers `AdminRouteRegistrar` on the product's `http_kernel` and
+its access gate; the post-compile access check refuses a container that points
+it elsewhere. Each page carries a domain capability key of the product's
+`WpCapabilityMap` (a sub-page with a null key uses the main page's); the menu
+receives the mapped WordPress capability, and an unmapped key is a
+`LogicException` at registration. The admin page's routes are the routes of
+`WpRouter`, the collection the kernel itself matches, so a routed controller
+must be a service the container passed to `scanAnnotations()` has (list it in
+`hostEntries()` to read it from `static::container()`).
+
+- `handleEarlyRequest()` acts only on `admin.php` with a page slug this product
+  registered, never in `admin-post.php` or `admin-ajax.php`, and handles the
+  request once. The request's path is the `route` query value, or the page's
+  route base.
+- A route belongs to its page: a page owns its route base and the paths below
+  it on a segment boundary, and the longest route base decides (a main page on
+  `/` does not own a sub-page's routes). A route or a path outside the requested
+  page's route base answers 404, before the gate, alike whether a route exists
+  there or not; the fallback serves only its own page's paths. Two pages on the
+  same route base must share the capability key.
+- The kernel's gate decides once on the page's key joined with the action's
+  `#[Auth]` and `#[Csrf]`: a route without a capability of its own is still
+  behind its page's. A refusal is the framework's 401 or 403.
+- A safe request on a path of the page that matches no route renders the product's
+  `AdminPageFallbackInterface`, bound in `services()`
+  (`$builder->setAlias(AdminPageFallbackInterface::class, OrdersHome::class)`);
+  without one, or for a POST, the entry answers 404 (405 when the page's route
+  takes other methods). The entry matches once, with the kernel's own matcher,
+  and the kernel runs the route the gate decided without matching again. A
+  CORS preflight to the admin entry answers 404.
+- A 200 HTML page for a plain GET sends its status, headers and cookies on
+  `admin_init` and its body inside the admin shell. A redirect (a POST that
+  redirects included), a download, JSON, an error or an Inertia response is
+  emitted on `admin_init` and ends the request.
 
 **One copy of the library per PHP process.** Every plugin on a site loads the
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first

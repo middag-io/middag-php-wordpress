@@ -13,12 +13,14 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use Middag\WordPress\Admin\SubMenuPage;
-use Middag\WordPress\Security\Enum\WpCapability;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
+ * WP-008, rule 10: a sub-page carries a domain capability key, and a null key
+ * is the main page's.
+ *
  * @internal
  */
 #[CoversClass(SubMenuPage::class)]
@@ -36,34 +38,19 @@ final class SubMenuPageTest extends TestCase
     }
 
     #[Test]
-    public function capabilityDefaultsToNullMeaningInheritTheParentMenuPage(): void
+    public function aNullKeyInheritsTheMainPageKey(): void
     {
-        $page = new SubMenuPage('things', 'Things', 'Things Menu');
-
-        self::assertNull($page->capability);
+        // Null is the marker the registrar reads as "the main page's key"
+        // (AdminRouteRegistrarTest::aSubPageWithANullKeyUsesTheMainPageKey).
+        self::assertNull((new SubMenuPage('things', 'Things', 'Things Menu'))->capabilityKey);
     }
 
     #[Test]
-    public function capabilityAcceptsARawString(): void
+    public function carriesItsOwnCapabilityKey(): void
     {
-        $page = new SubMenuPage('things', 'Things', 'Things Menu', capability: 'edit_posts');
+        $page = new SubMenuPage('things', 'Things', 'Things Menu', '/things', 'acme.things');
 
-        self::assertSame('edit_posts', $page->capability);
-    }
-
-    #[Test]
-    public function capabilityNormalizesATypedCapabilityToItsWordPressString(): void
-    {
-        $page = new SubMenuPage('things', 'Things', 'Things Menu', capability: WpCapability::EditPosts);
-
-        self::assertSame('edit_posts', $page->capability);
-    }
-
-    #[Test]
-    public function constructorExposesACustomRouteBase(): void
-    {
-        $page = new SubMenuPage('things', 'Things', 'Things Menu', routeBase: '/things');
-
+        self::assertSame('acme.things', $page->capabilityKey);
         self::assertSame('/things', $page->routeBase);
     }
 }

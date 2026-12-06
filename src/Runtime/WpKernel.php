@@ -33,6 +33,7 @@ use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -109,15 +110,14 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Run the product's entry for the current WordPress action: the front
-     * entry ({@see PublicRouteRegistrar::dispatch()}) on `template_redirect`.
+     * Run the product's entry for the current WordPress action: the admin
+     * early entry ({@see AdminRouteRegistrar::handleEarlyRequest()}) on
+     * `admin_init`, which acts only on `admin.php` with a page slug this
+     * product registered, and the front entry
+     * ({@see PublicRouteRegistrar::dispatch()}) on `template_redirect`
+     * (WP-007, WP-011).
      *
-     * The admin early entry on `admin_init` is not wired yet: its registrar
-     * needs a product-supplied fallback that has no binding today, so the
-     * call throws a `LogicException` saying so instead of an unknown-service
-     * error. Do not hook `handle()` on `admin_init` in this release (WP-011).
-     *
-     * @throws LogicException      on `admin_init` (not wired yet) and on any other action
+     * @throws LogicException      on any other action
      * @throws KernelBootException before a boot or after a failed one
      */
     final public static function handle(): void
@@ -125,11 +125,7 @@ abstract class WpKernel implements HostKernelInterface
         $action = HookSupport::currentAction();
 
         match ($action) {
-            self::ADMIN_ENTRY_ACTION => throw new LogicException(sprintf(
-                '%s::handle() on "%s": admin entry wiring lands in a later release.',
-                self::productClass(),
-                self::ADMIN_ENTRY_ACTION,
-            )),
+            self::ADMIN_ENTRY_ACTION => self::service(AdminRouteRegistrar::class)->handleEarlyRequest(),
             self::FRONT_ENTRY_ACTION => self::service(PublicRouteRegistrar::class)->dispatch(),
             default => throw new LogicException(sprintf(
                 '%s::handle() runs on "%s" or "%s", not on "%s".',

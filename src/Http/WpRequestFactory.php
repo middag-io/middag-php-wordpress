@@ -110,6 +110,8 @@ final readonly class WpRequestFactory
 
     /**
      * Re-target a physical request at a synthetic route path, keeping its bags.
+     * The routed request has no script path, so its base URL is empty and its
+     * path info is the path, whatever the path spells.
      * With `$method`, the request carries that method (the one the caller
      * dispatches), so the factory stays the one place that writes the server
      * bag of a request; a method override header of the physical request still
@@ -119,6 +121,17 @@ final readonly class WpRequestFactory
     {
         $server = $physical->server->all();
         $server['REQUEST_URI'] = $path;
+
+        // No script path: Symfony derives the base URL from the script's
+        // name and strips it from the request URI, so a path that names the
+        // script (`/x/wp-admin/admin.php/...`) or its directory would be read
+        // as the path after the strip. With an empty script path the base
+        // URL is empty and the path info is the path itself. The IIS rewrite
+        // keys would replace the request URI.
+        $server['SCRIPT_NAME'] = '';
+        $server['PHP_SELF'] = '';
+        $server['SCRIPT_FILENAME'] = '';
+        unset($server['ORIG_SCRIPT_NAME'], $server['IIS_WasUrlRewritten'], $server['UNENCODED_URL'], $server['ORIG_PATH_INFO']);
 
         if (null !== $method) {
             $server['REQUEST_METHOD'] = strtoupper($method);

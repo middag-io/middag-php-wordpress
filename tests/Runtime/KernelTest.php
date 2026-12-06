@@ -143,17 +143,15 @@ final class KernelTest extends TestCase
         AcmeKernel::handle();
         self::assertSame(1, $runs);
 
-        // The admin early entry is not wired yet: an explicit error, never an unknown service.
+        // The admin early entry runs the product's registrar, which acts only
+        // on admin.php with a page slug the product registered: here neither.
         $GLOBALS['__wp_test_current_action'] = 'admin_init';
+        $GLOBALS['pagenow'] = 'admin-post.php';
 
         try {
             AcmeKernel::handle();
-            self::fail('handle() on admin_init must throw.');
-        } catch (LogicException $logicException) {
-            self::assertSame(
-                AcmeKernel::class . '::handle() on "admin_init": admin entry wiring lands in a later release.',
-                $logicException->getMessage(),
-            );
+        } finally {
+            unset($GLOBALS['pagenow']);
         }
 
         // Any other action, or none, reaches no registrar.

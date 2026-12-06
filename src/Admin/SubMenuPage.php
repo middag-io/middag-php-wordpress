@@ -12,39 +12,28 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Admin;
 
-use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
-use Middag\WordPress\Security\Enum\NormalizesCapability;
+use Middag\WordPress\Security\WpCapabilityMap;
 
 /**
  * Immutable description of one wp-admin submenu entry.
  *
  * `slugSuffix` is appended to the component name by the registrar to form the
  * page slug (`{component}-{suffix}`). `routeBase` is the path this submenu
- * dispatches to when no explicit `?route` is present. A null `capability`
- * inherits the parent {@see MenuPage} capability.
+ * dispatches to when no explicit `?route` is present, and the base of the
+ * routes it owns: a route outside it is not served through this page (WP-008,
+ * rule 23). `capabilityKey` is a domain capability key of the product's
+ * {@see WpCapabilityMap}; null means the key of the main {@see MenuPage}
+ * (WP-008, rule 10).
  *
  * @api
  */
 final readonly class SubMenuPage
 {
-    use NormalizesCapability;
-
-    /**
-     * Capability required to access the submenu, or null to inherit the parent
-     * {@see MenuPage} capability (normalized to a plain string when set).
-     */
-    public ?string $capability;
-
-    /**
-     * @param null|CapabilityEnumInterface|string $capability raw string, typed capability, or null to inherit
-     */
     public function __construct(
         public string $slugSuffix,
         public string $pageTitle,
         public string $menuTitle,
         public string $routeBase = '/',
-        CapabilityEnumInterface|string|null $capability = null,
-    ) {
-        $this->capability = $capability === null ? null : self::capabilityString($capability);
-    }
+        public ?string $capabilityKey = null,
+    ) {}
 }

@@ -56,6 +56,18 @@ final class AdminSupport
     }
 
     /**
+     * The admin script WordPress is serving (`$pagenow`, set in
+     * `wp-includes/vars.php`), such as `admin.php` or `admin-post.php`, or
+     * null outside the admin or before WordPress set it.
+     */
+    public static function currentScript(): ?string
+    {
+        $script = $GLOBALS['pagenow'] ?? null;
+
+        return \is_string($script) && $script !== '' ? $script : null;
+    }
+
+    /**
      * Queue an escaped admin notice for the current request.
      *
      * @param 'error'|'info'|'success'|'warning' $level

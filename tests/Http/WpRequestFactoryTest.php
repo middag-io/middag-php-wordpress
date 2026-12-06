@@ -321,6 +321,28 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function forRouteReadsThePathWhateverItSpells(): void
+    {
+        // A real server shape for wp-admin/admin.php: Symfony would strip a
+        // base URL that ends in the script, or the script's directory.
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['SCRIPT_NAME'] = '/wp-admin/admin.php';
+        $_SERVER['PHP_SELF'] = '/wp-admin/admin.php';
+        $_SERVER['SCRIPT_FILENAME'] = ABSPATH . 'wp-admin/admin.php';
+        $factory = new WpRequestFactory();
+        $physical = $factory->fromGlobals(WpSurface::Admin);
+
+        foreach (['/zzz/wp-admin/admin.php/things/open', '/things/x/wp-admin/admin.php/things/report', '/wp-admin/things/report', '/wp-admin/admin.php', '/things/1'] as $path) {
+            $routed = $factory->forRoute($physical, $path);
+
+            self::assertSame('', $routed->getBaseUrl(), $path);
+            self::assertSame($path, $routed->getPathInfo(), $path);
+        }
+
+        self::assertSame('/wp-admin/admin.php', $physical->server->get('SCRIPT_NAME'));
+    }
+
+    #[Test]
     public function forRouteAppliesTheDispatchedMethodWithoutTouchingThePhysicalRequest(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
