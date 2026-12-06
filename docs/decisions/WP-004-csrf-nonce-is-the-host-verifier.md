@@ -2,7 +2,7 @@
 title: 'CSRF on WordPress: the nonce is the host verifier'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [wordpress, security, http]
 deciders: [leadership]
@@ -117,7 +117,7 @@ Test classes live under `tests/` of `middag-io/wordpress`. The REST-specific non
 | Clause | Test | State |
 |---|---|---|
 | `WpNonceVerifier` extends the framework verifier | tests/Security/WpNonceVerifierTest::extendsTheFrameworkVerifier | planned |
-| `WpNonceVerifier` is the CSRF port of the compiled gate, and a container without a CSRF verifier fails its boot (`WpAccessPortsPass`) | tests/Runtime/WpBootstrapAccessCompositionTest::theCompiledGateDecidesWithTheThreeWordPressPorts, ::withoutTheCsrfVerifierTheBootFails | coded |
+| `WpNonceVerifier` is the CSRF port of the compiled gate; a container without a CSRF verifier, or whose gate gets another or a decorated verifier, fails its boot (`WpAccessPortsPass`) | tests/Runtime/WpBootstrapAccessCompositionTest::theCompiledGateDecidesWithTheThreeWordPressPorts, ::withoutTheCsrfVerifierTheBootFails, ::aProductCannotBindAnAlwaysValidCsrfVerifier, ::aProductCannotDecorateTheCsrfVerifier | coded |
 | The nonce action is `wp_rest` on REST and `<component>:<tokenId>` on pages | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, ::theActionIsTheComponentAndTheTokenIdOnPages | planned |
 | `getToken()` and `isTokenValid()` go through `SecuritySupport`; no other class calls a nonce function | tests/Security/WpNonceVerifierTest::tokensGoThroughTheSecuritySeam, tests/Architecture/NoNonceFunctionOutsideTheSeamTest::onlySecuritySupportCallsNonceFunctions | planned |
 | A nonce of another plugin, another action, another user or an old login session is refused | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused, ::aNonceOfAnotherActionIsRefused, ::aNonceOfAnotherUserIsRefused, ::aNonceOfAnOldSessionIsRefused | planned |

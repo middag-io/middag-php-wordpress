@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Closure;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Runtime\WpProductOptions;
@@ -19,15 +20,16 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product that publishes the access gate, and that can unbind one access
- * port in services() to prove the boot fails closed without it.
+ * A product that publishes the access gate, and whose services() can run one
+ * test's change to the container (unbind or replace an access port, add a
+ * compiler pass) to prove the boot fails closed.
  *
  * @internal
  */
 final class AccessPortsKernel extends FixtureProductKernel
 {
-    /** The access port services() unbinds, or null to keep the bootstrap wiring. */
-    public static ?string $unbind = null;
+    /** @var null|Closure(ContainerBuilder): void the change services() makes, or null to keep the bootstrap wiring */
+    public static ?Closure $change = null;
 
     protected static function product(): WpProductOptions
     {
@@ -45,14 +47,8 @@ final class AccessPortsKernel extends FixtureProductKernel
             HostVisibilityPass::PRIORITY + 1,
         );
 
-        if (null === self::$unbind) {
-            return;
+        if (self::$change instanceof Closure) {
+            (self::$change)($builder);
         }
-
-        if ($builder->hasAlias(self::$unbind)) {
-            $builder->removeAlias(self::$unbind);
-        }
-
-        $builder->removeDefinition(self::$unbind);
     }
 }

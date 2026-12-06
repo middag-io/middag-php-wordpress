@@ -240,9 +240,10 @@ final readonly class WpBootstrap implements BootstrapInterface
             $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
 
-        // The three access ports must still be bound when the container
-        // compiles: a missing one fails the boot instead of opening the gate.
-        $builder->addCompilerPass(new WpAccessPortsPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpAccessPortsPass::PRIORITY);
+        // The compiled gate must still decide with the three WordPress ports
+        // under RequireLogin: a removed or replaced port fails the boot
+        // instead of opening the gate.
+        $builder->addCompilerPass(new WpAccessPortsPass(), PassConfig::TYPE_BEFORE_REMOVING, WpAccessPortsPass::PRIORITY);
         $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING);
     }
 
