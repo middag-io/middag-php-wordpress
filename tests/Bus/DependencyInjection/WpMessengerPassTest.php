@@ -57,7 +57,7 @@ final class WpMessengerPassTest extends TestCase
                 self::fail($dsn . ' must not be the failure transport of a host transport.');
             } catch (WordPressConfigurationException $wordPressConfigurationException) {
                 self::assertStringContainsString('not a durable wp-failure:// transport', $wordPressConfigurationException->getMessage());
-                self::assertStringContainsString("dbDelta(WpFailureTable::createSql(\$wpdb, 'acme_failed'))", $wordPressConfigurationException->getMessage(), 'the message prints the fix');
+                self::assertStringContainsString("dbDelta(WpFailureTable::createSql(\$wpdb, 'acme_messenger_failures'))", $wordPressConfigurationException->getMessage(), 'the message prints the fix');
             }
         }
     }
@@ -66,15 +66,15 @@ final class WpMessengerPassTest extends TestCase
     public function failsForAnotherTable(): void
     {
         $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('uses the table "other_failed"');
+        $this->expectExceptionMessage('uses the table "other_messenger_failures"');
 
-        $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=other_failed')], 'failed'));
+        $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=other_messenger_failures')], 'failed'));
     }
 
     #[Test]
     public function passesWithTheProductsTable(): void
     {
-        $builder = $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=acme_failed')], 'failed'));
+        $builder = $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
 
         self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'the task knows its host transports');
     }
@@ -88,7 +88,7 @@ final class WpMessengerPassTest extends TestCase
         $this->expectException(WordPressConfigurationException::class);
         $this->expectExceptionMessage('acme.cleanup');
 
-        (new WpMessengerPass('acme', 'acme_failed'))->process($builder);
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
     }
 
     #[Test]
@@ -99,13 +99,13 @@ final class WpMessengerPassTest extends TestCase
         $this->expectException(WordPressConfigurationException::class);
         $this->expectExceptionMessage('No recurring command runs on WordPress yet; the messenger of acme declares #[RecurringCommand] on: ' . ConformanceCommand::class);
 
-        (new WpMessengerPass('acme', 'acme_failed'))->process($builder);
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
     }
 
     private function process(MessengerOptions $options): ContainerBuilder
     {
         $builder = $this->builder($options);
-        (new WpMessengerPass('acme', 'acme_failed'))->process($builder);
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
 
         return $builder;
     }
@@ -113,7 +113,7 @@ final class WpMessengerPassTest extends TestCase
     private function builder(MessengerOptions $options, RecurringCommand ...$recurring): ContainerBuilder
     {
         $builder = new ContainerBuilder();
-        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: 'acme_failed')))->configure($builder);
+        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: true)))->configure($builder);
         MessengerDefinitions::register($builder);
         MessengerConfigurator::configure($builder, $options);
 
