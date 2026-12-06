@@ -246,7 +246,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * to the end. An executable comment (`/*!`, `/*M!`) is read as SQL by the
      * server, so it is refused when params are given. Positional `?`
      * placeholders take the list in order. Params with no placeholder are
-     * ignored; a named placeholder with no param is an error.
+     * ignored; a named placeholder with no param is an error. A backslash
+     * inside a `'` or `"` run of the SQL is refused when params are given
+     * (see {@see quotedEnd()}).
      *
      * Each placeholder is replaced by the literal {@see literal()} builds and
      * nothing else of the SQL is rewritten: a `%` in it reaches the database
@@ -261,7 +263,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * @param array<int|string, mixed> $params
      *
-     * @throws WordPressDatabaseException on a missing named param, an executable comment or a value with no SQL literal
+     * @throws WordPressDatabaseException on a missing named param, an executable comment, a backslash in a quoted run or a value with no SQL literal
      */
     private function bind(string $sql, array $params): string
     {
@@ -277,15 +279,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $isNamed = $this->isAssoc($params);
         $positional = array_values($params);
         $position = 0;
-        $out = '';
         $length = strlen($sql);
+
+        // The whole SQL is walked before any literal is built, so a refused
+        // run is reported before $wpdb is asked for anything. Each segment is
+        // SQL text, or a bound value with the SQL character right after it.
+        /** @var list<array{0: null, 1: mixed, 2: string}|array{0: string}> $segments */
+        $segments = [];
 
         for ($i = 0; $i < $length; ++$i) {
             $char = $sql[$i];
             $end = in_array($char, ["'", '"', '`'], true) ? $this->quotedEnd($sql, $i, $length) : $this->commentEnd($sql, $i, $length);
 
             if ($end !== null) {
-                $out .= substr($sql, $i, $end - $i);
+                $segments[] = [substr($sql, $i, $end - $i)];
                 $i = $end - 1;
 
                 continue;
@@ -296,19 +303,24 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                     throw new WordPressDatabaseException(sprintf('No value was given for the named parameter ":%s".', $match[1]));
                 }
 
-                $out .= $this->apart($this->literal($named[$match[1]]), $out, $sql[$i + strlen($match[0])] ?? '');
+                $segments[] = [null, $named[$match[1]], $sql[$i + strlen($match[0])] ?? ''];
                 $i += strlen($match[0]) - 1;
 
                 continue;
             }
 
             if (!$isNamed && $char === '?' && array_key_exists($position, $positional)) {
-                $out .= $this->apart($this->literal($positional[$position++]), $out, $sql[$i + 1] ?? '');
+                $segments[] = [null, $positional[$position++], $sql[$i + 1] ?? ''];
 
                 continue;
             }
 
-            $out .= $char;
+            $segments[] = [$char];
+        }
+
+        $out = '';
+        foreach ($segments as $segment) {
+            $out .= $segment[0] ?? $this->apart($this->literal($segment[1]), $out, $segment[2]);
         }
 
         return $out;
@@ -399,7 +411,18 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Offset just past the quoted run that opens at `$start` (handles doubled and backslash-escaped quotes).
+     * Offset just past the quoted run that opens at `$start`; a doubled quote stays inside it.
+     *
+     * Whether a backslash escapes the quote after it depends on the session
+     * `sql_mode`: `NO_BACKSLASH_ESCAPES` makes it a plain character in a
+     * string, and `ANSI_QUOTES` turns a `"` run into an identifier, where it
+     * never escapes. The walker cannot know the mode, and a run that ends in
+     * one place for it and in another for the server lets a bound value out
+     * of its literal. So a backslash inside a `'` or `"` run of the SQL text
+     * is refused when params are given; a doubled quote is read alike in
+     * every mode, and a backtick run never takes a backslash as an escape.
+     *
+     * @throws WordPressDatabaseException on a backslash inside a `'` or `"` run
      */
     private function quotedEnd(string $sql, int $start, int $length): int
     {
@@ -407,9 +430,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         for ($i = $start + 1; $i < $length; ++$i) {
             if ($sql[$i] === '\\' && $quote !== '`') {
-                ++$i;
-
-                continue;
+                throw new WordPressDatabaseException(sprintf(
+                    'A backslash inside a %s-quoted run of SQL with parameters is refused: the server reads it by the session sql_mode, which the binding cannot know. Double the quote (%s) or bind the value instead.',
+                    $quote,
+                    $quote . $quote,
+                ));
             }
 
             if ($sql[$i] === $quote) {

@@ -228,6 +228,9 @@ if (!class_exists('wpdb')) {
         /** @var list<string> SQL each query method sent to the database, after the `query` filter */
         public array $sent = [];
 
+        /** @var list<mixed> Each value passed to _real_escape() */
+        public array $escaped = [];
+
         /** Whether placeholder_escape() added remove_placeholder_escape() to the `query` filter, as wpdb does. */
         private bool $placeholderFilterAdded = false;
 
@@ -246,6 +249,8 @@ if (!class_exists('wpdb')) {
          */
         public function _real_escape(mixed $data): string
         {
+            $this->escaped[] = $data;
+
             if (!is_scalar($data)) {
                 return '';
             }

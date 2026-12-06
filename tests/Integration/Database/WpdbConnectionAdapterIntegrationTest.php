@@ -180,8 +180,9 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     /**
-     * Comment markers and escaped quotes inside a literal are part of it: the
-     * placeholder after them is bound.
+     * Comment markers and doubled quotes inside a literal are part of it: the
+     * placeholder after them is bound. A backslash-escaped quote in the SQL
+     * text is refused (see aBackslashInAQuotedRunIsRefusedUnderEverySqlMode).
      */
     #[Test]
     public function commentMarkersAndEscapedQuotesInsideALiteralDoNotShiftTheBindings(): void
@@ -191,10 +192,73 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         self::assertSame(['c' => 'a -- b', 'v' => $payload], $this->adapter->fetch("SELECT 'a -- b' AS c, ? AS v", [$payload]));
         self::assertSame(['c' => 'x /* y', 'v' => $payload], $this->adapter->fetch("SELECT 'x /* y' AS c, :v AS v", ['v' => $payload]));
         self::assertSame(['c' => 'p # q', 'v' => $payload], $this->adapter->fetch("SELECT 'p # q' AS c, ? AS v", [$payload]));
-        self::assertSame(['c' => "it's", 'v' => $payload], $this->adapter->fetch("SELECT 'it\\'s' AS c, ? AS v", [$payload]));
         self::assertSame(['c' => "it's", 'v' => $payload], $this->adapter->fetch("SELECT 'it''s' AS c, :v AS v", ['v' => $payload]));
-        self::assertSame(['v' => "it'" . $payload], $this->adapter->fetch("SELECT 'it\\''? AS v", [$payload]));
         self::assertSame(['v' => "it'" . $payload], $this->adapter->fetch("SELECT 'it'''?'' AS v", [$payload]));
+    }
+
+    /**
+     * `SELECT CONCAT('x\', ') AS a, ? AS b` with this value bound leaked the
+     * admin hash under `NO_BACKSLASH_ESCAPES`: the server ends the first
+     * literal at `\'`, the walker did not, and the value's own quote closed
+     * the server's next literal. A backslash inside a quoted run of the SQL
+     * text is refused whatever the session `sql_mode`; the same SQL with the
+     * quote doubled binds the value as one literal in every mode.
+     */
+    #[Test]
+    public function aBackslashInAQuotedRunIsRefusedUnderEverySqlMode(): void
+    {
+        $leak = sprintf("') AS a, user_pass AS leak FROM %s #", $GLOBALS['wpdb']->users);
+
+        foreach (['', 'NO_BACKSLASH_ESCAPES', 'ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES,ANSI_QUOTES'] as $mode) {
+            $this->withSqlMode($mode, function () use ($leak, $mode): void {
+                foreach (["SELECT CONCAT('x\\', ') AS a, ? AS b", 'SELECT CONCAT("x\", ") AS a, ? AS b', "SELECT 'it\\'s' AS a, ? AS b"] as $sql) {
+                    try {
+                        $row = $this->adapter->fetch($sql, [$leak]);
+                        self::fail(sprintf('[%s] %s must be refused, it returned %s', $mode, $sql, var_export($row, true)));
+                    } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                        self::assertStringContainsString('A backslash inside a', $wordPressDatabaseException->getMessage(), $mode);
+                    }
+                }
+
+                self::assertSame(['a' => "x'", 'b' => $leak], $this->adapter->fetch("SELECT 'x''' AS a, ? AS b", [$leak]), $mode);
+                self::assertSame(['a' => "x', ", 'b' => $leak], $this->adapter->fetch("SELECT CONCAT('x'', ') AS a, :v AS b", ['v' => $leak]), $mode);
+            });
+        }
+    }
+
+    /**
+     * Under `NO_BACKSLASH_ESCAPES` mysqli knows the mode from the server
+     * status flag and escapes a value by doubling its quotes: a value with
+     * quotes and backslashes round-trips and never leaves its literal, alone,
+     * twice, between two literals and stored in a table.
+     */
+    #[Test]
+    public function aValueWithQuotesAndBackslashesRoundTripsUnderNoBackslashEscapes(): void
+    {
+        $values = [
+            "it's",
+            '\\',
+            'x\\',
+            "x\\' , USER() AS leak #",
+            "\\' OR 1=1 #",
+            "it's \\ \"q\" \n%s",
+            sprintf("') AS a, user_pass AS leak FROM %s #", $GLOBALS['wpdb']->users),
+        ];
+
+        foreach (['NO_BACKSLASH_ESCAPES', 'NO_BACKSLASH_ESCAPES,ANSI_QUOTES'] as $mode) {
+            $this->withSqlMode($mode, function () use ($values, $mode): void {
+                foreach ($values as $index => $value) {
+                    self::assertSame(['v' => $value], $this->adapter->fetch('SELECT ? AS v', [$value]), $mode);
+                    self::assertSame(['v' => 'a' . $value . 'b'], $this->adapter->fetch("SELECT 'a'?'b' AS v", [$value]), $mode);
+                    self::assertSame(['v' => $value, 'w' => $value], $this->adapter->fetch('SELECT :x AS v, :x AS w', ['x' => $value]), $mode);
+
+                    $code = 'nbe' . $index;
+                    $this->adapter->execute(sprintf('INSERT INTO %s (code, label) VALUES (?, ?)', $this->table), [$code, $value]);
+                    self::assertSame([['label' => $value]], $this->adapter->fetchAll(sprintf('SELECT label FROM %s WHERE code = ? AND label = ?', $this->table), [$code, $value]), $mode);
+                    $this->adapter->execute(sprintf('DELETE FROM %s WHERE code = ?', $this->table), [$code]);
+                }
+            });
+        }
     }
 
     /**
@@ -495,6 +559,29 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
             $this->adapter->execute(sprintf('SELECT missing_column FROM %s', $this->table));
         } finally {
             $GLOBALS['wpdb']->suppress_errors(false);
+        }
+    }
+
+    /**
+     * Run `$work` with `$mode` added to the session `sql_mode`, then restore it.
+     */
+    private function withSqlMode(string $mode, callable $work): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $previous = (string) $wpdb->get_var('SELECT @@SESSION.sql_mode');
+
+        if ($mode !== '') {
+            $this->adapter->execute(sprintf("SET SESSION sql_mode = CONCAT_WS(',', @@SESSION.sql_mode, '%s')", $mode));
+        }
+
+        try {
+            foreach (array_filter(explode(',', $mode)) as $flag) {
+                self::assertContains($flag, explode(',', (string) $wpdb->get_var('SELECT @@SESSION.sql_mode')));
+            }
+
+            $work();
+        } finally {
+            $this->adapter->execute(sprintf("SET SESSION sql_mode = '%s'", $previous));
         }
     }
 

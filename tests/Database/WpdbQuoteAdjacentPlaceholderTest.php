@@ -24,8 +24,9 @@ use wpdb;
  * A placeholder next to a quote stays one bound literal: the adapter writes a
  * space between the literal and the quote, so the two never merge into one
  * quoted run (MySQL and MariaDB concatenate the adjacent literals). Comment
- * markers and escaped quotes inside a literal do not shift the bindings, and
- * `$wpdb->prepare()` is never called.
+ * markers and doubled quotes inside a literal do not shift the bindings, and
+ * `$wpdb->prepare()` is never called. A backslash-escaped quote in the SQL
+ * text is refused (WpdbBackslashInQuotedRunTest).
  *
  * @internal
  */
@@ -126,22 +127,10 @@ final class WpdbQuoteAdjacentPlaceholderTest extends TestCase
             "SELECT 'p # q' AS c, {$bound} AS v",
         ];
 
-        yield 'backslash-escaped quote, then a placeholder' => [
-            "SELECT 'it\\'s' AS c, ? AS v",
-            $p,
-            "SELECT 'it\\'s' AS c, {$bound} AS v",
-        ];
-
         yield 'doubled quote, then a placeholder' => [
             "SELECT 'it''s' AS c, :x AS v",
             $n,
             "SELECT 'it''s' AS c, {$bound} AS v",
-        ];
-
-        yield 'backslash-escaped quote right before a placeholder' => [
-            "SELECT 'it\\''? AS v",
-            $p,
-            "SELECT 'it\\'' {$bound} AS v",
         ];
 
         yield 'after a percent sign, positional' => [
