@@ -253,12 +253,15 @@ What the host must still do at boot:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
 - **Keep the protected store and the container dump out of the web.** Both
   live under the uploads directory by default
-  (`middaglib-private/<plugin-slug>` and `middaglib-cache/<plugin-slug>`) with
+  (`middaglib-private/<plugin-slug>-<segment>`, with a random segment per
+  site, and `middaglib-cache/<plugin-slug>`) with
   deny files for Apache (read only when AllowOverride allows AuthConfig)
   and IIS; on nginx add the two `location` rules of
   [API-STABILITY.md](API-STABILITY.md#protected-store), or point
   `WpProductOptions::$privateDirectory` and `$containerDirectory` outside the
-  web root.
+  web root. The protected store gives no confidentiality or integrity beyond
+  the web server's denial: it encrypts nothing and adds no MAC, so encrypt a
+  secret before you write it.
 - **Reach an internal service on purpose.** The HTTP client refuses a private
   destination; allow the host through WordPress's
   `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.

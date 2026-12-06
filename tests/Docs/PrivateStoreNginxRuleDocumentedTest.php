@@ -35,6 +35,9 @@ final class PrivateStoreNginxRuleDocumentedTest extends TestCase
             '/```nginx\s+location ~\* \/wp-content\/uploads\/' . preg_quote(WpPrivateFilesystem::AREA, '/') . '\/ \{\s+deny all;\s+return 403;\s+\}\s+```/',
             $doc,
         );
-        self::assertStringContainsString('<uploads basedir>/' . WpPrivateFilesystem::AREA . '/<plugin-slug>', $doc);
+        self::assertStringContainsString('<uploads basedir>/' . WpPrivateFilesystem::AREA . '/<plugin-slug>-<segment>', $doc);
+        // The location prefix still covers the random store names under the area.
+        self::assertStringContainsString(WpPrivateFilesystem::SEGMENT_OPTION, $doc);
+        self::assertStringContainsString('no confidentiality or integrity', $doc);
     }
 }

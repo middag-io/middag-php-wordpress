@@ -610,13 +610,16 @@ What a product built on this adapter does when it moves to the kernel:
   `FilesystemInterface` the container binds, the protected store
   `Filesystem\WpPrivateFilesystem`: the files move from
   `<uploads basedir>/<component>` to
-  `<uploads basedir>/middaglib-private/<plugin-slug>`, or to the directory the
+  `<uploads basedir>/middaglib-private/<plugin-slug>-<segment>`, where the
+  segment is a random value the site draws once, or to the directory the
   product passes as `WpProductOptions::$privateDirectory` (set it from a
   constant, above the document root where one exists); a stored file is not
   served by its URL, and a path with a dot segment, `web.config` or
   `index.php`, or with a script extension (`php`, `php5`, `phtml`, `phar`,
-  `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) anywhere in a name
-  (`a.php.txt` too), is refused. Add the nginx rule of
+  `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) or a page extension
+  (`html`, `htm`, `xhtml`, `xht`, `svg`, `svgz`, `xml`, `xsl`) anywhere in a
+  name (`a.php.txt` too), is refused. The store encrypts nothing and adds no
+  MAC: encrypt a secret before you write it. Add the nginx rule of
   [Protected store](#protected-store). Keep files that must be public in the
   media library;
 - type-hint `TransactionManagerInterface` for the transaction boundaries:
@@ -1108,8 +1111,13 @@ a real WordPress (`WpObjectCacheAdapterConformanceTest`,
 ## Protected store
 
 The `FilesystemInterface` of a product is `Filesystem\WpPrivateFilesystem`,
-in `<uploads basedir>/middaglib-private/<plugin-slug>` or in the directory the
-product passes as `WpProductOptions::$privateDirectory`. It has the controls
+in `<uploads basedir>/middaglib-private/<plugin-slug>-<segment>` or in the
+directory the product passes as `WpProductOptions::$privateDirectory`. The
+segment is 128 random bits the site draws once and keeps in the option
+`middaglib_private_store_segment` (never autoloaded, never part of a URL),
+so the URL of a stored file cannot be derived from the public plugin slug;
+the `middaglib-private` directory holds the deny files too, so it lists no
+store. It has the controls
 of the container dump: the directory holds an `index.php`, an `.htaccess`
 and a `web.config` that deny every request; directories are `0750` and files
 `0640`; a symbolic link anywhere in the store, a directory the group can
@@ -1120,9 +1128,18 @@ directory, and never falls back to one. A path with a `..` segment, a NUL
 byte, a segment that starts with a dot, or a segment named `web.config` or
 `index.php` is refused, so no write lifts a deny file. A name with an
 extension a web server may run as a script (`php`, `php5`, `phtml`, `phar`,
-`pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), in any position (`a.php.txt`,
-which Apache's `mod_mime` also maps), is refused, so a server that skips the
-deny rule has no script to run. Apache reads the `.htaccess` only when the
+`pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), or that a browser may render
+as a page of the site (`html`, `htm`, `xhtml`, `xht`, `svg`, `svgz`, `xml`,
+`xsl`), in any position (`a.php.txt`, which Apache's `mod_mime` also maps),
+is refused, so a server that skips the deny rule has no script to run and no
+same-origin page to serve.
+
+The store gives no confidentiality or integrity beyond the web server's
+denial and the file modes: nothing is encrypted and nothing carries a MAC.
+Any local user or process that can read or write the directory, and a web
+server that ignores the deny rules, sees or changes the files as they are.
+Encrypt a secret (and authenticate it, for example with libsodium's
+`sodium_crypto_secretbox()`) before you write it. Apache reads the `.htaccess` only when the
 uploads directory allows `AllowOverride AuthConfig` (or `All`); with
 `AllowOverride None` it serves a stored file, so add a server-level
 `<Directory>` with `Require all denied` for the store, or set
