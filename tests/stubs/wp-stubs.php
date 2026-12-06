@@ -919,6 +919,17 @@ if (!function_exists('wp_create_nonce')) {
     }
 }
 
+// Stubbed wp_nonce_url() — appends the nonce of the action as a query
+// argument, as add_query_arg() does in WordPress (without the HTML escape).
+if (!function_exists('wp_nonce_url')) {
+    function wp_nonce_url($actionurl, $action = -1, $name = '_wpnonce'): string
+    {
+        $actionurl = (string) $actionurl;
+
+        return $actionurl . (str_contains($actionurl, '?') ? '&' : '?') . rawurlencode((string) $name) . '=' . rawurlencode(wp_create_nonce((string) $action));
+    }
+}
+
 // Stubbed wp_verify_nonce() — returns 1 when $nonce matches the action's token
 // (per wp_create_nonce() above), false otherwise. Real WP returns 1|2|false.
 if (!function_exists('wp_verify_nonce')) {

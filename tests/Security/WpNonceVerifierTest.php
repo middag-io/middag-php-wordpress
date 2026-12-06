@@ -68,6 +68,18 @@ final class WpNonceVerifierTest extends TestCase
         }
     }
 
+    #[Test]
+    public function anActionUrlCarriesTheNonceOfTheComponentAndTheTokenId(): void
+    {
+        $url = $this->verifier()->actionUrl('https://app.example.test/wp-admin/admin.php?page=acme', 'delete_order');
+
+        self::assertSame('https://app.example.test/wp-admin/admin.php?page=acme&_wpnonce=' . rawurlencode(wp_create_nonce('acme:delete_order')), $url);
+
+        // The link of one plugin never carries a nonce another plugin accepts.
+        $other = (new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator()))->actionUrl('https://app.example.test/x', 'delete_order');
+        self::assertStringNotContainsString(rawurlencode(wp_create_nonce('acme:delete_order')), $other);
+    }
+
     private function verifier(): WpNonceVerifier
     {
         return new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), new WpAuthenticator());
