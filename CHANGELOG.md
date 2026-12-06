@@ -1,5 +1,83 @@
 # Changelog
 
+## [2.0.0-rc.7](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.6...v2.0.0-rc.7) (2026-12-06)
+
+
+### Features
+
+* gate privacy exporters and erasers through the callback gate ([16db685](https://github.com/middag-io/middag-php-wordpress/commit/16db685e83843bbf634933b32fc34e9a509586fa))
+* settings pages take a mapped capability key and gate their page callback ([7933967](https://github.com/middag-io/middag-php-wordpress/commit/7933967f68bce0b5c0a685a1bab455b8d249b5ba))
+
+
+### Bug Fixes
+
+* answer 500 for an unlisted host error code on an admin or a front request ([4d7532c](https://github.com/middag-io/middag-php-wordpress/commit/4d7532c6adcef7750dd286b07204ca5d9d62a2f4))
+* bind the session in the product kernel and give the CSRF verifier the host session ([fb2acd6](https://github.com/middag-io/middag-php-wordpress/commit/fb2acd6bd45e3cebf4c8a816673d3258ac5c34c7))
+* decide the CORS headers of a REST route of the kernel on the dispatched response, so ?_envelope cannot bring back WordPress's ([efc1be4](https://github.com/middag-io/middag-php-wordpress/commit/efc1be4c6ddf69febebb24b2ed79165fe713d99f))
+* end a refused callback even when the wp_die() handler returns ([c189def](https://github.com/middag-io/middag-php-wordpress/commit/c189defc940544d2bd080ff13b104a385b0840b0))
+* fail a refused privacy export with a WP_Error instead of an empty page ([e54cc1a](https://github.com/middag-io/middag-php-wordpress/commit/e54cc1aa2c9325fa9855dba81a33d557b2169b82))
+* fail the compile for a login-only callback action of a class read by id ([ffee2bb](https://github.com/middag-io/middag-php-wordpress/commit/ffee2bb00549d73e04235c9ada0ea85dd373137a))
+* fail the compile for a REST route that requires login and declares no capability ([f2a7bc6](https://github.com/middag-io/middag-php-wordpress/commit/f2a7bc602372b1a215441342a35aed912c68084a))
+* gate WordPress callbacks outside the kernel through WpCallbackGate ([eeac4e0](https://github.com/middag-io/middag-php-wordpress/commit/eeac4e00811dea717cfc1044124cb35b9b4cbb59))
+* give each product a session over user meta and transients, with no PHP session ([1538f36](https://github.com/middag-io/middag-php-wordpress/commit/1538f36821c55a7283238c951dc2bc751d0ddc7e))
+* give REST one authorization model through the framework gate ([991f822](https://github.com/middag-io/middag-php-wordpress/commit/991f82207f1c67963fa24d93f1333587a2c2fca5))
+* keep a response that carries a fresh session cookie private under the cache-control opt-out ([87aba0e](https://github.com/middag-io/middag-php-wordpress/commit/87aba0ea690c9e2c5567418f7083ab663a875a8e))
+* list REST routes registered directly through WpRestKernel in the route access report ([dab6d7b](https://github.com/middag-io/middag-php-wordpress/commit/dab6d7b930f29087a5e129efa28d0b121d9c0426))
+* mark the endpoints of a REST kernel with an object token instead of spl_object_hash() ([2c6dc86](https://github.com/middag-io/middag-php-wordpress/commit/2c6dc869dc96b9598ac368fcdebdd8e41798f5de))
+* never treat a safe method WordPress overrides into a write as stateless, and key the logged-in session by site ([034554b](https://github.com/middag-io/middag-php-wordpress/commit/034554ba1c8ead9f8a1689083be1ef97e8d0b583))
+* pin the reader, the request factory and the authenticator of the REST entry after the compile ([4a696c7](https://github.com/middag-io/middag-php-wordpress/commit/4a696c7d3c56a2e3bb1847d227b6e37ecf9b0afd))
+* push each staged setting to register_setting() once ([dcbfc2b](https://github.com/middag-io/middag-php-wordpress/commit/dcbfc2b51ce82f587b89ea06c948edb5d810d629))
+* read static actions and a routed routes() method in the REST access compile check ([e5d3d1f](https://github.com/middag-io/middag-php-wordpress/commit/e5d3d1f1d0f96743ea96f5c72f2ee880b59456da))
+* refuse a front route whose rewrite rule another front route holds ([18adf9c](https://github.com/middag-io/middag-php-wordpress/commit/18adf9c22c00b3ef87c0608a063d0901c32378a0))
+* refuse a Settings field named after an option of WordPress or of another group ([9ccc740](https://github.com/middag-io/middag-php-wordpress/commit/9ccc7407e3ff656f27a4ffcf94cc415d91b91ffe))
+* refuse at registration a REST action that is not a public instance method or requires login with no capability ([58ebf86](https://github.com/middag-io/middag-php-wordpress/commit/58ebf86279258e81dbda00f40d70edb925817749))
+* refuse unknown host authentication errors and adopt every request the factory builds ([ac987a6](https://github.com/middag-io/middag-php-wordpress/commit/ac987a639c54dfd9ac2de04b4745396dbc2f35f6))
+* refuse WordPress's own option groups in a Settings page registration ([14d5192](https://github.com/middag-io/middag-php-wordpress/commit/14d5192a6c6dad76dcace6eed5dd778991d08da6))
+* remove the XSRF-TOKEN cookie from every response ([f69a16d](https://github.com/middag-io/middag-php-wordpress/commit/f69a16dd0a6af98ebe67269df9f2b68327d4ecbd))
+* remove WordPress's CORS headers from a response no endpoint answered on a REST path of the kernel ([093b19c](https://github.com/middag-io/middag-php-wordpress/commit/093b19c61a15b182e7923e116f948a4c89014bc7))
+* remove WordPress's CORS headers from the index of a namespace of the REST kernel ([47f3376](https://github.com/middag-io/middag-php-wordpress/commit/47f3376178fa3a07d28303a4b1ad9310072af36e))
+* repair missing front rewrite rules at most once per stored rule set ([3da3ac8](https://github.com/middag-io/middag-php-wordpress/commit/3da3ac8ea96d1e5fca0cf2ae78523ce9b6d37b44))
+* report the access of the admin, front and REST routes through one merged collection ([232faa7](https://github.com/middag-io/middag-php-wordpress/commit/232faa76f4562034549f6b5d3b130d4bfb51ee45))
+* require an explicit nonceOnSafeMethod when a callback that checks CSRF accepts a safe method ([300e72f](https://github.com/middag-io/middag-php-wordpress/commit/300e72f4c473b0c2728eb8250c03aa8fa8212f73))
+* resolve a WP_REST_Request action argument to the object of the route callback ([339913e](https://github.com/middag-io/middag-php-wordpress/commit/339913eb95d0e4f564eb4e8043aa9f75ce3d411b))
+* schedule the session sweep at boot when no activation did ([8f5b301](https://github.com/middag-io/middag-php-wordpress/commit/8f5b3018f2b52b2e561d0a3a5b68d8fa3b0b3b45))
+* send a front route's status as its own status line and skip the canonical redirect for a matched route ([29f8e07](https://github.com/middag-io/middag-php-wordpress/commit/29f8e077af7f7df98cd62ff5661636316d2f2feb))
+* send CORS headers on the REST routes of the kernel only from #[Cors] and answer their preflight before authentication ([037a1b3](https://github.com/middag-io/middag-php-wordpress/commit/037a1b3ff667ab79448663df2d7569fa4ae84569))
+* serve a public route only when its own rewrite rule matched, through the kernel and the gate ([9d81a1f](https://github.com/middag-io/middag-php-wordpress/commit/9d81a1fef77542a1e358c576063dc64c3c1e8a0f))
+* serve the front route addRoute() built, never a later route of the same name ([8c426b4](https://github.com/middag-io/middag-php-wordpress/commit/8c426b4de7e959bc98915bb31d327a21408840ab))
+* sweep each product's expired session records daily, scheduled at activation ([d78a1ff](https://github.com/middag-io/middag-php-wordpress/commit/d78a1ffedd66b057183348a3e8f9d79e611cf11f))
+* write the session once per outermost handling and rotate it at login and logout ([7b6df10](https://github.com/middag-io/middag-php-wordpress/commit/7b6df10bb0348d74b875ab8b38db62c213bbe800))
+
+
+### Refactoring
+
+* share the error rendering, the emission and the route approval of the admin entry ([93a8ed2](https://github.com/middag-io/middag-php-wordpress/commit/93a8ed2033e11a1c9d64d30c6ec204c59281df1f))
+
+
+### Documentation
+
+* cite the over-HTTP and in-process bearer tests for the claim that a confirmed bearer write needs no nonce ([f45034d](https://github.com/middag-io/middag-php-wordpress/commit/f45034dc13c351b655c06aca174ac7bedbeeb0f8))
+* close the callback table over the library's own hooks and record the gated Settings and privacy callbacks ([cc52d00](https://github.com/middag-io/middag-php-wordpress/commit/cc52d007889f5c55339826082f0c07f387296a7d))
+* complete the consumer impact of front routes, the callback gate and the route access report ([9865e22](https://github.com/middag-io/middag-php-wordpress/commit/9865e222bc075828f094f527802856089bc769d9))
+* document the exception decide() throws under an unknown host state ([2f0ea99](https://github.com/middag-io/middag-php-wordpress/commit/2f0ea99b912ac3ff8946f49abdf906cb4fbd4a84))
+* keep the README free of a header name the reference check reads as a type ([bdadc66](https://github.com/middag-io/middag-php-wordpress/commit/bdadc663cd508269db91f57f089831a8b22d6474))
+* mark the test seams of the session storage's constructor as outside the compatibility promise ([bfa22de](https://github.com/middag-io/middag-php-wordpress/commit/bfa22de06c495b7a010d806946420ab6854d387f))
+* name the middag.rest_controller tag for the REST controllers in the lookup list ([a4113f4](https://github.com/middag-io/middag-php-wordpress/commit/a4113f454834dd94b0352bd3d9af81e293db7d98))
+* record CORS only with #[Cors] and the preflight before authentication on REST ([dfba24c](https://github.com/middag-io/middag-php-wordpress/commit/dfba24c02575e5b698e26315cd167d58611f9950))
+* record that registration refuses a login-only or non-instance REST action and that the compile check reads static actions ([f059360](https://github.com/middag-io/middag-php-wordpress/commit/f0593605b8f6e937c6aded3d54421d1da5d748b9))
+* record the ?_envelope and unanswered-path CORS cases, JSONP as WordPress-native and what runs before a REST preflight ([26150cf](https://github.com/middag-io/middag-php-wordpress/commit/26150cf8cf8dccfe68513483050b0644ee2f1120))
+* record the explicit link nonce choice, the direct REST routes in the report and the front route a later name cannot replace ([fcb9923](https://github.com/middag-io/middag-php-wordpress/commit/fcb99237c50fc099b31a4c548163867f6b56f06c))
+* record the front entry, the callback gate, the route access report and the access kits ([d2f70ab](https://github.com/middag-io/middag-php-wordpress/commit/d2f70ab02742d3f3b99534e2642fb854d8838f4d))
+* record the REST, gate and CSRF tests in the decisions and the API stability guide ([4a5e53d](https://github.com/middag-io/middag-php-wordpress/commit/4a5e53dd6679cf0713d9815aca82607e55a726ad))
+* record the session and flash guarantees, their tests and the consumer impact ([490e801](https://github.com/middag-io/middag-php-wordpress/commit/490e801314e688db276d1ac5e4414c4af43b0b1f))
+* say an application password or bearer write without the nonce is a 403 until the session storage is wired, pinned over HTTP ([dc28b2c](https://github.com/middag-io/middag-php-wordpress/commit/dc28b2cf2ad6d0f7dbe1b6b8df725f4e422c8dce))
+* say the kit's string id clause is skipped until the framework kit lets a host declare its id type ([c63c534](https://github.com/middag-io/middag-php-wordpress/commit/c63c534f8a0c78e27de87506fac923bd609dad3b))
+* say the sweep removes a row of a session ended in bulk once its token's expiry passes ([ac9d25b](https://github.com/middag-io/middag-php-wordpress/commit/ac9d25b18d82b380711b73f5e147f62cb290d739))
+* say uninstall leaves the session rows and how a product removes them ([4c7a52a](https://github.com/middag-io/middag-php-wordpress/commit/4c7a52af0869c22288edf9e1795614567fa6d2cc))
+* say which requests the request factory registers with the authenticator ([c87f63f](https://github.com/middag-io/middag-php-wordpress/commit/c87f63fc102c10b03351d8ab7dbb09ef8aa4af25))
+* scope the cross-plugin nonce refusal to pages and name the REST proofs of the origin check ([0e985a1](https://github.com/middag-io/middag-php-wordpress/commit/0e985a1d7d0a4a5ff86008bbecf4d964d300a4f7))
+* tell consumers a stateless REST write needs no nonce while the capability and the origin check still apply ([191f6ec](https://github.com/middag-io/middag-php-wordpress/commit/191f6ecc8d6670306dd751959efaba6c24919c4f))
+
 ## [2.0.0-rc.6](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.5...v2.0.0-rc.6) (2026-12-06)
 
 
