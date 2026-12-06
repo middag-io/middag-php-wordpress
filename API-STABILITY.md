@@ -680,11 +680,12 @@ What a product built on this adapter does when it moves to the kernel:
   ATOMIC` or a block that opens with a label, and under MariaDB's
   `sql_mode=ORACLE` a block that opens with `DECLARE` or a `<<label>>`;
   `CALL`; `EXECUTE`, MariaDB's
-  `EXECUTE IMMEDIATE` included). Not guarded: `fetch()` and `fetchAll()`,
-  which are reads; a statement sent straight through `$wpdb`; a second
-  statement a drop-in that allows several per query runs after the first;
-  and a `SAVEPOINT` the work sets with a name of the adapter's
-  (`wp_adapter_sp_<n>`), which replaces the adapter's. The savepoint the
+  `EXECUTE IMMEDIATE` included). It also refuses a `SAVEPOINT` with a
+  name the adapter reserves (`wp_adapter_sp_<n>`, bare or quoted, in any
+  case), which would replace the savepoint a failed boundary rolls back
+  to. Not guarded: `fetch()` and `fetchAll()`, which are reads; a
+  statement sent straight through `$wpdb`; and a second statement a
+  drop-in that allows several per query runs after the first. The savepoint the
   outermost boundary holds is the backstop for the statements that end the
   transaction: its release fails, and the boundary rolls back and throws
   instead of committing. A rollback does not undo a write to a table without
