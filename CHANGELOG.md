@@ -1,5 +1,85 @@
 # Changelog
 
+## [2.0.0-rc.4](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.3...v2.0.0-rc.4) (2026-12-06)
+
+
+### Features
+
+* container dump through WpContainerCache with the controls a to e ([6cdcf0d](https://github.com/middag-io/middag-php-wordpress/commit/6cdcf0d1f57e9fb8894b4153a65bedfd8a498430))
+* facade loader, product slots at boot and swap that rebinds the facade root ([652aba8](https://github.com/middag-io/middag-php-wordpress/commit/652aba823c724048a91909b9ada98cf76a5477a3))
+* failed-boot boundary with a hook snapshot by set, one critical line and an admin-only notice ([9bff476](https://github.com/middag-io/middag-php-wordpress/commit/9bff476a71272344dc0741c5543db5db3d58f5e8))
+* host event bridge deviations and WpUserContext narrowing documented, TwoPluginsOneRequestTest, consumer impact in API-STABILITY ([412d3bd](https://github.com/middag-io/middag-php-wordpress/commit/412d3bddc0f276c637a546e69a556b9600c8ea22))
+* InertiaRequestListener carries the product's InertiaConfiguration, shared props are SharedPropsProviderInterface services, InertiaAdapter returns responses for the recorded main request only (W-1 item 12) ([5ad2c50](https://github.com/middag-io/middag-php-wordpress/commit/5ad2c5068d485ba204b66d726c570231029b8e27))
+* library version guard at boot step 2 with WpLibraryVersionNotice as the site's notice channel ([8d661e2](https://github.com/middag-io/middag-php-wordpress/commit/8d661e2504d52d6729aeb9d5df28e97349c86355))
+* plugin schema through dbDelta; wpdb adapter refuses unsafe identifiers ([cf4062d](https://github.com/middag-io/middag-php-wordpress/commit/cf4062dce259367feede197a5aba6e42362137ea))
+* product kernel on WpKernel with WpProductOptions and the lifecycle entries ([9913e32](https://github.com/middag-io/middag-php-wordpress/commit/9913e3297c7ce2aad0a64581820a7001c22f5f60))
+* the kernel's access gate decides over WpAuthenticator, WpCapabilityChecker and WpNonceVerifier; AbstractWpController carries no access member; #[Nonce], NonceDeclaration and CsrfGuard removed (WP-001, WP-004, WP-008) ([f4f211b](https://github.com/middag-io/middag-php-wordpress/commit/f4f211b41ace46c8364a0d9c8970c5eb608f5408))
+* the product overrides the InertiaConfiguration definition in services(), proven by a kernel test ([87b0327](https://github.com/middag-io/middag-php-wordpress/commit/87b03272db17619f8838485392f890deeb72eb52))
+* WpBootstrap binds the ports that exist and the runtime kits run on the five common pieces ([5c2addf](https://github.com/middag-io/middag-php-wordpress/commit/5c2addf794909b4a966e3721a22e63e4b211fe83))
+* WpBootstrap builds the host component context from the component name and the plugin file ([462239e](https://github.com/middag-io/middag-php-wordpress/commit/462239e35dad0af61792ca9e2411d57a32c7f11b))
+* WpdbSqlDialect quotes identifiers as Doctrine MySQLPlatform does ([1d9beb1](https://github.com/middag-io/middag-php-wordpress/commit/1d9beb1953bd2116e39ecc3e73a8f86a5af9308b))
+* WpdbSqlDialect::quoteIdentifier quotes with backticks and refuses names outside the grammar ([689bcc8](https://github.com/middag-io/middag-php-wordpress/commit/689bcc88f734377b48a35578285082b06fec9be3))
+* WpDebug, WpErrorLogLogger and a trace formatter without arguments ([c0b7222](https://github.com/middag-io/middag-php-wordpress/commit/c0b72223dcc334edcac7900317a969279e59babf))
+* WpFacadeLoader refuses a facade on the default slot through AbstractFacade::slotOf(), FacadeSlotBootTest ([9020c70](https://github.com/middag-io/middag-php-wordpress/commit/9020c7013a72020c962f68c2996df9b37bddf6e2))
+* WpObjectCacheAdapter over the object cache or transients ([b34409d](https://github.com/middag-io/middag-php-wordpress/commit/b34409d9760fc3f226b5633f7e15612277840b6f))
+* WpRequestFactory builds the Symfony request from WordPress state ([411ac89](https://github.com/middag-io/middag-php-wordpress/commit/411ac894c9eed901e9a5515e33e5bd19f6fbda49))
+
+
+### Bug Fixes
+
+* a client method override header wins over _method ([50e03ab](https://github.com/middag-io/middag-php-wordpress/commit/50e03ab621f13ca9963c14ae460a60ccce5719e3))
+* allow only addListener and addSubscriber on the event dispatcher in the access check ([4afcad6](https://github.com/middag-io/middag-php-wordpress/commit/4afcad6d624c93d282a3be8b11110da41a8d276a))
+* CI allowlists the framework runtime closure and the suites pass on PHP 8.6 and real WordPress ([5396df8](https://github.com/middag-io/middag-php-wordpress/commit/5396df8cf41ec3aaa8972e107bec19dddaa921cc))
+* **deps:** cap middag-io/framework below 2.0.0-rc.10 ([f237746](https://github.com/middag-io/middag-php-wordpress/commit/f237746dd14082e9cce53bba07bb92ff49b65962))
+* escape class names and Unicode line separators in log lines ([44a4f00](https://github.com/middag-io/middag-php-wordpress/commit/44a4f00028f647ff155cee9bf398f6faef069d28))
+* fail the boot when a product pass detaches the access listener after removing ([31a384f](https://github.com/middag-io/middag-php-wordpress/commit/31a384fcaa80df5e272bb71f1e9e79f2eaffe9d4))
+* forRoute() applies the dispatched method; the admin registrar no longer writes the server bag ([002e074](https://github.com/middag-io/middag-php-wordpress/commit/002e0742a0e1e272f5d0f16a12f6ad3c5e45c4aa))
+* inline escaped literals in the wpdb adapter instead of calling wpdb::prepare() ([838fe38](https://github.com/middag-io/middag-php-wordpress/commit/838fe388f9bb3e37952c2aa386a54fec74be7d38))
+* integer display widths are not a type change; trace tests under a production php.ini ([28432fa](https://github.com/middag-io/middag-php-wordpress/commit/28432fa0429ca274688349172f2d271c1d9a041c))
+* keep a placeholder next to a quote a bound value in the wpdb adapter ([48a08ab](https://github.com/middag-io/middag-php-wordpress/commit/48a08ab2522024956ea53ccf642789dbc1ed503c))
+* method override and forwarded headers per request in WpRequestFactory ([8001921](https://github.com/middag-io/middag-php-wordpress/commit/8001921e7c093d9cdbfcc78f9ef4fe0f6b6c3aab))
+* PublicRouteRegistrar::register() hooks no dispatcher, so the kernel's handle() runs a matched front route once ([f01aace](https://github.com/middag-io/middag-php-wordpress/commit/f01aace40886ea34cb4aa57650d84364489c21ba))
+* refuse a backslash inside a quoted run of SQL with parameters in the wpdb adapter ([b6eba40](https://github.com/middag-io/middag-php-wordpress/commit/b6eba40d84f5487bc9b7df5edb468b8d59100e09))
+* refuse a mail header name that wp_mail() would split on a colon ([55c2a68](https://github.com/middag-io/middag-php-wordpress/commit/55c2a689600d0fb53e5d4e4cd210abc1ff9158c3))
+* refuse a trailing newline in the table prefix; document ABSOLUTE_URL and the required prefix ([78e33b6](https://github.com/middag-io/middag-php-wordpress/commit/78e33b6ed34d06f823981447b0f0e753ad8b57a9))
+* refuse dispatcher calls and access constructor arguments that are not a positional list in the access check ([b224008](https://github.com/middag-io/middag-php-wordpress/commit/b224008972dcbf908a5551aa04a5e9624f13478b))
+* refuse SET STATEMENT in wpdb adapter SQL ([2f9df2e](https://github.com/middag-io/middag-php-wordpress/commit/2f9df2e2d2d510e62826dd33be5d45f1f8d8714d))
+* restore the percent signs and bind floats as DOUBLE in the wpdb adapter ([4bca90f](https://github.com/middag-io/middag-php-wordpress/commit/4bca90f8f2ae33c7becb6d7ac0d200d1a220a3c9))
+* SQL identifiers capped at 64 characters, echoed truncated ([3651228](https://github.com/middag-io/middag-php-wordpress/commit/365122834e99f2bfa9be6a0034a452707b6d5a36))
+* the router's default context comes from the stored siteurl ([e53b558](https://github.com/middag-io/middag-php-wordpress/commit/e53b5586f4771959dc800f3b438ec85f27ce8182))
+* the WordPress access check reads the compiled gate after the framework access configuration ([9a44ae7](https://github.com/middag-io/middag-php-wordpress/commit/9a44ae751ceebd1d6b2a2f2a367940e8846ca82f))
+* the WordPress access check runs on the compiled container, after every compiler pass ([61e14fc](https://github.com/middag-io/middag-php-wordpress/commit/61e14fcd83f407fb7661cdd04877bfc95f4340c7))
+* WpBootstrap fails the boot closed when an access port is unbound ([584db5c](https://github.com/middag-io/middag-php-wordpress/commit/584db5c44d91075d76aee241b8a68185baa4dec4))
+* WpdbConnectionAdapter binds no placeholder inside an SQL comment ([0f48db2](https://github.com/middag-io/middag-php-wordpress/commit/0f48db28a79bc1c39bd5784945ad787607d88f9f))
+* WpdbConnectionAdapter passes every percent sign to wpdb::prepare() doubled ([adf7c16](https://github.com/middag-io/middag-php-wordpress/commit/adf7c1639a3edd84a466c8c01523569b7f000c2d))
+* WpdbSqlDialect quotes one identifier segment, never a dotted path, as the framework MysqlSqlDialect does ([6f5f8a1](https://github.com/middag-io/middag-php-wordpress/commit/6f5f8a107b6364a3de1414d99fec097d276a1514))
+* WpKernel::handle() dispatches the front entry and refuses admin_init explicitly ([c471cfd](https://github.com/middag-io/middag-php-wordpress/commit/c471cfd0c755911ad0b1c9a136fb1ce45d1b59dd))
+* WpMailTransport quotes display names and refuses a comma in a Reply-To, Cc or Bcc name ([1b9b77f](https://github.com/middag-io/middag-php-wordpress/commit/1b9b77f74b0a27f513e2120dcd77ee7340e59dcf))
+* WpMailTransport refuses addresses wp_mail() would split and a second From ([e9c2680](https://github.com/middag-io/middag-php-wordpress/commit/e9c2680229b26ddcae150eace03782461e55c380))
+* WpMailTransport refuses Return-Path and Resent-* headers and a From name wp_mail() cannot parse ([9f5d5af](https://github.com/middag-io/middag-php-wordpress/commit/9f5d5afccf56b15efe4ba78179cf317030bc89d1))
+* WpTranslator probes the catalogue through the public translation API, never translate_entry() ([805b0ba](https://github.com/middag-io/middag-php-wordpress/commit/805b0ba6a871ceb3053cc0e61ffc9cca561a7229))
+
+
+### Refactoring
+
+* boot sequence and cold build on private-by-default containers with locators ([e08f3c9](https://github.com/middag-io/middag-php-wordpress/commit/e08f3c9cd8bad4f6045c7b39f1ecd194947134f7))
+* hook classes register as services with the product's hook manager (framework rc.11 HookRegisterInterface) ([0965e23](https://github.com/middag-io/middag-php-wordpress/commit/0965e23d2c8901c7beb05ae78cfdc44a9cc6fe01))
+* mail goes through WpMailTransport under Symfony's Mailer and EmailTemplateBuilder; EmailSender, EmailTemplate, WpMailer and MailSupport removed (WP-012 items 4-13) ([1830876](https://github.com/middag-io/middag-php-wordpress/commit/18308767b2e6bbfd0b6e228ef2e0ab2436e6d46f))
+* the admin entry handles the factory's Request through the product's Symfony kernel; WpHttpKernel and the PSR-7 hop removed (WP-007 rule 7) ([d802026](https://github.com/middag-io/middag-php-wordpress/commit/d802026474b09f67b8e37362de5d5e72b57a40ac))
+* the library version transient uses the neutral middaglib marker ([e8dc5b5](https://github.com/middag-io/middag-php-wordpress/commit/e8dc5b51071313f3f4ed2f9862d9e70ed39d45b1))
+* WpBootstrap is a readonly class ([e505030](https://github.com/middag-io/middag-php-wordpress/commit/e5050301ea5eb55d109b966f02bb0390f7ac8c2c))
+* WpBootstrap takes the product table prefix and refuses an empty one ([544629b](https://github.com/middag-io/middag-php-wordpress/commit/544629bc38c2407eb953626f338af26b3d81e0c9))
+* WpRouter on the common adapter router surface ([0ae2dd0](https://github.com/middag-io/middag-php-wordpress/commit/0ae2dd06f87b4ccd9b27c1431d8d28b55579a3fc))
+* WpTranslator implements the Symfony Contracts translator and the framework probe over the product text domain (WP-012 items 29-37) ([dca463c](https://github.com/middag-io/middag-php-wordpress/commit/dca463c0f9ef8a7b3b6e3aed6d821fca444d8a10))
+
+
+### Documentation
+
+* cite WP-012 decision rules by rule number in source, tests and the ADR ([4379e0a](https://github.com/middag-io/middag-php-wordpress/commit/4379e0a3d7f9d96ea38ff88ab45533aa658d22fb))
+* class-level routes contribute only path and name prefixes ([0d396c7](https://github.com/middag-io/middag-php-wordpress/commit/0d396c74d66fe8f7ad9a2f6dfe1e4adec883e588))
+* mark the public route matched_rule check as planned and document the template_redirect front entry ([c14e5a5](https://github.com/middag-io/middag-php-wordpress/commit/c14e5a5055c6dd569b5440a794eb361b2b91b9b4))
+* stability list, routing and identifier rules; pre-2.0 wording removed ([f71a441](https://github.com/middag-io/middag-php-wordpress/commit/f71a44172d43c0b710e42ef5b09a5713c881ef9b))
+
 ## [2.0.0-rc.3](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.2...v2.0.0-rc.3) (2026-12-03)
 
 
