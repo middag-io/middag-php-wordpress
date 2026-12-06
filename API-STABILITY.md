@@ -593,7 +593,9 @@ What a product built on this adapter does when it moves to the kernel:
   https, a port outside `http_allowed_safe_ports`, and such a destination on
   any redirect hop. A site reaches an internal service by allowing its host
   through `http_request_host_is_external`. The client reads its proxy from
-  `WP_PROXY_*`, never from the environment variables;
+  `WP_PROXY_*`, never from the environment variables, and refuses a `proxy`
+  or `no_proxy` option in `request()` and in `withOptions()` with Symfony's
+  `InvalidArgumentException` (a `TransportExceptionInterface`);
 - replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
   `Psr16Cache` over the `cache.app` pool the container binds over
   `WpProductOptions::$cacheGroup`. The transient backend of
@@ -1043,7 +1045,10 @@ uses (the `resolve` pin), so a DNS answer given after the check is never
 connected to, and the address the transport reports is checked again. With a
 proxy the destination is checked the same way and only the proxy's own
 addresses are accepted as the connected one; a client and a guard that
-disagree fail closed. `http_request_host_is_external` is the one switch, as
+disagree fail closed. The proxy is only the site's: a `proxy` or `no_proxy`
+option of the caller, in a request or in `withOptions()`, is refused before
+any connection, because the guarded client would accept the address of any
+proxy it is given. `http_request_host_is_external` is the one switch, as
 for any WordPress request; WordPress core uses it to allow the site's own
 host and the `allowed_redirect_hosts`. No option, constant or other filter
 turns the guard off.

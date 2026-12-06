@@ -325,7 +325,7 @@ final class WpBootstrap implements BootstrapInterface
   | `HostEventBridgeInterface` | `WpHostEventBridge`, prefix `<component name>/` | this record |
   | `ConfigResolverInterface`, `UserContextResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface` | `WpConfigResolver`, `WpUserContext`, `WpMaintenanceGate`, `WpHookfileLoader` | WP-006 |
   | `ConnectionAdapterInterface`, `SqlDialectInterface`, `VersionTrackerInterface`, `FilesystemInterface` | `WpdbConnectionAdapter`, `WpdbSqlDialect` over `WpTableNames(tablePrefix)`, `VersionTracker(versionOption())`, `WpUploadsFilesystem(componentName)`, so two plugins never share an uploads directory | WP-006, WP-012 |
-  | `cache.app`; `TranslatorInterface` with its probe; HTTP client; mail transport | `WpObjectCacheAdapter(cacheGroup)`; `WpTranslator(textDomain)`; `GuardedHttpClient` by `WpHttpClientFactory::create()`; `WpMailTransport` | WP-012 |
+  | `cache.app`; `TranslatorInterface` with its probe; HTTP client; mail transport | `WpObjectCacheAdapter(cacheGroup)`; `WpTranslator(textDomain)`; `GuardedHttpClient` behind `WpSiteProxyHttpClient` by `WpHttpClientFactory::create()`; `WpMailTransport` | WP-012 |
   | `ResponseEmitterInterface`; `ExceptionRendererInterface` and the logger chain | `WpResponseEmitter`; `WpExceptionRenderer`, `WpErrorLogLogger` | WP-007, WP-009 |
   | the two transport factories, `WpMessengerPass`, the user-context middleware | WP-010 classes | WP-010 |
   | `LibraryVersionNoticeInterface` | `WpLibraryVersionNotice` | this record |
