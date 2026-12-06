@@ -143,6 +143,22 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
     }
 
     #[Test]
+    public function aSecondRouteOnTheSameRuleIsRefused(): void
+    {
+        // WordPress keeps one rewrite rule per regex: the later route would
+        // replace the earlier one, which could never be reached.
+        FrontKernel::$routes = static function (PublicRouteRegistrar $public): void {
+            $public->addRoute('hello_get', '/hello', OrdersController::class, 'hello', [], ['GET']);
+            $public->addRoute('hello_post', '/hello', OrdersController::class, 'hello', [], ['POST']);
+        };
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"hello_post" has the rewrite rule of the front route "hello_get"');
+
+        $this->boot();
+    }
+
+    #[Test]
     public function aPathARuleCannotCarryIsRefused(): void
     {
         foreach (['/' => 'root path', '/hello/' => 'ends with a slash', '/page/{n?1}' => 'optional capture', '/a b' => null] as $path => $message) {

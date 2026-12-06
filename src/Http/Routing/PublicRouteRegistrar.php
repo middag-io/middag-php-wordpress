@@ -136,7 +136,7 @@ final class PublicRouteRegistrar
      * @param list<string>          $methods      the methods the route takes; never empty
      *
      * @throws InvalidArgumentException when the name, the path or the methods are not usable
-     * @throws LogicException           after register(), for a name the router already holds, an action that is not a public instance method, or an action that requires login and declares no capability
+     * @throws LogicException           after register(), for a name the router already holds, a rewrite rule another front route holds, an action that is not a public instance method, or an action that requires login and declares no capability
      */
     public function addRoute(string $name, string $path, string $controller, string $method, array $requirements, array $methods): void
     {
@@ -167,6 +167,11 @@ final class PublicRouteRegistrar
         );
 
         $regex = $this->ruleOf($name, $route);
+        $holder = array_search($regex, $this->rules, true);
+
+        if (\is_string($holder)) {
+            throw new LogicException(sprintf('The front route "%s" has the rewrite rule of the front route "%s"; WordPress keeps one rule per regex, so one of them could never be reached. Declare one route for the path with every method it takes.', $name, $holder));
+        }
 
         $this->router->getRoutes()->add($name, $route);
         $this->rules[$name] = $regex;
