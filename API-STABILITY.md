@@ -132,9 +132,10 @@ gate. On any other action `handle()` throws `LogicException`.
 
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
-`middag.route_middleware_locator`, classic REST controllers from the services
-tagged `middag.rest_controller`, capability definitions from the services
-tagged `middag.capability_definition`. An id outside its locator is an error,
+`middag.route_middleware_locator`, the `middag.rest_controller` controllers
+(the REST controllers of both registrars) from the services with that tag,
+capability definitions from the services tagged
+`middag.capability_definition`. An id outside its locator is an error,
 never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
 exists, and a container parameter outside the closed list of
 `WpDumpParametersPass` fails the compile.
