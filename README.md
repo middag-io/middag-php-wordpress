@@ -77,6 +77,25 @@ request. Activation never boots: it upgrades the schema with plain objects and
 runs your static `onActivate()`. See
 [WP-011](docs/decisions/WP-011-runtime-container-events-and-facades.md).
 
+**Hook the front entry.** The kernel's `wire()` registers the entry hooks.
+`PublicRouteRegistrar::register()` on `init` adds the rewrite rules and the
+query variable and hooks nothing else, so the only front dispatcher is
+`Kernel::handle()` on `template_redirect`. Without that hook no front route is
+served:
+
+```php
+protected function wire(): void
+{
+    $this->on('init', static fn () => static::get(PublicRouteRegistrar::class)->register(), 5);
+    $this->on('template_redirect', static fn () => static::handle());   // front entry
+}
+```
+
+Do not hook `handle()` on `admin_init` yet: the admin early entry is not wired
+in this release, and `handle()` throws a `LogicException` there ("admin entry
+wiring lands in a later release"), as it does on any action other than
+`template_redirect`.
+
 **One copy of the library per PHP process.** Every plugin on a site loads the
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first
 autoloader that resolves them. The version that loads first wins for the whole
