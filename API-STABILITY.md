@@ -666,7 +666,9 @@ What a product built on this adapter does when it moves to the kernel:
   only its statement. `execute()` refuses inside a boundary DDL (`CREATE`,
   `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, the `TEMPORARY` forms included,
   although they do not commit) and every statement that ends the open
-  transaction or may end it, read by its first keyword: transaction control
+  transaction or may end it, read by its first keyword, with and without
+  the text of each version-gated executable comment (`/*!NNNNN ... */`,
+  MariaDB's `/*M! ... */`), which a server may skip: transaction control
   (`COMMIT`, `ROLLBACK`, `BEGIN`, `START`, `RELEASE`, `XA`, and a `SET` of
   `autocommit` in any scope, quoted or not), the statements MySQL 8.4 and
   MariaDB 11.4 commit the open transaction before (`LOCK`, `UNLOCK`,
@@ -675,7 +677,9 @@ What a product built on this adapter does when it moves to the kernel:
   `SET PASSWORD`, `STOP`, `CHANGE`, `BACKUP`, `SHUTDOWN`), and the
   statements whose body it does not read (a compound statement outside a
   routine: `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT`, `FOR`, `BEGIN NOT
-  ATOMIC` or a block that opens with a label; `CALL`; `EXECUTE`, MariaDB's
+  ATOMIC` or a block that opens with a label, and under MariaDB's
+  `sql_mode=ORACLE` a block that opens with `DECLARE` or a `<<label>>`;
+  `CALL`; `EXECUTE`, MariaDB's
   `EXECUTE IMMEDIATE` included). Not guarded: `fetch()` and `fetchAll()`,
   which are reads; a statement sent straight through `$wpdb`; a second
   statement a drop-in that allows several per query runs after the first;
