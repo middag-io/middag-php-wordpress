@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Integration\Http;
+
+use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+/**
+ * WP-008, rule 17, over real HTTP: the suite's WordPress served by `php -S`
+ * with the fixture product booted, so a response carries the headers PHP
+ * really sends after WordPress core's `rest_send_cors_headers()`. A route of
+ * the kernel carries only the CORS headers of its `#[Cors]`; a route of
+ * WordPress keeps WordPress's.
+ *
+ * @internal
+ */
+#[CoversClass(WpRestKernel::class)]
+final class RestCorsOverHttpTest extends TestCase
+{
+    private const string NS = '/' . RestFixtureKernel::COMPONENT . '/v1';
+
+    /** @var null|resource */
+    private static $server;
+
+    private static int $port = 0;
+
+    public static function setUpBeforeClass(): void
+    {
+        parent::setUpBeforeClass();
+
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $name = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+        self::$port = (int) substr($name, (int) strrpos($name, ':') + 1);
+
+        $server = proc_open(
+            [PHP_BINARY, '-S', '127.0.0.1:' . self::$port, __DIR__ . '/Fixture/rest-server.php'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($server);
+        self::$server = $server;
+
+        for ($i = 0; $i < 100; ++$i) {
+            $probe = @fsockopen('127.0.0.1', self::$port, $errno, $error, 0.1);
+
+            if (\is_resource($probe)) {
+                fclose($probe);
+
+                return;
+            }
+
+            usleep(50_000);
+        }
+
+        throw new RuntimeException('The php -S server of the suite did not start.');
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        if (\is_resource(self::$server)) {
+            proc_terminate(self::$server);
+            proc_close(self::$server);
+        }
+
+        self::$server = null;
+        parent::tearDownAfterClass();
+    }
+
+    #[Test]
+    public function aRouteWithoutCorsSendsNoCorsHeaderToAForeignOrigin(): void
+    {
+        [$status, $headers] = $this->request('GET', self::NS . '/ping', ['Origin: https://evil.example']);
+
+        self::assertSame(200, $status);
+        self::assertSame([], $this->cors($headers));
+    }
+
+    #[Test]
+    public function thePreflightOfAProtectedRouteGetsNoCorsHeader(): void
+    {
+        [$status, $headers, $body] = $this->request('OPTIONS', self::NS . '/items/1', ['Origin: https://evil.example', 'Access-Control-Request-Method: DELETE']);
+
+        self::assertSame(204, $status);
+        self::assertSame([], $this->cors($headers));
+        self::assertStringNotContainsString('DELETE', $body);
+    }
+
+    #[Test]
+    public function aCorsRouteAnswersOnlyItsOriginsWithItsCredentialsFlag(): void
+    {
+        [, $evil] = $this->request('GET', self::NS . '/cors', ['Origin: https://evil.example']);
+        self::assertSame([], $this->cors($evil));
+
+        [$status, $good] = $this->request('GET', self::NS . '/cors', ['Origin: https://good.example']);
+        self::assertSame(200, $status);
+        self::assertSame(['access-control-allow-origin' => 'https://good.example'], $this->cors($good));
+
+        [$status, $preflight] = $this->request('OPTIONS', self::NS . '/cors', ['Origin: https://good.example', 'Access-Control-Request-Method: GET']);
+        self::assertSame(204, $status);
+        self::assertSame([
+            'access-control-allow-origin' => 'https://good.example',
+            'access-control-allow-methods' => 'GET',
+            'access-control-allow-headers' => 'X-WP-Nonce',
+        ], $this->cors($preflight));
+
+        [, $evilPreflight] = $this->request('OPTIONS', self::NS . '/cors', ['Origin: https://evil.example', 'Access-Control-Request-Method: GET']);
+        self::assertSame([], $this->cors($evilPreflight));
+    }
+
+    #[Test]
+    public function aRefusalOfTheGateCarriesThePolicyOfTheRoute(): void
+    {
+        [$status, $headers] = $this->request('GET', self::NS . '/cors/items', ['Origin: https://good.example']);
+
+        self::assertSame(401, $status);
+        self::assertSame(['access-control-allow-origin' => 'https://good.example', 'access-control-allow-credentials' => 'true'], $this->cors($headers));
+    }
+
+    #[Test]
+    public function aRouteOfWordPressKeepsTheHeadersOfWordPress(): void
+    {
+        [$status, $headers] = $this->request('GET', '/', ['Origin: https://evil.example']);
+
+        self::assertSame(200, $status);
+        self::assertSame('https://evil.example', $this->cors($headers)['access-control-allow-origin'] ?? null);
+    }
+
+    /**
+     * @param list<string> $headers
+     *
+     * @return array{0: int, 1: array<string, string>, 2: string}
+     */
+    private function request(string $method, string $route, array $headers): array
+    {
+        $context = stream_context_create(['http' => [
+            'method' => $method,
+            'header' => implode("\r\n", ['Host: localhost', ...$headers]),
+            'ignore_errors' => true,
+            'follow_location' => 0,
+            'timeout' => 20,
+        ]]);
+
+        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route), false, $context);
+        $lines = \function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
+        self::assertNotSame([], $lines, 'No response from the php -S server.');
+
+        $status = (int) (explode(' ', $lines[0])[1] ?? 0);
+        $parsed = [];
+
+        foreach (\array_slice($lines, 1) as $line) {
+            [$name, $value] = array_map(trim(...), explode(':', $line, 2) + [1 => '']);
+            $parsed[strtolower($name)] = $value;
+        }
+
+        return [$status, $parsed, \is_string($body) ? $body : ''];
+    }
+
+    /**
+     * @param array<string, string> $headers
+     *
+     * @return array<string, string>
+     */
+    private function cors(array $headers): array
+    {
+        return array_filter($headers, static fn (string $name): bool => str_starts_with($name, 'access-control-'), ARRAY_FILTER_USE_KEY);
+    }
+}

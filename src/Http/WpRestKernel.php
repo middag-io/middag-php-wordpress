@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -54,6 +55,11 @@ use WP_REST_Server;
  *   request to the product's framework kernel (`http_kernel`), whose access
  *   listener calls the same gate; arguments come from the framework's
  *   argument resolver, never from `get_param()`.
+ * - **CORS only with `#[Cors]`.** {@see preflight()} answers the CORS
+ *   preflight of a route of this kernel before WordPress's `OPTIONS` handler
+ *   and before any authentication, and {@see cors()} replaces the headers
+ *   WordPress core sends on every REST response with the ones of the route's
+ *   `#[Cors]` ({@see WpRestCors}); a route without it gets none.
  *
  * @api
  */
@@ -70,6 +76,12 @@ final class WpRestKernel
 
     /** @var WeakMap<WP_REST_Response, Response> responses whose body WordPress cannot carry */
     private WeakMap $kept;
+
+    /** @var WeakMap<WP_REST_Response, true> the preflight answers of this kernel */
+    private WeakMap $preflights;
+
+    /** @var Closure(string): void */
+    private readonly Closure $removeHeader;
 
     /** The identity of this kernel on the endpoints it registered. */
     private readonly stdClass $token;
@@ -89,10 +101,17 @@ final class WpRestKernel
         private readonly ?WpAuthenticator $authenticator = null,
         private readonly ?LoggerInterface $logger = null,
         private readonly ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        ?Closure $removeHeader = null,
     ) {
         $this->converted = new WeakMap();
         $this->kept = new WeakMap();
+        $this->preflights = new WeakMap();
         $this->token = new stdClass();
+        $this->removeHeader = $removeHeader ?? static function (string $name): void {
+            if (!headers_sent()) {
+                header_remove($name);
+            }
+        };
     }
 
     /**
@@ -232,6 +251,112 @@ final class WpRestKernel
     }
 
     /**
+     * `rest_pre_dispatch`, before WordPress's `OPTIONS` handler: the CORS
+     * preflight of a route of this kernel (an `OPTIONS` with `Origin` and
+     * `Access-Control-Request-Method`) answers 204 with the headers of the
+     * `#[Cors]` of the action the requested method reaches, and none without
+     * it. No authentication, permission callback or action runs for it, and
+     * its body never lists the route. A preflight of another plugin's route,
+     * or an `OPTIONS` that is no preflight, is left to WordPress.
+     *
+     * @internal hooked by the kernel
+     */
+    public function preflight(mixed $result, mixed $server = null, mixed $request = null): mixed
+    {
+        if ($result !== null || !$server instanceof WP_REST_Server || !$request instanceof WP_REST_Request || strtoupper($request->get_method()) !== 'OPTIONS') {
+            return $result;
+        }
+
+        $origin = (string) $request->get_header('origin');
+        $requested = strtoupper(trim((string) $request->get_header('access_control_request_method')));
+
+        if ($origin === '' || preg_match('/^[!#$%&\'*+.^_`|~0-9A-Z-]+$/', $requested) !== 1) {
+            return $result;
+        }
+
+        $matched = $this->ownRoute($server, $request->get_route());
+
+        if ($matched === null) {
+            return $result;
+        }
+
+        [$route, $endpoints] = $matched;
+        $cors = null;
+
+        foreach ($endpoints as $endpoint) {
+            if (\is_array($endpoint) && \is_array($endpoint['methods'] ?? null) && isset($endpoint['methods'][$requested])) {
+                if (!$this->ownsHandler($endpoint)) {
+                    return $result;
+                }
+
+                $cors = WpRestCors::policy($endpoint[self::HANDLER_KEY][1], $endpoint[self::HANDLER_KEY][2]);
+
+                break;
+            }
+        }
+
+        $response = new WP_REST_Response(null, Response::HTTP_NO_CONTENT, WpRestCors::preflight($cors, $origin, $requested));
+        $response->set_matched_route($route);
+        $this->preflights[$response] = true;
+
+        return $response;
+    }
+
+    /**
+     * `rest_pre_serve_request`, after WordPress core's
+     * `rest_send_cors_headers()`: on a response of this kernel every
+     * `Access-Control-*` header sent so far is removed, and only the headers
+     * of the route's `#[Cors]` are sent: the preflight's, the ones the
+     * framework kernel's CORS listener set, or, for a refusal of the
+     * permission callback, the policy's own. An `OPTIONS` on a route of this
+     * kernel that is no preflight gets none. Another plugin's response is left
+     * as WordPress sends it.
+     *
+     * @internal hooked by the kernel
+     */
+    public function cors(mixed $served, mixed $result = null, mixed $request = null, mixed $server = null): mixed
+    {
+        if (!$result instanceof WP_REST_Response || !$request instanceof WP_REST_Request) {
+            return $served;
+        }
+
+        $names = array_map(strtolower(...), WpRestCors::HEADERS);
+        $own = [];
+
+        foreach ($result->get_headers() as $name => $value) {
+            if (\is_string($name) && \in_array(strtolower($name), $names, true) && \is_scalar($value)) {
+                $own[$name] = (string) $value;
+            }
+        }
+
+        $handler = $result->get_matched_handler();
+
+        if (isset($this->preflights[$result])) {
+            $headers = $own;
+        } elseif ($this->ownsHandler($handler)) {
+            /** @var array{0: stdClass, 1: string, 2: string} $action */
+            $action = $handler[self::HANDLER_KEY];
+            $headers = isset(array_change_key_case($own)['access-control-allow-origin'])
+                ? $own
+                : WpRestCors::actual(WpRestCors::policy($action[1], $action[2]), $request->get_header('origin'));
+        } elseif (strtoupper($request->get_method()) === 'OPTIONS' && $server instanceof WP_REST_Server && $this->ownRoute($server, $request->get_route()) !== null) {
+            $headers = [];
+        } else {
+            return $served;
+        }
+
+        foreach (WpRestCors::HEADERS as $name) {
+            ($this->removeHeader)($name);
+        }
+
+        foreach ($headers as $name => $value) {
+            $this->emitter->header($name, $value);
+        }
+
+        return $served;
+    }
+
+    /**
      * `rest_pre_serve_request`: a response WordPress cannot echo as JSON (a
      * file, a stream, a body that is not JSON, cookies) is sent by the
      * framework's response object; WordPress has already sent its status and
@@ -286,7 +411,9 @@ final class WpRestKernel
             HookSupport::addFilter('rest_authentication_errors', $this->authenticator->recordAuthenticationResult(...), 100);
         }
 
+        HookSupport::addFilter('rest_pre_dispatch', $this->preflight(...), 9, 3);
         HookSupport::addFilter('rest_post_dispatch', $this->challenge(...), 10, 1);
+        HookSupport::addFilter('rest_pre_serve_request', $this->cors(...), 11, 4);
         HookSupport::addFilter('rest_pre_serve_request', $this->serve(...), 11, 2);
     }
 
@@ -346,6 +473,31 @@ final class WpRestKernel
         HookSupport::addAction('shutdown', static function () use ($kernel, $request, $response): void {
             $kernel->terminate($request, $response);
         });
+    }
+
+    /**
+     * The route a REST path matches, matched as WordPress's `OPTIONS` handler
+     * does, when one of its endpoints is this kernel's.
+     *
+     * @return null|array{0: string, 1: array<mixed>}
+     */
+    private function ownRoute(WP_REST_Server $server, string $path): ?array
+    {
+        foreach ($server->get_routes() as $route => $endpoints) {
+            if (!\is_string($route) || preg_match('@^' . $route . '$@i', $path) !== 1) {
+                continue;
+            }
+
+            foreach ((array) $endpoints as $endpoint) {
+                if ($this->ownsHandler($endpoint)) {
+                    return [$route, (array) $endpoints];
+                }
+            }
+
+            return null;
+        }
+
+        return null;
     }
 
     /**

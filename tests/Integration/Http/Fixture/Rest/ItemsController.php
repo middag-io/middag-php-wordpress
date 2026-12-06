@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Http\Fixture\Rest;
 
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\WordPress\Tests\Integration\Http\Fixture\ItemInput;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,8 +22,8 @@ use Symfony\Component\Routing\Attribute\Route;
 
 /**
  * Attribute REST routes of the fixture product: a read and a delete with
- * their own capabilities, a write that maps its payload, public routes, and a
- * route without methods.
+ * their own capabilities, a write that maps its payload, public routes, a
+ * route without methods, and two routes with a CORS policy.
  *
  * @internal
  */
@@ -102,5 +103,31 @@ final class ItemsController
         self::$ran[] = 'any';
 
         return ['method' => $request->getMethod()];
+    }
+
+    /**
+     * @return array{cors: bool}
+     */
+    #[Route('/cors', methods: ['GET'])]
+    #[Auth(login: false)]
+    #[Cors(origins: ['https://good.example'], headers: ['X-WP-Nonce'])]
+    public function cors(): array
+    {
+        self::$ran[] = 'cors';
+
+        return ['cors' => true];
+    }
+
+    /**
+     * @return array{cors: bool}
+     */
+    #[Route('/cors/items', methods: ['GET'])]
+    #[Auth(capabilities: ['items.view'])]
+    #[Cors(origins: ['https://good.example'], credentials: true)]
+    public function corsItems(): array
+    {
+        self::$ran[] = 'corsItems';
+
+        return ['cors' => true];
     }
 }
