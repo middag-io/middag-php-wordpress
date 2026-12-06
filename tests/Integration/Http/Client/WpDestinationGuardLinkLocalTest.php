@@ -33,9 +33,11 @@ final class WpDestinationGuardLinkLocalTest extends GuardOnWordPressTestCase
         '::169.254.169.254', '64:ff9b::a9fe:a9fe', 'fd00:ec2::254',
         // The cloud metadata and host-agent addresses outside 169.254/16:
         // Alibaba Cloud, Oracle Cloud (IPv4 and IPv6), Azure's WireServer and
-        // AWS EKS Pod Identity over IPv6, with their embedded IPv4 forms.
+        // AWS EKS Pod Identity over IPv6, GCP and Scaleway over IPv6, with
+        // their embedded IPv4 forms.
         '100.100.100.200', '::ffff:100.100.100.200', '::100.100.100.200', '64:ff9b::6464:64c8', '192.0.0.192', '::ffff:192.0.0.192',
         '168.63.129.16', '::ffff:168.63.129.16', 'fd00:c1::a9fe:a9fe', 'fd00:ec2::23', 'FD00:0EC2:0000:0000:0000:0000:0000:0254',
+        'fd20:ce::254', 'FD20:00CE:0:0:0:0:0:0254', 'fd00:42::42',
     ];
 
     /** A zone id is not part of the address: a scoped link-local address is still link-local. */
@@ -84,7 +86,7 @@ final class WpDestinationGuardLinkLocalTest extends GuardOnWordPressTestCase
     {
         $this->allow([self::HOME]);
 
-        foreach (['127.0.0.1', '10.0.0.5', 'fd12:3456::1', '169.253.255.255', 'fec0::1', '100.100.100.201', '100.64.0.1', '192.0.0.193', '168.63.129.17', 'fd00:ec2::253', 'fd00:c1::1'] as $address) {
+        foreach (['127.0.0.1', '10.0.0.5', 'fd12:3456::1', '169.253.255.255', 'fec0::1', '100.100.100.201', '100.64.0.1', '192.0.0.193', '168.63.129.17', 'fd00:ec2::253', 'fd00:c1::1', 'fd20:ce::253', 'fd00:42::43'] as $address) {
             $guard = new WpDestinationGuard(static fn (): array => [$address]);
             self::assertSame($address, $guard->pin(self::HOME, $this->url(self::HOME)));
             $guard->assertConnected($address, $this->url(self::HOME));

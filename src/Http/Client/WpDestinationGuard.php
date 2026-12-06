@@ -50,7 +50,8 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  * `169.254.0.0/16` (AWS, GCP, Azure, OpenStack and most clouds, AWS ECS
  * and EKS included), `fe80::/10`, `fd00:ec2::254` and `fd00:ec2::23`
  * (AWS over IPv6), `100.100.100.200` (Alibaba Cloud), `192.0.0.192` and
- * `fd00:c1::a9fe:a9fe` (Oracle Cloud), `168.63.129.16` (Azure's WireServer,
+ * `fd00:c1::a9fe:a9fe` (Oracle Cloud), `fd20:ce::254` (GCP over IPv6),
+ * `fd00:42::42` (Scaleway over IPv6), `168.63.129.16` (Azure's WireServer,
  * which hands extension settings to a VM and lies outside every private
  * range), each IPv4 one also in its IPv4-mapped, IPv4-compatible and NAT64
  * forms. So an `allowed_redirect_hosts` entry never reaches one of them;
@@ -81,8 +82,8 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
      */
     private const array METADATA_IPV4 = ['100.100.100.200', '192.0.0.192', '168.63.129.16'];
 
-    /** The IPv6 ones: AWS IMDS and EKS Pod Identity, and Oracle Cloud's IMDS. */
-    private const array METADATA_IPV6 = ['fd00:ec2::254', 'fd00:ec2::23', 'fd00:c1::a9fe:a9fe'];
+    /** The IPv6 ones: AWS IMDS and EKS Pod Identity, Oracle Cloud's IMDS, GCP's metadata server and Scaleway's. */
+    private const array METADATA_IPV6 = ['fd00:ec2::254', 'fd00:ec2::23', 'fd00:c1::a9fe:a9fe', 'fd20:ce::254', 'fd00:42::42'];
 
     /** @var Closure(string): (list<string>|string) */
     private Closure $resolve;
