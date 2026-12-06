@@ -499,6 +499,37 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         self::assertSame("SELECT '\xbf\\',USER() AS injected,\\'' AS v", $wpdb->last_query);
     }
 
+    /**
+     * A raw `SET NAMES gbk` changes the charset the server reads without
+     * telling mysqli, which would keep escaping bound values for utf8mb4: a
+     * bound `0xbf 0x27` would then be read as one GBK character and a quote
+     * that ends the literal. The adapter refuses it, and every other way of
+     * changing the connection charset by a `SET`, before the server sees it,
+     * so the server's charset and mysqli's stay utf8mb4.
+     */
+    #[Test]
+    public function setNamesIsRefusedAndTheConnectionCharsetIsUnchanged(): void
+    {
+        $charsets = 'SELECT @@character_set_client AS client, @@character_set_connection AS connection, @@character_set_results AS results';
+        $before = $this->adapter->fetch($charsets);
+        self::assertSame(['client' => 'utf8mb4', 'connection' => 'utf8mb4', 'results' => 'utf8mb4'], $before);
+
+        foreach (['SET NAMES gbk', '/*!40101 SET NAMES gbk */', 'SET CHARACTER SET gbk', 'SET @@session.character_set_client = gbk', 'SET sql_mode = @@sql_mode, character_set_connection := gbk'] as $sql) {
+            try {
+                $this->adapter->execute($sql);
+                self::fail(sprintf('"%s" must be refused.', $sql));
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                self::assertStringContainsString('changes the connection charset', $wordPressDatabaseException->getMessage(), $sql);
+            }
+
+            self::assertSame($before, $this->adapter->fetch($charsets), $sql);
+            self::assertSame('utf8mb4', mysqli_character_set_name($GLOBALS['wpdb']->dbh), $sql);
+        }
+
+        $payload = "\u{bf}' OR 1=1 #";
+        self::assertSame(['v' => $payload], $this->adapter->fetch('SELECT ? AS v', [$payload]));
+    }
+
     #[Test]
     public function scalarLiteralsReachTheDatabaseWithTheirType(): void
     {

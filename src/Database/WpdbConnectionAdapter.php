@@ -350,11 +350,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * Every SQL, with or without params, is refused when it holds
      * `SET STATEMENT` outside its literals and comments (see
-     * {@see assertNoSetStatement()}).
+     * {@see assertNoSetStatement()}), or a `SET` statement that changes the
+     * connection charset (see {@see assertNoCharsetChange()}).
      *
      * @param array<int|string, mixed> $params
      *
-     * @throws WordPressDatabaseException on `SET STATEMENT`, a missing named param, an executable comment, a backslash in a quoted run, charset-dependent SQL or a value with no SQL literal
+     * @throws WordPressDatabaseException on `SET STATEMENT`, a charset change, a missing named param, an executable comment, a backslash in a quoted run, charset-dependent SQL or a value with no SQL literal
      */
     private function bind(string $sql, array $params): string
     {
@@ -385,6 +386,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         // which the walker cannot know: from that run on, the rest of the SQL
         // stays in as written.
         $statements = '';
+        // The same, with a backtick identifier that is one plain word kept as
+        // written, because the server reads `character_set_client` in
+        // backticks as the variable.
+        $words = '';
         $verbatim = false;
 
         for ($i = 0; $i < $length; ++$i) {
@@ -403,8 +408,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 if (!$verbatim && ($char === "'" || $char === '"') && str_contains($run, '\\')) {
                     $verbatim = true;
                     $statements .= substr($sql, $i);
+                    $words .= substr($sql, $i);
                 } elseif (!$verbatim) {
                     $statements .= ' ';
+                    $words .= $char === '`' && preg_match('/\A`[A-Za-z0-9_$]+`\z/', $run) === 1 ? $run : ' ';
                 }
 
                 $i = $end - 1;
@@ -418,6 +425,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
             if (!$verbatim) {
                 $statements .= $char;
+                $words .= $char;
             }
 
             if ($isNamed && $char === ':' && preg_match('/\G:([A-Za-z_][A-Za-z0-9_]*)/', $sql, $match, 0, $i) === 1) {
@@ -441,6 +449,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         $this->assertNoSetStatement($statements);
+        $this->assertNoCharsetChange($words);
 
         if (!$hasParams) {
             return $sql;
@@ -597,6 +606,68 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Refuse a `SET` statement that changes the connection charset: `NAMES`,
+     * `CHARACTER SET`, `CHARSET`, or an assignment to `character_set_client`,
+     * `character_set_connection`, `character_set_results` or
+     * `collation_connection` in any scope (plain, `SESSION`, `LOCAL`,
+     * `GLOBAL`, `PERSIST`, `@@`, `@@session.` and the like), with `=` or `:=`,
+     * alone or anywhere in the list.
+     *
+     * Sent as a query, such a statement changes the charset the server reads
+     * without telling mysqli, so `$wpdb->_real_escape()` keeps escaping each
+     * bound value for the charset mysqli knows: after `SET NAMES gbk` a bound
+     * `0xbf 0x27` is escaped for utf8mb4 and read as GBK, and its quote ends
+     * the literal. `wpdb::set_charset()` and `DB_CHARSET` go through
+     * `mysqli_set_charset()`, which mysqli does know.
+     *
+     * `$words` is the SQL as {@see bind()} walked it: literals and comments
+     * blanked, an executable comment kept as SQL, and from a quoted run that
+     * holds a backslash on, the rest as written. Only a statement-level `SET`
+     * is read: one where a statement starts, with only whitespace, comments
+     * and executable comment markers before it. A statement starts at the
+     * start of the SQL, after a `;`, and where a compound statement (a
+     * MariaDB `BEGIN NOT ATOMIC`, `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT` or
+     * `FOR` block, or a handler) holds one: after `BEGIN`, `ATOMIC`, `THEN`,
+     * `ELSE`, `DO`, `LOOP`, `REPEAT` and the condition list of
+     * `HANDLER FOR`. So the `SET` of `UPDATE t SET names = 1` is a clause and
+     * never matches, nor does a column of that clause named like one of the
+     * four variables.
+     *
+     * @throws WordPressDatabaseException
+     */
+    private function assertNoCharsetChange(string $words): void
+    {
+        // Whitespace, the markers of an executable comment (whose text the
+        // server reads), or a comment, left only in the text after a quoted
+        // run with a backslash. Every pattern below refuses on any match, so
+        // a wider gap only refuses more.
+        $gap = '(?:\s|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F]|\z)[^\n]*)';
+        // A handler condition: SQLSTATE [VALUE] (its literal is blanked),
+        // NOT FOUND, or one word (SQLWARNING, SQLEXCEPTION, an error code, a
+        // condition name).
+        $condition = '(?:SQLSTATE(?:' . $gap . '+VALUE)?|NOT' . $gap . '+FOUND|[\w$]+)';
+        $boundary = '~\A|;|\b(?:BEGIN|ATOMIC|THEN|ELSE|DO|LOOP|REPEAT)\b|\bHANDLER' . $gap . '+FOR' . $gap . '+' . $condition . '(?:' . $gap . '*,' . $gap . '*' . $condition . ')*~is';
+
+        preg_match_all($boundary, $words, $boundaries, PREG_OFFSET_CAPTURE);
+
+        foreach ($boundaries[0] as [$text, $offset]) {
+            if (preg_match('~\G' . $gap . '*SET\b([^;]*)~is', $words, $match, 0, $offset + strlen($text)) !== 1) {
+                continue;
+            }
+
+            // NAMES, CHARACTER SET and CHARSET as an item of the list: right
+            // after SET or after a comma.
+            $item = preg_match('~(?:\A|,)' . $gap . '*(?:NAMES|CHARSET|CHARACTER' . $gap . '+SET)\b~is', $match[1]) === 1;
+            // Any of the four variables before = or :=, whatever its scope.
+            $variable = preg_match('~(?<![\w$])`?(?:character_set_(?:client|connection|results)|collation_connection)`?' . $gap . '*:?=~is', $match[1]) === 1;
+
+            if ($item || $variable) {
+                throw new WordPressDatabaseException('A SET that changes the connection charset (SET NAMES, SET CHARACTER SET, SET CHARSET, or character_set_client, character_set_connection, character_set_results or collation_connection) is refused: mysqli would keep escaping bound values for the old charset. Change the charset with wpdb::set_charset() or DB_CHARSET, which go through mysqli_set_charset().');
+            }
+        }
+    }
+
+    /**
      * Whether the connection charset may have multibyte characters whose
      * trail byte is an ASCII byte (Big5, CP932, GBK, GB18030, SJIS): such a
      * trail byte can be `` ` `` (0x60) or `\` (0x5C), which the walker, reading
@@ -609,10 +680,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * the connection and leaves `$wpdb->charset`, the configured name, as it
      * was. The property is read too, and either one outside the safe list
      * counts: a drop-in with no mysqli connection, or with one that is not
-     * open, is judged by the property alone. A raw `SET NAMES` sent as a
-     * query is not seen by mysqli, by this check or by the escape of a bound
-     * value, and a multi-connection drop-in may send the statement to a
-     * handle other than the one in `$dbh`; see WP-012.
+     * open, is judged by the property alone. A `SET NAMES` sent as a query
+     * is not seen by mysqli, by this check or by the escape of a bound
+     * value: the adapter refuses it (see {@see assertNoCharsetChange()}), and
+     * one sent through `$wpdb->query()` outside the adapter is a host limit.
+     * A multi-connection drop-in may send the statement to a handle other
+     * than the one in `$dbh`; see WP-012.
      */
     private function hasAsciiTrailBytes(): bool
     {
