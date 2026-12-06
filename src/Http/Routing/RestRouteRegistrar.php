@@ -83,6 +83,8 @@ final class RestRouteRegistrar
      * Every route every controller lists, as WordPress route specs: the
      * routes {@see register()} registers and the access report reads.
      *
+     * @internal read by {@see register()} and {@see WpRouteAccessReport} only
+     *
      * @return list<array{path: string, methods: list<string>, controller: class-string<RestControllerInterface>, action: string}>
      *
      * @throws LogicException when a controller is not a tagged {@see RestControllerInterface} service

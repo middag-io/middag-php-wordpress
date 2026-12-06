@@ -112,7 +112,29 @@ final class WpRouteAccessReportTest extends TestCase
         self::assertStringNotContainsString('CSRF exempt: rest:', $tester->getDisplay());
     }
 
-    private function report(?WpRestKernel $kernel = null): WpRouteAccessReport
+    #[Test]
+    public function listsTheRestRoutesOfTheRegistrarsWithoutRestApiInit(): void
+    {
+        // WP-CLI fires no rest_api_init: the registrars never registered.
+        $kernel = RestKernelHarness::kernel();
+        $report = $this->report($kernel, registered: false);
+
+        self::assertSame([], $kernel->registeredRoutes());
+
+        $names = array_map(static fn (RouteAccessRow $row): string => $row->name, $report->rows());
+        self::assertContains('rest:ANY /acme/v1/status ' . ReportAttributeController::class . '::status', $names);
+        self::assertContains('rest:GET /acme/v1/items/(?P<id>\d+) ' . ReportListedController::class . '::show', $names);
+        self::assertCount(5, $names);
+
+        $tester = new CommandTester(new RoutesAccessCommand($report->routes(), new AccessRequirementReader(), true, true));
+        $tester->execute(['--format' => 'json']);
+
+        $json = json_decode($tester->getDisplay(), true);
+        self::assertIsArray($json);
+        self::assertSame($names, array_column($json['routes'] ?? [], 'name'));
+    }
+
+    private function report(?WpRestKernel $kernel = null, bool $registered = true): WpRouteAccessReport
     {
         $kernel ??= RestKernelHarness::kernel();
         $router = new WpRouter();
@@ -128,8 +150,10 @@ final class WpRouteAccessReportTest extends TestCase
         $attribute->addController(ReportAttributeController::class);
 
         // Register them as rest_api_init does, through the one kernel.
-        $imperative->register();
-        $attribute->register();
+        if ($registered) {
+            $imperative->register();
+            $attribute->register();
+        }
 
         return new WpRouteAccessReport($router, $imperative, $attribute, $kernel, new AccessRequirementReader());
     }

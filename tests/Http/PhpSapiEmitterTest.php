@@ -45,7 +45,10 @@ final class PhpSapiEmitterTest extends TestCase
     {
         // Restore the SAPI response code — it is real, process-wide state and
         // must not leak into unrelated tests running later in this process.
-        http_response_code($this->originalResponseCode);
+        // The emitter sends a status line with header(), after which PHP
+        // ignores http_response_code() (and warns from PHP 8.5), so the code
+        // is restored the same way.
+        header('HTTP/1.1 ' . $this->originalResponseCode, true, $this->originalResponseCode);
     }
 
     #[Test]

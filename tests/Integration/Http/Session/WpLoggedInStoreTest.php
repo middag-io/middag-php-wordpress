@@ -37,10 +37,13 @@ final class WpLoggedInStoreTest extends SessionTestCase
         $key = WpSessionStorage::metaKey(self::COMPONENT, $token);
         self::assertSame($key, $storage->getId());
         self::assertMatchesRegularExpression('/^_middaglib_session_' . substr(hash('sha256', self::COMPONENT), 0, 8) . '_[0-9a-f]{32}$/D', $key);
-        self::assertSame('_middaglib_session_' . substr(hash('sha256', self::COMPONENT), 0, 8) . '_' . substr(hash('sha256', self::COMPONENT . "\0" . $token), 0, 32), $key);
+        self::assertSame('_middaglib_session_' . substr(hash('sha256', self::COMPONENT), 0, 8) . '_' . substr(hash('sha256', self::COMPONENT . "\0" . get_current_blog_id() . "\0" . $token), 0, 32), $key);
         self::assertSame('alice', $this->loggedInRecord('alice', $token)['data'][WpSessionStorage::bagKey(self::COMPONENT, 'attributes')]['note'] ?? null);
         self::assertNotSame($key, WpSessionStorage::metaKey('session-other', $token), 'another component has another key');
         self::assertNotSame($key, WpSessionStorage::metaKey(self::COMPONENT, $this->signIn('alice')), 'another login has another key');
+        // User meta is network-wide: another site of a network has another key.
+        self::assertSame($key, WpSessionStorage::metaKey(self::COMPONENT, $token, get_current_blog_id()));
+        self::assertNotSame($key, WpSessionStorage::metaKey(self::COMPONENT, $token, get_current_blog_id() + 1), 'another site has another key');
     }
 
     #[Test]

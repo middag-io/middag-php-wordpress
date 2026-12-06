@@ -169,10 +169,16 @@ final class WpSessionStorage implements HostSessionStorage
 
     /**
      * The user meta key of a logged-in record; the token is hashed, never stored.
+     * User meta belongs to the network, so the site is part of the key: on a
+     * multisite each site of the network has its own record of the login.
+     *
+     * @param null|int $blogId the site, the current one when null
      */
-    public static function metaKey(string $component, string $token): string
+    public static function metaKey(string $component, string $token, ?int $blogId = null): string
     {
-        return self::META_PREFIX . self::componentHash($component) . '_' . substr(hash('sha256', $component . "\0" . $token), 0, 32);
+        $blogId ??= \function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
+
+        return self::META_PREFIX . self::componentHash($component) . '_' . substr(hash('sha256', $component . "\0" . $blogId . "\0" . $token), 0, 32);
     }
 
     /**

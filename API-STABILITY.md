@@ -350,6 +350,15 @@ What a product built on this adapter does when it moves to the kernel:
   `clear()` and `remove()` now touch only the product's own dumps, and
   `remove()` (on `uninstall()`) keeps the directory and its deny files while
   another product's dump is in it;
+- expect a REST write by an application password, with no login cookie and
+  no `X-WP-Nonce`, to be accepted: it was refused with 403
+  `csrf_token_mismatch` before, and it now needs no nonce. The same holds for
+  a bearer token the product's `bearerTokenCheck` confirms. The capability
+  and the origin check still apply, and any login cookie of WordPress
+  (`LOGGED_IN_COOKIE`, `AUTH_COOKIE` or `SECURE_AUTH_COOKIE`) sent with it
+  makes the write need the nonce again, as does a physical `GET` or `HEAD`
+  that `?_method=` or `X-HTTP-Method-Override` turns into a write: an API
+  client sends the real method;
 - expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
   container used to build `WpAuthenticator` without it. The kernel now hands
   the product's closure to the authenticator at run time (the dump holds no
@@ -737,6 +746,17 @@ Each guarantee names the tests that prove it; a test under
   `Http\Routing\PublicRouteRegistrarTest::theKernelRunsOnlyTheFrontRouteWordPressMatched`,
   `Http\Routing\PublicRouteRegistrarTest::theAdminEntryNeverServesAFrontRoute`,
   `Integration\Http\PublicRouteIntegrationTest::aQueryVarCannotForceARoute`.
+- **A front route answers with its own status.** WordPress sends a status
+  line before `template_redirect` (`WP::handle_404()`), so the emitter sends
+  its own status line, `header($line, true, $code)`: a refusal is 401, 403,
+  405 or 500 on the wire, a login redirect is the framework's 303, and a
+  query WordPress reads as a missing page (`?paged=50`) never changes the
+  status. WordPress's canonical redirect is skipped for a path that matched
+  one of the product's rules, so a route path is never answered with a 301
+  to the same path with a slash.
+  `Integration\Http\FrontStatusOverHttpTest::aGrantedRouteIs200WhateverWordPressSentBefore`,
+  `::aRefusalCarriesItsOwnStatusOnTheWire`,
+  `::anAnonymousPageRequestIsRedirectedToTheLogin`.
 - **A callback outside the kernel runs its body only on a grant.**
   `WpCallbackGate` decides with the kernel's gate; a method outside the
   callback's list is refused before the gate, a GET action link needs the
@@ -765,6 +785,11 @@ Each guarantee names the tests that prove it; a test under
   `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aBrowserHeaderNamingAnotherOriginIsStillRefused`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aLoginCookieWithoutANonceIsRefusedWhateverAuthorizationHeaderComesWithIt`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anyLoginCookieOverHttpOrHttpsMakesAnApplicationPasswordWriteNeedTheNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aSafeMethodWordPressOverridesIntoAWriteNeedsTheNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordCountsOnlyWhenWordPressValidatedIt`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aConfirmedBearerIsNeverStatelessWithoutTheCheckOfTheProduct`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anInternalRequestInsideACookieRequestDoesNotBecomeStateless`,
   `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::aStatelessRequestIsGrantedByBoth`,
   `Security\RestNonceTest::aStatelessRequestStillNeedsTheCapability`.
 - **A capability the host cannot evaluate answers 403**, never 200 and never

@@ -208,6 +208,7 @@ final class PublicRouteRegistrar
         $this->registered = true;
 
         HookSupport::addFilter('query_vars', [$this, 'registerQueryVar']);
+        HookSupport::addFilter('redirect_canonical', [$this, 'keepTheMatchedPath']);
 
         foreach ($this->rules as $name => $regex) {
             RewriteSupport::addRule($regex, $this->target($name), 'top');
@@ -228,6 +229,24 @@ final class PublicRouteRegistrar
         $vars[] = $this->queryVar;
 
         return $vars;
+    }
+
+    /**
+     * `redirect_canonical` filter callback: no canonical redirect for a path
+     * that matched one of this product's rules. WordPress runs
+     * `redirect_canonical()` on `template_redirect` before the product's
+     * entry, and under a permalink structure that ends with a slash it would
+     * answer a route's path with a 301 to the same path with a slash, which
+     * a browser follows with a GET whatever the method was. The route's own
+     * status, from the gate or the action, is the answer.
+     *
+     * @internal called through the `redirect_canonical` filter only
+     */
+    public function keepTheMatchedPath(mixed $redirect): mixed
+    {
+        $wp = $GLOBALS['wp'] ?? null;
+
+        return $wp instanceof WP && $this->matchedRoute($wp) !== null ? false : $redirect;
     }
 
     /**

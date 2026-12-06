@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WP_Application_Passwords;
+use WP_Session_Tokens;
 use WP_User;
 
 /**
@@ -265,6 +266,143 @@ final class RestStatelessWriteOverHttpTest extends TestCase
     }
 
     #[Test]
+    public function anyLoginCookieOverHttpOrHttpsMakesAnApplicationPasswordWriteNeedTheNonce(): void
+    {
+        // Each login cookie of WordPress, whatever its value: its presence
+        // alone makes the request cookie-based, so an application password
+        // that comes with it does not exempt the write from the nonce.
+        foreach (['http' => [], 'https' => ['X-Rest-Fixture-Https: 1']] as $scheme => $https) {
+            foreach (['LOGGED_IN_COOKIE' => LOGGED_IN_COOKIE, 'AUTH_COOKIE' => AUTH_COOKIE, 'SECURE_AUTH_COOKIE' => SECURE_AUTH_COOKIE] as $constant => $name) {
+                $cookie = 'Cookie: ' . $name . '=' . rawurlencode('admin|1|forged|forged');
+                [$status, $body] = $this->write([$this->basic(), $cookie, ...$https]);
+                self::assertSame(403, $status, $scheme . ' ' . $constant . ': ' . $body);
+                self::assertSame('csrf_token_mismatch', $this->code($body), $scheme . ' ' . $constant);
+            }
+
+            // Without a login cookie the same write is stateless on both schemes.
+            [$status, $body] = $this->write([$this->basic(), ...$https]);
+            self::assertSame(200, $status, $scheme . ': ' . $body);
+        }
+    }
+
+    #[Test]
+    public function aSafeMethodWordPressOverridesIntoAWriteNeedsTheNonce(): void
+    {
+        // A link of another site makes the browser send a GET with no Origin,
+        // no Referer (`<meta name=referrer content=no-referrer>`) and the Basic
+        // credentials it keeps for the site; WordPress turns the method into
+        // the one `?_method=` or `X-HTTP-Method-Override` names.
+        foreach ([['/items/7', '&_method=DELETE', []], ['/items/7', '&_method=delete', []], ['/items/7', '', ['X-HTTP-Method-Override: DELETE']], ['/items', '&_method=POST', []]] as [$path, $query, $headers]) {
+            $label = $path . $query . implode(' ', $headers);
+            [$status, $body] = $this->request('GET', self::NS . $path, [$this->basic(), ...$headers], '', $query);
+            self::assertSame(403, $status, $label . ': ' . $body);
+            self::assertSame('csrf_token_mismatch', $this->code($body), $label);
+        }
+
+        // HEAD is a safe method too.
+        [$status] = $this->request('HEAD', self::NS . '/items/7', [$this->basic()], '', '&_method=DELETE');
+        self::assertSame(403, $status);
+
+        // The client of an API sends the real method, and stays stateless.
+        [$status, $body] = $this->request('DELETE', self::NS . '/items/7', [$this->basic()]);
+        self::assertSame(200, $status, $body);
+        [$status, $body] = $this->write([$this->basic()]);
+        self::assertSame(200, $status, $body);
+        [$status, $body, $headers] = $this->request('GET', self::NS . '/items/5', [$this->basic()]);
+        self::assertSame(200, $status, $body);
+        self::assertSame([], $this->setCookies($headers));
+    }
+
+    #[Test]
+    public function anApplicationPasswordCountsOnlyWhenWordPressValidatedIt(): void
+    {
+        // A Basic header WordPress does not validate authenticates nobody: the
+        // header present is no credential, and the write never runs.
+        foreach (['admin:wrong', 'admin:' . self::$password . 'x', 'nobody:' . self::$password] as $credentials) {
+            [$status, $body] = $this->write(['Authorization: Basic ' . base64_encode($credentials)]);
+            self::assertSame(401, $status, $credentials . ': ' . $body);
+            self::assertSame('unauthorized', $this->code($body), $credentials);
+        }
+
+        // With application passwords turned off WordPress validates none.
+        [$status, $body] = $this->write([$this->basic(), 'X-Rest-Fixture-No-App-Passwords: 1']);
+        self::assertSame(401, $status, $body);
+        self::assertSame('unauthorized', $this->code($body));
+
+        // A plugin that signs the user in from the server's Basic credentials,
+        // which a browser sends again on every request to the site: the user
+        // is logged in and a Basic header is present, but WordPress validated
+        // no application password, so the write is cookie-like and needs the
+        // nonce. A read is granted on the capability.
+        $ambient = ['Authorization: Basic ' . base64_encode('admin:server-password'), 'X-Rest-Fixture-No-App-Passwords: 1', 'X-Rest-Fixture-Ambient: 1'];
+        [$status, $body] = $this->request('GET', self::NS . '/items/5', $ambient);
+        self::assertSame(200, $status, $body);
+        [$status, $body] = $this->write($ambient);
+        self::assertSame(403, $status, $body);
+        self::assertSame('csrf_token_mismatch', $this->code($body));
+    }
+
+    #[Test]
+    public function aConfirmedBearerIsNeverStatelessWithoutTheCheckOfTheProduct(): void
+    {
+        $bearer = 'Authorization: Bearer ' . self::$bearerToken;
+        $noCheck = 'X-Rest-Fixture-No-Bearer-Check: 1';
+
+        // The token plugin authenticates the request: a read is granted.
+        [$status, $body] = $this->request('GET', self::NS . '/items/5', [$bearer, $noCheck]);
+        self::assertSame(200, $status, $body);
+
+        // With no check registered the write needs the nonce.
+        [$status, $body] = $this->write([$bearer, $noCheck]);
+        self::assertSame(403, $status, $body);
+        self::assertSame('csrf_token_mismatch', $this->code($body));
+
+        // The same token with the check of the product is stateless.
+        [$status, $body] = $this->write([$bearer]);
+        self::assertSame(200, $status, $body);
+    }
+
+    #[Test]
+    public function anInternalRequestInsideACookieRequestDoesNotBecomeStateless(): void
+    {
+        $admin = get_user_by('login', 'admin');
+        self::assertInstanceOf(WP_User::class, $admin);
+        $expiration = time() + 3600;
+        $token = WP_Session_Tokens::get_instance($admin->ID)->create($expiration);
+        $cookie = wp_generate_auth_cookie($admin->ID, $expiration, 'logged_in', $token);
+
+        // The REST nonce of that login session, as the page that holds it has it.
+        $previous = $_COOKIE[LOGGED_IN_COOKIE] ?? null;
+        $_COOKIE[LOGGED_IN_COOKIE] = $cookie;
+        wp_set_current_user($admin->ID);
+
+        try {
+            $nonce = wp_create_nonce('wp_rest');
+        } finally {
+            wp_set_current_user(0);
+
+            if ($previous === null) {
+                unset($_COOKIE[LOGGED_IN_COOKIE]);
+            } else {
+                $_COOKIE[LOGGED_IN_COOKIE] = $previous;
+            }
+        }
+
+        // The outer request is the user's, by cookie and nonce; the write it
+        // runs through rest_do_request() carries no nonce and is refused.
+        [$status, $body] = $this->request('GET', self::NS . '/ping', ['Cookie: ' . LOGGED_IN_COOKIE . '=' . rawurlencode($cookie), 'X-WP-Nonce: ' . $nonce, 'X-Rest-Fixture-Inner-Write: 1']);
+        self::assertSame(200, $status, $body);
+        self::assertSame(['inner_status' => 403, 'inner_code' => 'csrf_token_mismatch'], json_decode($body, true));
+
+        // The verdict is the physical request's: inside a request WordPress
+        // authenticated by an application password, the internal write is
+        // stateless like the request that runs it.
+        [$status, $body] = $this->request('GET', self::NS . '/ping', [$this->basic(), 'X-Rest-Fixture-Inner-Write: 1']);
+        self::assertSame(200, $status, $body);
+        self::assertSame(['inner_status' => 200, 'inner_code' => null], json_decode($body, true));
+    }
+
+    #[Test]
     public function theProductSessionCookieDoesNotMakeAnApplicationPasswordWriteCookieBased(): void
     {
         // The product's own anonymous session cookie, correctly signed, as a
@@ -339,7 +477,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
      *
      * @return array{0: int, 1: string, 2: list<string>}
      */
-    private function request(string $method, string $route, array $headers, string $content = ''): array
+    private function request(string $method, string $route, array $headers, string $content = '', string $query = ''): array
     {
         $context = stream_context_create(['http' => [
             'method' => $method,
@@ -349,7 +487,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
             'follow_location' => 0,
             'timeout' => 20,
         ]]);
-        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route), false, $context);
+        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route) . $query, false, $context);
         $lines = \function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
         self::assertNotSame([], $lines, 'No response from the php -S server.');
 
