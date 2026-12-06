@@ -37,7 +37,10 @@ use ReflectionClass;
  * a segment that starts with a dot (an `.htaccess` or a `.user.ini` would
  * reconfigure the web server or PHP for its directory) and a segment named
  * `web.config` or `index.php` are refused, so no write can lift the deny
- * files. A symbolic link anywhere under the store, a file the group or others
+ * files. A segment with an extension a web server may run (`php`, `php5`,
+ * `phtml`, `phar`, `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), in any
+ * position (`a.php.txt`), is refused, so a server that skips the deny rule
+ * still has no script to run. A symbolic link anywhere under the store, a file the group or others
  * can write and a file another user owns are refused. A write goes to a
  * temporary file in the same directory and is renamed into place.
  *
@@ -51,6 +54,9 @@ final class WpPrivateFilesystem implements FilesystemInterface
 {
     /** The directory under uploads that holds the stores of every product. */
     public const string AREA = 'middaglib-private';
+
+    /** An extension a web server may run as a script (PHP, CGI, SSI, ASP). */
+    private const string EXECUTABLE_EXTENSION = '/^(?:php\d*|phtml|pht|phps|phar|cgi|shtml|asp|aspx)$/';
 
     // Set once, by initialize(), from the constructor or from withProbe().
     private string $pluginSlug;
@@ -247,6 +253,13 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
             if (str_starts_with($segment, '.') || $lower === 'web.config' || $lower === 'index.php') {
                 throw new MiddagInfrastructureException(sprintf('Path "%s" names a dot file, web.config or index.php, which the protected store refuses.', $path));
+            }
+
+            // Every extension, not only the last: Apache's mod_mime maps an inner one too.
+            foreach (\array_slice(explode('.', $lower), 1) as $extension) {
+                if (preg_match(self::EXECUTABLE_EXTENSION, $extension) === 1) {
+                    throw new MiddagInfrastructureException(sprintf('Path "%s" names a file a web server could run (".%s"), which the protected store refuses.', $path, $extension));
+                }
             }
 
             $segments[] = $segment;

@@ -201,6 +201,27 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         self::assertFileDoesNotExist($this->root . '/a.txt');
     }
 
+    #[Test]
+    public function aNameAWebServerWouldRunIsRefused(): void
+    {
+        // Under uploads, a server without the deny rule (nginx with a common
+        // `location ~ \.php$`, Apache with AllowOverride None) would run such
+        // a file; Apache's mod_mime also reads an inner extension.
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+
+        foreach (['shell.php', 'sub/a.PHP', 'a.phtml', 'a.php5', 'a.php8', 'a.phar', 'a.pht', 'a.phps', 'a.php.txt', 'a.cgi', 'a.shtml', 'a.asp', 'a.aspx', 'a.php/b.txt'] as $path) {
+            $this->assertRefused(static fn () => $store->write($path, '<?php echo 1;'), $path);
+        }
+
+        $store->write('report.txt', 'x');
+        $store->write('archive.tar.gz', 'x');
+        $store->write('sub/photo.jpeg', 'x');
+        $store->write('phpinfo.txt', 'x');
+        self::assertTrue($store->exists('phpinfo.txt'));
+        self::assertFileDoesNotExist($this->root . '/store/shell.php');
+        self::assertFileDoesNotExist($this->root . '/store/a.php.txt');
+    }
+
     private function assertRefused(Closure $call, string $label = ''): void
     {
         try {
