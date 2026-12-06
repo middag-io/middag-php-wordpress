@@ -46,6 +46,7 @@ final class PrivateStoreNginxRuleDocumentedTest extends TestCase
     public function theDocumentationListsTheInertExtensionsAndTheHeaders(): void
     {
         $root = \dirname(__DIR__, 2);
+
         /** @var list<string> $extensions */
         $extensions = (new ReflectionClassConstant(WpPrivateFilesystem::class, 'STORED_EXTENSIONS'))->getValue();
         $list = implode(', ', array_map(static fn (string $extension): string => '`' . $extension . '`', \array_slice($extensions, 0, -1))) . ' and `' . $extensions[array_key_last($extensions)] . '`';
