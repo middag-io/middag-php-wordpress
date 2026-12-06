@@ -37,6 +37,8 @@ final class WpdbDeadlockInTransactionTest extends TestCase
 
     private const string LOCK_TABLE_FULL = 'The total number of locks exceeds the lock table size';
 
+    private const string RECORD_CHANGED = "Record has changed since last read in table 'wp_t'";
+
     private const string TIMEOUT = 'Lock wait timeout exceeded; try restarting transaction';
 
     #[Test]
@@ -103,6 +105,33 @@ final class WpdbDeadlockInTransactionTest extends TestCase
             self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
         }
 
+        self::assertNotContains('COMMIT', $wpdb->sent);
+    }
+
+    #[Test]
+    public function aRecordChangedSinceLastReadTheWorkCaughtEndsTheTransaction(): void
+    {
+        // MariaDB with innodb_snapshot_isolation (ON by default from 11.8)
+        // answers 1020 and rolls back the whole transaction.
+        $wpdb = $this->failing(self::RECORD_CHANGED, null);
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        try {
+            $adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+                try {
+                    $this->call($connection, 'update');
+                } catch (WordPressDatabaseException) {
+                    // Caught by the work, which goes on.
+                }
+
+                $connection->execute('UPDATE wp_other SET a = 1');
+            });
+            self::fail('A write ran after the server rolled the transaction back on 1020.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertNotContains('UPDATE wp_other SET a = 1', $wpdb->sent);
         self::assertNotContains('COMMIT', $wpdb->sent);
     }
 

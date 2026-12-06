@@ -632,7 +632,8 @@ What a product built on this adapter does when it moves to the kernel:
   belongs to the `$wpdb` connection: a boundary another product opens inside
   yours is a savepoint and commits with yours. `executeGraceful()` refuses
   an operation that returns a `Throwable` with a `LogicException`. When the
-  server ends the transaction (a deadlock, DDL, a lock wait timeout when
+  server ends the transaction (a deadlock, MariaDB's record changed since
+  last read (1020), DDL, a lock wait timeout when
   `innodb_rollback_on_timeout` is ON, or a session it dropped and wpdb
   replaced), the adapter throws `WordPressDatabaseException`, refuses every
   further write in the boundary (`execute()`, `insert()`, `update()`,

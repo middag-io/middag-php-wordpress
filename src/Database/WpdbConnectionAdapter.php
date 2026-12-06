@@ -1290,8 +1290,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     /**
      * The exception for a statement that failed. Inside an open transaction
      * it first marks the transaction ended when the server rolled it back
-     * whole: on a deadlock (1213), on a full lock table (1206), and on a
-     * lock wait timeout (1205) only when `innodb_rollback_on_timeout` is ON. With InnoDB's default (OFF)
+     * whole: on a deadlock (1213), on a full lock table (1206), on
+     * MariaDB's record changed since last read (1020, which
+     * `innodb_snapshot_isolation`, ON by default from 11.8, answers), and
+     * on a lock wait timeout (1205) only when `innodb_rollback_on_timeout`
+     * is ON. With InnoDB's default (OFF)
      * the timeout rolls back the statement alone and the transaction goes
      * on. So a failure the work catches cannot let the outermost boundary
      * report a commit.
@@ -1304,7 +1307,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         if ($state->depth > 0) {
             $errno = $this->errno();
 
-            if ($errno === 1213 || $errno === 1206 || ($errno === 1205 && $this->rollsBackOnTimeout())) {
+            if (in_array($errno, [1213, 1206, 1020], true) || ($errno === 1205 && $this->rollsBackOnTimeout())) {
                 $state->ended = true;
             }
         }
@@ -1333,6 +1336,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             str_starts_with($this->wpdb->last_error, 'Deadlock found when trying to get lock') => 1213,
             str_starts_with($this->wpdb->last_error, 'Lock wait timeout exceeded') => 1205,
             str_starts_with($this->wpdb->last_error, 'The total number of locks exceeds the lock table size') => 1206,
+            str_starts_with($this->wpdb->last_error, 'Record has changed since last read') => 1020,
             default => 0,
         };
     }

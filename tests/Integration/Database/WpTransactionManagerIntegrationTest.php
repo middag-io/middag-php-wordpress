@@ -256,6 +256,57 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aRecordChangedSinceLastReadTheWorkCaughtIsNeverReportedAsCommitted(): void
+    {
+        // MariaDB with innodb_snapshot_isolation ON (the default from 11.8)
+        // answers 1020 to a write on a row another session changed after
+        // this transaction's snapshot, and rolls the whole transaction back.
+        $isolation = $this->wpdb->get_var('SELECT @@innodb_snapshot_isolation');
+        $this->wpdb->last_error = '';
+
+        if (!\in_array($isolation, ['1', 'ON'], true)) {
+            self::markTestSkipped('The server has no innodb_snapshot_isolation, or it is OFF.');
+        }
+
+        $table = $this->table();
+        $this->wpdb->query("INSERT INTO {$table} (id, label) VALUES (1, 'one')");
+        $other = $this->secondConnection();
+        $manager = new WpTransactionManager($this->connection);
+        $changed = null;
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $manager->executeAtomic(function () use ($other, $table, &$changed): void {
+                $this->connection->fetch("SELECT label FROM {$table} WHERE id = 1");
+                self::assertTrue($other->query("UPDATE {$table} SET label = 'other' WHERE id = 1"));
+
+                try {
+                    $this->connection->execute("UPDATE {$table} SET label = 'this' WHERE id = 1");
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    $changed = $wordPressDatabaseException;
+                }
+
+                try {
+                    $this->connection->insert('items', ['label' => 'after']);
+                    self::fail('A write ran after 1020 rolled the transaction back.');
+                } catch (WordPressDatabaseException) {
+                    // It would run in autocommit.
+                }
+            });
+            self::fail('The outer boundary reported a commit after 1020.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+            $other->close();
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $changed);
+        self::assertStringContainsString('Record has changed since last read', $changed->getMessage());
+        self::assertSame(['other'], $this->labels());
+    }
+
+    #[Test]
     public function aDeadlockTheWorkCaughtIsNeverReportedAsCommitted(): void
     {
         // The deadlock victim's whole transaction is rolled back by the
