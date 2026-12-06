@@ -516,6 +516,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * runs the `UPDATE` and returns 0. Accepted: the server version is not
      * known here, and such SQL is written by its author.
      *
+     * `CREATE TEMPORARY TABLE` and `DROP TEMPORARY TABLE` read as DDL too,
+     * although they do not commit the open transaction: inside a boundary
+     * they are refused, an over-refusal that fails closed.
+     *
      * `$statements` is the SQL as {@see bind()} walked it, so a comment is
      * already one space and a quoted run never reads as a keyword.
      */
@@ -554,8 +558,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * check reads the first keyword only, so a column named like one of them
      * (`UPDATE t SET commit = 1`) passes. A double-quoted string that is one
      * word is read as a name, so `SET @a = "autocommit"` is refused too: a
-     * known false positive that fails closed. A statement sent straight
-     * through `$wpdb`, past the adapter, is not read at all; the savepoint
+     * known false positive that fails closed. Only the first statement is
+     * read: a drop-in that runs several statements per query would run a
+     * second one unread. A `SAVEPOINT` that reuses an adapter savepoint
+     * name (`wp_adapter_sp_<n>`) is not refused and replaces it. A statement
+     * sent straight through `$wpdb`, past the adapter, is not read at all; the savepoint
      * the outermost boundary holds makes it fail instead of committing (see
      * {@see transaction()}).
      */
