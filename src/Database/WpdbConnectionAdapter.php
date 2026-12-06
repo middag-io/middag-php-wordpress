@@ -209,11 +209,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $final = $this->finalSql($sql, $params, $statements, $words);
 
-        if ($this->transactionState->depth > 0 && $this->isDdl($statements)) {
+        // A server may skip a version-gated executable comment, so the first
+        // keyword is read with its text and without it.
+        $skipped = $this->withoutGatedComments($statements);
+
+        if ($this->transactionState->depth > 0 && ($this->isDdl($statements) || $this->isDdl($skipped))) {
             throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
         }
 
-        if ($this->transactionState->depth > 0 && $this->endsTransaction($statements, $words)) {
+        if ($this->transactionState->depth > 0 && ($this->endsTransaction($statements, $words) || $this->endsTransaction($skipped, $this->withoutGatedComments($words)))) {
             throw new WordPressDatabaseException('A statement that ends the open transaction, or may end it, is refused inside a transaction boundary: transaction control, one the server commits the open transaction before (such as LOCK TABLES, OPTIMIZE, CHECK TABLE or GRANT), or a compound statement, CALL or EXECUTE, whose body the adapter does not read. Run it outside the boundary.');
         }
 
@@ -514,7 +518,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * server older than the version in `/*!NNNNN`, or MySQL for `/*M!`,
      * skips that comment, so `/*!99999 DROP TABLE t *\/ UPDATE t SET a = 1`
      * runs the `UPDATE` and returns 0. Accepted: the server version is not
-     * known here, and such SQL is written by its author.
+     * known here, and such SQL is written by its author. Inside a boundary
+     * {@see execute()} reads the statement a second time without each
+     * version-gated comment (see {@see withoutGatedComments()}), so
+     * `/*!99999 SELECT 1 *\/ DROP TABLE t` is refused too.
      *
      * `CREATE TEMPORARY TABLE` and `DROP TEMPORARY TABLE` read as DDL too,
      * although they do not commit the open transaction: inside a boundary
@@ -549,8 +556,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *   any of these: a compound statement outside a routine (MariaDB's
      *   `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT` and `FOR` blocks, and a block
      *   that opens with a label, `lbl:`), `CALL`, and `EXECUTE` (MariaDB's
-     *   `EXECUTE IMMEDIATE` too). `PREPARE` runs nothing, so it passes; the
-     *   `EXECUTE` of what it prepared is refused.
+     *   `EXECUTE IMMEDIATE` too), and under MariaDB's `sql_mode=ORACLE` a
+     *   block that opens with `DECLARE` or a `<<label>>`. `PREPARE` runs
+     *   nothing, so it passes; the `EXECUTE` of what it prepared is refused.
+     *
+     * {@see execute()} asks it twice, for the SQL as written and without
+     * each version-gated executable comment, which a server may skip:
+     * `/*!99999 SELECT 1 *\/ COMMIT` runs the `COMMIT` on MySQL 8.4 and
+     * MariaDB 11.4, and is refused.
      *
      * A `GRANT` or `FLUSH` the server then refuses for lack of privilege has
      * committed already. `ROLLBACK TO` and `RELEASE` a savepoint are refused
@@ -570,12 +583,23 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $gap = '(?>' . self::GAP . ')';
 
-        return preg_match('~\A' . $gap . '*(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|CHECK|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|IMPORT|STOP|CHANGE|BACKUP|SHUTDOWN|CALL|EXECUTE|IF|CASE|WHILE|LOOP|REPEAT|FOR|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])~is', $statements) === 1
+        return preg_match('~\A' . $gap . '*(?:(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|CHECK|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|IMPORT|STOP|CHANGE|BACKUP|SHUTDOWN|CALL|EXECUTE|IF|CASE|WHILE|LOOP|REPEAT|FOR|DECLARE|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])|<<)~is', $statements) === 1
             // A label: a word, quoted or not, then a colon, where a
             // statement starts. A quoted label of more than one word is
             // blanked, which leaves the colon first.
             || preg_match('~\A' . $gap . '*(?:[\w$]+' . $gap . '*|([`"])[\w$]+\1' . $gap . '*)?:~is', $words) === 1
             || preg_match('~\A' . $gap . '*SET(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
+    }
+
+    /**
+     * The SQL as {@see bind()} walked it, with each version-gated executable
+     * comment (`/*!NNNNN ... *\/`, and MariaDB's `/*M! ... *\/`, which MySQL
+     * skips whatever its version) as one space: the reading of a server that
+     * skips it. `/*!` with no version is run by every server and stays.
+     */
+    private function withoutGatedComments(string $statements): string
+    {
+        return (string) preg_replace('~/\*(?:M!|!\d).*?(?:\*/|\z)~s', ' ', $statements);
     }
 
     /**

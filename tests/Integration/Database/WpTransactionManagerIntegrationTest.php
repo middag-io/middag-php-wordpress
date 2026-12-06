@@ -461,6 +461,8 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         // failure rolls w1 back. The procedure commits in its body. The
         // compound statement and EXECUTE IMMEDIATE commit on MariaDB; MySQL
         // has neither outside a routine and refuses them as a syntax error.
+        // Both servers skip a comment gated on a later version and run the
+        // COMMIT after it.
         $procedure = $this->wpdb->prefix . 'acme_tx_commit';
         $this->wpdb->query("DROP PROCEDURE IF EXISTS {$procedure}");
         $this->wpdb->query("CREATE PROCEDURE {$procedure}() COMMIT");
@@ -507,6 +509,10 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         yield 'a compound statement' => ['IF 1 THEN COMMIT; END IF'];
 
         yield 'execute immediate' => ["EXECUTE IMMEDIATE 'COMMIT'"];
+
+        yield 'commit after a version-gated comment the server skips' => ['/*!99999 SELECT 1 */ COMMIT'];
+
+        yield 'commit after a MariaDB comment MySQL skips, or a gated one MariaDB skips' => ['/*M!999999 SELECT 1 */ COMMIT'];
     }
 
     #[Test]

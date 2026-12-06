@@ -68,6 +68,8 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'rename' => ['RENAME TABLE wp_t TO wp_u'];
 
         yield 'after a comment' => ['/* note */ create table wp_x (id INT)'];
+
+        yield 'after a version-gated comment the server may skip' => ['/*!99999 SELECT 1 */ DROP TABLE wp_x'];
     }
 
     #[Test]
@@ -210,6 +212,20 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'execute' => ['EXECUTE s'];
 
         yield 'execute immediate' => ["EXECUTE IMMEDIATE 'COMMIT'"];
+
+        yield 'after a version-gated comment the server skips' => ['/*!99999 SELECT 1 */ COMMIT'];
+
+        yield 'after a version-gated comment with no space' => ['/*!99999 SELECT 1*/COMMIT'];
+
+        yield 'after a MariaDB comment that MySQL skips' => ['/*M!999999 SELECT 1 */ COMMIT'];
+
+        yield 'after a MariaDB comment with no version' => ['/*M! SELECT 1 */ ROLLBACK'];
+
+        yield 'a compound statement after a version-gated comment' => ['/*!99999 SELECT 1 */ IF 1 THEN COMMIT; END IF'];
+
+        yield 'an Oracle-mode anonymous block' => ['DECLARE a INT; BEGIN COMMIT; END'];
+
+        yield 'an Oracle-mode label' => ['<<lbl>> BEGIN COMMIT; END'];
     }
 
     #[Test]
@@ -257,6 +273,14 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'do' => ['DO 1'];
 
         yield 'a keyword after a dash comment' => ["-- ROLLBACK\nUPDATE wp_t SET a = 1"];
+
+        yield 'a write in a version-gated comment' => ['/*!50000 UPDATE wp_t SET a = 1 */'];
+
+        yield 'a write after an executable comment every server runs' => ['/*! SELECT 1 */ UPDATE wp_t SET a = 1'];
+
+        yield 'a write after a version-gated comment' => ['/*!50000 SET @a = 1 */ UPDATE wp_t SET a = 1'];
+
+        yield 'a shift in a write' => ['UPDATE wp_t SET a = a << 1'];
     }
 
     #[Test]
