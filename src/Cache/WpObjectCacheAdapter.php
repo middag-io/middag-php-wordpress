@@ -210,7 +210,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     private function usesObjectCache(): bool
     {
         // WordPress answers null, not false, when no drop-in was ever loaded.
-        return $this->persistent ??= wp_using_ext_object_cache() === true;
+        return $this->persistent ??= wp_using_ext_object_cache();
     }
 
     private function read(string $id): mixed
