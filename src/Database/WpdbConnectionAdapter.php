@@ -57,6 +57,25 @@ use wpdb;
  */
 final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 {
+    /**
+     * Connection charsets whose every byte above 0x7F belongs to a character
+     * with no ASCII byte in it: the UTF-8 names, the EUC charsets whose trail
+     * bytes are all above 0x7F (`ujis`, `eucjpms`, `gb2312`) and the
+     * single-byte charsets of MySQL and MariaDB. `euckr` is left out: MySQL
+     * reads it with the CP949 extension, whose trail bytes include ASCII
+     * letters.
+     *
+     * @var list<string>
+     */
+    private const array SAFE_CHARSETS = [
+        'utf8mb4', 'utf8mb3', 'utf8',
+        'ujis', 'eucjpms', 'gb2312',
+        'ascii', 'binary', 'armscii8', 'cp850', 'cp852', 'cp866',
+        'cp1250', 'cp1251', 'cp1256', 'cp1257', 'dec8', 'geostd8', 'greek',
+        'hebrew', 'hp8', 'keybcs2', 'koi8r', 'koi8u', 'latin1', 'latin2',
+        'latin5', 'latin7', 'macce', 'macroman', 'swe7', 'tis620',
+    ];
+
     private SqlDialectInterface $dialect;
 
     /**
@@ -531,23 +550,24 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Whether the connection charset has multibyte characters whose trail
-     * byte can be an ASCII byte (Big5, CP932, GBK, GB18030, SJIS): such a
+     * Whether the connection charset may have multibyte characters whose
+     * trail byte is an ASCII byte (Big5, CP932, GBK, GB18030, SJIS): such a
      * trail byte can be `` ` `` (0x60) or `\` (0x5C), which the walker, reading
-     * bytes, would take for a quote or an escape the server does not see. An
-     * unknown charset counts as one of them.
+     * bytes, would take for a quote or an escape the server does not see.
+     * Only the charsets in {@see SAFE_CHARSETS} are known not to; any other
+     * value, empty or unknown, counts as one of them.
      */
     private function hasAsciiTrailBytes(): bool
     {
         // A drop-in wpdb may leave the property unset.
         $charset = \is_string($this->wpdb->charset) ? strtolower($this->wpdb->charset) : '';
 
-        return $charset === '' || in_array($charset, ['big5', 'cp932', 'gbk', 'gb18030', 'sjis'], true);
+        return !in_array($charset, self::SAFE_CHARSETS, true);
     }
 
     private function multibyteRefusal(): WordPressDatabaseException
     {
-        return new WordPressDatabaseException('A byte above 0x7F outside a quoted string is refused in SQL with parameters on a connection charset whose characters can end in an ASCII byte (Big5, CP932, GBK, GB18030, SJIS, or an unknown charset): bind the text instead.');
+        return new WordPressDatabaseException('A byte above 0x7F outside a quoted string is refused in SQL with parameters on a connection charset whose characters can end in an ASCII byte (Big5, CP932, GBK, GB18030, SJIS, or any charset not known to be safe): bind the text instead.');
     }
 
     /**

@@ -88,7 +88,18 @@ final class WpdbCharsetDependentSqlTest extends TestCase
 
         yield 'Big5 upper case' => ['BIG5', "SELECT 1 AS a\xA4\x60, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
 
-        yield 'unknown charset' => ['', "SELECT 1 AS \xC3\xA9, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
+        yield 'empty charset' => ['', "SELECT 1 AS \xC3\xA9, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
+
+        // A name the server rejected leaves the connection on the server
+        // default charset, which may be GBK.
+        yield 'unknown charset' => ['x-unknown', "SELECT 1 AS a\x95\x60, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
+
+        yield 'cp936 alias' => ['cp936', "SELECT 1 AS a\x95\x60, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
+
+        yield 'big5hkscs' => ['big5hkscs', "SELECT 1 AS a\xA4\x60, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
+
+        // MySQL reads euckr with the CP949 extension: trail bytes include ASCII letters.
+        yield 'euckr' => ['euckr', "SELECT 1 AS a\x81\x41, ? AS b", [1], 'A byte above 0x7F outside a quoted string'];
     }
 
     /**
@@ -115,6 +126,12 @@ final class WpdbCharsetDependentSqlTest extends TestCase
         yield 'NUL without params' => ['utf8mb4', "SELECT 1 # x\0\n", []];
 
         yield 'UTF-8 outside a string' => ['utf8mb4', "SELECT 1 AS \xC3\xA9, ? AS b", [1]];
+
+        yield 'utf8mb3 upper case outside a string' => ['UTF8MB3', "SELECT 1 AS \xC3\xA9, ? AS b", [1]];
+
+        yield 'latin1 outside a string' => ['latin1', "SELECT 1 AS \xE9, ? AS b", [1]];
+
+        yield 'EUC-JP outside a string' => ['ujis', "SELECT 1 AS \xA4\xA2, ? AS b", [1]];
 
         yield 'GBK inside a string' => ['gbk', "SELECT '\x95\x60' AS a, ? AS b", [1]];
 

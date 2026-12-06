@@ -361,9 +361,11 @@ What a product built on this adapter does when it moves to the kernel:
 - expect `WpdbConnectionAdapter::execute()`, `fetch()` and `fetchAll()` to
   refuse, with `WordPressDatabaseException` and before `$wpdb` is called,
   SQL with parameters that holds a NUL byte, `--` followed by a byte above
-  0x7F, or, on a Big5, CP932, GBK, GB18030, SJIS or unknown connection
-  charset, a byte above 0x7F outside a quoted string (a backtick identifier
-  included); bind such text as a value. Without parameters, SQL with a `'` or
+  0x7F, or, on a Big5, CP932, GBK, GB18030, SJIS or other connection charset
+  not known to be safe (an empty, unknown or alias name such as `cp936`
+  included; the safe ones are the UTF-8 names, `ujis`, `eucjpms`, `gb2312`
+  and the single-byte charsets), a byte above 0x7F outside a quoted string
+  (a backtick identifier included); bind such text as a value. Without parameters, SQL with a `'` or
   `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
   so a statement that the server may read as `SET STATEMENT` is refused;
 
