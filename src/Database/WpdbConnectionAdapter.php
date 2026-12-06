@@ -136,6 +136,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * itself (`mysqli_affected_rows()`, which wpdb reads for its own DML
      * branch) when `$wpdb` holds an open one, and is the value `query()`
      * returned when it does not.
+     * A drop-in that answers `query()` without running the statement on
+     * that connection (a query cache, or a router that ran it on another
+     * handle) leaves the previous statement's count there; see WP-012.
      *
      * MySQL and MariaDB report changed rows, not matched rows: an `UPDATE`
      * that writes the values a row already holds affects 0 rows. A site that
@@ -606,8 +609,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * the connection and leaves `$wpdb->charset`, the configured name, as it
      * was. The property is read too, and either one outside the safe list
      * counts: a drop-in with no mysqli connection, or with one that is not
-     * open, is judged by the property alone. A raw `SET NAMES` sent as a query is not seen by mysqli, by
-     * this check or by the escape of a bound value; see WP-012.
+     * open, is judged by the property alone. A raw `SET NAMES` sent as a
+     * query is not seen by mysqli, by this check or by the escape of a bound
+     * value, and a multi-connection drop-in may send the statement to a
+     * handle other than the one in `$dbh`; see WP-012.
      */
     private function hasAsciiTrailBytes(): bool
     {

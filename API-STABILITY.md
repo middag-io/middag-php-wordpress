@@ -394,8 +394,10 @@ What a product built on this adapter does when it moves to the kernel:
   affected rows, where it returned 0. `Capability::AffectedRows` is removed
   from the framework: delete any check of it. On a site whose
   `wp-config.php` sets `MYSQLI_CLIENT_FOUND_ROWS` in `MYSQL_CLIENT_FLAGS`, an
-  `UPDATE` count is the rows matched, not the rows changed (see
-  [Database](#database));
+  `UPDATE` count is the rows matched, not the rows changed, and behind a
+  drop-in that answers `query()` without running the statement on the
+  connection in `$wpdb->dbh` (a query cache, a router that ran it on another
+  handle) the count is the previous statement's (see [Database](#database));
 - expect the charset check of SQL with parameters to read the charset of the
   mysqli connection (`mysqli_character_set_name()`) as well as
   `$wpdb->charset`: after `$wpdb->set_charset()` to an unsafe charset, which
@@ -403,7 +405,8 @@ What a product built on this adapter does when it moves to the kernel:
   0x7F outside a quoted string was sent and is now refused. Change the
   connection charset with `$wpdb->set_charset()`, never with a raw
   `SET NAMES`, which neither this check nor the escape of a bound value can
-  see;
+  see. Under a multi-connection drop-in the check reads the handle last
+  used, so every handle must be opened with a safe charset;
 
 ## Lifecycle
 
