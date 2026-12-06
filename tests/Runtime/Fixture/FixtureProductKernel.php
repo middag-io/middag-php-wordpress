@@ -13,7 +13,13 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Database\Contract\VersionTrackerInterface;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\WpKernel;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Shared fixture base: the slots and options a test product does not care about.
@@ -23,6 +29,22 @@ use Middag\WordPress\Runtime\WpKernel;
 abstract class FixtureProductKernel extends WpKernel
 {
     public const string PLUGIN_FILE = __DIR__ . '/acme-fixture.php';
+
+    /**
+     * The infrastructure ends a two-product test reads by id: each product's
+     * own translator, cache pool, table names, version tracker, store and
+     * mail transport (WP-012 rule 1).
+     *
+     * @var list<string>
+     */
+    public const array INFRASTRUCTURE_ENTRIES = [
+        TranslatorInterface::class,
+        CacheBindings::SERVICE_ID,
+        WpTableNames::class,
+        VersionTrackerInterface::class,
+        FilesystemInterface::class,
+        TransportInterface::class,
+    ];
 
     protected static function facadeBase(): string
     {
