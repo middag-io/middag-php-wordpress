@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\WordPress\Runtime\WpProductOptions;
 use Middag\WordPress\Tests\Fixture\Acme\GreeterConsumer;
 use stdClass;
@@ -56,7 +57,7 @@ final class AcmeKernel extends FixtureProductKernel
 
     protected static function hostEntries(): array
     {
-        return [self::MARKER, GreeterConsumer::class];
+        return [self::MARKER, GreeterConsumer::class, HostEventBridgeInterface::class];
     }
 
     protected static function services(ContainerBuilder $builder): void

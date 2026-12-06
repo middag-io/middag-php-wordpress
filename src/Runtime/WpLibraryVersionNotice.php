@@ -77,7 +77,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
             'package' => $mismatch->package,
             'expected' => $mismatch->expected,
             'found' => $mismatch->found,
-            'other' => $mismatch->isUnverifiable() ? null : self::copyName($mismatch->otherVendorDir),
+            'other' => $mismatch->isUnverifiable() ? null : $this->copyName($mismatch->otherVendorDir),
         ];
 
         if (set_site_transient(self::TRANSIENT, $stored)) {
@@ -142,14 +142,14 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
                 continue;
             }
 
-            printf('<div class="notice notice-warning"><p>%s</p></div>', esc_html(self::message($row)));
+            printf('<div class="notice notice-warning"><p>%s</p></div>', esc_html($this->message($row)));
         }
     }
 
     /**
      * @param array{product: string, unverifiable: bool, package: ?string, expected: ?string, found: ?string, other: ?string} $row
      */
-    private static function message(array $row): string
+    private function message(array $row): string
     {
         if ($row['unverifiable']) {
             return sprintf('The library versions could not be compared for the product "%s".', $row['product']);
@@ -169,7 +169,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
      * The plugin folder that holds a vendor directory, or the fixed phrase for
      * a copy that is not in the plugin directories. Never a path.
      */
-    private static function copyName(?string $vendorDirectory): string
+    private function copyName(?string $vendorDirectory): string
     {
         $real = null === $vendorDirectory ? false : realpath($vendorDirectory);
 

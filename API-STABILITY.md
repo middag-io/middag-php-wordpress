@@ -94,8 +94,10 @@ runs the product's static `onActivate()`. `uninstall()` runs the library's
 container-free cleanup, then the product's static `onUninstall()`. Neither hook
 reads the container.
 
-The adapter's process state is a closed list of static properties of
-`WpKernel`, each keyed by the product kernel class and cleared by
+The adapter's process state is a closed list of three static properties of
+`WpKernel` (the instance map, the serving-product record and the once-per-process
+shutdown-guard flag), each keyed by the product kernel class where it holds
+product state, and cleared by
 `WpKernel::resetAll()` (tests only); no other class of `src/` declares a static
 property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
 Two product kernels in one process never read each other's instance or
@@ -179,6 +181,64 @@ interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
 the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
 `apply_filters()`; a product calls those functions in its own hook classes or
 uses `on()` in `wire()`.
+
+### Host events
+
+`Bus\WpHostEventBridge` is `@api` and sends the framework's host events as
+native WordPress actions, so a theme or a satellite plugin hears them with
+`add_action()`. It differs from the Moodle bridge in five ways, on purpose:
+
+- `dispatch()` runs `do_action()` and `listen()` adds an action; there is no
+  in-memory manager;
+- the payload is spread by position and its keys are dropped, because
+  `do_action()` has no named arguments;
+- every listener receives the whole payload;
+- an action cannot stop propagation or answer the dispatcher;
+- the hook prefix is the component's own (`<component>/`), so two plugins in
+  one request have two hook namespaces and never hear each other.
+
+`Bus\WpUserContext` returns `?int`: the narrowing the port allows, because a
+WordPress user id is always an integer.
+
+### One copy of each library per site
+
+The adapter checks the libraries a site loads; it does not isolate them. Two
+plugins that carry their own copy of a `middag-io` library, or of
+`symfony/dependency-injection`, run in one PHP process and share its class
+table: the first copy loaded serves both. The version guard compares each
+product's own `vendor/` at boot step 2 and reports a different version of a
+`middag-io` package, or a different minor of a `symfony/*` package, to
+administrators through `Runtime\WpLibraryVersionNotice` (`@internal`). A patch
+difference is not reported, and a fork with the same version is not compared.
+What stays with the product, with no copy shared: the kernel instance, the
+container, the facade and Model slots, the swaps, the host events, the dumped
+class, the REST namespace, the menu slugs and the query variable. What the
+process shares: the library classes themselves, and the `wp_rest` nonce.
+
+### Consumer impact
+
+What a product built on this adapter does when it moves to the kernel:
+
+- declare `final class Kernel extends WpKernel` with its `WpProductOptions`, the
+  facade, hook facade and Model bases, the messenger options, the module
+  directories and `wire()`; call `Kernel::init` on `plugins_loaded`,
+  `Kernel::activate` and `Kernel::deactivate` as the lifecycle hooks and
+  `Kernel::uninstall()` in `uninstall.php`; move container-free activation and
+  uninstall steps to the static `onActivate()` and `onUninstall()`; register the
+  Composer autoloader in the main file;
+- declare a product facade, hook facade and Model base, with `OwnsModelSlot` on
+  the Model base, and let every model extend it;
+- pass the capability map in `WpProductOptions`, mapping each domain capability
+  to the plugin's own WordPress capability;
+- move hook classes to `HookRegisterInterface`, delete the hook registrar, and
+  read services in callbacks through the facade or `Kernel::get()`;
+- list every id a WordPress callback reads by id in `hostEntries()`, and replace
+  every `has()` lookup with injection or a locator;
+- never call an Inertia class at boot, in a callback or in a task;
+- set the container directory constant above the document root where the host
+  allows it, or add the documented nginx rule;
+- keep every `middag-io` library at the version, and every Symfony package at
+  the minor, of the other products on the site.
 
 ## Lifecycle
 

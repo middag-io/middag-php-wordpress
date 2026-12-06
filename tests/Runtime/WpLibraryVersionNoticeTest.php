@@ -320,7 +320,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
     public function theNoticeUsesTheNetworkHookOnANetwork(): void
     {
         $GLOBALS['__wp_test_multisite'] = true;
-        $this->notice(static fn (): ?array => [])->register();
+        $this->notice(static fn (): array => [])->register();
 
         self::assertArrayHasKey('network_admin_notices', $GLOBALS['__wp_test_actions']);
         self::assertArrayNotHasKey('admin_notices', $GLOBALS['__wp_test_actions']);
@@ -473,7 +473,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
      */
     private function sets(string ...$dirs): Closure
     {
-        return function () use ($dirs): ?array {
+        return function () use ($dirs): array {
             $sets = [];
 
             foreach ($dirs as $dir) {
