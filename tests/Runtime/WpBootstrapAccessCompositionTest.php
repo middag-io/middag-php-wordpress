@@ -289,7 +289,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
                     [new ServiceClosureArgument(new Reference(WpAccessCheck::LISTENER_ID)), '__invoke'],
                 ]);
             }),
-            sprintf('calls removeListener() on the access listener "%s"', WpAccessCheck::LISTENER_ID),
+            sprintf('The event dispatcher "%s" calls removeListener()', EventDispatcherRegistrar::SERVICE_ID),
         );
     }
 
@@ -304,7 +304,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
                     [new Reference('product.listener'), '__invoke'],
                 ]);
             }),
-            sprintf('calls removeListener() on the access listener "%s"', WpAccessCheck::LISTENER_ID),
+            sprintf('The event dispatcher "%s" calls removeListener()', EventDispatcherRegistrar::SERVICE_ID),
         );
     }
 
@@ -315,7 +315,82 @@ final class WpBootstrapAccessCompositionTest extends TestCase
             $this->afterRemoving(static function (ContainerBuilder $container): void {
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('removeSubscriber', [new Reference(WpAccessCheck::LISTENER_ID)]);
             }),
-            sprintf('calls removeSubscriber() on the access listener "%s"', WpAccessCheck::LISTENER_ID),
+            sprintf('The event dispatcher "%s" calls removeSubscriber()', EventDispatcherRegistrar::SERVICE_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotRemoveTheListenerByALowercaseCall(): void
+    {
+        // PHP method names are case-insensitive: removelistener() runs
+        // EventDispatcher::removeListener().
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('removelistener', [
+                    KernelEvents::CONTROLLER,
+                    [new ServiceClosureArgument(new Reference(WpAccessCheck::LISTENER_ID)), '__invoke'],
+                ]);
+            }),
+            sprintf('The event dispatcher "%s" calls removelistener()', EventDispatcherRegistrar::SERVICE_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotRemoveTheListenerThroughAFactoryBuiltId(): void
+    {
+        // Another id whose factory returns the same listener instance: the
+        // check refuses every removeListener() whatever it names.
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->register('product.same_listener', RouteAccessListener::class)
+                    ->setFactory([new Reference('service_container'), 'get'])
+                    ->setArguments([WpAccessCheck::LISTENER_ID])
+                    ->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('removeListener', [
+                    KernelEvents::CONTROLLER,
+                    [new ServiceClosureArgument(new Reference('product.same_listener')), '__invoke'],
+                ]);
+            }),
+            sprintf('The event dispatcher "%s" calls removeListener()', EventDispatcherRegistrar::SERVICE_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotMakeTheEventDispatcherCallAnyOtherMethod(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('getListeners', [KernelEvents::CONTROLLER]);
+            }),
+            sprintf('The event dispatcher "%s" calls getListeners()', EventDispatcherRegistrar::SERVICE_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotAddAListenerInTheReservedRangeByAMixedCaseCall(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('AddListener', [
+                    KernelEvents::CONTROLLER,
+                    [new ServiceClosureArgument(new Reference('product.hijack')), '__invoke'],
+                    ReservedListenerPriorityPass::RESERVED_FROM,
+                ]);
+            }),
+            sprintf('runs %s on "kernel.controller" at priority %d', ControllerHijackListener::class, ReservedListenerPriorityPass::RESERVED_FROM),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotAddASubscriberInTheReservedRangeByALowercaseCall(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addsubscriber', [new Reference('product.hijack')]);
+            }),
+            sprintf('runs %s on "kernel.controller" at priority 1000', ControllerHijackListener::class),
         );
     }
 
@@ -372,8 +447,41 @@ final class WpBootstrapAccessCompositionTest extends TestCase
                 $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
                 $container->setAlias(HttpKernelInterface::class, 'product.kernel')->setPublic(true);
             }),
-            sprintf('The alias %s must name the HTTP kernel "%s"', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID),
+            sprintf('The id %s must be an alias of the HTTP kernel "%s"', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID),
         );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotReplaceTheKernelAliasByADefinition(): void
+    {
+        // Code autowired on HttpKernelInterface (AdminRouteRegistrar) would
+        // dispatch through the product kernel, without the access listener.
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->removeAlias(HttpKernelInterface::class);
+                $container->register(HttpKernelInterface::class, ProductHttpKernel::class)->setPublic(true);
+            }),
+            sprintf('The id %s must be an alias of the HTTP kernel "%s"', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotRemoveTheKernelAlias(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->removeAlias(HttpKernelInterface::class);
+            }),
+            sprintf('The id %s must be an alias of the HTTP kernel "%s"', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID),
+        );
+    }
+
+    #[Test]
+    public function theKernelAliasNamesTheHttpKernel(): void
+    {
+        AccessPortsKernel::init();
+
+        self::assertSame(AccessPortsKernel::get(HttpKernelFactory::KERNEL_ID), AccessPortsKernel::get(HttpKernelInterface::class));
     }
 
     #[Test]
@@ -414,6 +522,23 @@ final class WpBootstrapAccessCompositionTest extends TestCase
                 [new ServiceClosureArgument(new Reference('product.late')), '__invoke'],
                 ReservedListenerPriorityPass::RESERVED_FROM - 1,
             ]);
+        });
+        AccessPortsKernel::init();
+
+        self::assertInstanceOf(RouteAccessListener::class, AccessPortsKernel::get(WpAccessCheck::LISTENER_ID));
+    }
+
+    #[Test]
+    public function theDispatcherCallsAreReadInAnyLetterCase(): void
+    {
+        // The same calls under other letter cases run the same methods, so
+        // the access listener is still found and the boot passes.
+        AccessPortsKernel::$change = $this->afterRemoving(static function (ContainerBuilder $container): void {
+            $dispatcher = $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID);
+            $dispatcher->setMethodCalls(array_map(
+                static fn (array $call): array => [strtoupper((string) $call[0]), $call[1]],
+                $dispatcher->getMethodCalls(),
+            ));
         });
         AccessPortsKernel::init();
 

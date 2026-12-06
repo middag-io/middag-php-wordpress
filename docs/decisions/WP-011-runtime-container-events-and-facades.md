@@ -2,7 +2,7 @@
 title: 'Runtime, container, events and facades: one product kernel class per plugin over the adapter base kernel'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [wordpress, container, runtime, security]
 deciders: [leadership]
@@ -269,7 +269,7 @@ The cold build runs these steps in this order. WP-007 and the other records refe
 9. the facade check: `WpFacadeLoader` ("Facades") checks every facade class;
 10. `KernelPasses::register($builder, $facades)` last before the compile: the framework passes, the HTTP kernel services (`HttpKernelFactory::register()` is called there), the hook locator and the event dispatcher (FW-007, FW-022); then `WpAccessCheck::publish($builder)` tags the access gate, the access listener, `http_kernel` and `event_dispatcher` `middag.host_entry`;
 11. compile;
-12. `WpAccessCheck::verify($builder)` on the compiled container (WP-008, rule 3), after every compiler pass: the access gate and its ports, the access listener on `event_dispatcher` with no call that detaches it, the dispatcher and `http_kernel` exactly Symfony's and wired to each other, and no product listener in the reserved range of `kernel.controller`; a failure fails the boot and nothing is dumped;
+12. `WpAccessCheck::verify($builder)` on the compiled container (WP-008, rule 3), after every compiler pass: the access gate and its ports, the access listener on `event_dispatcher`, which receives no call but `addListener` and `addSubscriber` in any letter case, the dispatcher and `http_kernel` exactly Symfony's and wired to each other with `HttpKernelInterface` an alias of `http_kernel`, and no product listener in the reserved range of `kernel.controller`; a failure fails the boot and nothing is dumped;
 13. dump (`WpContainerCache::write()`), then `prune()` of every other key.
 
 A warm boot runs none of them and never calls `WpBootstrap::configure()`; the dump it loads was written only after step 12 passed. The cold and the warm container resolve the same services, and a test proves it.

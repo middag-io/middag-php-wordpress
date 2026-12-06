@@ -27,7 +27,6 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use ReflectionMethod;
-use Symfony\Component\DependencyInjection\Argument\ArgumentInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -52,9 +51,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * `final`, so the class is compared exactly) and the default `RequireLogin`,
  * and the framework's `RouteAccessListener` must decide with that gate on the
  * event and at the priority it declares, on Symfony's `EventDispatcher` that
- * Symfony's `HttpKernel` dispatches through, with no call that detaches it and
- * no product listener in the framework's reserved range of `kernel.controller`,
- * or the boot fails closed and the plugin stays inert (WP-011).
+ * Symfony's `HttpKernel` dispatches through and `HttpKernelInterface` aliases,
+ * with no dispatcher call other than `addListener()` and `addSubscriber()` in
+ * any letter case and no product listener in the framework's reserved range of
+ * `kernel.controller`, or the boot fails closed and the plugin stays inert
+ * (WP-011).
  *
  * It runs on the compiled container, after `ContainerBuilder::compile()`
  * returned, so no compiler pass of any type or priority runs after it.
@@ -81,6 +82,9 @@ final readonly class WpAccessCheck
         '$capabilities' => [CapabilityCheckerInterface::class, WpCapabilityChecker::class],
         '$csrf' => [CsrfTokenVerifierInterface::class, WpNonceVerifier::class],
     ];
+
+    /** The only method calls the event dispatcher may receive, lowercased. */
+    private const array DISPATCHER_CALLS = ['addlistener', 'addsubscriber'];
 
     /** The namespace of the framework's own listeners, as its reserved priority pass reads it. */
     private const string FRAMEWORK_NAMESPACE = 'Middag\Framework\\';
@@ -144,7 +148,8 @@ final readonly class WpAccessCheck
      * The listener is the framework's, decides with the checked gate and is
      * registered on the event dispatcher where the framework declares it; the
      * dispatcher is Symfony's, the kernel is Symfony's and dispatches through
-     * it, no call detaches the listener and no product listener runs before it.
+     * it, the dispatcher receives only registering calls and no product
+     * listener runs before it.
      */
     private static function verifyListener(ContainerBuilder $container): void
     {
@@ -175,18 +180,26 @@ final readonly class WpAccessCheck
         }
 
         foreach ($dispatcher->getMethodCalls() as [$call, $arguments]) {
-            if (\in_array($call, ['removeListener', 'removeSubscriber'], true) && self::names($container, $arguments)) {
-                throw new LogicException(sprintf('The event dispatcher "%s" calls %s() on the access listener "%s"; a product detached it.', EventDispatcherRegistrar::SERVICE_ID, $call, self::LISTENER_ID));
+            // PHP method names are case-insensitive, so the name is compared
+            // lowercased, and only the two registering calls are allowed: any
+            // other call, removeListener() or removeSubscriber() included,
+            // could detach the listener through an id that builds the same
+            // instance.
+            $name = strtolower((string) $call);
+
+            if (!\in_array($name, self::DISPATCHER_CALLS, true)) {
+                throw new LogicException(sprintf('The event dispatcher "%s" calls %s(), and a WordPress container lets it call only addListener() and addSubscriber(): another call could detach the access listener "%s".', EventDispatcherRegistrar::SERVICE_ID, $call, self::LISTENER_ID));
             }
 
-            self::verifyReservedPriority($container, $call, $arguments);
+            self::verifyReservedPriority($container, $name, $arguments);
         }
     }
 
     /**
      * The kernel is Symfony's `HttpKernel`, built by its class, and dispatches
-     * through the checked event dispatcher; its interface alias, when bound,
-     * names it.
+     * through the checked event dispatcher; its interface id is an alias that
+     * names it, never a definition of its own or missing, so code autowired
+     * on the interface dispatches through the access listener.
      */
     private static function verifyKernel(ContainerBuilder $container): void
     {
@@ -199,8 +212,8 @@ final readonly class WpAccessCheck
             throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator, and dispatch through the event dispatcher "%s"; a product replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
         }
 
-        if ($container->hasAlias(HttpKernelInterface::class) && HttpKernelFactory::KERNEL_ID !== (string) $container->getAlias(HttpKernelInterface::class)) {
-            throw new LogicException(sprintf('The alias %s must name the HTTP kernel "%s"; a product pointed it at another kernel.', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID));
+        if (!$container->hasAlias(HttpKernelInterface::class) || HttpKernelFactory::KERNEL_ID !== (string) $container->getAlias(HttpKernelInterface::class)) {
+            throw new LogicException(sprintf('The id %s must be an alias of the HTTP kernel "%s"; a product removed it, pointed it at another kernel or registered another service under it.', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID));
         }
     }
 
@@ -215,8 +228,8 @@ final readonly class WpAccessCheck
     private static function verifyReservedPriority(ContainerBuilder $container, string $call, array $arguments): void
     {
         $listeners = match ($call) {
-            'addListener' => [[$arguments[0] ?? null, $arguments[2] ?? 0, self::serviceClass($container, $arguments[1] ?? null)]],
-            'addSubscriber' => self::subscriptions(self::serviceClass($container, $arguments[0] ?? null)),
+            'addlistener' => [[$arguments[0] ?? null, $arguments[2] ?? 0, self::serviceClass($container, $arguments[1] ?? null)]],
+            'addsubscriber' => self::subscriptions(self::serviceClass($container, $arguments[0] ?? null)),
             default => [],
         };
 
@@ -275,29 +288,12 @@ final readonly class WpAccessCheck
         return $target instanceof Definition ? self::classOf($container, $target) : null;
     }
 
-    /**
-     * Whether a value names the access listener: its id, a reference to it or
-     * to an alias of it, or a closure or inline definition that holds one.
-     */
-    private static function names(ContainerBuilder $container, mixed $value): bool
-    {
-        return match (true) {
-            \is_string($value) => self::LISTENER_ID === $value,
-            $value instanceof Reference => self::LISTENER_ID === (string) $value
-                || ($container->hasAlias((string) $value) && self::names($container, new Reference((string) $container->getAlias((string) $value)))),
-            $value instanceof ArgumentInterface => self::names($container, $value->getValues()),
-            $value instanceof Definition => self::names($container, [$value->getArguments(), $value->getFactory(), $value->getMethodCalls(), $value->getProperties()]),
-            \is_array($value) => [] !== array_filter($value, static fn (mixed $item): bool => self::names($container, $item)),
-            default => false,
-        };
-    }
-
     private static function listens(Definition $dispatcher, string $event, string $method, int $priority): bool
     {
         foreach ($dispatcher->getMethodCalls() as [$call, $arguments]) {
             $callable = $arguments[1] ?? null;
 
-            if ('addListener' === $call
+            if ('addlistener' === strtolower((string) $call)
                 && $event === ($arguments[0] ?? null)
                 && $priority === ($arguments[2] ?? 0)
                 && \is_array($callable)
