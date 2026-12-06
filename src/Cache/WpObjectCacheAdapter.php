@@ -55,6 +55,15 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /** Longest key a Memcached-backed object cache accepts. */
     private const int OBJECT_CACHE_KEY_LIMIT = 250;
 
+    /**
+     * A namespace version as Symfony writes it: five characters of base64
+     * (with `/` as `_`) and the separator, or `1:` when saving it failed.
+     */
+    private const string VERSION_PATTERN = '/^(?:[A-Za-z0-9+_]{5}|1):$/D';
+
+    /** The pool namespace with its separator, `''` for the root namespace. */
+    private readonly string $poolNamespace;
+
     /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
     private ?bool $persistent = null;
 
@@ -84,6 +93,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
         $this->marshaller = new DefaultMarshaller();
         parent::__construct($namespace, $defaultLifetime);
+        $this->poolNamespace = $namespace === '' ? '' : $namespace . self::NS_SEPARATOR;
         $this->enableVersioning();
     }
 
@@ -137,11 +147,24 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      * deleted row. A namespace-version row (an id that starts with `:`) is
      * never deleted: clearing the root namespace before any version was
      * stored would otherwise delete the version that `clear()` just saved.
+     *
+     * Only a namespace that ends with a stored version is collected. Without
+     * a stored version (a fresh install, or a version row that expired) the
+     * prefix `<group>_<namespace>` would also match the transients of another
+     * group that starts with this one, such as `acme_shop` for `acme`, so
+     * nothing is deleted: the old rows expire by their own TTL.
      */
     protected function doClear(string $namespace): bool
     {
         if ($this->usesObjectCache()) {
             // Entries of the old version expire by their TTL.
+            return true;
+        }
+
+        if (
+            !str_starts_with($namespace, $this->poolNamespace)
+            || preg_match(self::VERSION_PATTERN, substr($namespace, strlen($this->poolNamespace))) !== 1
+        ) {
             return true;
         }
 

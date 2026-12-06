@@ -47,7 +47,7 @@ final class WpTransientCacheAdapterClearOnWordPressTest extends TestCase
     #[Test]
     public function aFirstClearKeepsTheVersionItSaved(): void
     {
-        // No version stored yet: clear() saves one and collects the whole group.
+        // No version stored yet: clear() saves one and collects nothing.
         self::assertTrue((new WpObjectCacheAdapter(self::GROUP))->clear());
 
         self::assertNotFalse(get_transient(self::GROUP . '_:'), 'clear() deleted the namespace version it saved.');
@@ -101,7 +101,7 @@ final class WpTransientCacheAdapterClearOnWordPressTest extends TestCase
         $other = new WpObjectCacheAdapter(self::GROUP, 'other');
         self::assertTrue($other->save($other->getItem('k')->set('kept')));
 
-        // The root namespace collects every row of the group but the versions.
+        // The root namespace has no stored version, so nothing is collected.
         self::assertTrue((new WpObjectCacheAdapter(self::GROUP))->clear());
 
         self::assertContains('_transient_' . self::GROUP . '_:other:', $this->storedNames());
