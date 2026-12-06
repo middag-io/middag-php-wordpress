@@ -184,26 +184,31 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * `OPTIMIZE`, `ANALYZE`, `REPAIR` and `CHECK TABLE` are not DDL: they
      * answer with a status result set, which wpdb reads as rows, and are run
-     * with {@see fetchAll()} to read it. Through `execute()` they return
-     * what the driver reports for that result set, as the framework's PDO
-     * adapter does on MySQL.
+     * with {@see fetchAll()} to read it, outside a transaction boundary.
+     * Through `execute()` they return what the driver reports for that
+     * result set, as the framework's PDO adapter does on MySQL.
      *
      * Inside a {@see transaction()} call, DDL and every statement that ends
-     * the open transaction (see {@see endsTransaction()}: transaction
-     * control, and `LOCK TABLES`, `OPTIMIZE`, `ANALYZE`, `REPAIR`, `GRANT`
-     * and the other statements the server commits the open transaction
-     * before) are refused before they are sent.
+     * the open transaction or may end it (see {@see endsTransaction()}:
+     * transaction control, the statements the server commits the open
+     * transaction before, such as `LOCK TABLES`, `OPTIMIZE`, `CHECK TABLE`
+     * or `GRANT`, and a compound statement, `CALL` or `EXECUTE`, whose body
+     * is not read) are refused before they are sent. Only `execute()` is
+     * guarded: {@see fetch()} and {@see fetchAll()} are reads and send what
+     * they are given, so a statement that ends the transaction sent through
+     * them is caught only by the savepoint the outermost boundary holds
+     * (see {@see transaction()}).
      */
     public function execute(string $sql, array $params = []): int
     {
-        $final = $this->finalSql($sql, $params, $statements);
+        $final = $this->finalSql($sql, $params, $statements, $words);
 
         if ($this->transactionState->depth > 0 && $this->isDdl($statements)) {
             throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
         }
 
-        if ($this->transactionState->depth > 0 && $this->endsTransaction($statements)) {
-            throw new WordPressDatabaseException('A statement that ends the open transaction (transaction control, or one the server commits the open transaction before, such as LOCK TABLES, OPTIMIZE or GRANT) is refused inside a transaction boundary. Run it outside the boundary.');
+        if ($this->transactionState->depth > 0 && $this->endsTransaction($statements, $words)) {
+            throw new WordPressDatabaseException('A statement that ends the open transaction, or may end it, is refused inside a transaction boundary: transaction control, one the server commits the open transaction before (such as LOCK TABLES, OPTIMIZE, CHECK TABLE or GRANT), or a compound statement, CALL or EXECUTE, whose body the adapter does not read. Run it outside the boundary.');
         }
 
         $this->beforeWrite();
@@ -289,7 +294,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * whole transaction with a plain `ROLLBACK` before it throws, in a
      * nested call too: no failed call leaves the transaction open on the
      * session that holds it. `execute()` refuses DDL and every statement
-     * that ends the open transaction inside a call, and every write
+     * that ends the open transaction or may end it inside a call (see
+     * {@see endsTransaction()}), and every write
      * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
      * transaction is known to be ended, since it would run in autocommit.
      *
@@ -473,12 +479,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * @param array<int|string, mixed> $params
      *
      * @param-out string                 $statements the SQL as {@see bind()} walked it
+     * @param-out string                 $words      the same, with a one-word quoted identifier kept (see {@see bind()})
      *
      * @throws WordPressDatabaseException
      */
-    private function finalSql(string $sql, array $params, ?string &$statements = null): string
+    private function finalSql(string $sql, array $params, ?string &$statements = null, ?string &$words = null): string
     {
-        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params, $statements));
+        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params, $statements, $words));
     }
 
     /**
@@ -508,26 +515,50 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Whether the statement ends the open transaction and is not DDL: a
-     * transaction control statement (`COMMIT`, `ROLLBACK`, `BEGIN`, `START`,
-     * `RELEASE`, `XA`), or one the server commits the open transaction
-     * implicitly before (`LOCK`, `UNLOCK`, `OPTIMIZE`, `ANALYZE`, `REPAIR`,
-     * `FLUSH`, `GRANT`, `REVOKE`, `RESET`, `INSTALL`, `UNINSTALL`,
-     * `LOAD INDEX`, `CACHE INDEX`, `SET PASSWORD`, and a `SET` that names
-     * `autocommit`), by its first keyword as {@see isDdl()} reads it. A
-     * `GRANT` or `FLUSH` the server then refuses for lack of privilege has
+     * Whether the statement ends the open transaction, or may end it, and
+     * is not DDL, by its first keyword as {@see isDdl()} reads it:
+     *
+     * - transaction control: `COMMIT`, `ROLLBACK` (`ROLLBACK TO` a savepoint
+     *   too), `BEGIN` (MariaDB's `BEGIN NOT ATOMIC` block too), `START`
+     *   (`START TRANSACTION`, and `START REPLICA` or `SLAVE`), `RELEASE`,
+     *   `XA`, and a `SET` that names `autocommit`, in any scope and quoted
+     *   or not (`` `autocommit` ``, `@@session.autocommit`, and
+     *   `"autocommit"` under `ANSI_QUOTES`, read from `$words`);
+     * - the statements MySQL 8.4 and MariaDB 11.4 commit the open
+     *   transaction before: `LOCK`, `UNLOCK`, `OPTIMIZE`, `ANALYZE`,
+     *   `REPAIR`, `CHECK`, `FLUSH`, `GRANT`, `REVOKE`, `RESET`, `INSTALL`,
+     *   `UNINSTALL`, `IMPORT`, `LOAD INDEX`, `CACHE INDEX`, `SET PASSWORD`,
+     *   `STOP` (`STOP REPLICA` or `SLAVE`), `CHANGE` (`CHANGE REPLICATION
+     *   SOURCE TO`, `CHANGE MASTER TO`), MariaDB's `BACKUP` (`BACKUP STAGE`)
+     *   and `SHUTDOWN`; DDL is {@see isDdl()}'s;
+     * - a statement whose body the adapter does not read, which may hold
+     *   any of these: a compound statement outside a routine (MariaDB's
+     *   `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT` and `FOR` blocks, and a block
+     *   that opens with a label, `lbl:`), `CALL`, and `EXECUTE` (MariaDB's
+     *   `EXECUTE IMMEDIATE` too). `PREPARE` runs nothing, so it passes; the
+     *   `EXECUTE` of what it prepared is refused.
+     *
+     * A `GRANT` or `FLUSH` the server then refuses for lack of privilege has
      * committed already. `ROLLBACK TO` and `RELEASE` a savepoint are refused
-     * too: the adapter's own savepoints are on the same connection. A
-     * `PREPARE`d statement run with `EXECUTE` is not read here; the
-     * savepoint the outermost boundary holds makes it fail instead of
-     * committing (see {@see transaction()}).
+     * too: the adapter's own savepoints are on the same connection. The
+     * check reads the first keyword only, so a column named like one of them
+     * (`UPDATE t SET commit = 1`) passes. A double-quoted string that is one
+     * word is read as a name, so `SET @a = "autocommit"` is refused too: a
+     * known false positive that fails closed. A statement sent straight
+     * through `$wpdb`, past the adapter, is not read at all; the savepoint
+     * the outermost boundary holds makes it fail instead of committing (see
+     * {@see transaction()}).
      */
-    private function endsTransaction(string $statements): bool
+    private function endsTransaction(string $statements, string $words): bool
     {
         $gap = '(?>' . self::GAP . ')';
 
-        return preg_match('~\A' . $gap . '*(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])~is', $statements) === 1
-            || preg_match('~\A' . $gap . '*SET(?![\w$]).*?(?:(?<![\w$@.])|(?<=@@)|(?<=@@session\.)|(?<=@@local\.)|(?<=@@global\.))autocommit(?![\w$])~is', $statements) === 1;
+        return preg_match('~\A' . $gap . '*(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|CHECK|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|IMPORT|STOP|CHANGE|BACKUP|SHUTDOWN|CALL|EXECUTE|IF|CASE|WHILE|LOOP|REPEAT|FOR|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])~is', $statements) === 1
+            // A label: a word, quoted or not, then a colon, where a
+            // statement starts. A quoted label of more than one word is
+            // blanked, which leaves the colon first.
+            || preg_match('~\A' . $gap . '*(?:[\w$]+' . $gap . '*|([`"])[\w$]+\1' . $gap . '*)?:~is', $words) === 1
+            || preg_match('~\A' . $gap . '*SET(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
     }
 
     /**
@@ -569,10 +600,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * @param array<int|string, mixed> $params
      *
      * @param-out string                 $statements the SQL with each literal and comment as one space, as the checks read it
+     * @param-out string                 $words      the same, with a backtick or double-quoted run that is one plain word kept as written
      *
      * @throws WordPressDatabaseException on `SET STATEMENT`, a charset change, a missing named param, an executable comment, a backslash in a quoted run, charset-dependent SQL or a value with no SQL literal
      */
-    private function bind(string $sql, array $params, ?string &$statements = null): string
+    private function bind(string $sql, array $params, ?string &$statements = null, ?string &$words = null): string
     {
         $hasParams = $params !== [];
 

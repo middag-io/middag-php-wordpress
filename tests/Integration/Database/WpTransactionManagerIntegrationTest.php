@@ -19,6 +19,7 @@ use Middag\WordPress\Exception\WordPressDatabaseException;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -396,6 +397,65 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         self::assertInstanceOf(WordPressDatabaseException::class, $refused);
         self::assertSame(['w1', 'w2'], $this->labels());
         self::assertSame(2, $this->countOnASecondConnection());
+    }
+
+    /**
+     * @param string $sql a statement that would commit the open work
+     */
+    #[Test]
+    #[DataProvider('commitsTheOpenWork')]
+    public function aStatementThatWouldCommitTheOpenWorkIsRefusedSoAFailureLeavesNoRow(string $sql): void
+    {
+        // Sent, each would commit w1 before the boundary fails; refused, the
+        // failure rolls w1 back. The procedure commits in its body. The
+        // compound statement and EXECUTE IMMEDIATE commit on MariaDB; MySQL
+        // has neither outside a routine and refuses them as a syntax error.
+        $procedure = $this->wpdb->prefix . 'acme_tx_commit';
+        $this->wpdb->query("DROP PROCEDURE IF EXISTS {$procedure}");
+        $this->wpdb->query("CREATE PROCEDURE {$procedure}() COMMIT");
+
+        $sql = str_replace('{procedure}', $procedure, str_replace('{items}', $this->table(), $sql));
+        $refused = null;
+
+        try {
+            (new WpTransactionManager($this->connection))->executeAtomic(function () use ($sql, &$refused): never {
+                $this->connection->insert('items', ['label' => 'w1']);
+
+                try {
+                    $this->connection->execute($sql);
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    $refused = $wordPressDatabaseException;
+                }
+
+                throw new RuntimeException('after');
+            });
+        } catch (RuntimeException) {
+            // Expected.
+        } finally {
+            $this->wpdb->query("DROP PROCEDURE IF EXISTS {$procedure}");
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $refused);
+        self::assertSame([], $this->labels());
+        self::assertSame(0, $this->countOnASecondConnection());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function commitsTheOpenWork(): iterable
+    {
+        yield 'set autocommit in backticks' => ['SET `autocommit` = 1'];
+
+        yield 'set @@autocommit in backticks' => ['SET @@`autocommit` = 1'];
+
+        yield 'check table' => ['CHECK TABLE {items}'];
+
+        yield 'call' => ['CALL {procedure}()'];
+
+        yield 'a compound statement' => ['IF 1 THEN COMMIT; END IF'];
+
+        yield 'execute immediate' => ["EXECUTE IMMEDIATE 'COMMIT'"];
     }
 
     #[Test]

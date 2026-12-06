@@ -150,6 +150,66 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'after a comment' => ['/* note */ rollback'];
 
         yield 'in an executable comment' => ['/*!50000 COMMIT */'];
+
+        yield 'set autocommit in backticks' => ['SET `autocommit` = 1'];
+
+        yield 'set session autocommit in backticks' => ['SET SESSION `autocommit` = 1'];
+
+        yield 'set @@autocommit in backticks' => ['SET @@`autocommit` = 1'];
+
+        yield 'set @@session.autocommit in backticks' => ['SET @@session.`autocommit` = 1'];
+
+        yield 'set @@session.autocommit with the scope in backticks' => ['SET @@`session`.autocommit = 1'];
+
+        yield 'set autocommit in double quotes (ANSI_QUOTES)' => ['SET "autocommit" = 1'];
+
+        yield 'if' => ['IF 1 THEN COMMIT; END IF'];
+
+        yield 'if with ddl' => ['if 1 then create table z (a int); end if'];
+
+        yield 'begin not atomic' => ['BEGIN NOT ATOMIC COMMIT; END'];
+
+        yield 'label' => ['lbl: BEGIN NOT ATOMIC COMMIT; END'];
+
+        yield 'label in backticks' => ['`lbl`: LOOP COMMIT; LEAVE lbl; END LOOP'];
+
+        yield 'label after a comment' => ['/* x */ lbl : WHILE 1 DO COMMIT; END WHILE'];
+
+        yield 'while' => ['WHILE 1 DO COMMIT; END WHILE'];
+
+        yield 'case' => ['CASE WHEN 1 THEN COMMIT; END CASE'];
+
+        yield 'loop' => ['LOOP COMMIT; END LOOP'];
+
+        yield 'repeat' => ['REPEAT COMMIT; UNTIL 1 END REPEAT'];
+
+        yield 'for' => ['FOR i IN 1..2 DO COMMIT; END FOR'];
+
+        yield 'check table' => ['CHECK TABLE wp_t'];
+
+        yield 'import table' => ["IMPORT TABLE FROM '/tmp/t.sdi'"];
+
+        yield 'stop replica' => ['STOP REPLICA'];
+
+        yield 'stop slave' => ['STOP SLAVE'];
+
+        yield 'start replica' => ['START REPLICA'];
+
+        yield 'start slave' => ['START SLAVE'];
+
+        yield 'change replication source' => ["CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'x'"];
+
+        yield 'change master' => ["CHANGE MASTER TO MASTER_HOST = 'x'"];
+
+        yield 'backup stage' => ['BACKUP STAGE START'];
+
+        yield 'shutdown' => ['SHUTDOWN'];
+
+        yield 'call' => ['CALL p()'];
+
+        yield 'execute' => ['EXECUTE s'];
+
+        yield 'execute immediate' => ["EXECUTE IMMEDIATE 'COMMIT'"];
     }
 
     #[Test]
@@ -182,7 +242,19 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
 
         yield 'load data' => ["LOAD DATA INFILE 'x' INTO TABLE wp_t"];
 
-        yield 'check table' => ['CHECK TABLE wp_t'];
+        yield 'a user variable named autocommit' => ['SET @autocommit = 1'];
+
+        yield 'a string named like autocommit' => ["SET @a = 'autocommit'"];
+
+        yield 'a column named autocommit outside a set' => ['UPDATE wp_t SET note = 1 WHERE `autocommit` = 0'];
+
+        yield 'a column named like a compound keyword' => ['UPDATE wp_t SET `if` = 1, `loop` = 2'];
+
+        yield 'a time literal with a colon' => ["UPDATE wp_t SET a = '10:00' WHERE b = 1"];
+
+        yield 'prepare' => ["PREPARE s FROM 'SELECT 1'"];
+
+        yield 'do' => ['DO 1'];
 
         yield 'a keyword after a dash comment' => ["-- ROLLBACK\nUPDATE wp_t SET a = 1"];
     }

@@ -630,30 +630,45 @@ What a product built on this adapter does when it moves to the kernel:
   the connection adapter. Inside an open boundary a failure rethrows and
   undoes only the inner work; the outer boundary decides. The transaction
   belongs to the `$wpdb` connection: a boundary another product opens inside
-  yours is a savepoint and commits with yours. `executeGraceful()`
-  refuses an operation that returns a `Throwable` with a `LogicException`. When
-  the server ends the transaction (a deadlock, DDL, a lock wait timeout when
+  yours is a savepoint and commits with yours. `executeGraceful()` refuses
+  an operation that returns a `Throwable` with a `LogicException`. When the
+  server ends the transaction (a deadlock, DDL, a lock wait timeout when
   `innodb_rollback_on_timeout` is ON, or a session it dropped and wpdb
   replaced), the adapter throws `WordPressDatabaseException`, refuses every
-  further write in the boundary and never reports a commit; work before and
+  further write in the boundary (`execute()`, `insert()`, `update()`,
+  `delete()`) and never reports a commit; work before and
   after that point may be committed. This holds for a statement sent
   straight through `$wpdb` too, such as a WordPress core write whose error
   wpdb swallows: the outermost boundary holds a savepoint of its own, whose
-  release before the `COMMIT` fails once the server ended the transaction.
-  A failed nested boundary then throws that exception, with the original as
+  release before the `COMMIT` fails once the server ended the transaction. A
+  failed nested boundary then throws that exception, with the original as
   its previous. A failed boundary whose rollback cannot run on the session
   that started the transaction (wpdb reconnected, or a read/write-splitting
   drop-in such as HyperDB read from a replica) still sends a plain
   `ROLLBACK`, which such a drop-in routes to the primary, before it throws,
-  so it never leaves the transaction open; a nested one rolls back the
-  whole transaction then. With InnoDB's default, a lock wait timeout rolls back only
-  its statement. `execute()` refuses inside a boundary DDL and every
-  statement that ends the open transaction: transaction control (`COMMIT`,
-  `ROLLBACK`, `BEGIN`, `START`, `RELEASE`, `XA`, a `SET` of `autocommit`)
-  and the statements the server commits the open transaction before
-  (`LOCK`, `UNLOCK`, `OPTIMIZE`, `ANALYZE`, `REPAIR`, `FLUSH`, `GRANT`,
-  `REVOKE`, `RESET`, `INSTALL`, `UNINSTALL`, `LOAD INDEX`, `CACHE INDEX`,
-  `SET PASSWORD`). A rollback does not undo a write to a table without
+  so it never leaves the transaction open; a nested one rolls back the whole
+  transaction then. With InnoDB's default, a lock wait timeout rolls back
+  only its statement. `execute()` refuses inside a boundary DDL (`CREATE`,
+  `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, the `TEMPORARY` forms included,
+  although they do not commit) and every statement that ends the open
+  transaction or may end it, read by its first keyword: transaction control
+  (`COMMIT`, `ROLLBACK`, `BEGIN`, `START`, `RELEASE`, `XA`, and a `SET` of
+  `autocommit` in any scope, quoted or not), the statements MySQL 8.4 and
+  MariaDB 11.4 commit the open transaction before (`LOCK`, `UNLOCK`,
+  `OPTIMIZE`, `ANALYZE`, `REPAIR`, `CHECK`, `FLUSH`, `GRANT`, `REVOKE`,
+  `RESET`, `INSTALL`, `UNINSTALL`, `IMPORT`, `LOAD INDEX`, `CACHE INDEX`,
+  `SET PASSWORD`, `STOP`, `CHANGE`, `BACKUP`, `SHUTDOWN`), and the
+  statements whose body it does not read (a compound statement outside a
+  routine: `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT`, `FOR`, `BEGIN NOT
+  ATOMIC` or a block that opens with a label; `CALL`; `EXECUTE`, MariaDB's
+  `EXECUTE IMMEDIATE` included). Not guarded: `fetch()` and `fetchAll()`,
+  which are reads; a statement sent straight through `$wpdb`; a second
+  statement a drop-in that allows several per query runs after the first;
+  and a `SAVEPOINT` the work sets with a name of the adapter's
+  (`wp_adapter_sp_<n>`), which replaces the adapter's. The savepoint the
+  outermost boundary holds is the backstop for the statements that end the
+  transaction: its release fails, and the boundary rolls back and throws
+  instead of committing. A rollback does not undo a write to a table without
   transactions (MyISAM).
   `WpdbConnectionAdapter::transactionDepth()` and the nullable
   `WpProductOptions::$privateDirectory` are new and additive;
