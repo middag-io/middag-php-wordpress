@@ -18,12 +18,14 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessSource;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
+use ReflectionMethod;
 use stdClass;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -98,9 +100,14 @@ final class WpRestKernel
      * kernel as its callback. A route without methods takes every method
      * (`WP_REST_Server::ALLMETHODS`).
      *
+     * The action is a public instance method that is neither the constructor
+     * nor a magic method other than `__invoke()`, and a route that requires
+     * login declares a capability (WP-008, rule 4): the registration holds the
+     * rule whatever the compile pass read.
+     *
      * @param list<string> $methods
      *
-     * @throws LogicException when the action does not exist, its access cannot be read, or it declares login or a capability whose port is not bound; nothing is registered then
+     * @throws LogicException when the action does not exist or is not a public instance method, its access cannot be read, it requires login and declares no capability, or it declares login or a capability whose port is not bound; nothing is registered then
      */
     public function registerRoute(string $apiNamespace, string $path, array $methods, string $controllerClass, string $action): void
     {
@@ -110,10 +117,21 @@ final class WpRestKernel
             throw new LogicException(sprintf('The REST route %s names an action that does not exist.', $route));
         }
 
+        $method = new ReflectionMethod($controllerClass, $action);
+        $name = $method->getName();
+
+        if (!$method->isPublic() || $method->isStatic() || $method->isConstructor() || ($name !== '__invoke' && str_starts_with($name, '__'))) {
+            throw new LogicException(sprintf('The REST route %s names a method that is not an action; an action is a public instance method, neither the constructor nor a magic method other than __invoke().', $route));
+        }
+
         $requirements = $this->reader->forAction($controllerClass, $action);
 
         if ($requirements->login && !$this->gate->hasAuthenticator()) {
             throw new LogicException(sprintf('The REST route %s declares #[Auth], which requires login, but no authenticator is bound; it is not registered.', $route));
+        }
+
+        if ($requirements->source !== AccessSource::OptOut && $requirements->requirements === []) {
+            throw new LogicException(sprintf('The REST route %s requires login and declares no capability; on WordPress any visitor can be a logged-in user. Declare #[Auth(capabilities: [...])] with a key of the capability map, or #[Auth(login: false)] for a public route; it is not registered.', $route));
         }
 
         if ($requirements->requirements !== [] && !$this->capabilities instanceof CapabilityCheckerInterface) {

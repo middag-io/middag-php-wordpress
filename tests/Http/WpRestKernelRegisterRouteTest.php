@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Http\WpRestKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Error;
@@ -93,6 +94,61 @@ final class WpRestKernelRegisterRouteTest extends TestCase
         RestKernelHarness::kernel()->registerRoute('acme/v1', '/x', ['GET'], RegisterRouteController::class, 'missing');
     }
 
+    /**
+     * WP-008, rule 4, held by the registration itself: whatever the compile
+     * pass read, a route that requires login and declares no capability is
+     * never registered, also when every port is bound.
+     */
+    #[Test]
+    public function aLoginOnlyRouteIsRefusedWithEveryPortBound(): void
+    {
+        try {
+            RestKernelHarness::kernel()->registerRoute('acme/v1', '/me', ['GET'], RegisterRouteController::class, 'loginOnly');
+            self::fail('A login-only route was registered.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString(RegisterRouteController::class . '::loginOnly()', $logicException->getMessage());
+            self::assertStringContainsString('declares no capability', $logicException->getMessage());
+        }
+
+        self::assertSame([], $GLOBALS['__wp_test_rest_routes']);
+    }
+
+    /**
+     * A static, non-public or magic method is not an action: the framework's
+     * route loader refuses a static action, and a listed route is held to the
+     * same rule.
+     */
+    #[Test]
+    #[DataProvider('notAnAction')]
+    public function onlyAPublicInstanceMethodIsAnAction(string $action): void
+    {
+        try {
+            RestKernelHarness::kernel()->registerRoute('acme/v1', '/x', ['POST'], NotAnActionController::class, $action);
+            self::fail(sprintf('%s() was registered as an action.', $action));
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString(NotAnActionController::class . '::' . $action . '()', $logicException->getMessage());
+            self::assertStringContainsString('public instance method', $logicException->getMessage());
+        }
+
+        self::assertSame([], $GLOBALS['__wp_test_rest_routes']);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function notAnAction(): iterable
+    {
+        yield 'static, public' => ['wipe'];
+
+        yield 'static, with a capability' => ['wipeDeclared'];
+
+        yield 'protected' => ['hidden'];
+
+        yield 'constructor' => ['__construct'];
+
+        yield 'magic' => ['__toString'];
+    }
+
     #[Test]
     public function aPublicRouteRegistersWithoutAnyPort(): void
     {
@@ -115,4 +171,28 @@ final class RegisterRouteController
 
     #[Auth(login: false)]
     public function open(): void {}
+}
+
+/**
+ * @internal
+ */
+final class NotAnActionController
+{
+    #[Auth(capabilities: ['items.view'])]
+    public function __construct() {}
+
+    #[Auth(capabilities: ['items.view'])]
+    public function __toString(): string
+    {
+        return '';
+    }
+
+    #[Auth(login: false)]
+    public static function wipe(): void {}
+
+    #[Auth(capabilities: ['items.view'])]
+    public static function wipeDeclared(): void {}
+
+    #[Auth(capabilities: ['items.view'])]
+    private function hidden(): void {}
 }
