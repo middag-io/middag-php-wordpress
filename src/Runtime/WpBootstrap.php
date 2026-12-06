@@ -142,9 +142,11 @@ final readonly class WpBootstrap implements BootstrapInterface
         // Infrastructure ends that already exist. Each takes the identity of the
         // product from its options, so two plugins never share a prefix, a group,
         // a version option or an uploads directory.
-        // The product's component context: its name, asset version and directory.
+        // WordPress is the host and the plugin is the component: the context is
+        // built from the product's component name and its plugin file (the
+        // directory is the base path); the asset version is the plugin's own.
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
-            ->setArguments([$this->component->componentName(), $this->component->assetVersion(), $this->component->basePath()]);
+            ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
 
         // The translator reads only the product's text domain; the framework
         // hands it to the Validator and to the violation key map (WP-012, item 36).

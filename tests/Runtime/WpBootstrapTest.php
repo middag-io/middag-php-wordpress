@@ -22,6 +22,7 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\FrameworkDefaults;
@@ -276,6 +277,15 @@ final class WpBootstrapTest extends TestCase
 
         self::assertTrue($this->builder->has(PasswordHasherInterface::class), 'The framework default of the hasher stays bound.');
         self::assertSame(NativePasswordHasher::class, $this->builder->findDefinition(PasswordHasherInterface::class)->getClass());
+    }
+
+    #[Test]
+    public function bindsTheHostComponentContextFromTheComponentNameAndThePluginFile(): void
+    {
+        $definition = $this->builder->getDefinition(HostComponentContextInterface::class);
+
+        self::assertSame(WpComponentContext::class, $definition->getClass());
+        self::assertSame(['acme', '1.0.0', '/var/www/wp-content/plugins/acme'], $definition->getArguments());
     }
 
     private function bootstrap(): WpBootstrap
