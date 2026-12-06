@@ -45,7 +45,9 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  * `http_request_host_is_external` is the one switch, as for any WordPress
  * request: a host it allows skips the address check of step 3 and of
  * {@see self::assertConnected()}, and is still pinned to the address the
- * seam gives. WordPress core hooks `allowed_http_request_hosts` on it, which
+ * seam gives. A link-local address (`169.254.0.0/16`, `fe80::/10`) and the
+ * IPv6 metadata address `fd00:ec2::254` stay refused even then, so an
+ * `allowed_redirect_hosts` entry never reaches the cloud metadata service. WordPress core hooks `allowed_http_request_hosts` on it, which
  * allows the site's own host and the `allowed_redirect_hosts`; the guard
  * adds no exemption of its own. `WP_HTTP_BLOCK_EXTERNAL` and
  * `WP_ACCESSIBLE_HOSTS` only add refusals. No option, constant or other
@@ -109,16 +111,17 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
         }
 
         // The site allows this host through http_request_host_is_external:
-        // its address is not judged, but it is still the one pinned.
-        $bare = rtrim(trim($host, "[] \t\n\r\0\x0B"), '.');
+        // its address is not judged, but it is still the one pinned, and it
+        // is never a link-local or cloud-metadata address.
+        $bare = $this->bare($host);
 
         if (filter_var($bare, \FILTER_VALIDATE_IP) !== false) {
-            return $bare;
+            return $this->refuseLinkLocal($bare, $url);
         }
 
         foreach ((array) ($this->resolve)($bare) as $ip) {
             if (\is_string($ip) && filter_var($ip, \FILTER_VALIDATE_IP) !== false) {
-                return $ip;
+                return $this->refuseLinkLocal($ip, $url);
             }
         }
 
@@ -130,6 +133,8 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
         $host = parse_url($url, \PHP_URL_HOST);
 
         if (\is_string($host) && $this->allowedPrivate($host, $url)) {
+            $this->refuseLinkLocal(trim($ip, '[]'), $url);
+
             return;
         }
 
@@ -149,6 +154,43 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
         }
 
         return $this->addresses->resolveProxy($bare);
+    }
+
+    /**
+     * The address, or a refusal when it is link-local (`169.254.0.0/16`,
+     * `fe80::/10`, in any IPv6 form that embeds an IPv4 address) or the
+     * IPv6 metadata address `fd00:ec2::254`: no allowance of the site
+     * reaches the cloud metadata service.
+     */
+    private function refuseLinkLocal(string $ip, string $url): string
+    {
+        $binary = @inet_pton($ip);
+
+        if ($binary === false) {
+            return $ip;
+        }
+
+        if (\strlen($binary) === 16) {
+            if ($binary === inet_pton('fd00:ec2::254') || (\ord($binary[0]) === 0xFE && (\ord($binary[1]) & 0xC0) === 0x80)) {
+                throw $this->linkLocalRefusal($ip, $url);
+            }
+
+            // IPv4-mapped (::ffff:0:0/96), IPv4-compatible (::/96) and NAT64 (64:ff9b::/96).
+            if (\in_array(substr($binary, 0, 12), [str_repeat("\0", 10) . "\xFF\xFF", str_repeat("\0", 12), "\x00\x64\xFF\x9B" . str_repeat("\0", 8)], true)) {
+                $binary = substr($binary, 12);
+            }
+        }
+
+        if (\strlen($binary) === 4 && $binary[0] === "\xA9" && $binary[1] === "\xFE") {
+            throw $this->linkLocalRefusal($ip, $url);
+        }
+
+        return $ip;
+    }
+
+    private function linkLocalRefusal(string $ip, string $url): TransportException
+    {
+        return new TransportException(\sprintf('The address %s of "%s" is link-local or a cloud metadata address, which no allowance of the site lets a request reach.', $ip, $url));
     }
 
     private function bare(string $host): string

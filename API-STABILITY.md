@@ -1079,8 +1079,10 @@ address, proxy, socket, resolver or URL, in a request or in `withOptions()`,
 is refused before any connection, because the guarded client would accept the address of any
 proxy it is given. `http_request_host_is_external` is the one switch, as
 for any WordPress request; WordPress core uses it to allow the site's own
-host and the `allowed_redirect_hosts`. No option, constant or other filter
-turns the guard off.
+host and the `allowed_redirect_hosts`. A host it allows skips the address
+check, except that a link-local address (`169.254.0.0/16`, `fe80::/10`) and
+the IPv6 metadata address `fd00:ec2::254` stay refused. No option, constant
+or other filter turns the guard off.
 
 The proof runs on a real WordPress with real curl, with no WordPress
 function stubbed: `WpDestinationGuardRangesTest`, `WpDestinationGuardPinTest`

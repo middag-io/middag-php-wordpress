@@ -264,7 +264,8 @@ What the host must still do at boot:
   secret before you write it.
 - **Reach an internal service on purpose.** The HTTP client refuses a private
   destination; allow the host through WordPress's
-  `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.
+  `http_request_host_is_external` filter (a link-local or cloud metadata
+  address stays refused even then), and set a proxy with `WP_PROXY_*`.
   The `proxy`, `no_proxy` and `bindto` options, and the `extra.curl` options
   that pick another address, proxy, socket, resolver or proxied URL
   (`CURLOPT_CONNECT_TO` and the others of WP-012 rule 20), are refused in a
