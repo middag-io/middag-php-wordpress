@@ -132,9 +132,10 @@ gate. On any other action `handle()` throws `LogicException`.
 
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
-`middag.route_middleware_locator`, classic REST controllers from the services
-tagged `middag.rest_controller`, capability definitions from the services
-tagged `middag.capability_definition`. An id outside its locator is an error,
+`middag.route_middleware_locator`, the `middag.rest_controller` controllers
+(the REST controllers of both registrars) from the services with that tag,
+capability definitions from the services tagged
+`middag.capability_definition`. An id outside its locator is an error,
 never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
 exists, and a container parameter outside the closed list of
 `WpDumpParametersPass` fails the compile.
@@ -388,6 +389,48 @@ What a product built on this adapter does when it moves to the kernel:
   so a statement that the server may read as `SET STATEMENT` is refused,
   and so is one whose two words are apart by an executable comment marker
   (`SET/*!STATEMENT`) or a byte above 0x7F (latin1 reads 0xA0 as a space);
+- declare REST routes through `RestControllerInterface::routes()` (a list of
+  `RestRoute`, each a path, one method and an action) or `#[Route]`, and
+  access through `#[Auth]`: `registerRoutes()`, the base's `route()`,
+  `permissionCheck()`, `adminPermissionCheck()`, `publicPermissionCheck()`
+  and `getUser()` are removed, and so are `RequestAuthenticatorInterface`,
+  `WpSessionAuthenticator` and `RestRouteMiddlewareInterface`, with no alias.
+  A route that used `publicPermissionCheck()` declares `#[Auth(login: false)]`;
+  one that used `adminPermissionCheck()` declares a capability of the map; a
+  `#[Middleware]` runs through the framework's route middleware. Read both
+  registrars and the REST kernel through `Kernel::get()`: their constructors
+  now take the REST kernel and the tagged controller locator, and every REST
+  controller is a service tagged `middag.rest_controller` (a
+  `RestControllerInterface` is tagged for you; tag an attribute-routed one in
+  `services()`). An action reads the converted request (`Request`, its
+  captures as named arguments, `#[MapRequestPayload]`), never
+  `WP_REST_Request::get_param()`; an action that needs WordPress's object
+  still types `WP_REST_Request` and gets the one the route callback received; the payload readers of
+  `AbstractWpRestController` take a `Request` and read the body only, and the
+  base has no constructor. An action's array result is the JSON body itself,
+  without a `data` envelope;
+- expect REST access to change: a REST route without `#[Auth]` requires login
+  (on the imperative registrar it was whatever permission callback the controller passed), a REST route that requires login
+  and declares no capability fails the compile (a static action included)
+  and is refused by `WpRestKernel::registerRoute()`, a listed route that
+  names a static, non-public or magic method is refused, a refusal is 401
+  `unauthorized` (with `WWW-Authenticate: Session`), 403 `forbidden` or 403
+  `csrf_token_mismatch`, an unsafe request with a cookie needs the `wp_rest`
+  nonce in `X-WP-Nonce` or `_wpnonce` and a same-origin `Origin`, `OPTIONS`
+  no longer passes the permission callback, and the `Allow` header lists only
+  the methods the caller is granted. A `#[Route]` without `methods` now takes
+  every method (`WP_REST_Server::ALLMETHODS`, it took `GET`), and a `#[Route]`
+  with `host`, `schemes`, `condition`, `options`, `locale`, `format`,
+  `stateless` or `alias` fails the registration. A REST route of the kernel
+  no longer sends WordPress's CORS headers (any `Origin`, with credentials):
+  a route a browser calls from another origin declares `#[Cors]` with its
+  origins, and its preflight answers 204 with that policy;
+- expect a failed CSRF check to answer 403 with `csrf_token_mismatch` on every
+  surface, never 419, and no `XSRF-TOKEN` cookie on any response: read the
+  token from the `csrfToken` prop or the `X-WP-Nonce` header. A host
+  authentication error code outside the closed list of `WpAuthenticator`
+  (`WpAuthenticator::NOT_AUTHENTICATED_CODES`) now refuses the REST request
+  with a logged 403;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
@@ -562,6 +605,80 @@ plain Symfony router:
   endpoint; `generate()` covers admin routes.
 - **Admin.** A trailing slash on the request path is trimmed before matching.
 
+## Access and CSRF guarantees
+
+Each guarantee names the tests that prove it; a test under
+`tests/Integration/` runs on a real WordPress and a real database.
+
+- **Login is required by default on every surface.** A route with no
+  `#[Auth]` requires login on an admin page, a front route the kernel
+  handles and a REST route; only `#[Auth(login: false)]` in the concrete
+  controller body makes a route public, and a REST route that requires login
+  and declares no capability fails the compile and is refused at
+  registration; a REST action is a public instance method.
+  `AccessDefaultMatrixTest::everySurfaceRequiresLoginByDefault`,
+  `Integration\Http\RestAccessMatrixTest::bothRegistrarsGiveTheSameAnswerForEachDeclaration`,
+  `PublicOptOutTest::onlyTheConcreteBodyOptsOut`,
+  `PublicOptOutTest::anAncestorTraitOrInheritedOptOutIsIgnored`,
+  `Architecture\NoPublicRouteWithoutAttributeTest::onlyTheAttributeMakesARoutePublic`,
+  `Http\DependencyInjection\WpAccessPassTest::aLoginOnlyRouteFailsTheCompile`,
+  `WpRestKernelRegisterRouteTest::aLoginOnlyRouteIsRefusedWithEveryPortBound`,
+  `WpRestKernelRegisterRouteTest::onlyAPublicInstanceMethodIsAnAction`.
+- **The nonce is the host's CSRF token.** An unsafe request needs the nonce
+  of `<component>:<tokenId>` on pages and `wp_rest` on REST, from a
+  same-origin page of the stored site URL; a failure is 403
+  `csrf_token_mismatch` on every surface, and no `XSRF-TOKEN` cookie is sent.
+  `Security\WpNonceVerifierTest::aForeignOriginIsRefusedEvenWithAValidToken`,
+  `CsrfFailureRendersForbiddenTest::everySurfaceAnswers403CsrfTokenMismatch`,
+  `Integration\Http\WpRestKernelAuthorizeTest::csrfRejectedIs403CsrfTokenMismatch`,
+  `Http\Security\WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse`,
+  `Security\RestNonceTest::aClientCannotClaimStatelessness`.
+- **A capability the host cannot evaluate answers 403**, never 200 and never
+  500. `Security\WpCapabilityCheckerTest::anUnmappedKeyIsDenied`,
+  `Integration\Http\WpRestKernelAuthorizeTest::capabilityDeniedIs403Forbidden`,
+  `Integration\Http\WpRestKernelAuthorizeTest::anUnlistedHostErrorCodeIsALogged403`.
+- **Login, capability and CSRF are decided before anything of the action
+  runs**: no argument is resolved for a refused caller, so an anonymous body
+  that the payload mapper would refuse answers 401, never 422.
+  `Integration\Http\RestEntryIntegrationTest::anAnonymousCallerWithAnInvalidBodyGets401Never422`,
+  `Admin\AdminPayloadAccessTest::anAnonymousXhrWithAnInvalidBodyGets401Never422`,
+  `Integration\Http\WpRestKernelAuthorizeTest::theCallbackIsSideEffectFreeAndRepeatable`.
+- **CORS only with `#[Cors]`, the preflight before the gate.** A REST
+  route of the kernel sends `Access-Control-*` headers only from its
+  `#[Cors]`: WordPress core's own (any `Origin`, with credentials) are removed
+  from its responses, a `?_envelope` response included. A response on a path
+  of the kernel that no endpoint answered (a 404 in one of its namespaces, a
+  refusal of WordPress's authentication before dispatch) carries none, and so
+  does the index WordPress serves for one of its namespaces. Its
+  preflight answers 204 with the route policy before the gate decides and
+  before any action runs, and never lists the route's methods; WordPress's
+  own authentication check still runs before it, and the permission
+  callback, which has no side effect, still decides the `Allow` header.
+  `Integration\Http\RestCorsOverHttpTest::aRouteWithoutCorsSendsNoCorsHeaderToAForeignOrigin`,
+  `Integration\Http\RestCorsOverHttpTest::thePreflightOfAProtectedRouteGetsNoCorsHeader`,
+  `Integration\Http\RestCorsOverHttpTest::aCorsRouteAnswersOnlyItsOriginsWithItsCredentialsFlag`,
+  `Integration\Http\RestCorsOverHttpTest::aRefusalOfTheGateCarriesThePolicyOfTheRoute`,
+  `Integration\Http\RestCorsOverHttpTest::anEnvelopedResponseCarriesOnlyThePolicyOfTheRoute`,
+  `Integration\Http\RestCorsOverHttpTest::aKernelPathNoEndpointAnsweredGetsNoCorsHeader`,
+  `Integration\Http\RestCorsOverHttpTest::theIndexOfANamespaceOfTheKernelGetsNoCorsHeader`,
+  `Integration\Http\RestCorsPreflightTest::aPreflightIsAnsweredBeforeAuthenticationWithThePolicyOfTheRoute`.
+
+WordPress-native behaviour that stays: the REST server matches the route and
+answers an `OPTIONS` that is no CORS preflight itself, before any permission
+callback, with the route's methods in the body, as the namespace index lists
+them (the callback still decides each method of the `Allow` header); it
+refuses a body that is not JSON with its own 400 `rest_invalid_json` before
+the permission callback; it calls the permission callback more than once per
+request; a route of WordPress or of another plugin keeps WordPress's CORS
+headers (`rest_send_cors_headers()`); and WordPress serves JSONP
+(`?_jsonp=callback`, on while `rest_jsonp_enabled` is) on every route, so any
+page can read a public route of the kernel as a script whatever its `#[Cors]`
+says. `#[Cors]` restricts which origins a browser lets read a response, not
+who can read a public route: a JSONP request carries no `wp_rest` nonce, so a
+cookie does not log it in and a route that requires login answers 401. A
+product that must not expose a public route to JSONP turns it off with
+`rest_jsonp_enabled`.
+
 ## Database
 
 The `wpdb` adapter treats the table and every record or condition key as
@@ -727,19 +844,17 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Http
 
 - `Middag\WordPress\Http\Auth\WpAuthenticator`
-- `Middag\WordPress\Http\Auth\WpSessionAuthenticator`
 - `Middag\WordPress\Http\Client\HttpClient`
 - `Middag\WordPress\Http\Client\HttpResponse`
-- `Middag\WordPress\Http\Contract\RequestAuthenticatorInterface`
 - `Middag\WordPress\Http\Contract\ResponseEmitterInterface`
 - `Middag\WordPress\Http\Contract\RestControllerInterface`
-- `Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface`
 - `Middag\WordPress\Http\Contract\RouterInterface`
 - `Middag\WordPress\Http\Controller\AbstractWpController`
 - `Middag\WordPress\Http\Controller\AbstractWpRestController`
 - `Middag\WordPress\Http\Inertia\InertiaAdapter`
 - `Middag\WordPress\Http\Response\RestResponse`
 - `Middag\WordPress\Http\Routing\PublicRouteRegistrar`
+- `Middag\WordPress\Http\Routing\RestRoute`
 - `Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar`
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
 - `Middag\WordPress\Http\Routing\WpRouter`

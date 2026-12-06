@@ -14,13 +14,14 @@ namespace Middag\WordPress\Tests\Http\Auth;
 
 use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
-use Symfony\Component\HttpFoundation\Request;
+use WP_Error;
 use WP_User;
 
 /**
@@ -131,11 +132,58 @@ final class WpAuthenticatorTest extends TestCase
     }
 
     #[Test]
-    public function aRequestTheFactoryDidNotBuildIsNotStateless(): void
+    public function eachListedHostErrorCodeIsNotAuthenticated(): void
     {
         $this->logIn(7);
 
-        self::assertFalse((new WpAuthenticator(static fn (): bool => true))->isStateless(Request::create('/wp-json/acme/v1/x', 'POST')));
+        foreach (WpAuthenticator::NOT_AUTHENTICATED_CODES as $code) {
+            foreach (['recorded', 'application password'] as $source) {
+                $authenticator = new WpAuthenticator();
+                $this->hostError($authenticator, $source, new WP_Error($code));
+
+                self::assertFalse($authenticator->check(), $code . ' ' . $source);
+                self::assertNull($authenticator->id(), $code . ' ' . $source);
+                unset($GLOBALS['wp_rest_application_password_status']);
+            }
+        }
+
+        self::assertTrue((new WpAuthenticator())->check(), 'no error recorded');
+    }
+
+    #[Test]
+    public function anyOtherHostErrorCodeThrows(): void
+    {
+        $this->logIn(7);
+
+        foreach (['recorded', 'application password'] as $source) {
+            $authenticator = new WpAuthenticator();
+            $this->hostError($authenticator, $source, new WP_Error('acme_token_revoked'));
+
+            try {
+                $authenticator->check();
+                self::fail('An unknown host error code was read as a state: ' . $source);
+            } catch (WordPressAdapterException $wordPressAdapterException) {
+                self::assertStringContainsString('acme_token_revoked', $wordPressAdapterException->getMessage());
+            } finally {
+                unset($GLOBALS['wp_rest_application_password_status']);
+            }
+        }
+
+        // A result that is not an error is not a host error.
+        $authenticator = new WpAuthenticator();
+        self::assertTrue($authenticator->recordAuthenticationResult(true));
+        self::assertTrue($authenticator->check());
+    }
+
+    private function hostError(WpAuthenticator $authenticator, string $source, WP_Error $error): void
+    {
+        if ($source === 'recorded') {
+            self::assertSame($error, $authenticator->recordAuthenticationResult($error));
+
+            return;
+        }
+
+        $GLOBALS['wp_rest_application_password_status'] = $error;
     }
 
     private function logIn(int $id): void

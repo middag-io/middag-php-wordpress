@@ -28,6 +28,8 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
@@ -614,6 +616,56 @@ final class WpBootstrapAccessCompositionTest extends TestCase
             }),
             sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
         );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotPointTheRestEntryAtAnotherKernelOrGate(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
+                $container->getDefinition(WpRestKernel::class)->replaceArgument(0, new Reference('product.kernel'));
+            }),
+            sprintf('The REST entry "%s" must take the reference "%s" as its $kernel argument', WpRestKernel::class, HttpKernelFactory::KERNEL_ID),
+        );
+
+        WpKernel::resetAll();
+
+        $this->assertTheBootFails(
+            static function (ContainerBuilder $builder): void {
+                $builder->register('product.gate', AccessGate::class)->setArguments([null, null, AccessDefault::Public]);
+                $builder->getDefinition(WpRestKernel::class)->replaceArgument(1, new Reference('product.gate'));
+            },
+            sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
+        );
+    }
+
+    #[Test]
+    #[DataProvider('restEntryPorts')]
+    public function aProductPassAfterRemovingCannotRepointAPortOfTheRestEntry(int $index, string $argument, ?string $replacement): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
+                if ($replacement !== null) {
+                    $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                }
+
+                $container->getDefinition(WpRestKernel::class)->replaceArgument($index, $replacement === null ? null : new Reference('product.port'));
+            }),
+            sprintf('as its %s argument', $argument),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, string, null|string}>
+     */
+    public static function restEntryPorts(): iterable
+    {
+        yield 'reader' => [2, '$reader', HttpKernelFactory::ACCESS_READER_ID];
+
+        yield 'request factory' => [3, '$requests', WpRequestFactory::class];
+
+        yield 'authenticator dropped' => [5, '$authenticator', null];
     }
 
     #[Test]

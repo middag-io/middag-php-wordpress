@@ -55,6 +55,11 @@ final class NoCredentialAttributeTest extends TestCase
             $code .= is_array($token) ? $token[1] : $token;
         }
 
+        // The one use of the authenticator: hand it every request the factory
+        // built (WP-008, rule 7), which classifies nothing.
+        self::assertSame(2, substr_count($code, '$this->authenticator?->adopt('));
+        $code = str_replace(['use Middag\WordPress\Http\Auth\WpAuthenticator;', 'private ?WpAuthenticator $authenticator = null', '$this->authenticator?->adopt('], '', $code);
+
         self::assertDoesNotMatchRegularExpression('/credential|authenticat|stateless|bearer|nonce|token/i', $code);
 
         // Behaviour guard: a request carrying credential-looking client input

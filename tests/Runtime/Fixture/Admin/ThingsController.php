@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Runtime\Fixture\Admin;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Attribute\Csrf;
+use Middag\WordPress\Tests\Runtime\Fixture\ThingInput;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -23,6 +24,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
@@ -191,6 +193,15 @@ final class ThingsController
         self::$ran[] = 'hook';
 
         return new Response('', Response::HTTP_NO_CONTENT);
+    }
+
+    #[Route('/things/create', name: 'things_create', methods: ['POST'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function create(#[MapRequestPayload] ThingInput $input): JsonResponse
+    {
+        self::$ran[] = 'create';
+
+        return new JsonResponse(['name' => $input->name], Response::HTTP_CREATED);
     }
 
     #[Route('/things/remove', name: 'things_remove', methods: ['POST'])]

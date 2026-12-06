@@ -13,40 +13,34 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http\Routing;
 
 use LogicException;
-use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
-use Middag\WordPress\Http\ControllerDeclarations;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
- * REST routing surface: collects {@see RestControllerInterface} controllers and
- * hands each the per-component namespace on register().
+ * REST routing surface for {@see RestControllerInterface} controllers: each
+ * controller lists its routes (`routes(): list<RestRoute>`) and the registrar
+ * registers every one through {@see WpRestKernel::registerRoute()} under the
+ * per-component namespace `{componentName}/{version}` (default `v1`), so two
+ * plugins in one request expose disjoint `/wp-json/{slug}/v1/*` roots.
  *
- * The namespace is derived from the host component — `{componentName}/{version}`
- * (default version `v1`) — instead of a hardcoded brand literal, so two plugins
- * in the same request expose disjoint `/wp-json/{slug}/v1/*` roots. The optional
- * version keeps the escape hatch the old free-form namespace param offered.
- *
- * Authorization here is the controller's own: the permission callbacks it
- * passes to `register_rest_route()`. This surface does not read `#[Auth]`, so
- * a controller that declares it anywhere (the class, a method, an ancestor, a
- * trait or an interface) is refused with a {@see LogicException} instead of
- * running without the declared protection. Routes that need `#[Auth]` are
- * declared with `#[Route]` and registered with {@see RestRouteAttributeRegistrar}.
- *
- * Sibling surfaces: {@see AdminRouteRegistrar} (wp-admin
- * menus) and {@see PublicRouteRegistrar} (front-end rewrite).
+ * Access is the action's `#[Auth]`, read by the gate; the registrar has no
+ * access parameter and no controller supplies a permission callback
+ * (WP-008, rule 19). The attribute counterpart is
+ * {@see RestRouteAttributeRegistrar}; the sibling surfaces are
+ * {@see AdminRouteRegistrar} and {@see PublicRouteRegistrar}.
  *
  * @api
  */
 final class RestRouteRegistrar
 {
     /**
-     * @var array<class-string<RestControllerInterface>>
+     * @var list<class-string<RestControllerInterface>>
      */
     private array $controllers = [];
 
@@ -58,28 +52,37 @@ final class RestRouteRegistrar
     public function __construct(
         #[AutowireLocator(WpBootstrap::REST_CONTROLLER_TAG)]
         private readonly ServiceLocator $restControllers,
+        private readonly WpRestKernel $kernel,
         HostComponentContextInterface $context,
         string $apiVersion = 'v1',
     ) {
         $this->apiNamespace = $context->componentName() . '/' . $apiVersion;
     }
 
+    /**
+     * @param class-string<RestControllerInterface> $controllerClass
+     */
     public function addController(string $controllerClass): void
     {
         $this->controllers[] = $controllerClass;
     }
 
     /**
-     * @throws LogicException when a controller declares #[Auth]
+     * Register every route of every controller (call on `rest_api_init`).
+     *
+     * @throws LogicException when a controller is not a tagged {@see RestControllerInterface} service, or a route cannot be registered
      */
     public function register(): void
     {
         foreach ($this->controllers as $controllerClass) {
-            $controller = $this->restControllers->get($controllerClass);
+            $controller = $this->controller($controllerClass);
 
-            if ($controller instanceof RestControllerInterface) {
-                $this->refuseAuth($controller);
-                $controller->registerRoutes($this->apiNamespace);
+            if (!$controller instanceof RestControllerInterface || $controller::class !== $controllerClass) {
+                throw new LogicException(sprintf('The REST controller "%s" must be a service of that class, tagged "%s", that implements %s.', $controllerClass, WpBootstrap::REST_CONTROLLER_TAG, RestControllerInterface::class));
+            }
+
+            foreach ($controller->routes() as $route) {
+                $this->kernel->registerRoute($this->apiNamespace, $route->path, [$route->method], $controllerClass, $route->action);
             }
         }
     }
@@ -90,17 +93,16 @@ final class RestRouteRegistrar
     }
 
     /**
-     * @throws LogicException when the controller declares #[Auth]
+     * The tagged controller service of a class, or null when the locator does not hold it.
      */
-    private function refuseAuth(RestControllerInterface $controller): void
+    private function controller(string $controllerClass): ?object
     {
-        if (ControllerDeclarations::declaresAnywhere($controller::class, Auth::class)) {
-            throw new LogicException(sprintf(
-                '%s declares #[Auth], but %s does not read it: its routes are authorized only by the permission callbacks the controller passes. Declare the routes with #[Route] and register the controller with %s, or remove #[Auth].',
-                $controller::class,
-                self::class,
-                RestRouteAttributeRegistrar::class,
-            ));
+        try {
+            $controller = $this->restControllers->get($controllerClass);
+        } catch (ServiceNotFoundException) {
+            return null;
         }
+
+        return \is_object($controller) ? $controller : null;
     }
 }

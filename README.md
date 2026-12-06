@@ -173,23 +173,27 @@ What the host must still do at boot:
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
 
-The `#[Auth]` guarantees below hold for REST routes declared with `#[Route]`
-and registered with `RestRouteAttributeRegistrar`. The imperative
-`RestRouteRegistrar` authorizes only through the permission callbacks a
-controller passes to `register_rest_route()`, and refuses with a
-`LogicException` a controller that declares `#[Auth]` anywhere (class, method,
-ancestor, trait or interface).
-
-REST routes declared with `#[Auth]` require login by default. Every capability
-an `#[Auth]` lists must pass `user_can()` for the user the injected
-`RequestAuthenticatorInterface` resolved (a token user included). The object
-id of a meta capability is the requirement's `instanceid` option, else the
-`instanceid` of its capability definition's options, else the declaring
-`#[Auth]`'s `instanceId`. Grant your plugin's capabilities to the roles that
-need them, administrators included. An object id of 0 is a global check. The
-check fails closed: a resolved user with ID 0 gets 401, an `instanceid` that is
-not a non-negative integer gets 403, and a throw while the requirements are
-resolved is logged and gets 403, not 500.
+REST routes have one authorization model on both registrars: a
+`RestControllerInterface` controller lists its routes (`routes()`, a list of
+`RestRoute`) for `RestRouteRegistrar`, an attribute-routed controller declares
+`#[Route]` for `RestRouteAttributeRegistrar`, and both register through
+`WpRestKernel::registerRoute()`, the only caller of `register_rest_route()`.
+A REST controller is a service tagged `middag.rest_controller` (a
+`RestControllerInterface` is tagged automatically). Its permission callback is
+the framework gate (`AccessGate::decide()`) on the request the factory
+converted: login, then capability, then the `wp_rest` nonce, with 401
+`unauthorized`, 403 `forbidden` and 403 `csrf_token_mismatch`. A route without
+`#[Auth]` requires login, `#[Auth(login: false)]` in the concrete controller
+body makes it public, and the compile fails for a REST route that requires
+login and declares no capability. CORS headers come only from the route's
+`#[Cors]`, never from WordPress's echo of any origin, and a preflight is
+answered before the gate decides. The action reads the converted request
+(captures as named arguments, `#[MapRequestPayload]`), never `get_param()`.
+Capabilities are domain keys of the product's `WpCapabilityMap`, checked with
+`current_user_can()` for the user WordPress resolved. The object id of a meta
+capability is the requirement's `instanceid` option, else the `instanceid` of
+its capability definition's options, else the declaring `#[Auth]`'s
+`instanceId`; 0 is a global check.
 
 Admin page controllers that extend `AbstractWpController` resolve the object
 id the same way: a capability inherited from an ancestor's `#[Auth]` is checked

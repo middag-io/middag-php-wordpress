@@ -14,17 +14,23 @@ namespace Middag\WordPress\Tests\Http\Routing;
 
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
+use Middag\WordPress\Http\Routing\RestRoute;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
-use Middag\WordPress\Tests\Http\RestKernelFixture;
+use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
+use Middag\WordPress\Tests\Http\RestKernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\NotFoundExceptionInterface;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use WP_Error;
 
 /**
+ * WP-008, rule 19: the imperative registrar registers every listed route
+ * through the REST kernel and reads `#[Auth]` through the gate.
+ *
  * @internal
  */
 #[CoversClass(RestRouteRegistrar::class)]
@@ -32,248 +38,84 @@ final class RestRouteRegistrarTest extends TestCase
 {
     protected function setUp(): void
     {
-        parent::setUp();
+        $GLOBALS['__wp_test_rest_routes'] = [];
+    }
 
-        // RestRouteRegistrar touches no WordPress globals; isolate the static
-        // recorders on the local support doubles instead.
-        RouteRegistrarTestController::$namespaces = [];
-        RouteRegistrarTestController::$constructions = 0;
-        RouteRegistrarTestPlainClass::$constructions = 0;
+    protected function tearDown(): void
+    {
+        unset($GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_filters']);
     }
 
     #[Test]
-    public function getNamespaceDerivesFromComponentNameWithDefaultVersion(): void
+    public function theNamespaceIsTheComponentAndTheVersion(): void
     {
-        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'));
-
-        self::assertSame('acme/v1', $registrar->getNamespace());
+        self::assertSame('acme/v1', $this->registrar([])->getNamespace());
+        self::assertSame('acme/v2', (new RestRouteRegistrar(new ServiceLocator([]), RestKernelHarness::kernel(), new WpComponentContext('acme', '1.0.0'), 'v2'))->getNamespace());
     }
 
     #[Test]
-    public function getNamespaceHonoursTheConfiguredApiVersion(): void
+    public function readsAuthThroughTheGate(): void
     {
-        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'), 'v2');
+        $registrar = $this->registrar([ListedItemsController::class => static fn (): ListedItemsController => new ListedItemsController()]);
+        $registrar->addController(ListedItemsController::class);
 
-        self::assertSame('acme/v2', $registrar->getNamespace());
-    }
-
-    #[Test]
-    public function registerDoesNothingWhenNoControllersAreRegistered(): void
-    {
-        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'));
         $registrar->register();
 
-        self::assertSame([], RouteRegistrarTestController::$namespaces);
-    }
+        $routes = $GLOBALS['__wp_test_rest_routes'];
+        self::assertCount(2, $routes);
+        self::assertSame(['acme/v1', '/items/(?P<id>\d+)', ['GET']], [$routes[0]['namespace'], $routes[0]['route'], $routes[0]['args']['methods']]);
+        self::assertSame(['DELETE'], $routes[1]['args']['methods']);
+        self::assertSame([ListedItemsController::class, 'show'], \array_slice($routes[0]['args'][WpRestKernel::HANDLER_KEY], 1));
 
-    #[Test]
-    public function registerReadsTheControllerFromTheLocator(): void
-    {
-        $controller = new RouteRegistrarTestController();
-        RouteRegistrarTestController::$constructions = 0;
-
-        $registrar = new RestRouteRegistrar(
-            RestKernelFixture::locator([RouteRegistrarTestController::class => $controller]),
-            $this->context('acme'),
-            'v2',
-        );
-        $registrar->addController(RouteRegistrarTestController::class);
-        $registrar->register();
-
-        self::assertSame(['acme/v2'], RouteRegistrarTestController::$namespaces);
-        self::assertSame(0, RouteRegistrarTestController::$constructions);
-    }
-
-    #[Test]
-    public function aControllerOutsideTheLocatorIsAnError(): void
-    {
-        $registrar = new RestRouteRegistrar(RestKernelFixture::locator([]), $this->context('acme'));
-        $registrar->addController(RouteRegistrarTestController::class);
+        // The permission callback is the gate's: an anonymous caller is
+        // refused on a route whose access is the action's #[Auth].
+        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test'];
 
         try {
-            $registrar->register();
-            self::fail('A controller the locator does not hold must not be built.');
-        } catch (NotFoundExceptionInterface) {
-            self::assertSame(0, RouteRegistrarTestController::$constructions);
-            self::assertSame([], RouteRegistrarTestController::$namespaces);
+            $denied = ($routes[0]['args']['permission_callback'])(new ConfigurableRestRequest());
+        } finally {
+            unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options']);
         }
+
+        self::assertInstanceOf(WP_Error::class, $denied);
+        self::assertSame('unauthorized', $denied->get_error_code());
     }
 
     #[Test]
-    public function registerSkipsALocatorServiceThatIsNotARestController(): void
+    public function aControllerOutsideTheTaggedLocatorIsRefused(): void
     {
-        $registrar = new RestRouteRegistrar(
-            RestKernelFixture::locator([RouteRegistrarTestPlainClass::class => new RouteRegistrarTestPlainClass()]),
-            $this->context('acme'),
-        );
-        $registrar->addController(RouteRegistrarTestPlainClass::class);
+        $registrar = $this->registrar([]);
+        $registrar->addController(ListedItemsController::class);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('middag.rest_controller');
+
         $registrar->register();
-
-        self::assertSame([], RouteRegistrarTestController::$namespaces);
-    }
-
-    #[Test]
-    public function registerProcessesEveryRegisteredControllerWithTheDerivedNamespace(): void
-    {
-        $registrar = new RestRouteRegistrar(
-            RestKernelFixture::locator([
-                RouteRegistrarTestController::class => static fn (): RouteRegistrarTestController => new RouteRegistrarTestController(),
-            ]),
-            $this->context('acme'),
-            'v2',
-        );
-        $registrar->addController(RouteRegistrarTestController::class);
-        $registrar->addController(RouteRegistrarTestController::class);
-        $registrar->register();
-
-        self::assertSame(['acme/v2', 'acme/v2'], RouteRegistrarTestController::$namespaces);
-        self::assertSame(2, RouteRegistrarTestController::$constructions);
     }
 
     /**
-     * The imperative base authorizes through its permission callbacks and
-     * never reads #[Auth], so a declaration anywhere on the controller's path
-     * is refused before any route is registered, instead of being ignored.
-     *
-     * @param class-string<RestControllerInterface> $controllerClass
+     * @param array<string, callable(): object> $controllers
      */
-    #[Test]
-    #[DataProvider('controllersDeclaringAuth')]
-    public function registerRefusesAControllerThatDeclaresAuth(string $controllerClass): void
+    private function registrar(array $controllers): RestRouteRegistrar
     {
-        $registrar = new RestRouteRegistrar(
-            RestKernelFixture::locator([$controllerClass => static fn (): object => new $controllerClass()]),
-            $this->context('acme'),
-        );
-        $registrar->addController($controllerClass);
-
-        try {
-            $registrar->register();
-            self::fail('A controller that declares #[Auth] must be refused.');
-        } catch (LogicException $logicException) {
-            self::assertStringContainsString($controllerClass . ' declares #[Auth]', $logicException->getMessage());
-        }
-
-        self::assertSame([], RouteRegistrarTestController::$namespaces);
-    }
-
-    /**
-     * @return iterable<string, array{0: class-string<RestControllerInterface>}>
-     */
-    public static function controllersDeclaringAuth(): iterable
-    {
-        yield 'on the class' => [RouteRegistrarAuthOnClassController::class];
-
-        yield 'on a method' => [RouteRegistrarAuthOnMethodController::class];
-
-        yield 'on an ancestor' => [RouteRegistrarAuthOnAncestorController::class];
-
-        yield 'in a trait' => [RouteRegistrarAuthInTraitController::class];
-
-        yield 'on a trait method' => [RouteRegistrarAuthOnTraitMethodController::class];
-    }
-
-    private function context(string $componentName = 'acme'): HostComponentContextInterface
-    {
-        $context = $this->createStub(HostComponentContextInterface::class);
-        $context->method('componentName')->willReturn($componentName);
-
-        return $context;
+        return new RestRouteRegistrar(new ServiceLocator($controllers), RestKernelHarness::kernel(), new WpComponentContext('acme', '1.0.0'));
     }
 }
 
 /**
- * REST controller double: records the namespace passed to registerRoutes() and
- * counts constructions so the container-resolve vs. new-instantiation branches
- * of RestRouteRegistrar::register() can be told apart.
- *
  * @internal
  */
-final class RouteRegistrarTestController implements RestControllerInterface
+#[Auth(capabilities: ['items.view'])]
+final class ListedItemsController implements RestControllerInterface
 {
-    /** @var list<string> */
-    public static array $namespaces = [];
-
-    public static int $constructions = 0;
-
-    public function __construct()
+    public function routes(): array
     {
-        ++self::$constructions;
+        return [new RestRoute('/items/(?P<id>\d+)', 'get', 'show'), new RestRoute('/items/(?P<id>\d+)', 'DELETE', 'destroy')];
     }
 
-    public function registerRoutes(string $namespace): void
-    {
-        self::$namespaces[] = $namespace;
-    }
-}
-
-/**
- * Plain class that does NOT implement RestControllerInterface, used to exercise
- * the instanceof skip branch.
- *
- * @internal
- */
-final class RouteRegistrarTestPlainClass
-{
-    public static int $constructions = 0;
-
-    public function __construct()
-    {
-        ++self::$constructions;
-    }
-}
-
-/**
- * Records the namespace like {@see RouteRegistrarTestController}, so a refused
- * controller is proven never to reach registerRoutes().
- *
- * @internal
- */
-abstract class RouteRegistrarAuthFixture implements RestControllerInterface
-{
-    public function registerRoutes(string $namespace): void
-    {
-        RouteRegistrarTestController::$namespaces[] = $namespace;
-    }
-}
-
-/** @internal */
-#[Auth(capabilities: ['manage_options'])]
-final class RouteRegistrarAuthOnClassController extends RouteRegistrarAuthFixture {}
-
-/** @internal */
-final class RouteRegistrarAuthOnMethodController extends RouteRegistrarAuthFixture
-{
-    #[Auth]
     public function show(): void {}
-}
 
-/** @internal */
-#[Auth]
-abstract class RouteRegistrarAuthAncestor extends RouteRegistrarAuthFixture {}
-
-/** @internal */
-final class RouteRegistrarAuthOnAncestorController extends RouteRegistrarAuthAncestor {}
-
-/** @internal */
-#[Auth]
-trait RouteRegistrarAuthClassTrait {}
-
-/** @internal */
-final class RouteRegistrarAuthInTraitController extends RouteRegistrarAuthFixture
-{
-    use RouteRegistrarAuthClassTrait;
-}
-
-/** @internal */
-trait RouteRegistrarAuthMethodTrait
-{
-    #[Auth(capabilities: ['edit_posts'])]
-    public function update(): void {}
-}
-
-/** @internal */
-final class RouteRegistrarAuthOnTraitMethodController extends RouteRegistrarAuthFixture
-{
-    use RouteRegistrarAuthMethodTrait;
+    #[Auth(capabilities: ['items.edit'])]
+    public function destroy(): void {}
 }

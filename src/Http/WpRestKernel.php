@@ -12,143 +12,581 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use Closure;
 use LogicException;
-use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Attribute\Middleware;
-use Middag\Framework\Http\Auth\CapabilityReference;
-use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
-use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
-use Middag\WordPress\Http\Response\RestResponse;
-use Middag\WordPress\Support\UserSupport;
+use Middag\Framework\Exception\ErrorCode;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessSource;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
+use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
+use Middag\WordPress\Http\Routing\RestRouteRegistrar;
+use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
-use ReflectionAttribute;
-use ReflectionClass;
 use ReflectionMethod;
-use ReflectionNamedType;
-use RuntimeException;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\DependencyInjection\ServiceLocator;
+use stdClass;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\TerminableInterface;
 use Throwable;
+use WeakMap;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
-use WP_User;
+use WP_REST_Server;
 
 /**
- * Dispatch kernel for attribute-routed WordPress REST controllers.
+ * The REST entry of a product (WP-007 rules 7 to 10, WP-008 rules 16 to 19).
  *
- * The REST surface's dispatch. WP
- * splits a route into a `permission_callback` (a boolean gate) and a `callback`
- * (the handler); this kernel supplies both from the controller's PHP 8
- * attributes:
- *
- *  - {@see authorize()} reads `#[Auth]` (method wins over class; absent = login
- *    required, a secure default), resolves the user through the injected
- *    {@see RequestAuthenticatorInterface} (the session/token seam the
- *    imperative controllers use) and requires every capability the attribute
- *    lists of that user, with `user_can()`.
- *  - {@see handle()} composes the route-middleware chain declared with
- *    `#[Middleware]` (an authorization or rate-limit gate) around the action,
- *    reads the controller from the controller locator, injects the method arguments
- *    (the request plus named path parameters) and returns its
- *    {@see WP_REST_Response}, preserving the controller's response envelope.
- *
- * Route middleware speaks {@see RestRouteMiddlewareInterface} (WP-REST-native),
- * not the framework's HttpFoundation contract, so a denial stays inside the REST
- * envelope; a controller wiring an entry that does not implement it fails loud at
- * dispatch (a wiring bug, not a request error).
+ * - **One registration path.** {@see registerRoute()} is the only code that
+ *   calls `register_rest_route()`. Both registrars
+ *   ({@see RestRouteRegistrar}, {@see RestRouteAttributeRegistrar}) call it;
+ *   a controller never supplies a permission callback.
+ * - **The permission callback is the gate.** {@see authorize()} converts the
+ *   request once, reads the action's requirements with the framework reader
+ *   and calls `AccessGate::decide()`. It has no side effect beyond logging, so
+ *   WordPress may call it again, also to build the `Allow` header, and
+ *   `OPTIONS` is decided like any other method.
+ * - **The kernel decides again.** {@see handle()} hands the same converted
+ *   request to the product's framework kernel (`http_kernel`), whose access
+ *   listener calls the same gate; arguments come from the framework's
+ *   argument resolver, never from `get_param()`.
+ * - **CORS only with `#[Cors]`.** {@see preflight()} answers the CORS
+ *   preflight of a route of this kernel before WordPress's `OPTIONS` handler
+ *   and before the gate, and {@see cors()} replaces the headers WordPress
+ *   core sends on every REST response of this kernel, a `?_envelope` one
+ *   included, with the ones of the route's `#[Cors]` ({@see WpRestCors}); a
+ *   route without it, a path of this kernel no endpoint answered, and the
+ *   index WordPress serves for a namespace of this kernel get none.
  *
  * @api
  */
-final readonly class WpRestKernel
+final class WpRestKernel
 {
-    /**
-     * @param ServiceLocator<mixed> $controllers the framework's `middag.controller_locator`
-     * @param ServiceLocator<mixed> $middleware  the framework's `middag.route_middleware_locator`
-     */
+    /** The key of a registered endpoint that names this kernel's action. */
+    public const string HANDLER_KEY = '_middaglib_rest_action';
+
+    /** The challenge of a 401, the one the kernel's access listener sends. */
+    public const string CHALLENGE = 'Session';
+
+    /** @var WeakMap<WP_REST_Request, Request> each REST request converted once */
+    private WeakMap $converted;
+
+    /** @var WeakMap<WP_REST_Response, Response> responses whose body WordPress cannot carry */
+    private WeakMap $kept;
+
+    /** @var WeakMap<WP_REST_Response, true> the preflight answers of this kernel */
+    private WeakMap $preflights;
+
+    /** @var WeakMap<WP_REST_Request, WP_REST_Response> the dispatched response of each served request, before any envelope */
+    private WeakMap $dispatched;
+
+    /** @var Closure(string): void */
+    private readonly Closure $removeHeader;
+
+    /** @var array<string, true> the namespaces this kernel registered routes in, lower case */
+    private array $namespaces = [];
+
+    /** The identity of this kernel on the endpoints it registered. */
+    private readonly stdClass $token;
+
+    private bool $hooked = false;
+
+    private bool $mainHandled = false;
+
+    private int $depth = 0;
+
     public function __construct(
-        private RequestAuthenticatorInterface $authenticator,
-        #[Autowire(service: 'middag.controller_locator')]
-        private ServiceLocator $controllers,
-        #[Autowire(service: 'middag.route_middleware_locator')]
-        private ServiceLocator $middleware,
-        private CapabilityDefinitionLocator $capabilityDefinitions,
-        private LoggerInterface $logger,
-    ) {}
+        private readonly HttpKernelInterface $kernel,
+        private readonly AccessGate $gate,
+        private readonly AccessRequirementReader $reader,
+        private readonly WpRequestFactory $requests,
+        private readonly ?CapabilityCheckerInterface $capabilities = null,
+        private readonly ?WpAuthenticator $authenticator = null,
+        private readonly ?LoggerInterface $logger = null,
+        private readonly ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        ?Closure $removeHeader = null,
+    ) {
+        $this->converted = new WeakMap();
+        $this->kept = new WeakMap();
+        $this->preflights = new WeakMap();
+        $this->dispatched = new WeakMap();
+        $this->token = new stdClass();
+        $this->removeHeader = $removeHeader ?? static function (string $name): void {
+            if (!headers_sent()) {
+                header_remove($name);
+            }
+        };
+    }
 
     /**
-     * Permission callback: enforce the route's `#[Auth]` requirement.
+     * Register one REST route: the gate as its permission callback and the
+     * kernel as its callback. A route without methods takes every method
+     * (`WP_REST_Server::ALLMETHODS`).
      *
-     * 1. `OPTIONS` (CORS preflight) passes.
-     * 2. `login: false` passes.
-     * 3. The authenticator resolves the user: a `WP_Error` is returned as is,
-     *    no user, or a user with an ID that is not positive (WordPress's
-     *    logged-out user is ID 0), gives `401 unauthorized`.
-     * 4. Every requirement of the attribute (its `capabilities` and its
-     *    `requirements`) must pass `user_can()` for the resolved user, or the
-     *    result is `403 forbidden`. The resolved user may be a token user, so
-     *    the check never reads the session user (`current_user_can()`).
-     *    A requirement whose capability cannot be resolved is denied, never
-     *    skipped. An attribute with no capability means login only.
-     * 5. The object id of a meta capability is the requirement's `instanceid`
-     *    option, else the `instanceid` of its definition's options, else the
-     *    attribute's `instanceId`. An `instanceid` option that is not a
-     *    non-negative integer (null, a negative, a float, a non-numeric
-     *    string), or a negative `instanceId`, is denied: an explicit but
-     *    invalid object id never degrades to a check without one. An
-     *    `instanceid` option or an `instanceId` of 0 (the default) means
-     *    "no object":
-     *    the capability is checked as a primitive one, and core meta
-     *    capabilities (`edit_post` and the like) then map to `do_not_allow`
-     *    in `map_meta_cap()`, so they are denied.
-     * 6. A `Throwable` while the attribute or a capability is resolved, or
-     *    while `user_can()` runs, is logged and denied with `403 forbidden`;
-     *    it never leaves the permission callback as a 500.
+     * The action is a public instance method that is neither the constructor
+     * nor a magic method other than `__invoke()`, and a route that requires
+     * login declares a capability (WP-008, rule 4): the registration holds the
+     * rule whatever the compile pass read.
      *
-     * The `host` of a {@see CapabilityReference} is not read: the framework
-     * defines no host convention, so the key goes to `user_can()` whatever the
-     * host says. A key no role holds is denied;
-     * a multisite super admin passes any key except `do_not_allow`, which
-     * grants nothing a super admin does not already hold.
+     * @param list<string> $methods
+     *
+     * @throws LogicException when the action does not exist or is not a public instance method, its access cannot be read, it requires login and declares no capability, or it declares login or a capability whose port is not bound; nothing is registered then
+     */
+    public function registerRoute(string $apiNamespace, string $path, array $methods, string $controllerClass, string $action): void
+    {
+        $route = sprintf('"%s%s" (%s::%s())', $apiNamespace, $path, $controllerClass, $action);
+
+        if (!method_exists($controllerClass, $action)) {
+            throw new LogicException(sprintf('The REST route %s names an action that does not exist.', $route));
+        }
+
+        $method = new ReflectionMethod($controllerClass, $action);
+        $name = $method->getName();
+
+        if (!$method->isPublic() || $method->isStatic() || $method->isConstructor() || ($name !== '__invoke' && str_starts_with($name, '__'))) {
+            throw new LogicException(sprintf('The REST route %s names a method that is not an action; an action is a public instance method, neither the constructor nor a magic method other than __invoke().', $route));
+        }
+
+        $requirements = $this->reader->forAction($controllerClass, $action);
+
+        if ($requirements->login && !$this->gate->hasAuthenticator()) {
+            throw new LogicException(sprintf('The REST route %s declares #[Auth], which requires login, but no authenticator is bound; it is not registered.', $route));
+        }
+
+        if ($requirements->source !== AccessSource::OptOut && $requirements->requirements === []) {
+            throw new LogicException(sprintf('The REST route %s requires login and declares no capability; on WordPress any visitor can be a logged-in user. Declare #[Auth(capabilities: [...])] with a key of the capability map, or #[Auth(login: false)] for a public route; it is not registered.', $route));
+        }
+
+        if ($requirements->requirements !== [] && !$this->capabilities instanceof CapabilityCheckerInterface) {
+            throw new LogicException(sprintf('The REST route %s declares a capability, but no capability checker is bound; it is not registered.', $route));
+        }
+
+        $this->hook();
+        $this->namespaces[strtolower(trim($apiNamespace, '/'))] = true;
+
+        register_rest_route($apiNamespace, $path, [
+            'methods' => $methods === [] ? WP_REST_Server::ALLMETHODS : array_values(array_unique(array_map(strtoupper(...), $methods))),
+            'callback' => fn (WP_REST_Request $request): WP_REST_Response => $this->handle($controllerClass, $action, $request),
+            'permission_callback' => fn (WP_REST_Request $request): bool|WP_Error => $this->authorize($controllerClass, $action, $request),
+            self::HANDLER_KEY => [$this->token, $controllerClass, $action],
+        ]);
+    }
+
+    /**
+     * The permission callback: the gate's decision on the converted request.
+     *
+     * | Outcome | Result |
+     * |---|---|
+     * | `Granted` | `true` |
+     * | `LoginRequired` | `WP_Error('unauthorized', ..., ['status' => 401, 'error' => 'unauthorized'])` |
+     * | `CapabilityDenied` | `WP_Error('forbidden', ..., ['status' => 403, 'error' => 'forbidden'])` |
+     * | `CsrfRejected` | `WP_Error('csrf_token_mismatch', ..., ['status' => 403, 'error' => 'csrf_token_mismatch'])` |
+     *
+     * It never throws: a `Throwable` while converting, reading or deciding is
+     * logged at `critical` and answers `forbidden`.
      */
     public function authorize(string $controllerClass, string $action, WP_REST_Request $request): true|WP_Error
     {
-        if ($request->get_method() === 'OPTIONS') {
-            return true;
+        try {
+            $this->authenticator?->assertKnownHostState();
+            $outcome = $this->gate->decide($this->reader->forAction($controllerClass, $action), $this->convert($request));
+        } catch (Throwable $throwable) {
+            $this->log('The REST permission check failed; the request is refused.', $throwable, $controllerClass, $action);
+
+            return $this->error(Response::HTTP_FORBIDDEN);
         }
+
+        return match ($outcome) {
+            AccessOutcome::Granted => true,
+            AccessOutcome::LoginRequired => $this->error(Response::HTTP_UNAUTHORIZED),
+            AccessOutcome::CapabilityDenied => $this->error(Response::HTTP_FORBIDDEN),
+            AccessOutcome::CsrfRejected => $this->error(Response::HTTP_FORBIDDEN, ErrorCode::CSRF_TOKEN_MISMATCH),
+        };
+    }
+
+    /**
+     * The route callback: the product's framework kernel handles the
+     * converted request, as the main request for the first route of the
+     * process and as a sub-request for any other, and its response goes back
+     * to WordPress.
+     */
+    public function handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response
+    {
+        $type = !$this->mainHandled && $this->depth === 0 ? HttpKernelInterface::MAIN_REQUEST : HttpKernelInterface::SUB_REQUEST;
 
         try {
-            $auths = $this->authsFor($controllerClass, $action);
+            $converted = $this->convert($request);
+            $converted->attributes->set('_controller', [$controllerClass, $action]);
+
+            ++$this->depth;
+
+            try {
+                $response = $this->kernel->handle($converted, $type);
+            } finally {
+                --$this->depth;
+            }
         } catch (Throwable $throwable) {
-            return $this->denyOnFailure($throwable, $controllerClass, $action);
+            $this->log('The REST route failed outside the kernel; the request answers 500.', $throwable, $controllerClass, $action);
+
+            return $this->errorResponse(Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
-        if (!$auths[0]->login) {
-            return true;
+        if ($type === HttpKernelInterface::MAIN_REQUEST) {
+            $this->mainHandled = true;
+            $this->terminateOnShutdown($converted, $response);
         }
 
-        $user = $this->authenticator->resolveUser($request);
+        return $this->toRestResponse($response);
+    }
 
-        if ($user instanceof WP_Error) {
-            return $user;
+    /**
+     * `rest_post_dispatch`: a 401 of this kernel's route carries the
+     * `WWW-Authenticate` challenge.
+     *
+     * @internal hooked by the kernel
+     */
+    public function challenge(mixed $response): mixed
+    {
+        if ($response instanceof WP_REST_Response && $response->get_status() === Response::HTTP_UNAUTHORIZED && $this->ownsHandler($response->get_matched_handler())
+            && !isset($response->get_headers()['WWW-Authenticate'])) {
+            $response->header('WWW-Authenticate', self::CHALLENGE);
         }
 
-        if (!$user instanceof WP_User || $user->ID <= 0) {
-            return new WP_Error('unauthorized', 'User not authenticated.', ['status' => 401]);
+        return $response;
+    }
+
+    /**
+     * `rest_post_dispatch`, last: the response the request was dispatched
+     * to, kept so {@see cors()} decides on it even when WordPress wraps it in
+     * a new response for `?_envelope`.
+     *
+     * @internal hooked by the kernel
+     */
+    public function dispatched(mixed $response, mixed $server = null, mixed $request = null): mixed
+    {
+        if ($response instanceof WP_REST_Response && $request instanceof WP_REST_Request) {
+            $this->dispatched[$request] = $response;
         }
 
-        foreach ($auths as $auth) {
-            foreach ($auth->requirements as $requirement) {
+        return $response;
+    }
+
+    /**
+     * `rest_pre_dispatch`, before WordPress's `OPTIONS` handler: the CORS
+     * preflight of a route of this kernel (an `OPTIONS` with `Origin` and
+     * `Access-Control-Request-Method`) answers 204 with the headers of the
+     * `#[Cors]` of the action the requested method reaches, and none without
+     * it. The gate does not decide it and no action runs for it, and its body
+     * never lists the route. WordPress's own authentication check runs before
+     * this filter, and WordPress calls the permission callback, which has no
+     * side effect, for the `Allow` header of the answer. A preflight of another plugin's route,
+     * or an `OPTIONS` that is no preflight, is left to WordPress.
+     *
+     * @internal hooked by the kernel
+     */
+    public function preflight(mixed $result, mixed $server = null, mixed $request = null): mixed
+    {
+        if ($result !== null || !$server instanceof WP_REST_Server || !$request instanceof WP_REST_Request || strtoupper($request->get_method()) !== 'OPTIONS') {
+            return $result;
+        }
+
+        $origin = (string) $request->get_header('origin');
+        $requested = strtoupper(trim((string) $request->get_header('access_control_request_method')));
+
+        if ($origin === '' || preg_match('/^[!#$%&\'*+.^_`|~0-9A-Z-]+$/', $requested) !== 1) {
+            return $result;
+        }
+
+        $matched = $this->ownRoute($server, $request->get_route());
+
+        if ($matched === null) {
+            return $result;
+        }
+
+        [$route, $endpoints] = $matched;
+        $cors = null;
+
+        foreach ($endpoints as $endpoint) {
+            if (\is_array($endpoint) && \is_array($endpoint['methods'] ?? null) && isset($endpoint['methods'][$requested])) {
+                if (!$this->ownsHandler($endpoint)) {
+                    return $result;
+                }
+
+                $cors = WpRestCors::policy($endpoint[self::HANDLER_KEY][1], $endpoint[self::HANDLER_KEY][2]);
+
+                break;
+            }
+        }
+
+        $response = new WP_REST_Response(null, Response::HTTP_NO_CONTENT, WpRestCors::preflight($cors, $origin, $requested));
+        $response->set_matched_route($route);
+        $this->preflights[$response] = true;
+
+        return $response;
+    }
+
+    /**
+     * `rest_pre_serve_request`, after WordPress core's
+     * `rest_send_cors_headers()`: on a response of this kernel every
+     * `Access-Control-*` header sent so far is removed, and only the headers
+     * of the route's `#[Cors]` are sent: the preflight's, the ones the
+     * framework kernel's CORS listener set, or, for a refusal of the
+     * permission callback, the policy's own. A response no endpoint answered
+     * on a path of this kernel (an `OPTIONS` that is no preflight, a refusal
+     * of WordPress's authentication before dispatch, a `404` in one of its
+     * namespaces) and the index WordPress serves for one of its namespaces
+     * get none. Another plugin's response is left as WordPress
+     * sends it. The decision reads the response the request was
+     * dispatched to, so a `?_envelope` wrapper, which carries no matched
+     * handler, gets the same headers as the response it wraps.
+     *
+     * @internal hooked by the kernel
+     */
+    public function cors(mixed $served, mixed $result = null, mixed $request = null, mixed $server = null): mixed
+    {
+        if (!$result instanceof WP_REST_Response || !$request instanceof WP_REST_Request) {
+            return $served;
+        }
+
+        $result = $this->dispatched[$request] ?? $result;
+
+        $names = array_map(strtolower(...), WpRestCors::HEADERS);
+        $own = [];
+
+        foreach ($result->get_headers() as $name => $value) {
+            if (\is_string($name) && \in_array(strtolower($name), $names, true) && \is_scalar($value)) {
+                $own[$name] = (string) $value;
+            }
+        }
+
+        $handler = $result->get_matched_handler();
+
+        if (isset($this->preflights[$result])) {
+            $headers = $own;
+        } elseif ($this->ownsHandler($handler)) {
+            /** @var array{0: stdClass, 1: string, 2: string} $action */
+            $action = $handler[self::HANDLER_KEY];
+            $headers = isset(array_change_key_case($own)['access-control-allow-origin'])
+                ? $own
+                : WpRestCors::actual(WpRestCors::policy($action[1], $action[2]), $request->get_header('origin'));
+        } elseif ($this->isNamespaceIndex($result->get_matched_route(), [$handler])) {
+            $headers = [];
+        } elseif ($handler === null && $server instanceof WP_REST_Server && $this->ownsPath($server, $request->get_route())) {
+            $headers = [];
+        } else {
+            return $served;
+        }
+
+        foreach (WpRestCors::HEADERS as $name) {
+            ($this->removeHeader)($name);
+        }
+
+        foreach ($headers as $name => $value) {
+            $this->emitter->header($name, $value);
+        }
+
+        return $served;
+    }
+
+    /**
+     * `rest_pre_serve_request`: a response WordPress cannot echo as JSON (a
+     * file, a stream, a body that is not JSON, cookies) is sent by the
+     * framework's response object; WordPress has already sent its status and
+     * headers.
+     *
+     * @internal hooked by the kernel
+     */
+    public function serve(mixed $served, mixed $result = null): mixed
+    {
+        if ($served === true || !$result instanceof WP_REST_Response || !isset($this->kept[$result])) {
+            return $served;
+        }
+
+        $response = $this->kept[$result];
+
+        foreach ($response->headers->getCookies() as $cookie) {
+            $this->emitter->header('Set-Cookie', (string) $cookie);
+        }
+
+        $response->sendContent();
+
+        return true;
+    }
+
+    /**
+     * The `WP_Error` of a refusal: the code is `ErrorCode::resolve()`'s, so it
+     * equals the envelope the kernel renders (WP-007, rule 10).
+     */
+    private function error(int $status, ?string $declared = null): WP_Error
+    {
+        $code = ErrorCode::resolve($status, $declared);
+
+        return new WP_Error($code, Response::$statusTexts[$status] ?? 'Error', ['status' => $status, 'error' => $code]);
+    }
+
+    private function errorResponse(int $status): WP_REST_Response
+    {
+        $code = ErrorCode::resolve($status);
+
+        return new WP_REST_Response(['error' => $code, 'message' => Response::$statusTexts[$status] ?? 'Error'], $status);
+    }
+
+    private function hook(): void
+    {
+        if ($this->hooked) {
+            return;
+        }
+
+        $this->hooked = true;
+
+        if ($this->authenticator instanceof WpAuthenticator) {
+            HookSupport::addFilter('rest_authentication_errors', $this->authenticator->recordAuthenticationResult(...), 100);
+        }
+
+        HookSupport::addFilter('rest_pre_dispatch', $this->preflight(...), 9, 3);
+        HookSupport::addFilter('rest_post_dispatch', $this->challenge(...), 10, 1);
+        HookSupport::addFilter('rest_post_dispatch', $this->dispatched(...), PHP_INT_MAX, 3);
+        HookSupport::addFilter('rest_pre_serve_request', $this->cors(...), 11, 4);
+        HookSupport::addFilter('rest_pre_serve_request', $this->serve(...), 11, 2);
+    }
+
+    /**
+     * Each REST request is converted once: the permission callback, a second
+     * permission call for the `Allow` header and the route callback decide on
+     * the same object.
+     */
+    private function convert(WP_REST_Request $request): Request
+    {
+        if (!isset($this->converted[$request])) {
+            $converted = $this->requests->fromRestRequest($request);
+            // A REST client always gets the JSON answer, never a login redirect.
+            $converted->attributes->set('_format', 'json');
+            $this->converted[$request] = $converted;
+        }
+
+        return $this->converted[$request];
+    }
+
+    private function toRestResponse(Response $response): WP_REST_Response
+    {
+        $headers = [];
+
+        foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
+            $headers[$name] = implode(', ', array_map(strval(...), $values));
+        }
+
+        $status = $response->getStatusCode();
+        $type = strtolower((string) $response->headers->get('Content-Type', ''));
+
+        if ($response->headers->getCookies() === [] && (str_starts_with($type, 'application/json') || str_ends_with(explode(';', $type)[0], '+json'))) {
+            $content = $response->getContent();
+
+            if (\is_string($content)) {
                 try {
-                    $isMet = $this->userMeets($user, $requirement, $auth->instanceId);
-                } catch (Throwable $throwable) {
-                    return $this->denyOnFailure($throwable, $controllerClass, $action);
+                    return new WP_REST_Response($content === '' ? null : json_decode($content, true, 512, JSON_THROW_ON_ERROR), $status, $headers);
+                } catch (Throwable) {
+                    // Not JSON after all: send the body as it is.
+                }
+            }
+        }
+
+        $rest = new WP_REST_Response(null, $status, $headers);
+        $this->kept[$rest] = $response;
+
+        return $rest;
+    }
+
+    private function terminateOnShutdown(Request $request, Response $response): void
+    {
+        if (!$this->kernel instanceof TerminableInterface) {
+            return;
+        }
+
+        $kernel = $this->kernel;
+        HookSupport::addAction('shutdown', static function () use ($kernel, $request, $response): void {
+            $kernel->terminate($request, $response);
+        });
+    }
+
+    /**
+     * The route a REST path matches, matched as WordPress's `OPTIONS` handler
+     * does, when one of its endpoints is this kernel's.
+     *
+     * @return null|array{0: string, 1: array<mixed>}
+     */
+    private function ownRoute(WP_REST_Server $server, string $path): ?array
+    {
+        foreach ($server->get_routes() as $route => $endpoints) {
+            if (!\is_string($route) || preg_match('@^' . $route . '$@i', $path) !== 1) {
+                continue;
+            }
+
+            foreach ((array) $endpoints as $endpoint) {
+                if ($this->ownsHandler($endpoint)) {
+                    return [$route, (array) $endpoints];
+                }
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether a REST path is this kernel's: the route it matches has an
+     * endpoint of this kernel, or it matches no route and lies in a namespace
+     * this kernel registered routes in, or it is the index of such a namespace.
+     */
+    private function ownsPath(WP_REST_Server $server, string $path): bool
+    {
+        foreach ($server->get_routes() as $route => $endpoints) {
+            if (\is_string($route) && preg_match('@^' . $route . '$@i', $path) === 1) {
+                foreach ((array) $endpoints as $endpoint) {
+                    if ($this->ownsHandler($endpoint)) {
+                        return true;
+                    }
                 }
 
-                if (!$isMet) {
-                    return $this->forbidden();
-                }
+                return $this->isNamespaceIndex($route, (array) $endpoints);
+            }
+        }
+
+        $path = strtolower(trim($path, '/')) . '/';
+
+        foreach (array_keys($this->namespaces) as $namespace) {
+            if (str_starts_with($path, $namespace . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a route is the index WordPress adds for a namespace this kernel
+     * registered routes in (`/<namespace>`, answered by
+     * `WP_REST_Server::get_namespace_index()`): it lists the kernel's routes
+     * and is a path of the kernel, so it carries no CORS header of core.
+     *
+     * @param array<mixed> $endpoints
+     */
+    private function isNamespaceIndex(string $route, array $endpoints): bool
+    {
+        if ($endpoints === [] || !isset($this->namespaces[strtolower(trim($route, '/'))])) {
+            return false;
+        }
+
+        foreach ($endpoints as $endpoint) {
+            $callback = \is_array($endpoint) ? ($endpoint['callback'] ?? null) : null;
+
+            if (!\is_array($callback) || !($callback[0] ?? null) instanceof WP_REST_Server || ($callback[1] ?? null) !== 'get_namespace_index') {
+                return false;
             }
         }
 
@@ -156,321 +594,19 @@ final readonly class WpRestKernel
     }
 
     /**
-     * Route callback: run the `#[Middleware]` chain around the action.
-     *
-     * The chain is resolved before the try/catch so a middleware that violates
-     * {@see RestRouteMiddlewareInterface} fails loud (a wiring bug surfaced at
-     * dispatch, mirroring how the framework kernel treats route middleware). Any
-     * throw from the chain or the action is caught and enveloped as a 500, so a
-     * request-time failure never breaks the REST response envelope.
+     * Whether a matched endpoint is one this kernel registered.
      */
-    public function handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response
+    private function ownsHandler(mixed $handler): bool
     {
-        $middlewares = $this->resolveRouteMiddleware($controllerClass, $action);
-
-        try {
-            $pipeline = fn (WP_REST_Request $request): WP_REST_Response => $this->invokeAction($controllerClass, $action, $request);
-
-            return $this->runRouteMiddleware($middlewares, $request, $pipeline);
-        } catch (Throwable) {
-            return RestResponse::internalError();
-        }
+        return \is_array($handler) && \is_array($handler[self::HANDLER_KEY] ?? null) && ($handler[self::HANDLER_KEY][0] ?? null) === $this->token;
     }
 
-    /**
-     * Resolve the controller, invoke the action and envelope its result — the
-     * innermost link the middleware chain wraps.
-     */
-    private function invokeAction(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response
-    {
-        $controller = $this->controllers->get($controllerClass);
-
-        if (!\is_object($controller)) {
-            throw new LogicException(sprintf('The controller "%s" is not an object.', $controllerClass));
-        }
-
-        $reflection = new ReflectionMethod($controllerClass, $action);
-
-        /** @var mixed $result */
-        $result = $reflection->invokeArgs($controller, $this->resolveArguments($reflection, $request));
-
-        return $result instanceof WP_REST_Response ? $result : RestResponse::success($result);
-    }
-
-    /**
-     * Resolve the ordered route-middleware chain declared via `#[Middleware]`.
-     *
-     * Declarations accumulate, they never replace one another. Outermost
-     * first: for each class from the root ancestor down to the concrete
-     * class, the middleware of its traits and then its own; then the
-     * method-level middleware of each declaration of the action method, from
-     * the root-most declaring ancestor down to the executed method. Each entry
-     * is read from the route middleware locator (a service tagged
-     * `middag.route_middleware`; an id the locator does not hold throws) and
-     * must implement {@see RestRouteMiddlewareInterface}.
-     * A `#[Middleware]` on an implemented interface is refused.
-     *
-     * @param class-string $controllerClass
-     *
-     * @return list<RestRouteMiddlewareInterface>
-     *
-     * @throws LogicException when an implemented interface declares #[Middleware]
-     */
-    private function resolveRouteMiddleware(string $controllerClass, string $action): array
-    {
-        ControllerDeclarations::refuseInterfaceAttribute($controllerClass, $action, Middleware::class);
-
-        $attributes = [];
-
-        foreach (ControllerDeclarations::classChain($controllerClass) as $class) {
-            array_push($attributes, ...$this->traitAttributes($class, Middleware::class), ...$class->getAttributes(Middleware::class));
-        }
-
-        foreach (ControllerDeclarations::methodDeclarations($controllerClass, $action) as $declaration) {
-            array_push($attributes, ...$declaration->getAttributes(Middleware::class));
-        }
-
-        if ($attributes === []) {
-            return [];
-        }
-
-        $resolved = [];
-        $seen = [];
-
-        foreach ($attributes as $attribute) {
-            foreach ($attribute->newInstance()->middleware as $id) {
-                // A middleware id runs once: the first (outermost) occurrence wins.
-                if (isset($seen[$id])) {
-                    continue;
-                }
-
-                $seen[$id] = true;
-
-                $instance = $this->middleware->get($id);
-
-                if (!$instance instanceof RestRouteMiddlewareInterface) {
-                    throw new RuntimeException(sprintf(
-                        'REST route middleware "%s" must implement %s.',
-                        $id,
-                        RestRouteMiddlewareInterface::class,
-                    ));
-                }
-
-                $resolved[] = $instance;
-            }
-        }
-
-        return $resolved;
-    }
-
-    /**
-     * Compose the route-middleware chain around the action, outermost first.
-     *
-     * @param list<RestRouteMiddlewareInterface>          $middlewares
-     * @param callable(WP_REST_Request): WP_REST_Response $action
-     */
-    private function runRouteMiddleware(array $middlewares, WP_REST_Request $request, callable $action): WP_REST_Response
-    {
-        $next = $action;
-
-        foreach (array_reverse($middlewares) as $middleware) {
-            $current = $next;
-            $next = static fn (WP_REST_Request $request): WP_REST_Response => $middleware->process($request, $current);
-        }
-
-        return $next($request);
-    }
-
-    private function forbidden(): WP_Error
-    {
-        return new WP_Error('forbidden', 'Access denied.', ['status' => 403]);
-    }
-
-    /**
-     * Deny a request whose authorization subject could not be resolved, and
-     * log why. Fails closed: the throw becomes a 403, never a 500. A logger
-     * that throws in turn is ignored, so logging cannot reopen the 500.
-     */
-    private function denyOnFailure(Throwable $throwable, string $controllerClass, string $action): WP_Error
+    private function log(string $message, Throwable $throwable, string $controllerClass, string $action): void
     {
         try {
-            $this->logger->error(
-                'REST authorization failed while resolving the route requirements; the request is denied.',
-                ['exception' => $throwable, 'controller' => $controllerClass, 'action' => $action],
-            );
+            $this->logger?->critical($message, ['exception' => $throwable, 'controller' => $controllerClass, 'action' => $action]);
         } catch (Throwable) {
-            // The request is already denied; a broken logger must not turn the denial into a 500.
+            // The request is already refused; a broken logger must not turn the refusal into a 500.
         }
-
-        return $this->forbidden();
-    }
-
-    /**
-     * Whether the user holds the capability a requirement stands for, with the
-     * meta-capability object id when there is one. Fails closed: a requirement
-     * with no resolvable capability, or with an invalid object id, is not met.
-     *
-     * The object id comes from the requirement's `instanceid` option, else its
-     * definition's, else the declaration's `instanceId`
-     * ({@see RequirementResolver::objectIdOf()}). This kernel reads #[Auth]
-     * itself, without the framework join, so a requirement carries no
-     * declaration scope here: the declaration it came from is `$instanceId`.
-     */
-    private function userMeets(WP_User $user, CapabilityRequirement $requirement, int $instanceId): bool
-    {
-        $definition = RequirementResolver::definitionOf($requirement, $this->capabilityDefinitions);
-        $capability = RequirementResolver::capabilityOf($requirement, $definition);
-        $objectId = RequirementResolver::objectIdOf($requirement, $definition, $instanceId);
-
-        if ($capability === null || $objectId === null) {
-            return false;
-        }
-
-        return $objectId > 0
-            ? UserSupport::userCan($user, $capability, $objectId)
-            : UserSupport::userCan($user, $capability);
-    }
-
-    /**
-     * The `#[Auth]` declarations that apply to an action; every protective one
-     * must pass, each with its own `instanceId`, and a stricter declaration is
-     * never weakened by a nearer one.
-     *
-     * Collected: the executed method and the same method on every ancestor and
-     * trait (aliases included), the concrete class, every ancestor, and the
-     * traits of all of them, nested traits included.
-     *
-     * - An opt-out (`login: false`) is honoured only in the body of the
-     *   concrete class: on a method the class itself declares (not one it
-     *   inherits or imports from a trait), which then decides alone; or on the
-     *   class itself, and then only when no protective method-level
-     *   declaration exists on the path. Anywhere else it is ignored.
-     * - Otherwise the protective declarations apply together: method level
-     *   first, then class level, the nearest first.
-     * - With no protective declaration the default is "login required".
-     *
-     * An `#[Auth]` on an implemented interface is refused.
-     *
-     * @return non-empty-list<Auth> a single `login: false` entry means public
-     *
-     * @throws LogicException when an implemented interface declares #[Auth]
-     */
-    private function authsFor(string $controllerClass, string $action): array
-    {
-        ControllerDeclarations::refuseInterfaceAttribute($controllerClass, $action, Auth::class);
-
-        $executed = new ReflectionMethod($controllerClass, $action);
-
-        if (ControllerMethodOrigin::isDeclaredInBody($controllerClass, $action)) {
-            $own = $executed->getAttributes(Auth::class);
-
-            if ($own !== [] && !$own[0]->newInstance()->login) {
-                return [$own[0]->newInstance()];
-            }
-        }
-
-        $methodLevel = [];
-
-        foreach (array_reverse(ControllerDeclarations::methodDeclarations($controllerClass, $action)) as $declaration) {
-            array_push($methodLevel, ...$this->protectiveOf($declaration->getAttributes(Auth::class)));
-        }
-
-        $concrete = (new ReflectionClass($controllerClass))->getAttributes(Auth::class);
-
-        if ($methodLevel === [] && $concrete !== [] && !$concrete[0]->newInstance()->login) {
-            return [$concrete[0]->newInstance()];
-        }
-
-        $classLevel = [];
-
-        foreach (array_reverse(ControllerDeclarations::classChain($controllerClass)) as $class) {
-            array_push($classLevel, ...$this->protectiveOf([...$class->getAttributes(Auth::class), ...$this->traitAttributes($class, Auth::class)]));
-        }
-
-        $auths = [];
-
-        foreach ([...$methodLevel, ...$classLevel] as $auth) {
-            // The executed method is also one of its own prototypes: an
-            // identical declaration is checked once.
-            if (!in_array($auth, $auths, false)) {
-                $auths[] = $auth;
-            }
-        }
-
-        return $auths === [] ? [new Auth()] : $auths;
-    }
-
-    /**
-     * @param list<ReflectionAttribute<Auth>> $attributes
-     *
-     * @return list<Auth>
-     */
-    private function protectiveOf(array $attributes): array
-    {
-        $protective = [];
-
-        foreach ($attributes as $attribute) {
-            $auth = $attribute->newInstance();
-
-            if ($auth->login) {
-                $protective[] = $auth;
-            }
-        }
-
-        return $protective;
-    }
-
-    /**
-     * The class-level attributes declared on the traits of a class.
-     *
-     * @template T of object
-     *
-     * @param ReflectionClass<object> $class
-     * @param class-string<T>         $attribute
-     *
-     * @return list<ReflectionAttribute<T>>
-     */
-    private function traitAttributes(ReflectionClass $class, string $attribute): array
-    {
-        $attributes = [];
-
-        foreach (ControllerDeclarations::traitsOf($class) as $trait) {
-            array_push($attributes, ...$trait->getAttributes($attribute));
-        }
-
-        return $attributes;
-    }
-
-    /**
-     * Resolve an action's arguments: the request object by type, otherwise the
-     * matching request parameter by name (falling back to the declared default).
-     *
-     * @return list<mixed>
-     */
-    private function resolveArguments(ReflectionMethod $reflection, WP_REST_Request $request): array
-    {
-        $arguments = [];
-
-        foreach ($reflection->getParameters() as $parameter) {
-            $type = $parameter->getType();
-
-            if ($type instanceof ReflectionNamedType && $type->getName() === WP_REST_Request::class) {
-                $arguments[] = $request;
-
-                continue;
-            }
-
-            $value = $request->get_param($parameter->getName());
-
-            if ($value === null && $parameter->isDefaultValueAvailable()) {
-                $arguments[] = $parameter->getDefaultValue();
-
-                continue;
-            }
-
-            $arguments[] = $value;
-        }
-
-        return $arguments;
     }
 }

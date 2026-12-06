@@ -92,7 +92,7 @@ abstract class AdminEntryTestCase extends TestCase
         $_POST = [];
         unset($_SERVER['PHP_SELF'], $_SERVER['SCRIPT_FILENAME']);
         $_SERVER = [...$_SERVER, ...$this->runnerServer];
-        unset($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['SCRIPT_NAME'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'], $_SERVER['HTTP_ACCEPT'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']);
+        unset($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['SCRIPT_NAME'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'], $_SERVER['HTTP_ACCEPT'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'], $_SERVER['HTTP_X_REQUESTED_WITH'], $_SERVER['CONTENT_TYPE']);
     }
 
     /**
@@ -241,7 +241,7 @@ abstract class AdminEntryTestCase extends TestCase
             $afterBoot();
         }
 
-        unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']);
+        unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'], $_SERVER['HTTP_X_REQUESTED_WITH'], $_SERVER['CONTENT_TYPE']);
 
         if ($method === 'GET' || $method === 'OPTIONS') {
             $this->request('admin.php', ['page' => $page, 'route' => $route], $method, [], $server);

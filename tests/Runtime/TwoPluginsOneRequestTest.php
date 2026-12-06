@@ -37,7 +37,6 @@ use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
  * WP-011, "Two plugins in one process": two product kernels booted in one
@@ -122,8 +121,10 @@ final class TwoPluginsOneRequestTest extends TestCase
         AcmeKernel::init();
         OtherKernel::init();
 
-        $acme = new RestRouteRegistrar(new ServiceLocator([]), AcmeKernel::get(WpKernel::class)->component());
-        $other = new RestRouteRegistrar(new ServiceLocator([]), OtherKernel::get(WpKernel::class)->component());
+        $acme = AcmeKernel::get(RestRouteRegistrar::class);
+        $other = OtherKernel::get(RestRouteRegistrar::class);
+        self::assertInstanceOf(RestRouteRegistrar::class, $acme);
+        self::assertInstanceOf(RestRouteRegistrar::class, $other);
 
         self::assertSame('acme/v1', $acme->getNamespace());
         self::assertSame('other/v1', $other->getNamespace());

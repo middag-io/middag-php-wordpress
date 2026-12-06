@@ -27,8 +27,10 @@ use Throwable;
  * The framework decides when a request is checked (an unsafe method, after
  * login and capability), runs the same-origin check and accepts the request
  * when any candidate validates. This class supplies the token: the nonce of
- * `<componentName>:<tokenId>` on pages, and `wp_rest` on REST, so a nonce of
- * one plugin never validates in another.
+ * `<componentName>:<tokenId>` on pages, so a page nonce of one plugin never
+ * validates in another, and `wp_rest` on REST, the action WordPress gives
+ * every plugin's REST client, so any `wp_rest` nonce of the user validates
+ * there.
  *
  * @api
  */

@@ -16,10 +16,12 @@ use ArrayObject;
 use Closure;
 use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\WordPress\Exception\WordPressAdapterException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 use WeakMap;
+use WP_Error;
 
 /**
  * The framework's authenticator port on WordPress (WP-008, rule 7).
@@ -34,17 +36,36 @@ use WeakMap;
  * WordPress validated a non-cookie credential (an application password, or a
  * bearer token the product's `bearerTokenCheck` confirms) and that carries no
  * login cookie. The verdict is a fact of the physical request, computed once,
- * and answered only for a `Request` the request factory built and registered
- * with {@see adopt()}.
+ * and answered only for a `Request` the request factory built with
+ * `fromGlobals()` or `fromRestRequest()` and registered with {@see adopt()}.
+ *
+ * The outcome WordPress recorded for the request (the application-password
+ * status and the `rest_authentication_errors` result) is read against a
+ * closed list of host error codes: a listed code is "not authenticated", any
+ * other code is an unknown host state and {@see check()} throws.
  *
  * @api
  */
 final readonly class WpAuthenticator implements AuthenticatorInterface
 {
+    /**
+     * The host error codes that mean "not authenticated" (WP-008, rule 7).
+     *
+     * @var list<string>
+     */
+    public const array NOT_AUTHENTICATED_CODES = [
+        'rest_cookie_invalid_nonce',
+        'incorrect_password',
+        'invalid_username',
+        'invalid_email',
+        'application_passwords_disabled',
+        'application_passwords_disabled_for_user',
+    ];
+
     /** @var WeakMap<Request, true> the requests the factory built from the physical request */
     private WeakMap $adopted;
 
-    /** @var ArrayObject<string, bool> the verdict of the physical request, computed at the first question */
+    /** @var ArrayObject<string, mixed> the verdict of the physical request and the authentication result WordPress recorded */
     private ArrayObject $verdict;
 
     /**
@@ -58,7 +79,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     ) {
         $this->adopted = new WeakMap();
 
-        /** @var ArrayObject<string, bool> $verdict */
+        /** @var ArrayObject<string, mixed> $verdict */
         $verdict = new ArrayObject();
         $this->verdict = $verdict;
     }
@@ -81,8 +102,15 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
         throw new LogicException('WordPress owns the logout: call wp_logout(), never the adapter.');
     }
 
+    /**
+     * @throws WordPressAdapterException when WordPress recorded an authentication error outside the closed list
+     */
     public function check(): bool
     {
+        if (!$this->assertKnownHostState()) {
+            return false;
+        }
+
         if (!is_user_logged_in()) {
             return false;
         }
@@ -119,6 +147,49 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
             'email' => $user->user_email,
             'roles' => array_values(array_map('strval', $user->roles)),
         ];
+    }
+
+    /**
+     * Record the result of `rest_authentication_errors`, returned unchanged.
+     * The REST kernel hooks it at priority 100, after the cookie and
+     * application-password checks of core.
+     *
+     * @internal called through the `rest_authentication_errors` filter only
+     */
+    public function recordAuthenticationResult(mixed $result): mixed
+    {
+        $this->verdict['authentication'] = $result;
+
+        return $result;
+    }
+
+    /**
+     * Whether the host state is one the authenticator knows: false for an
+     * error code of the closed list (not authenticated), true for no error.
+     *
+     * @internal read by the REST kernel before it asks the gate
+     *
+     * @throws WordPressAdapterException for any other error code
+     */
+    public function assertKnownHostState(): bool
+    {
+        global $wp_rest_application_password_status;
+
+        foreach ([$this->verdict['authentication'] ?? null, $wp_rest_application_password_status ?? null] as $outcome) {
+            if (!$outcome instanceof WP_Error) {
+                continue;
+            }
+
+            $code = $outcome->get_error_code();
+
+            if (!\in_array($code, self::NOT_AUTHENTICATED_CODES, true)) {
+                throw new WordPressAdapterException(sprintf('WordPress recorded the authentication error "%s", which is not one the adapter knows; the request is refused.', $code));
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     public function loginPath(): string
