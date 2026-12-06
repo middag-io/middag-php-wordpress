@@ -49,7 +49,7 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
             self::assertStringContainsString('DDL', $wordPressDatabaseException->getMessage());
         }
 
-        self::assertSame(['START TRANSACTION', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
     /**
@@ -129,7 +129,7 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
             self::assertStringContainsString('ended by the server', $message);
         }
 
-        self::assertSame(['query', 'query', 'query', 'query'], array_column($wpdb->calls, 'method'));
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['query', 'query', 'query', 'query', 'query'], array_column($wpdb->calls, 'method'));
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $wpdb->sent);
     }
 }

@@ -307,6 +307,73 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aDeadlockSentStraightThroughWpdbWithNoNestedBoundaryIsNeverReportedAsCommitted(): void
+    {
+        // WordPress core writes through $wpdb inside a product's boundary and
+        // swallows the error: the work returns, and no savepoint of a nested
+        // boundary fails. The outermost boundary's own savepoint is gone, so
+        // its release fails and the boundary does not commit.
+        $table = $this->table();
+        $this->wpdb->query("INSERT INTO {$table} (id, label) VALUES (1, 'one'), (2, 'two')");
+        $other = $this->secondConnection();
+        $manager = new WpTransactionManager($this->connection);
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            self::assertTrue($other->query('START TRANSACTION'));
+            self::assertTrue($other->query("INSERT INTO {$table} (label) VALUES " . implode(', ', array_fill(0, 50, "('other')"))));
+            self::assertTrue($other->query("UPDATE {$table} SET label = 'other 2' WHERE id = 2"));
+
+            $manager->executeAtomic(function () use ($other, $table): void {
+                $this->connection->execute("UPDATE {$table} SET label = 'this 1' WHERE id = 1");
+                $other->query("UPDATE {$table} SET label = 'other 1' WHERE id = 1", MYSQLI_ASYNC);
+                $this->awaitALockWait();
+                self::assertFalse($this->wpdb->query("UPDATE {$table} SET label = 'this 2' WHERE id = 2"));
+            });
+            self::fail('The outer boundary reported a commit after a deadlock it did not see.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+            $other->reap_async_query();
+            $other->query('ROLLBACK');
+            $other->close();
+        }
+
+        self::assertSame(0, $this->connection->transactionDepth());
+        self::assertSame(['one', 'two'], $this->labels());
+    }
+
+    #[Test]
+    public function ddlSentStraightThroughWpdbWithNoNestedBoundaryIsNeverReportedAsCommitted(): void
+    {
+        // DDL commits the open work implicitly and ends the transaction; the
+        // write after it runs in autocommit. Both stay, as the message warns,
+        // but the boundary does not report a commit.
+        $manager = new WpTransactionManager($this->connection);
+        $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $manager->executeAtomic(function () use ($ddl): void {
+                $this->connection->insert('items', ['label' => 'before']);
+                $this->wpdb->query("CREATE TABLE {$ddl} (id INT)");
+                $this->connection->insert('items', ['label' => 'after']);
+            });
+            self::fail('The outer boundary reported a commit after DDL ended the transaction.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('may be committed', $wordPressDatabaseException->getMessage());
+        } finally {
+            $this->wpdb->query("DROP TABLE IF EXISTS {$ddl}");
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        self::assertSame(0, $this->connection->transactionDepth());
+        self::assertSame(['before', 'after'], $this->labels());
+    }
+
+    #[Test]
     public function aRollbackDoesNotUndoAWriteToATableWithoutTransactions(): void
     {
         // The documented limit: MyISAM has no transactions, so its write

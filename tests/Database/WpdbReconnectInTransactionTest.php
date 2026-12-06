@@ -126,7 +126,7 @@ final class WpdbReconnectInTransactionTest extends TestCase
             $connection->transaction(static fn (): null => null);
         });
 
-        self::assertSame(['START TRANSACTION', 'INSERT INTO wp_t (a) VALUES (1)', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'COMMIT'], $wpdb->statements());
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'INSERT INTO wp_t (a) VALUES (1)', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $wpdb->statements());
     }
 
     /**

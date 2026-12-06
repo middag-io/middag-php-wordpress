@@ -55,7 +55,7 @@ final class WpdbSharedTransactionStateTest extends TestCase
         self::assertSame([[2, 2], 3], $seen);
         self::assertSame(0, $other->transactionDepth());
         self::assertSame(
-            ['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_2', 'RELEASE SAVEPOINT wp_adapter_sp_2', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'COMMIT'],
+            ['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_2', 'RELEASE SAVEPOINT wp_adapter_sp_2', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'],
             $wpdb->sent,
         );
     }
@@ -79,7 +79,7 @@ final class WpdbSharedTransactionStateTest extends TestCase
             }
         });
 
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'COMMIT'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $wpdb->sent);
     }
 
     #[Test]
@@ -121,7 +121,7 @@ final class WpdbSharedTransactionStateTest extends TestCase
 
         self::assertSame(0, $acme->transactionDepth());
         self::assertSame(0, $other->transactionDepth());
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $wpdb->sent);
     }
 
     #[Test]
@@ -136,7 +136,7 @@ final class WpdbSharedTransactionStateTest extends TestCase
             $other->transaction(static fn (): null => null);
         });
 
-        self::assertSame(['START TRANSACTION', 'COMMIT'], $first->sent);
-        self::assertSame(['START TRANSACTION', 'COMMIT'], $second->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $first->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $second->sent);
     }
 }

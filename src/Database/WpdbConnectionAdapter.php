@@ -196,6 +196,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
         }
 
+
         $this->beforeWrite();
         $result = $this->wpdb->query($final);
         // Read before the session check, which may send a query of its own.
@@ -275,9 +276,18 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * sent, is recorded too. `execute()` refuses DDL inside a call, and
      * every write (`execute()`, `insert()`, `update()`, `delete()`) is
      * refused once the transaction is known to be ended, since it would run
-     * in autocommit. DDL, a deadlock or a write sent straight through `$wpdb`
-     * is not seen: the work before and after it may then be committed, as
-     * the exception says.
+     * in autocommit.
+     *
+     * The outermost call holds a savepoint of its own (`wp_adapter_sp_0`)
+     * and releases it before the `COMMIT`. A transaction the server ended
+     * through a statement sent straight through `$wpdb`, whose error wpdb
+     * swallows (a deadlock, a lock wait timeout that rolls back, DDL or any
+     * other implicit commit, a `COMMIT` or `ROLLBACK`), has lost that
+     * savepoint too: its release fails, and the outermost call rolls back
+     * and throws instead of committing, with or without a nested call. Such
+     * a statement is seen only there, not when it runs: the work before it
+     * and the adapter's writes after it may then be committed, as the
+     * exception says.
      */
     public function transaction(callable $work): mixed
     {
@@ -295,6 +305,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $this->control('START TRANSACTION');
             $state->ended = false;
             $state->session = $this->sessionId();
+
+            try {
+                $this->control('SAVEPOINT ' . $savepoint, null, true);
+            } catch (Throwable $throwable) {
+                $this->wpdb->query('ROLLBACK');
+
+                throw $throwable;
+            }
         } else {
             $this->control('SAVEPOINT ' . $savepoint, null, true);
         }
@@ -312,13 +330,32 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $state->depth = $depth;
 
-        if ($depth === 0 && $state->ended) {
-            $this->control('ROLLBACK');
+        if ($depth > 0) {
+            $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
 
-            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.');
+            return $result;
         }
 
-        $this->control($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint, null, true);
+        $released = null;
+
+        if (!$state->ended) {
+            try {
+                // Gone when the server ended the transaction, even through a
+                // statement sent past the adapter whose error wpdb swallowed.
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                $state->ended = true;
+                $released = $wordPressDatabaseException;
+            }
+        }
+
+        if ($state->ended) {
+            $this->control('ROLLBACK');
+
+            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
+        }
+
+        $this->control('COMMIT', null, true);
 
         return $result;
     }
@@ -1088,6 +1125,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * keeps another handle there is asked `SELECT CONNECTION_ID()`, a query
      * per check; one that cannot answer it, or keeps no handle, is not
      * checked.
+     *
+     * The id is per server: a read/write-splitting drop-in (HyperDB,
+     * LudicrousDB) that points the handle at a replica for a read inside a
+     * boundary changes it, and the boundary fails closed under that drop-in.
+     * A new session after a restart or a failover may get the recorded id
+     * again, and that reconnect is not seen here; the savepoint the
+     * outermost boundary holds is gone with the old session, so its release
+     * fails and the boundary still does not commit.
      */
     private function assertSession(?Throwable $previous = null): void
     {
