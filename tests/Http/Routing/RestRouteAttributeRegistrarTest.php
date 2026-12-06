@@ -16,7 +16,7 @@ use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
-use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Tests\Http\RestKernelFixture;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -112,10 +112,7 @@ final class RestRouteAttributeRegistrarTest extends TestCase
         $context = $this->createStub(HostComponentContextInterface::class);
         $context->method('componentName')->willReturn('acme');
 
-        $kernel = new WpRestKernel(
-            $this->createStub(ContainerInterface::class),
-            $this->createStub(RequestAuthenticatorInterface::class),
-        );
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
 
         return new RestRouteAttributeRegistrar($kernel, $context, $this->createStub(ContainerInterface::class));
     }

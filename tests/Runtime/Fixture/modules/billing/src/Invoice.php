@@ -10,12 +10,9 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\WordPress\Hook\Contract;
+namespace Middag\WordPress\Tests\Fixture\Billing;
 
 /**
- * @api
+ * @internal
  */
-interface HookInterface
-{
-    public function register(): void;
-}
+final class Invoice {}

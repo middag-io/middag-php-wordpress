@@ -30,8 +30,7 @@ the `Domain\Post` / `Domain\User` repositories and meta helpers, the
 optional `Domain\WooCommerce\WooCommerceAvailability` probe, the
 adapter-specific `Exception\*` types, the `Persistence` query builder, the
 `Settings` and `Definition` builders, the `Support` façade helpers, the mail
-helpers, the cron registrar/handler, the hook registrar and
-`Hook\Contract\HookInterface`, the product options `Runtime\WpProductOptions`
+helpers, the cron registrar, the product options `Runtime\WpProductOptions`
 with `Security\WpCapabilityMap`, `Exception\KernelBootException`, and
 the `Diagnostics` boot report: `BootReport`, `PackageReport`, `PackageProbe`,
 `CheckResult`, `CallbackCheck`, `DiagnosticsRegistry`, `DoctorCommand`,
@@ -101,6 +100,37 @@ The adapter's process state is a closed list of static properties of
 property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
 Two product kernels in one process never read each other's instance or
 container. A static entry called on `WpKernel` itself throws `LogicException`.
+
+### Boot and container
+
+`init()` reports `wp_get_environment_type()` to the framework, unmapped, before
+any build, then builds the container in the order of WP-011 ("Build order").
+Every service is private: the framework's `HostVisibilityPass` publishes only
+the facade accessors and the ids tagged `middag.host_entry`. A product lists
+the ids its WordPress callbacks read by id in `hostEntries()`; any other id
+throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
+rows are `[root, namespace]`, with the optional keys `exclude` and
+`sourceDirectory` handed to the framework's `ServiceDiscovery`.
+
+Nothing in the adapter looks a service up with `has()`: controllers come from
+the framework's `middag.controller_locator`, route middleware from
+`middag.route_middleware_locator`, classic REST controllers from the services
+tagged `middag.rest_controller`, capability definitions from the services
+tagged `middag.capability_definition`. An id outside its locator is an error,
+never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
+exists, and a container parameter outside the closed list of
+`WpDumpParametersPass` fails the compile.
+
+### Hook classes
+
+A class that adds WordPress actions and filters implements the framework's
+`Middag\Framework\Kernel\Contract\HookRegisterInterface`. Discovery makes it a
+service, autoconfiguration tags it `middag.hook_register`, and boot step 6
+calls its static `register()`. The adapter's former hook registrar and hook
+interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
+the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
+`apply_filters()`; a product calls those functions in its own hook classes or
+uses `on()` in `wire()`.
 
 ## Lifecycle
 
@@ -298,7 +328,6 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Cron\ActionSchedulerDriver`
 - `Middag\WordPress\Cron\Contract\JobSchedulerInterface`
-- `Middag\WordPress\Cron\CronHandler`
 - `Middag\WordPress\Cron\CronRegistrar`
 - `Middag\WordPress\Cron\Enum\CronInterval`
 - `Middag\WordPress\Cron\JobScheduler`
@@ -358,11 +387,6 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Filesystem
 
 - `Middag\WordPress\Filesystem\WpUploadsFilesystem`
-
-### Hook
-
-- `Middag\WordPress\Hook\Contract\HookInterface`
-- `Middag\WordPress\Hook\HookRegistrar`
 
 ### Http
 

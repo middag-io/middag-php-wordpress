@@ -1452,3 +1452,13 @@ if (!function_exists('get_file_data')) {
         return $headers;
     }
 }
+
+// Stubbed wp_get_environment_type() — the raw type a test sets, `production` by default.
+if (!function_exists('wp_get_environment_type')) {
+    function wp_get_environment_type(): string
+    {
+        $type = $GLOBALS['__wp_test_environment_type'] ?? 'production';
+
+        return is_string($type) ? $type : 'production';
+    }
+}

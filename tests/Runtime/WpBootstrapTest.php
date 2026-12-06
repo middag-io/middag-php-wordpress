@@ -19,7 +19,6 @@ use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
@@ -28,9 +27,9 @@ use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
 use Middag\WordPress\Runtime\WpProductOptions;
-use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -59,49 +58,40 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function registersTheSyntheticWpdbService(): void
+    public function registersWpdbAsARuntimeFactory(): void
     {
-        self::assertTrue($this->builder->hasDefinition('wordpress.wpdb'));
+        $definition = $this->builder->getDefinition(WpBootstrap::WPDB_ID);
 
-        $definition = $this->builder->getDefinition('wordpress.wpdb');
         self::assertSame(wpdb::class, $definition->getClass());
-        self::assertTrue($definition->isSynthetic());
+        self::assertFalse($definition->isSynthetic());
+        self::assertSame([WpGlobals::class, 'wpdb'], $definition->getFactory());
     }
 
     #[Test]
-    public function bindsTheConfigResolverContractPublicly(): void
+    public function bindsTheConfigResolverContract(): void
     {
         $definition = $this->builder->getDefinition(ConfigResolverInterface::class);
 
         self::assertSame(WpConfigResolver::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
-    public function bindsTheUserContextResolverContractPublicly(): void
+    public function bindsTheUserContextResolverContract(): void
     {
         $definition = $this->builder->getDefinition(UserContextResolverInterface::class);
 
         self::assertSame(WpUserContext::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
-    public function bindsTheTranslatorContractPublicly(): void
-    {
-        $definition = $this->builder->getDefinition(TranslatorInterface::class);
-
-        self::assertSame(WpTranslator::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
-    }
-
-    #[Test]
-    public function bindsTheMaintenanceGateContractPublicly(): void
+    public function bindsTheMaintenanceGateContract(): void
     {
         $definition = $this->builder->getDefinition(MaintenanceGateInterface::class);
 
         self::assertSame(WpMaintenanceGate::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]
@@ -110,12 +100,12 @@ final class WpBootstrapTest extends TestCase
         $definition = $this->builder->getDefinition(ConnectionAdapterInterface::class);
 
         self::assertSame(WpdbConnectionAdapter::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
 
         $arguments = $definition->getArguments();
         self::assertCount(2, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
-        self::assertSame('wordpress.wpdb', (string) $arguments[0]);
+        self::assertSame(WpBootstrap::WPDB_ID, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);
         self::assertSame(WpTableNames::class, (string) $arguments[1]);
     }
@@ -125,7 +115,7 @@ final class WpBootstrapTest extends TestCase
     {
         $arguments = $this->builder->getDefinition(WpTableNames::class)->getArguments();
 
-        self::assertSame('wordpress.wpdb', (string) $arguments[0]);
+        self::assertSame(WpBootstrap::WPDB_ID, (string) $arguments[0]);
         self::assertSame('acme_', $arguments[1]);
     }
 
@@ -135,7 +125,7 @@ final class WpBootstrapTest extends TestCase
         $definition = $this->builder->getDefinition(SqlDialectInterface::class);
 
         self::assertSame(WpdbSqlDialect::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
 
         $factory = $definition->getFactory();
         self::assertIsArray($factory);
@@ -145,12 +135,12 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function bindsTheHookfileLoaderContractPublicly(): void
+    public function bindsTheHookfileLoaderContract(): void
     {
         $definition = $this->builder->getDefinition(HookfileLoaderInterface::class);
 
         self::assertSame(WpHookfileLoader::class, $definition->getClass());
-        self::assertTrue($definition->isPublic());
+        self::assertFalse($definition->isPublic());
     }
 
     #[Test]

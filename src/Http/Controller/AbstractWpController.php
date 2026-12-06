@@ -15,10 +15,10 @@ namespace Middag\WordPress\Http\Controller;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
+use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\RequirementResolver;
 use Middag\WordPress\Http\WpHttpKernel;
-use Psr\Container\ContainerInterface;
 use RuntimeException;
 
 /**
@@ -26,7 +26,7 @@ use RuntimeException;
  * the REST-only {@see AbstractWpRestController}.
  *
  * Extends the framework {@see AbstractController} (so it inherits the full
- * ControllerInterface surface plus the redirect/flash/response/getService
+ * ControllerInterface surface plus the redirect/flash/response
  * helpers) and adds the two things the framework base leaves to the host:
  *
  * - `render()` — delegates to the per-request {@see InertiaAdapter} resolved
@@ -175,6 +175,21 @@ abstract class AbstractWpController extends AbstractController implements Capabi
     }
 
     /**
+     * The services this base reads, beside the framework base's: the Inertia
+     * adapter and the capability definitions, both from the subscribed
+     * locator, never from the full container.
+     *
+     * @return array<string, string>
+     */
+    public static function getSubscribedServices(): array
+    {
+        return array_merge(parent::getSubscribedServices(), [
+            InertiaAdapter::class => '?' . InertiaAdapter::class,
+            CapabilityDefinitionLocator::class => '?' . CapabilityDefinitionLocator::class,
+        ]);
+    }
+
+    /**
      * Render an Inertia component through the container-bound adapter.
      *
      * @param array<string, mixed> $props
@@ -194,7 +209,7 @@ abstract class AbstractWpController extends AbstractController implements Capabi
         $checked = [];
 
         foreach ($requirements as $requirement) {
-            $definition = RequirementResolver::definitionOf($requirement, $this->container());
+            $definition = RequirementResolver::definitionOf($requirement, $this->capabilityDefinitions());
             $capability = RequirementResolver::capabilityOf($requirement, $definition);
             $scope = $requirement->declarationScope();
             $fallback = $scope->instanceId ?? 0;
@@ -231,21 +246,19 @@ abstract class AbstractWpController extends AbstractController implements Capabi
         );
     }
 
-    /**
-     * The container, when one was injected; a definition class is otherwise
-     * built with a zero-argument `new`.
-     */
-    private function container(): ?ContainerInterface
+    private function capabilityDefinitions(): ?CapabilityDefinitionLocator
     {
-        return $this->container ?? null;
+        $definitions = $this->container()->get(CapabilityDefinitionLocator::class);
+
+        return $definitions instanceof CapabilityDefinitionLocator ? $definitions : null;
     }
 
     /**
-     * Resolve the per-request Inertia adapter from the container.
+     * The per-request Inertia adapter, from the subscribed locator.
      */
     private function inertia(): InertiaAdapter
     {
-        $adapter = $this->getService(InertiaAdapter::class);
+        $adapter = $this->container()->get(InertiaAdapter::class);
 
         if (!$adapter instanceof InertiaAdapter) {
             throw new RuntimeException('No InertiaAdapter is bound in the container; cannot render a page.');

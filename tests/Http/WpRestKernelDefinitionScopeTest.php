@@ -23,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -97,10 +96,7 @@ final class WpRestKernelDefinitionScopeTest extends TestCase
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
         $authenticator->method('resolveUser')->willReturn(new WP_User(7));
 
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturn(false);
-
-        return new WpRestKernel($container, $authenticator);
+        return RestKernelFixture::kernel($authenticator);
     }
 
     private function request(): WP_REST_Request

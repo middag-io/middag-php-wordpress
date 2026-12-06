@@ -15,19 +15,23 @@ namespace Middag\WordPress\Runtime;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Http\CapabilityDefinitionLocator;
+use Middag\WordPress\Http\Contract\RestControllerInterface;
+use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
-use Middag\WordPress\Translation\WpTranslator;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use wpdb;
@@ -35,19 +39,43 @@ use wpdb;
 /**
  * WordPress platform bootstrap.
  *
- * Configures the DI container with WordPress-specific synthetic services and the
- * platform adapter bindings for the framework's host-bridge contracts. Called by
- * the framework ContainerFactory during init.
+ * Binds the WordPress implementations of the framework's host ports. Every
+ * binding is private: the framework's `HostVisibilityPass` publishes only the
+ * ids tagged `middag.host_entry`, which this class adds to the library ids
+ * that WordPress code or the base kernel reads by id. `\wpdb` is a runtime
+ * factory ({@see WpGlobals::wpdb()}), so the dump holds the call and never a
+ * handle, and {@see WpDumpParametersPass} keeps every site value out of the
+ * container parameters.
  *
- * Scope is the minimum-viable OSS adapter surface: config, user context,
- * translation, maintenance gate, connection/dialect, and the native hookfile
- * loader. Governed concerns (signal/outbox, async job dispatch, Item EAV) are
- * NOT wired here — they live in a non-OSS MIDDAG layer, never in the OSS adapter.
+ * Governed concerns (signal/outbox, async job dispatch, Item EAV) are not
+ * wired here: they live in a non-OSS MIDDAG layer, never in the OSS adapter.
  *
  * @api
  */
 final readonly class WpBootstrap implements BootstrapInterface
 {
+    /** The tag of the classic REST controllers, read by `RestRouteRegistrar` through its locator. */
+    public const string REST_CONTROLLER_TAG = 'middag.rest_controller';
+
+    /** The tag of the capability definitions, read through a locator; a definition outside it is unknown and denied. */
+    public const string CAPABILITY_DEFINITION_TAG = 'middag.capability_definition';
+
+    /** The framework's tag of route middleware, read through `middag.route_middleware_locator`. */
+    public const string ROUTE_MIDDLEWARE_TAG = 'middag.route_middleware';
+
+    /** The id of the `\wpdb` factory. */
+    public const string WPDB_ID = 'wpdb';
+
+    /**
+     * The library ids that WordPress code or the base kernel reads by id.
+     *
+     * @var list<string>
+     */
+    private const array HOST_ENTRIES = [
+        ConnectionAdapterInterface::class,
+        WpHookRegisters::class,
+    ];
+
     /**
      * @param HostComponentContextInterface $component the product's component context
      * @param WpProductOptions              $options   the product's values; the table
@@ -61,35 +89,38 @@ final readonly class WpBootstrap implements BootstrapInterface
 
     public function configure(ContainerBuilder $builder): void
     {
-        // Synthetic services — injected at runtime from WordPress globals.
-        $builder->register('wordpress.wpdb', wpdb::class)->setSynthetic(true);
+        // Platform adapters for the framework's host-bridge contracts.
+        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class);
+        $builder->register(UserContextResolverInterface::class, WpUserContext::class);
+        $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class);
+        $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class);
 
-        // Platform adapters → framework host-bridge contracts.
-        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)->setPublic(true);
-        $builder->register(UserContextResolverInterface::class, WpUserContext::class)->setPublic(true);
-        $builder->register(TranslatorInterface::class, WpTranslator::class)->setPublic(true);
-        $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class)->setPublic(true);
-
-        // Database seam — $wpdb behind ConnectionAdapterInterface + dialect.
+        // Database seam: $wpdb behind ConnectionAdapterInterface and its dialect.
         // WpTableNames is the one place that maps a logical table to its physical
-        // name (site prefix + the product prefix of this bootstrap, read on each
-        // call). The adapter takes
-        // it and builds its dialect from it; SqlDialectInterface resolves to that
-        // same dialect, so callers share one table-name mapping.
+        // name (site prefix and the product prefix); the dialect is the adapter's.
+        $builder->register(self::WPDB_ID, wpdb::class)->setFactory([WpGlobals::class, 'wpdb']);
         $builder->register(WpTableNames::class, WpTableNames::class)
-            ->setArguments([new Reference('wordpress.wpdb'), $this->options->tablePrefix])
-            ->setPublic(true);
+            ->setArguments([new Reference(self::WPDB_ID), $this->options->tablePrefix]);
         $builder->register(ConnectionAdapterInterface::class, WpdbConnectionAdapter::class)
-            ->setArguments([new Reference('wordpress.wpdb'), new Reference(WpTableNames::class)])
-            ->setPublic(true);
+            ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
-            ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect'])
-            ->setPublic(true);
+            ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
 
-        // Native hookfile loader (discovers + loads the hookfiles across
-        // content/theme/plugins).
-        $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
-            ->setPublic(true);
+        $builder->register(CapabilityDefinitionLocator::class, CapabilityDefinitionLocator::class)->setAutowired(true);
+
+        // Boot step 6: every discovered HookRegisterInterface class.
+        $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
+
+        // Lookups by id go through locators built from these tags.
+        $builder->registerForAutoconfiguration(RestControllerInterface::class)->addTag(self::REST_CONTROLLER_TAG);
+        $builder->registerForAutoconfiguration(RestRouteMiddlewareInterface::class)->addTag(self::ROUTE_MIDDLEWARE_TAG);
+        $builder->registerForAutoconfiguration(CapabilityDefinitionInterface::class)->addTag(self::CAPABILITY_DEFINITION_TAG);
+
+        foreach (self::HOST_ENTRIES as $id) {
+            $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        }
+
+        $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING);
     }
 
     public function platform(): string

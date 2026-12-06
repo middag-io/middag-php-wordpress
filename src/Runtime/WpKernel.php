@@ -14,11 +14,18 @@ namespace Middag\WordPress\Runtime;
 
 use Closure;
 use LogicException;
+use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
+use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
@@ -193,13 +200,7 @@ abstract class WpKernel implements HostKernelInterface
     {
         $options = self::productOptions();
 
-        if ($options->schemaVersion > 0) {
-            $upgrader = WpSchemaUpgrader::forProduct($options, static::schemaClasses());
-
-            if ($upgrader->isBehind()) {
-                $upgrader->run();
-            }
-        }
+        self::upgradeSchema($options);
 
         delete_option(self::rewriteFingerprintOption($options));
 
@@ -274,7 +275,13 @@ abstract class WpKernel implements HostKernelInterface
     abstract protected static function messengerOptions(): MessengerOptions;
 
     /**
-     * @return list<array{0: string, 1: string}> root directory and namespace of each module row
+     * The module rows discovery reads, each handed to the framework's
+     * `ServiceDiscovery`: the root directory, its PSR-4 namespace, and
+     * optionally the `exclude` globs (relative to the source directory;
+     * `ServiceDiscovery::DEFAULT_EXCLUDE` when absent) and the
+     * `sourceDirectory` under the root (`src` when absent).
+     *
+     * @return list<array{0: string, 1: string, exclude?: list<string>, sourceDirectory?: string}>
      */
     abstract protected static function moduleDirectories(): array;
 
@@ -338,23 +345,120 @@ abstract class WpKernel implements HostKernelInterface
     // Boot
     // ------------------------------------------------------------------
 
+    /**
+     * The boot sequence. Each step runs in this order; a throw from any of them
+     * is a boot failure that {@see init()} catches.
+     */
     private function boot(): void
     {
+        // 1. The environment hint, raw, before any build.
+        Environment::reportHostHint(WpEnvironment::hint());
+
+        // 2. The library version guard runs here, before the container (WP-011,
+        //    "Library versions across products").
+
         $options = self::productOptions();
+
+        // 3. Schema upgrade, before any hook is added.
+        self::upgradeSchema($options);
+
+        // 4. Container: the component context, then the build.
         $this->component = new WpComponentContext(
             $options->componentName,
             $this->pluginVersion($options->pluginFile),
             \dirname($options->pluginFile),
         );
 
-        $builder = new ContainerBuilder();
-        $builder->register(self::class)->setSynthetic(true)->setPublic(true);
-        static::services($builder);
-        $builder->compile();
-        $builder->set(self::class, $this);
+        $container = $this->build($this->component, $options);
+        $container->set(self::class, $this);
 
-        $this->container = $builder;
+        $this->container = $container;
+
+        // 5. The product's facade and Model slots are bound here (WP-011, "Facades").
+
+        // 6. Hook classes.
+        $hookRegisters = $container->get(WpHookRegisters::class);
+
+        if (!$hookRegisters instanceof WpHookRegisters) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpHookRegisters::class, static::class, WpHookRegisters::class));
+        }
+
+        $hookRegisters->register();
+
+        // 7. Library hooks (session, messenger) are registered here (WP-010, WP-013).
+
+        // 8. Entries.
         $this->wire();
+    }
+
+    /**
+     * The cold build, in the documented order (WP-011, "Build order").
+     */
+    private function build(WpComponentContext $component, WpProductOptions $options): ContainerBuilder
+    {
+        $builder = new ContainerBuilder();
+
+        // 1. The kernel is the only synthetic id.
+        $builder->register(self::class)
+            ->setSynthetic(true)
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+
+        // 2. The WordPress bindings.
+        (new WpBootstrap($component, $options))->configure($builder);
+
+        // 3. The messenger.
+        MessengerDefinitions::register($builder);
+        MessengerConfigurator::configure($builder, static::messengerOptions());
+
+        // 4. Discovery over each module row.
+        $facades = [];
+
+        foreach (static::moduleDirectories() as $row) {
+            $found = ServiceDiscovery::register(
+                $builder,
+                $row[0],
+                $row[1],
+                $row['exclude'] ?? ServiceDiscovery::DEFAULT_EXCLUDE,
+                $row['sourceDirectory'] ?? 'src',
+            );
+            array_push($facades, ...$found);
+        }
+
+        // 5. The module loader runs each extension and its build() here.
+
+        // 6. The product's explicit definitions win over discovery.
+        static::services($builder);
+
+        // 7. The framework defaults, each guarded so a binding above wins.
+        array_push($facades, ...FrameworkDefaults::register($builder));
+
+        // 8. The product's host entries.
+        foreach (static::hostEntries() as $id) {
+            $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        }
+
+        // 9. The facade check runs here (WP-011, "Facades").
+
+        // 10. The framework passes and the event dispatcher, last before the compile.
+        KernelPasses::register($builder, $facades);
+
+        // 11. Compile; the dump follows (WP-011, "Compiled container and its dump").
+        $builder->compile();
+
+        return $builder;
+    }
+
+    private static function upgradeSchema(WpProductOptions $options): void
+    {
+        if ($options->schemaVersion <= 0) {
+            return;
+        }
+
+        $upgrader = WpSchemaUpgrader::forProduct($options, static::schemaClasses());
+
+        if ($upgrader->isBehind()) {
+            $upgrader->run();
+        }
     }
 
     /**

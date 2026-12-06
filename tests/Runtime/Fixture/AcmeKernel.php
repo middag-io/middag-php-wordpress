@@ -33,9 +33,14 @@ final class AcmeKernel extends FixtureProductKernel
         return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'acme', tablePrefix: 'acme_');
     }
 
+    protected static function hostEntries(): array
+    {
+        return [AcmeKernel::MARKER];
+    }
+
     protected static function services(ContainerBuilder $builder): void
     {
-        $builder->register(self::MARKER, stdClass::class)->setProperty('product', 'acme')->setPublic(true);
+        $builder->register(self::MARKER, stdClass::class)->setProperty('product', 'acme');
     }
 
     protected function wire(): void

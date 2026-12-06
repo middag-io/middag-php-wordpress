@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests;
 
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
-use Middag\WordPress\Cron\CronHandler;
 use Middag\WordPress\Cron\CronRegistrar;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
@@ -31,8 +30,6 @@ use Middag\WordPress\Exception\HookRegistrationException;
 use Middag\WordPress\Exception\SettingsRenderException;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
-use Middag\WordPress\Hook\Contract\HookInterface;
-use Middag\WordPress\Hook\HookRegistrar;
 use Middag\WordPress\Http\Auth\WpSessionAuthenticator;
 use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
@@ -84,11 +81,8 @@ final class ClassLoadabilityTest extends TestCase
             'PostRepository' => [PostRepository::class],
             'RestControllerInterface' => [RestControllerInterface::class],
             'RestResponse' => [RestResponse::class],
-            'HookInterface' => [HookInterface::class],
-            'HookRegistrar' => [HookRegistrar::class],
             'InertiaAdapter' => [InertiaAdapter::class],
             'WpConfigResolver' => [WpConfigResolver::class],
-            'CronHandler' => [CronHandler::class],
             'CronRegistrar' => [CronRegistrar::class],
             'WpKernel' => [WpKernel::class],
             'WpProductOptions' => [WpProductOptions::class],

@@ -18,8 +18,9 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\ControllerDeclarations;
-use Middag\WordPress\Http\ControllerResolver;
-use Psr\Container\ContainerInterface;
+use Middag\WordPress\Runtime\WpBootstrap;
+use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
  * REST routing surface: collects {@see RestControllerInterface} controllers and
@@ -51,8 +52,12 @@ final class RestRouteRegistrar
 
     private readonly string $apiNamespace;
 
+    /**
+     * @param ServiceLocator<mixed> $restControllers the services tagged `middag.rest_controller`
+     */
     public function __construct(
-        private readonly ContainerInterface $container,
+        #[AutowireLocator(WpBootstrap::REST_CONTROLLER_TAG)]
+        private readonly ServiceLocator $restControllers,
         HostComponentContextInterface $context,
         string $apiVersion = 'v1',
     ) {
@@ -70,7 +75,7 @@ final class RestRouteRegistrar
     public function register(): void
     {
         foreach ($this->controllers as $controllerClass) {
-            $controller = ControllerResolver::resolve($this->container, $controllerClass);
+            $controller = $this->restControllers->get($controllerClass);
 
             if ($controller instanceof RestControllerInterface) {
                 $this->refuseAuth($controller);

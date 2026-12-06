@@ -149,11 +149,9 @@ See [WP-002](docs/decisions/WP-002-config-resolver-neutral-default-prefix.md),
 and [Routing Surfaces](https://docs.middag.dev/framework/reference/adapters/wordpress/routing-surfaces)
 for the details.
 
-Logging needs no priming: the adapter's operational sites (cron dispatch,
-email send/render) resolve their PSR-3 logger per call through
-`Middag\WordPress\Support\LogSupport::resolve($container)` — an explicit
-`Psr\Log\LoggerInterface` binding wins, then the framework's channel
-`LoggerFactory`, then the `error_log()` fallback.
+Logging needs no priming: a class of the adapter that logs takes
+`Psr\Log\LoggerInterface` by constructor, and the container injects the
+product's logger.
 
 ### Boot diagnostics
 

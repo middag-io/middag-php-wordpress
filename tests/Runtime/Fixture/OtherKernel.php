@@ -28,8 +28,13 @@ final class OtherKernel extends FixtureProductKernel
         return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'other', tablePrefix: 'other_');
     }
 
+    protected static function hostEntries(): array
+    {
+        return [AcmeKernel::MARKER];
+    }
+
     protected static function services(ContainerBuilder $builder): void
     {
-        $builder->register(AcmeKernel::MARKER, stdClass::class)->setProperty('product', 'other')->setPublic(true);
+        $builder->register(AcmeKernel::MARKER, stdClass::class)->setProperty('product', 'other');
     }
 }

@@ -25,7 +25,6 @@ use Middag\WordPress\Http\WpRestKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use RuntimeException;
 use WP_Error;
 use WP_REST_Request;
@@ -65,7 +64,7 @@ final class WpRestKernelTest extends TestCase
         $authenticator = $this->createMock(RequestAuthenticatorInterface::class);
         $authenticator->expects($this->never())->method('resolveUser');
 
-        $kernel = new WpRestKernel($this->createStub(ContainerInterface::class), $authenticator);
+        $kernel = RestKernelFixture::kernel($authenticator);
 
         self::assertTrue($kernel->authorize(WpRestKernelTestController::class, 'authedAction', $this->request('OPTIONS')));
     }
@@ -76,7 +75,7 @@ final class WpRestKernelTest extends TestCase
         $authenticator = $this->createMock(RequestAuthenticatorInterface::class);
         $authenticator->expects($this->never())->method('resolveUser');
 
-        $kernel = new WpRestKernel($this->createStub(ContainerInterface::class), $authenticator);
+        $kernel = RestKernelFixture::kernel($authenticator);
 
         self::assertTrue($kernel->authorize(WpRestKernelTestController::class, 'publicAction', $this->request()));
     }
@@ -87,7 +86,7 @@ final class WpRestKernelTest extends TestCase
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
         $authenticator->method('resolveUser')->willReturn(null);
 
-        $kernel = new WpRestKernel($this->createStub(ContainerInterface::class), $authenticator);
+        $kernel = RestKernelFixture::kernel($authenticator);
         $result = $kernel->authorize(WpRestKernelTestController::class, 'authedAction', $this->request());
 
         self::assertInstanceOf(WP_Error::class, $result);
@@ -101,7 +100,7 @@ final class WpRestKernelTest extends TestCase
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
         $authenticator->method('resolveUser')->willReturn($error);
 
-        $kernel = new WpRestKernel($this->createStub(ContainerInterface::class), $authenticator);
+        $kernel = RestKernelFixture::kernel($authenticator);
 
         self::assertSame($error, $kernel->authorize(WpRestKernelTestController::class, 'authedAction', $this->request()));
     }
@@ -112,7 +111,7 @@ final class WpRestKernelTest extends TestCase
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
         $authenticator->method('resolveUser')->willReturn(new WP_User(7));
 
-        $kernel = new WpRestKernel($this->createStub(ContainerInterface::class), $authenticator);
+        $kernel = RestKernelFixture::kernel($authenticator);
 
         self::assertTrue($kernel->authorize(WpRestKernelTestController::class, 'authedAction', $this->request()));
     }
@@ -214,11 +213,9 @@ final class WpRestKernelTest extends TestCase
     {
         $GLOBALS['__wp_test_user_caps'][7]['approve_quotes'] = true;
 
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnCallback(static fn (string $id): bool => $id === WpRestKernelNeedyDefinition::class);
-        $container->method('get')->willReturn(new WpRestKernelNeedyDefinition('approve_quotes'));
+        $services = [WpRestKernelNeedyDefinition::class => new WpRestKernelNeedyDefinition('approve_quotes')];
 
-        self::assertTrue($this->kernelFor(new WP_User(7), container: $container)
+        self::assertTrue($this->kernelFor(new WP_User(7), services: $services)
             ->authorize(WpRestKernelTestController::class, 'needyDefinitionAction', $this->request()));
     }
 
@@ -245,7 +242,7 @@ final class WpRestKernelTest extends TestCase
         $authenticator->method('resolveUser')->willReturn(new WP_User(7));
         $authenticator->expects($this->never())->method('isAdmin');
 
-        $kernel = new WpRestKernel($this->createStub(ContainerInterface::class), $authenticator);
+        $kernel = RestKernelFixture::kernel($authenticator);
 
         self::assertTrue($kernel->authorize(WpRestKernelTestController::class, 'adminAction', $this->request()));
     }
@@ -253,7 +250,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleReturnsTheControllerResponseUnchanged(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $response = $kernel->handle(WpRestKernelTestController::class, 'authedAction', $this->request());
 
         self::assertSame(200, $response->get_status());
@@ -264,7 +261,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleEnvelopesANonResponseResult(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $response = $kernel->handle(WpRestKernelTestController::class, 'arrayAction', $this->request());
 
         self::assertSame(200, $response->get_status());
@@ -275,7 +272,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleInjectsTheRequestArgument(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $response = $kernel->handle(WpRestKernelTestController::class, 'echoMethod', $this->request('DELETE'));
 
         self::assertSame('DELETE', $response->get_data()['data']['method']);
@@ -284,7 +281,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleReturnsAnInternalErrorWhenTheActionThrows(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $response = $kernel->handle(WpRestKernelTestController::class, 'boomAction', $this->request());
 
         self::assertSame(500, $response->get_status());
@@ -294,7 +291,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRunsWithoutMiddlewareWhenNoneIsDeclared(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(MiddlewarePipelineTestController::class, 'plainAction', $this->request());
 
         self::assertSame(['action'], RestKernelMiddlewareRecorder::$calls);
@@ -303,7 +300,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleLetsAMiddlewareShortCircuitBeforeTheAction(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $response = $kernel->handle(MiddlewarePipelineTestController::class, 'shortCircuited', $this->request());
 
         self::assertSame(403, $response->get_status());
@@ -314,7 +311,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleComposesClassMiddlewareOutsideMethodMiddleware(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(ClassMiddlewareTestController::class, 'ordered', $this->request());
 
         self::assertSame(
@@ -324,27 +321,22 @@ final class WpRestKernelTest extends TestCase
     }
 
     #[Test]
-    public function handleResolvesMiddlewareFromTheContainerWhenRegistered(): void
+    public function handleResolvesMiddlewareFromTheMiddlewareLocator(): void
     {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->willReturnCallback(
-            static fn (string $id): bool => $id === ConstructorRestMiddleware::class,
+        $kernel = RestKernelFixture::kernel(
+            $this->createStub(RequestAuthenticatorInterface::class),
+            [ConstructorRestMiddleware::class => new ConstructorRestMiddleware('X')],
         );
-        $container->method('get')->willReturnCallback(
-            static fn (string $id): object => new ConstructorRestMiddleware('X'),
-        );
-
-        $kernel = new WpRestKernel($container, $this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(MiddlewarePipelineTestController::class, 'containerResolved', $this->request());
 
-        // Constructor-arg middleware cannot be `new`'d — proves the container path.
+        // Constructor-arg middleware comes only from the locator.
         self::assertSame(['ctor:X', 'action'], RestKernelMiddlewareRecorder::$calls);
     }
 
     #[Test]
     public function handleFailsLoudWhenAMiddlewareViolatesTheContract(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessageMatches('/must implement/');
@@ -384,7 +376,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleInheritsTheClassLevelMiddlewareOfAParentController(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $response = $kernel->handle(InheritingMiddlewareController::class, 'reached', $this->request());
 
         self::assertSame(403, $response->get_status());
@@ -515,7 +507,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRunsAMiddlewareOnceEvenWhenItsDeclarationsDiffer(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(DifferingMiddlewareController::class, 'act', $this->request());
 
         // First occurrence wins (outermost); the later declaration of the same id is dropped.
@@ -598,7 +590,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleDoesNotRunTheSameMiddlewareTwice(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(DuplicateMiddlewareController::class, 'act', $this->request());
 
         self::assertSame(['outer:before', 'action', 'outer:after'], RestKernelMiddlewareRecorder::$calls);
@@ -641,7 +633,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRunsAParentMiddlewareOnceWhenTheChildRepeatsIt(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(RepeatingMiddlewareController::class, 'act', $this->request());
 
         self::assertSame(
@@ -653,7 +645,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRunsTheBaseClassMiddlewareAlongsideTheSubclassOne(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(AccumulatingMiddlewareController::class, 'act', $this->request());
 
         self::assertSame(
@@ -665,7 +657,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRunsTraitMiddleware(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(TraitMiddlewareController::class, 'act', $this->request());
 
         self::assertSame(['outer:before', 'action', 'outer:after'], RestKernelMiddlewareRecorder::$calls);
@@ -674,7 +666,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRunsTheMiddlewareOfAnOverriddenParentMethod(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
         $kernel->handle(OverridingMiddlewareMethodController::class, 'act', $this->request());
 
         self::assertSame(['outer:before', 'action', 'outer:after'], RestKernelMiddlewareRecorder::$calls);
@@ -683,7 +675,7 @@ final class WpRestKernelTest extends TestCase
     #[Test]
     public function handleRefusesMiddlewareDeclaredOnAnInterface(): void
     {
-        $kernel = new WpRestKernel($this->container(), $this->createStub(RequestAuthenticatorInterface::class));
+        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
 
         try {
             $kernel->handle(InterfaceMiddlewareController::class, 'act', $this->request());
@@ -693,13 +685,16 @@ final class WpRestKernelTest extends TestCase
         }
     }
 
-    private function kernelFor(WP_User $user, bool $isAdmin = false, ?ContainerInterface $container = null): WpRestKernel
+    /**
+     * @param array<string, object> $services
+     */
+    private function kernelFor(WP_User $user, bool $isAdmin = false, array $services = []): WpRestKernel
     {
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
         $authenticator->method('resolveUser')->willReturn($user);
         $authenticator->method('isAdmin')->willReturn($isAdmin);
 
-        return new WpRestKernel($container ?? $this->createStub(ContainerInterface::class), $authenticator);
+        return RestKernelFixture::kernel($authenticator, $services);
     }
 
     private function request(string $method = 'GET'): WP_REST_Request
@@ -708,14 +703,6 @@ final class WpRestKernelTest extends TestCase
         $request->set_method($method);
 
         return $request;
-    }
-
-    private function container(): ContainerInterface
-    {
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturn(false);
-
-        return $container;
     }
 }
 
