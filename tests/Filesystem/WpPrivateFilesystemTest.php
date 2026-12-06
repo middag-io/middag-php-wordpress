@@ -20,6 +20,7 @@ use Middag\WordPress\Runtime\WpPrivateDirectory;
 use Middag\WordPress\Runtime\WpProductOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionClassConstant;
 
 /**
  * The protected store (WP-006 row 8): the controls b and d of the container
@@ -302,17 +303,29 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
             'report.xslt', 'feed.rdf', 'a.atom', 'x.mathml', 's.wsdl', 'm.kml', 'f.rss', 'u.xul', 'p.xspf', 'page', 'sub/page', 'page.foo',
             'notes.md', 'key.pem', 'a.webp', 'a.pl', 'a.py', 'a.jsp', 'a.js', 'a.css', 'a.swf', 'page.html.gz', 'image.svg.gz', 'a.foo.txt',
             'v1.2.txt', 'a.TXT.xslt', 'dir.d/a.txt',
+            // Debian and Ubuntu Apache read /etc/mime.types of media-types,
+            // which has no `log`: the file goes out with no Content-Type.
+            'report.log', 'a.LOG', 'report.log.gz', 'report.log.txt',
         ] as $path) {
             $this->assertRefused(static fn () => $store->write($path, '<html><script>alert(1)</script>'), $path);
         }
 
-        foreach (['a.txt', 'a.log', 'a.csv', 'a.json', 'a.pdf', 'a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.zip', 'a.tar', 'a.gz', 'a.bin', 'a.tar.gz', 'a.json.gz', 'A.TXT', 'sub/b.Json'] as $path) {
+        foreach (['a.txt', 'a.csv', 'a.json', 'a.pdf', 'a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.zip', 'a.tar', 'a.gz', 'a.bin', 'a.tar.gz', 'a.json.gz', 'A.TXT', 'sub/b.Json'] as $path) {
             $store->write($path, 'x');
             self::assertSame('x', $store->read($path), $path);
         }
 
         self::assertFileDoesNotExist($this->root . '/store/page');
         self::assertFileDoesNotExist($this->root . '/store/report.xslt');
+        self::assertFileDoesNotExist($this->root . '/store/report.log');
+
+        // Pinned: each one is typed by Apache's own mime.types, by Debian's
+        // /etc/mime.types (media-types), by nginx and by IIS. A new one is
+        // checked against all of them first.
+        self::assertSame(
+            ['txt', 'csv', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'zip', 'tar', 'gz', 'bin'],
+            (new ReflectionClassConstant(WpPrivateFilesystem::class, 'STORED_EXTENSIONS'))->getValue(),
+        );
     }
 
     #[Test]

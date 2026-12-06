@@ -46,10 +46,12 @@ use ReflectionClass;
  * A name is stored only when it has an extension and every one of its
  * extensions, in any segment and in any position (`a.php.txt`,
  * `page.html.gz`, which Apache's `mod_mime` maps too), is on an inert list:
- * `txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`,
- * `tar`, `gz` and `bin`. Each of them is mapped by the stock types of
- * Apache, nginx and IIS to a type a browser shows as text, an image, a PDF
- * or a download, never as a page of the site, and to no script handler. A
+ * `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`,
+ * `gz` and `bin`. Each of them is mapped by the stock types of Apache
+ * (its own `mime.types` and the `/etc/mime.types` of Debian and Ubuntu),
+ * nginx and IIS to a type a browser shows as text, an image, a PDF or a
+ * download, never as a page of the site, and to no script handler (`log`
+ * is not: Debian's `/etc/mime.types` has no entry for it). A
  * name without an extension and any other extension are refused: Apache
  * sends no Content-Type for a name it cannot map, which the browser sniffs
  * as HTML; it sends `application/*+xml` for `xslt`, `rdf`, `atom`,
@@ -90,12 +92,15 @@ final class WpPrivateFilesystem implements FilesystemInterface
     /**
      * The inert extensions: each is mapped by the stock types of Apache
      * (`mime.types`, and `AddType application/x-gzip .gz` in the stock
-     * `httpd.conf`), nginx and IIS to text, an image, a PDF, an archive or
+     * `httpd.conf`), of Debian and Ubuntu Apache (`/etc/mime.types` of
+     * `media-types`, and `mime.conf`; it has no `log`, so a `.log` goes out
+     * with no Content-Type and is sniffed), nginx and IIS to text, an
+     * image, a PDF, an archive or
      * `application/octet-stream`, which a browser never renders as a page
      * of the site, and to no handler. Any other extension, and a name
      * without one, is refused.
      */
-    private const array STORED_EXTENSIONS = ['txt', 'log', 'csv', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'zip', 'tar', 'gz', 'bin'];
+    private const array STORED_EXTENSIONS = ['txt', 'csv', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'zip', 'tar', 'gz', 'bin'];
 
     // Set once, by initialize(), from the constructor or from withProbe().
     private string $pluginSlug;
