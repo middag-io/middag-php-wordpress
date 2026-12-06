@@ -130,6 +130,13 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /**
      * Garbage collection only: the version bump already made the old entries
      * unreadable.
+     *
+     * On the transient backend the rows of the cleared namespace, value and
+     * timeout, are listed with one query and each is deleted by
+     * `delete_option()`, so the options cache of WordPress never serves a
+     * deleted row. A namespace-version row (an id that starts with `:`) is
+     * never deleted: clearing the root namespace before any version was
+     * stored would otherwise delete the version that `clear()` just saved.
      */
     protected function doClear(string $namespace): bool
     {
@@ -144,15 +151,26 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             return true;
         }
 
-        $prefix = $wpdb->esc_like($this->group . '_' . $namespace) . '%';
-        $transient = $wpdb->esc_like('_transient_') . $prefix;
-        $timeout = $wpdb->esc_like('_transient_timeout_') . $prefix;
-
-        $wpdb->query($wpdb->prepare(
-            sprintf('DELETE FROM %s WHERE option_name LIKE %%s OR option_name LIKE %%s', $wpdb->options),
-            $transient,
-            $timeout,
+        $group = $this->group . '_';
+        $prefix = $wpdb->esc_like($group . $namespace) . '%';
+        $names = $wpdb->get_col($wpdb->prepare(
+            sprintf('SELECT option_name FROM %s WHERE option_name LIKE %%s OR option_name LIKE %%s', $wpdb->options),
+            $wpdb->esc_like('_transient_') . $prefix,
+            $wpdb->esc_like('_transient_timeout_') . $prefix,
         ));
+
+        foreach ($names as $name) {
+            $name = (string) $name;
+
+            if (
+                str_starts_with($name, '_transient_' . $group . self::NS_SEPARATOR)
+                || str_starts_with($name, '_transient_timeout_' . $group . self::NS_SEPARATOR)
+            ) {
+                continue;
+            }
+
+            delete_option($name);
+        }
 
         return true;
     }

@@ -232,6 +232,9 @@ if (!class_exists('wpdb')) {
         /** @var null|string Mock value for get_var() */
         public ?string $mock_var = null;
 
+        /** @var list<mixed> Mock column for get_col() */
+        public array $mock_col = [];
+
         /** @var array<int, array{method: string, args: array<int, mixed>}> Recorded calls */
         public array $calls = [];
 
@@ -400,6 +403,17 @@ if (!class_exists('wpdb')) {
             return $this->mock_var;
         }
 
+        /**
+         * @return list<mixed>
+         */
+        public function get_col(?string $query = null, int $x = 0): array
+        {
+            $this->calls[] = ['method' => 'get_col', 'args' => [$query, $x]];
+            $this->send($query);
+
+            return $this->mock_col;
+        }
+
         public function query(string $query): bool|int
         {
             $this->calls[] = ['method' => 'query', 'args' => [$query]];
@@ -409,8 +423,8 @@ if (!class_exists('wpdb')) {
         }
 
         /**
-         * Mirrors `wpdb::query()`, which `get_row()`, `get_results()` and
-         * `get_var()` call: the SQL runs through the `query` filter, where
+         * Mirrors `wpdb::query()`, which `get_row()`, `get_results()`,
+         * `get_var()` and `get_col()` call: the SQL runs through the `query` filter, where
          * remove_placeholder_escape() (priority 0), unless it was removed,
          * restores every `%`.
          */
