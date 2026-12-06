@@ -264,7 +264,7 @@ Rejected alternatives:
     - The two run on the unit stubs and again on a real WordPress (`WpKernelAccessOnWordPressTest`, `WpRestAccessOnWordPressTest`), where the caller is a real user set with `wp_set_current_user()`, the site's administrator among them, and the nonces and REST requests are WordPress's own.
     - `WpRestPermissionCallbackAgreesWithTheGateTest` runs each scenario of the kit through `WpRestKernel::authorize()` and asserts that the result is the mapping of rule 16 applied to `AccessGate::decide()`. The agreement itself runs on the unit stubs; each decider is proven on a real WordPress on its own (`RestAccessMatrixTest` for the permission callback, `WpRestAccessOnWordPressTest` for the compiled gate).
 
-    `RestNonceTest` proves the REST nonce and credential rules of rules 12 to 14, and `WP-004` lists the tests of the verifier itself. The kit's `theIdKeepsItsTypeForAnIntegerAndForAUuid` asserts a string id and a UUID round-trip through `id()`; a WordPress user id is an integer (`id(): ?int`, rule 7), so `actAsUser()` marks the string ids skipped until the framework kit offers an integer-only answer (`WP-006` rule 4, open).
+    `RestNonceTest` proves the REST nonce and credential rules of rules 12 to 14, and `WP-004` lists the tests of the verifier itself. The kit's `theIdKeepsItsTypeForAnIntegerAndForAUuid` asserts a string id and a UUID round-trip through `id()`; a WordPress user id is an integer (`id(): ?int`, rule 7), so `actAsUser()` marks the string ids skipped until the framework kit lets a host declare the id type it supports, planned for `middag-io/framework` 2.0.0-rc.14 (`WP-006` rule 4).
 
 ## Symfony reference
 

@@ -76,6 +76,9 @@ trait RealWordPressAccessKit
     protected function actAsUser(int|string $id, array $grantedKeys = []): void
     {
         if (!\is_int($id)) {
+            // The framework kit asserts string and UUID ids too; it lets a
+            // host declare the id type it supports from middag-io/framework
+            // 2.0.0-rc.14, when this skip goes away (WP-006 rule 4).
             self::markTestSkipped('A WordPress user id is an integer; WpAuthenticator::id() is ?int (WP-008, rule 7).');
         }
 
