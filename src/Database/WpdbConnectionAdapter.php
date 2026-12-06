@@ -234,10 +234,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * The SQL is walked once, left to right. A named placeholder (`:name`) is
      * matched as a whole name (`:id` never matches `:idx`), may repeat, and its
-     * value is appended in the order the placeholders appear. Quoted strings and
-     * backtick identifiers are skipped. Positional `?` placeholders take the list
-     * in order. Params with no placeholder are ignored; a named placeholder with
-     * no param is an error.
+     * value is appended in the order the placeholders appear. Quoted strings,
+     * backtick identifiers and comments are opaque runs: no placeholder inside
+     * them is replaced. Comments follow the MySQL and MariaDB lexer: `#` and
+     * `-- ` (two dashes then whitespace, a control character or the end) run to
+     * the end of the line, `/* ... *\/` runs to the first `*\/` or, unterminated,
+     * to the end. An executable comment (`/*!`, `/*M!`) is read as SQL by the
+     * server, so it is refused when params are given. Positional `?`
+     * placeholders take the list in order. Params with no placeholder are
+     * ignored; a named placeholder with no param is an error.
      *
      * `$wpdb->prepare()` reads every `%` of the string it gets as the start of
      * a placeholder, inside quotes too. So every `%` that is not one of the
@@ -270,9 +275,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         for ($i = 0; $i < $length; ++$i) {
             $char = $sql[$i];
+            $end = in_array($char, ["'", '"', '`'], true) ? $this->quotedEnd($sql, $i, $length) : $this->commentEnd($sql, $i, $length);
 
-            if (in_array($char, ["'", '"', '`'], true)) {
-                $end = $this->quotedEnd($sql, $i, $length);
+            if ($end !== null) {
                 $out .= str_replace('%', '%%', substr($sql, $i, $end - $i));
                 $i = $end - 1;
 
@@ -302,6 +307,46 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         return $this->wpdb->prepare($out, ...$ordered);
+    }
+
+    /**
+     * Offset just past the comment that opens at `$start`, or null when no
+     * comment opens there. Mirrors the MySQL and MariaDB lexer, so text the
+     * server reads as SQL is never taken for a comment and a comment never
+     * hides a placeholder the server would read.
+     *
+     * @throws WordPressDatabaseException on an executable comment (`/*!`, `/*M!`)
+     */
+    private function commentEnd(string $sql, int $start, int $length): ?int
+    {
+        $char = $sql[$start];
+        $next = $sql[$start + 1] ?? '';
+
+        if ($char === '#' || ($char === '-' && $next === '-' && $this->endsDoubleDash($sql[$start + 2] ?? ''))) {
+            $newline = strpos($sql, "\n", $start);
+
+            return $newline === false ? $length : $newline;
+        }
+
+        if ($char !== '/' || $next !== '*') {
+            return null;
+        }
+
+        if (preg_match('/\G\/\*M?!/i', $sql, $match, 0, $start) === 1) {
+            throw new WordPressDatabaseException('An executable comment (/*! or /*M!) is refused in SQL with parameters: the server reads its text as SQL.');
+        }
+
+        $close = strpos($sql, '*/', $start + 2);
+
+        return $close === false ? $length : $close + 2;
+    }
+
+    /**
+     * `--` opens a comment only when whitespace, a control character or the end of the SQL follows it.
+     */
+    private function endsDoubleDash(string $char): bool
+    {
+        return $char === '' || ord($char) <= 0x20 || ord($char) === 0x7F;
     }
 
     /**

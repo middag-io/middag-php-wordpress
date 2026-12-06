@@ -132,6 +132,46 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aValueCannotCloseACommentItWasNeverBoundIn(): void
+    {
+        $this->seed();
+        $payload = '*/ OR 1=1 #';
+
+        self::assertSame([], $this->adapter->fetchAll(
+            sprintf('SELECT code FROM %s WHERE label = ? /* right? */ AND code = ?', $this->table),
+            ['Alpha', $payload],
+        ));
+        self::assertSame([], $this->adapter->fetchAll(
+            sprintf('SELECT code FROM %s WHERE label = :l /* :s */ AND code = :s', $this->table),
+            ['l' => 'Alpha', 's' => $payload],
+        ));
+    }
+
+    #[Test]
+    public function aQuoteInALineCommentDoesNotShiftTheBindingsAfterIt(): void
+    {
+        $this->seed();
+
+        self::assertSame([['code' => 'a']], $this->adapter->fetchAll(
+            sprintf("SELECT code FROM %s WHERE label = ? -- don't\nAND label <> 'x?y' AND code = ?", $this->table),
+            ['Alpha', 'a'],
+        ));
+        self::assertSame([['code' => 'b']], $this->adapter->fetchAll(
+            sprintf("SELECT code FROM %s WHERE label = :l # it's :c\nAND label <> 'x:c' AND code = :c", $this->table),
+            ['l' => 'Beta', 'c' => 'b'],
+        ));
+    }
+
+    #[Test]
+    public function anExecutableCommentIsRefusedBeforeTheDatabaseIsCalled(): void
+    {
+        $this->expectException(WordPressDatabaseException::class);
+        $this->expectExceptionMessage('executable comment');
+
+        $this->adapter->fetchAll(sprintf('SELECT code FROM %s WHERE label = ? /*! AND code = ? */', $this->table), ['Alpha', 'a']);
+    }
+
+    #[Test]
     public function inClauseAndLimitOffsetExecute(): void
     {
         $this->seed();
