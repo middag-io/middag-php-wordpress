@@ -266,6 +266,28 @@ final class AdminRouteMatchTest extends AdminEntryTestCase
     }
 
     #[Test]
+    public function aMatcherFailureOfAnotherPagesRouteListedBeforeAnOwnMatchAnswersThe404(): void
+    {
+        // `/things/{a}/{b}/boom` (things, a condition that cannot be
+        // evaluated) is listed before `/things/report/{b}/boom` (reports):
+        // the full matcher fails on the things route, the reports page's own
+        // routes match, so the failure is another page's and answers 404.
+        $this->grant('things.view', 'things.report');
+        $boom = static function (): void {
+            $router = AdminKernel::get(WpRouter::class);
+            self::assertInstanceOf(WpRouter::class, $router);
+            $router->getRoutes()->add('things_boom', new Route('/things/{a}/{b}/boom', ['_controller' => 'unused'], condition: 'undefined_function()'));
+            $router->getRoutes()->add('report_boom', new Route('/things/report/{b}/boom', ['_controller' => 'unused']));
+        };
+
+        $foreign = $this->answer(self::REPORTS, '/things/report/1/boom', 'GET', [], $boom);
+
+        self::assertSame(404, $foreign['status']);
+        self::assertSame([], $foreign['ran']);
+        self::assertSame($this->answer(self::REPORTS, '/nowhere', 'GET', [], $boom), $foreign);
+    }
+
+    #[Test]
     public function aMatcherFailureIsTheKernels500(): void
     {
         // A condition that cannot be evaluated fails the matcher; the entry
