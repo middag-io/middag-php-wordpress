@@ -86,8 +86,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * text after a quoted run with a backslash. A byte above 0x7F counts as
      * whitespace, and after `--` as the space that opens a comment: a
      * single-byte charset such as latin1 reads 0xA0 so, and `--` is not
-     * blanked by the walker then when no params are given. Every pattern
-     * built on it refuses on any match, so a wider gap only refuses more.
+     * blanked by the walker then when no params are given. The refusal
+     * checks built on it refuse on any match, so a wider gap only refuses
+     * more there. {@see isDdl()} picks a count with it, so it reads each
+     * piece of a gap whole: a comment the walker kept is never cut short to
+     * read a word inside it as a keyword.
      */
     private const string GAP = '(?:[\s\x80-\xFF]|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F-\xFF]|\z)[^\n]*)';
 
@@ -356,12 +359,17 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * executable comment, whose text the server reads as SQL) and followed
      * by anything but a word character, a comment included.
      *
+     * Each piece of the gap is read whole (an atomic group): a `#` or `--`
+     * comment the walker kept, which it does for `--` followed by a byte
+     * above 0x7F when no params are given, runs to its newline, so a word
+     * inside it is never the keyword.
+     *
      * `$statements` is the SQL as {@see bind()} walked it, so a comment is
      * already one space and a quoted run never reads as a keyword.
      */
     private function isDdl(string $statements): bool
     {
-        return preg_match('~\A' . self::GAP . '*(?:CREATE|ALTER|TRUNCATE|DROP|RENAME)(?![\w$])~is', $statements) === 1;
+        return preg_match('~\A(?>' . self::GAP . ')*(?:CREATE|ALTER|TRUNCATE|DROP|RENAME)(?![\w$])~is', $statements) === 1;
     }
 
     /**

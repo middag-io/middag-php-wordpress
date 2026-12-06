@@ -196,6 +196,8 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         yield 'byte above 0x7F as whitespace' => ["\xA0ALTER\xA0TABLE wp_t FORCE"];
 
+        yield 'ALTER after a dash comment opened by 0xA0' => ["--\xA0x\nALTER TABLE wp_t FORCE"];
+
         yield 'a comment that hides a quote' => ["/* it's */ CREATE TABLE wp_x SELECT * FROM wp_t"];
     }
 
@@ -244,6 +246,13 @@ final class WpdbConnectionAdapterTest extends TestCase
         yield 'REPAIR' => ['REPAIR TABLE wp_t'];
 
         yield 'a word between the comments and the keyword' => ['/* a */ x CREATE TABLE wp_t'];
+
+        // A dash comment opened by a byte above 0x7F is kept by the walker
+        // when no params are given; latin1 reads 0xA0 as the space that
+        // opens it, so the words in it are no keyword.
+        yield 'DML after a dash comment opened by 0xA0 that names DDL' => ["--\xA0DROP TABLE x\nUPDATE wp_t SET a = 1"];
+
+        yield 'DELETE after a dash comment opened by 0xA0 with a DDL word' => ["--\xA0 note: drop old rows\nDELETE FROM wp_t WHERE a < 1"];
     }
 
     /**
