@@ -45,6 +45,11 @@ final class SettingsRegistrar
      */
     private array $settings = [];
 
+    /**
+     * How many of the staged settings {@see register()} has pushed already.
+     */
+    private int $registered = 0;
+
     public function add(SettingDefinition $definition): void
     {
         $this->settings[] = $definition;
@@ -59,11 +64,22 @@ final class SettingsRegistrar
     }
 
     /**
-     * Push every staged setting (and its optional admin field) to WordPress.
+     * Push every setting staged since the last call (and its optional admin
+     * field) to WordPress.
+     *
+     * A setting is pushed once: `register_setting()` adds its
+     * `sanitize_callback` as a new filter every time it runs
+     * (`wp-includes/option.php`), so pushing it again would run the sanitizer
+     * again on every save. A shared instance (the one {@see SettingsPageRegistrar}
+     * holds, which calls this once per tab) therefore pushes only the tab it
+     * just staged.
      */
     public function register(): void
     {
-        foreach ($this->settings as $definition) {
+        $pending = \array_slice($this->settings, $this->registered);
+        $this->registered = \count($this->settings);
+
+        foreach ($pending as $definition) {
             SettingsSupport::registerSetting(
                 $definition->optionGroup,
                 $definition->optionName,

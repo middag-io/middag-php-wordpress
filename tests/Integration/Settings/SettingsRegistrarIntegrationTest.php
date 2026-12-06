@@ -89,6 +89,50 @@ final class SettingsRegistrarIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aSecondRegisterPushesOnlyTheSettingsStagedSinceTheFirst(): void
+    {
+        // SettingsPageRegistrar is one container instance that calls
+        // register() once per tab. register_setting() adds the
+        // sanitize_callback as a new filter every time it runs
+        // (wp-includes/option.php), so a setting pushed twice would run its
+        // sanitizer twice on save.
+        $first = 'middaglib_it_tab_one';
+        $second = 'middaglib_it_tab_two';
+        $calls = 0;
+        $registrar = new SettingsRegistrar();
+
+        try {
+            $registrar->add(new SettingDefinition(self::GROUP . '_one', $first, '', sanitizer: static function (mixed $value) use (&$calls): string {
+                ++$calls;
+
+                return 'x' . (\is_string($value) ? $value : '');
+            }));
+            $registrar->register();
+            $registrar->add(new SettingDefinition(self::GROUP . '_two', $second, ''));
+            $registrar->register();
+            $registrar->register();
+
+            self::assertSame(1, $this->sanitizeFilters($first));
+            self::assertSame(1, $this->sanitizeFilters($second));
+            self::assertCount(2, $registrar->all());
+
+            // The option exists, so update_option() sanitizes once (a new
+            // one goes through add_option(), which sanitizes again).
+            wp_set_current_user(1);
+            update_option($first, 'a');
+            $calls = 0;
+            update_option($first, 'b');
+            self::assertSame(1, $calls);
+            self::assertSame('xb', get_option($first));
+        } finally {
+            unregister_setting(self::GROUP . '_one', $first);
+            unregister_setting(self::GROUP . '_two', $second);
+            delete_option($first);
+            delete_option($second);
+        }
+    }
+
+    #[Test]
     public function aUserWithoutTheCapabilityKeepsTheStoredValue(): void
     {
         wp_set_current_user(1);
@@ -98,5 +142,12 @@ final class SettingsRegistrarIntegrationTest extends TestCase
         update_option(self::TEXT_OPTION, 'overwritten');
 
         self::assertSame('kept', get_option(self::TEXT_OPTION));
+    }
+
+    private function sanitizeFilters(string $option): int
+    {
+        $hook = $GLOBALS['wp_filter']['sanitize_option_' . $option] ?? null;
+
+        return $hook instanceof \WP_Hook ? array_sum(array_map(\count(...), $hook->callbacks)) : 0;
     }
 }
