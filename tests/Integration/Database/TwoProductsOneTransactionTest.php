@@ -19,6 +19,8 @@ use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\AcmeTransactionKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\OtherTransactionKernel;
+use mysqli;
+use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -170,10 +172,18 @@ final class TwoProductsOneTransactionTest extends TestCase
      */
     private function countOnASecondConnection(): int
     {
-        $second = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        // mysqli, not a second wpdb, which would leave its own placeholder
+        // filter on the `query` hook.
+        [$host, $port] = array_pad(explode(':', DB_HOST, 2), 2, '3306');
+        $second = mysqli_init();
+        self::assertInstanceOf(mysqli::class, $second);
+        self::assertTrue($second->real_connect($host, DB_USER, DB_PASSWORD, DB_NAME, (int) $port));
 
         try {
-            return (int) $second->get_var("SELECT COUNT(*) FROM {$this->table()}");
+            $result = $second->query("SELECT COUNT(*) FROM {$this->table()}");
+            self::assertInstanceOf(mysqli_result::class, $result);
+
+            return (int) ($result->fetch_row()[0] ?? -1);
         } finally {
             $second->close();
         }

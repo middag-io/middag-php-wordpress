@@ -17,6 +17,7 @@ use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use mysqli;
+use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -347,17 +348,18 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     private function killThisSession(): void
     {
         $id = (int) $this->wpdb->get_var('SELECT CONNECTION_ID()');
-        $second = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $second = $this->secondConnection();
 
         try {
-            self::assertNotFalse($second->query('KILL ' . $id));
+            self::assertTrue($second->query('KILL ' . $id));
         } finally {
             $second->close();
         }
     }
 
     /**
-     * A mysqli connection of its own to the site's database.
+     * A mysqli connection of its own to the site's database: a second wpdb
+     * would leave its own placeholder filter on the `query` hook.
      */
     private function secondConnection(): mysqli
     {
@@ -391,10 +393,13 @@ final class WpTransactionManagerIntegrationTest extends TestCase
      */
     private function countOnASecondConnection(): int
     {
-        $second = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $second = $this->secondConnection();
 
         try {
-            return (int) $second->get_var("SELECT COUNT(*) FROM {$this->table()}");
+            $result = $second->query("SELECT COUNT(*) FROM {$this->table()}");
+            self::assertInstanceOf(mysqli_result::class, $result);
+
+            return (int) ($result->fetch_row()[0] ?? -1);
         } finally {
             $second->close();
         }
