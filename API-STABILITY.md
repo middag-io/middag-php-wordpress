@@ -1131,7 +1131,10 @@ directory or file another user owns are refused; the store is never in a
 plugins directory, the plugin's own directory or a system temporary
 directory, and never falls back to one. A path with a `..` segment, a NUL
 byte, a segment that starts with a dot, or a segment named `web.config` or
-`index.php` is refused, so no write lifts a deny file. A name with an
+`index.php` is refused, so no write lifts a deny file. A segment that ends
+with a space or a dot or holds a colon is refused too: Windows would trim it
+or read it as a stream into another name (`a.php ` or `a.php::$DATA` writes
+`a.php`). A name with an
 extension a web server may run as a script (`php`, `php5`, `phtml`, `phar`,
 `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), or that a browser may render
 as a page of the site (`html`, `htm`, `xhtml`, `xht`, `svg`, `svgz`, `xml`,

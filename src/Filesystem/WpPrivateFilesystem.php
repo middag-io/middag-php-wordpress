@@ -40,7 +40,8 @@ use ReflectionClass;
  * a segment that starts with a dot (an `.htaccess` or a `.user.ini` would
  * reconfigure the web server or PHP for its directory) and a segment named
  * `web.config` or `index.php` are refused, so no write can lift the deny
- * files. A segment with an extension a web server may run (`php`, `php5`,
+ * files. So is a segment that ends with a space or a dot or holds a colon,
+ * which Windows would trim or read as a stream into another name. A segment with an extension a web server may run (`php`, `php5`,
  * `phtml`, `phar`, `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) or a
  * browser may render as a page of the site (`html`, `htm`, `xhtml`,
  * `xht`, `svg`, `svgz`, `xml`, `xsl`), in any position (`a.php.txt`), is
@@ -300,6 +301,12 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
             if (str_starts_with($segment, '.') || $lower === 'web.config' || $lower === 'index.php') {
                 throw new MiddagInfrastructureException(sprintf('Path "%s" names a dot file, web.config or index.php, which the protected store refuses.', $path));
+            }
+
+            // Windows strips a trailing space or dot and reads `name:stream`
+            // as a stream of `name`: `a.php ` or `a.php::$DATA` writes `a.php`.
+            if (str_ends_with($segment, ' ') || str_ends_with($segment, '.') || str_contains($segment, ':')) {
+                throw new MiddagInfrastructureException(sprintf('Path "%s" has a segment that ends with a space or a dot or holds a colon, which the protected store refuses.', $path));
             }
 
             // Every extension, not only the last: Apache's mod_mime maps an inner one too.

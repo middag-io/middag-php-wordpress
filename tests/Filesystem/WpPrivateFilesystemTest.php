@@ -254,6 +254,24 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
     }
 
     #[Test]
+    public function aNameWindowsWouldTrimIntoAnotherExtensionIsRefused(): void
+    {
+        // Windows strips a trailing space or dot and reads `name:stream` as
+        // an alternate data stream of `name`, so each of these would create
+        // or write `shell.php` there.
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+
+        foreach (['shell.php ', 'shell.php.', 'shell.php. .', 'sub /a.txt', 'sub./a.txt', 'shell.php::$DATA', 'a.txt:hidden', 'C:a.txt'] as $path) {
+            $this->assertRefused(static fn () => $store->write($path, '<?php echo 1;'), json_encode($path) ?: $path);
+        }
+
+        $store->write('a b.txt', 'x');
+        $store->write('v1.2.txt', 'x');
+        self::assertTrue($store->exists('a b.txt'));
+        self::assertSame(['a b.txt', 'index.php', 'v1.2.txt', 'web.config'], array_values(array_filter(scandir($this->root . '/store') ?: [], static fn (string $name): bool => !str_starts_with($name, '.'))));
+    }
+
+    #[Test]
     public function aNameABrowserWouldRenderAsAPageIsRefused(): void
     {
         // Served from the site's own origin, a stored page or SVG would run
