@@ -127,6 +127,7 @@ final class HostCallbackScanner
         'rest_post_dispatch' => self::ENTRY,
         'rest_pre_serve_request' => self::ENTRY,
         'query_vars' => self::ENTRY,
+        'redirect_canonical' => self::ENTRY,
         'shutdown' => self::ENTRY,
         'wp_login' => self::SYSTEM,
         'set_logged_in_cookie' => self::SYSTEM,
