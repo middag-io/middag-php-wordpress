@@ -31,6 +31,7 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -44,10 +45,12 @@ use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
+use Middag\WordPress\Translation\WpTranslator;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
 /**
@@ -124,6 +127,16 @@ final readonly class WpBootstrap implements BootstrapInterface
         // Infrastructure ends that already exist. Each takes the identity of the
         // product from its options, so two plugins never share a prefix, a group,
         // a version option or an uploads directory.
+        // The product's component context: its name, asset version and directory.
+        $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
+            ->setArguments([$this->component->componentName(), $this->component->assetVersion(), $this->component->basePath()]);
+
+        // The translator reads only the product's text domain; the framework
+        // hands it to the Validator and to the violation key map (WP-012, item 36).
+        $builder->register(TranslatorInterface::class, WpTranslator::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class), $this->options->textDomain]);
+        $builder->setAlias(TranslationProbeInterface::class, TranslatorInterface::class);
+
         $builder->register(HostEventBridgeInterface::class, WpHostEventBridge::class)
             ->setArguments([$this->component->componentName() . '/']);
         $builder->register(VersionTrackerInterface::class, VersionTracker::class)

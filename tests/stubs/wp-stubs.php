@@ -1323,6 +1323,99 @@ if (!function_exists('_n')) {
     }
 }
 
+// Stubbed did_action(): reads $__wp_test_did_action (hook => count); the same
+// stub as in wp-request-stubs.php, so either file may load first.
+if (!function_exists('did_action')) {
+    function did_action(string $hook_name): int
+    {
+        return $GLOBALS['__wp_test_did_action'][$hook_name] ?? 0;
+    }
+}
+
+// Stubbed determine_locale(): $__wp_test_locale, default en_US.
+if (!function_exists('determine_locale')) {
+    function determine_locale(): string
+    {
+        return $GLOBALS['__wp_test_locale'] ?? 'en_US';
+    }
+}
+
+// Stubbed switch_to_locale(): a locale listed in $__wp_test_locale_catalogues
+// is installed; switching swaps $__wp_test_translations for its catalogues and
+// pushes the previous state, which restore_previous_locale() pops. Every call
+// is recorded in $__wp_test_locale_switches.
+if (!function_exists('switch_to_locale')) {
+    function switch_to_locale(string $locale): bool
+    {
+        $GLOBALS['__wp_test_locale_switches'][] = 'switch:' . $locale;
+
+        if (!isset($GLOBALS['__wp_test_locale_catalogues'][$locale])) {
+            return false;
+        }
+
+        $GLOBALS['__wp_test_locale_stack'][] = [determine_locale(), $GLOBALS['__wp_test_translations'] ?? []];
+        $GLOBALS['__wp_test_locale'] = $locale;
+        $GLOBALS['__wp_test_translations'] = $GLOBALS['__wp_test_locale_catalogues'][$locale];
+
+        return true;
+    }
+}
+
+if (!function_exists('restore_previous_locale')) {
+    function restore_previous_locale(): false|string
+    {
+        $GLOBALS['__wp_test_locale_switches'][] = 'restore';
+        $previous = array_pop($GLOBALS['__wp_test_locale_stack']);
+
+        if (!is_array($previous)) {
+            return false;
+        }
+
+        [$GLOBALS['__wp_test_locale'], $GLOBALS['__wp_test_translations']] = $previous;
+
+        return $GLOBALS['__wp_test_locale'];
+    }
+}
+
+if (!class_exists('Translation_Entry')) {
+    class Translation_Entry
+    {
+        public ?string $singular = null;
+
+        /** @param array<string, mixed> $args */
+        public function __construct(array $args = [])
+        {
+            $this->singular = isset($args['singular']) && is_string($args['singular']) ? $args['singular'] : null;
+        }
+    }
+}
+
+// Stubbed get_translations_for_domain(): an object whose translate_entry()
+// finds the singular in $__wp_test_translations[domain] (a plural entry keyed
+// "single|plural" counts for its singular). Calls are counted in
+// $__wp_test_catalogue_reads.
+if (!function_exists('get_translations_for_domain')) {
+    function get_translations_for_domain(string $domain): object
+    {
+        $GLOBALS['__wp_test_catalogue_reads'] = ($GLOBALS['__wp_test_catalogue_reads'] ?? 0) + 1;
+
+        return new class ($domain) {
+            public function __construct(private string $domain) {}
+
+            public function translate_entry(Translation_Entry &$entry): false|Translation_Entry
+            {
+                foreach (array_keys($GLOBALS['__wp_test_translations'][$this->domain] ?? []) as $key) {
+                    if ($key === $entry->singular || explode('|', (string) $key, 2)[0] === $entry->singular) {
+                        return $entry;
+                    }
+                }
+
+                return false;
+            }
+        };
+    }
+}
+
 // ─── Users API stubs (mirror-test batch B) ───────────────────────────────────
 
 // Stubbed get_user_by() — resolves from $__wp_test_users_by[field][value]

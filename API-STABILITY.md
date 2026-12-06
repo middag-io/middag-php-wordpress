@@ -328,7 +328,7 @@ declared in `middag-io/framework`. Depend on the **framework**
 | `ConfigResolverInterface` | `Middag\WordPress\Config\WpConfigResolver` | `@api` |
 | `UserContextResolverInterface` | `Middag\WordPress\Bus\WpUserContext` | `@api` |
 | `ConditionCompilerInterface` | `Middag\WordPress\Persistence\Query\WpdbConditionCompiler` | `@api` |
-| `TranslatorInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
+| Symfony `TranslatorInterface` and `TranslationProbeInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
 | `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
 

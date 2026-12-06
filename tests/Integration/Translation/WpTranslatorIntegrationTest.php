@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Translation;
 
+use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -74,6 +75,11 @@ final class WpTranslatorIntegrationTest extends TestCase
     {
         unload_textdomain(self::DOMAIN);
 
-        self::assertSame('Hello Ada', (new WpTranslator(self::DOMAIN))->get('Hello %name%', params: ['name' => 'Ada']));
+        self::assertSame('Hello Ada', self::translator()->trans('Hello %name%', ['%name%' => 'Ada']));
+    }
+
+    public static function translator(): WpTranslator
+    {
+        return new WpTranslator(new WpComponentContext(self::DOMAIN, '1.0.0'));
     }
 }

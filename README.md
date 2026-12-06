@@ -103,7 +103,7 @@ What the host must still do at boot:
   | `WpConfigResolver` | `MIDDAGLIB_` / `middaglib_` | `$envPrefix`, `$optionPrefix` |
   | `WpHostEventBridge` | hook prefix `middaglib/` | `$hookPrefix` |
   | `WpHookfileLoader` | filter `middaglib_hookfiles`, file `middaglib_hooks.php` | `$filterName`, `$hookfileName` |
-  | `WpTranslator` | text domain `middaglib` | `$defaultDomain` |
+  | `WpTranslator` | text domain = the component name | `$textDomain` |
   | `CacheSupportPsr16` | `wp_cache` group `middaglib_{area}` | `$groupPrefix` |
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
