@@ -228,6 +228,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         return $rows ?: [];
     }
 
+    /**
+     * How many {@see transaction()} calls are open on this adapter: 0 outside
+     * one, 1 inside the outermost, more inside a nested one.
+     */
+    public function transactionDepth(): int
+    {
+        return $this->transactionState->depth;
+    }
+
     public function transaction(callable $work): mixed
     {
         // The outermost call owns the real transaction; a nested call runs in a

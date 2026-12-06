@@ -697,4 +697,31 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         self::assertSame([['id' => '1'], ['id' => '2']], $rows);
     }
+
+    #[Test]
+    public function transactionDepthCountsNestedCalls(): void
+    {
+        self::assertSame(0, $this->adapter->transactionDepth());
+        $seen = [];
+
+        $this->adapter->transaction(function () use (&$seen): void {
+            $seen[] = $this->adapter->transactionDepth();
+
+            $this->adapter->transaction(function () use (&$seen): void {
+                $seen[] = $this->adapter->transactionDepth();
+            });
+
+            try {
+                $this->adapter->transaction(static function (): never {
+                    throw new RuntimeException('inner');
+                });
+            } catch (RuntimeException) {
+                $seen[] = $this->adapter->transactionDepth();
+            }
+        });
+
+        self::assertSame([1, 2, 1], $seen);
+        self::assertSame(0, $this->adapter->transactionDepth());
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'COMMIT'], $this->wpdb->sent);
+    }
 }
