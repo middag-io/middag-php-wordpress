@@ -136,9 +136,6 @@ final class TwoPluginsOneRequestTest extends TestCase
         AcmeKernel::init();
         OtherKernel::init();
 
-        $acme = AcmeKernel::get(WpKernel::class)->component();
-        $other = OtherKernel::get(WpKernel::class)->component();
-
         // The admin menu slug is the component name and the submenu slug
         // `<component>-<suffix>`; each product's registrar, registered by the
         // library, dispatches through its own product's kernel.
@@ -154,8 +151,12 @@ final class TwoPluginsOneRequestTest extends TestCase
         self::assertSame(OtherKernel::get(HttpKernelFactory::KERNEL_ID), $kernelOf($otherAdmin));
         self::assertNotSame(AcmeKernel::get(HttpKernelFactory::KERNEL_ID), OtherKernel::get(HttpKernelFactory::KERNEL_ID));
 
-        self::assertSame('acme_route', (new PublicRouteRegistrar($acme))->queryVar());
-        self::assertSame('other_route', (new PublicRouteRegistrar($other))->queryVar());
+        $acmeFront = AcmeKernel::get(PublicRouteRegistrar::class);
+        $otherFront = OtherKernel::get(PublicRouteRegistrar::class);
+        self::assertInstanceOf(PublicRouteRegistrar::class, $acmeFront);
+        self::assertInstanceOf(PublicRouteRegistrar::class, $otherFront);
+        self::assertSame('acme_route', $acmeFront->queryVar());
+        self::assertSame('other_route', $otherFront->queryVar());
     }
 
     #[Test]

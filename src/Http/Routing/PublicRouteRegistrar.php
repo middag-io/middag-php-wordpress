@@ -12,66 +12,162 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Routing;
 
-use Closure;
+use InvalidArgumentException;
+use LogicException;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
+use Middag\WordPress\Http\EntryResponder;
+use Middag\WordPress\Http\PhpSapiEmitter;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\RewriteSupport;
 use Middag\WordPress\Support\SanitizeSupport;
+use Psr\Log\LoggerInterface;
+use ReflectionMethod;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\TerminableInterface;
+use Symfony\Component\Routing\Exception\MethodNotAllowedException;
+use Symfony\Component\Routing\Exception\ResourceNotFoundException;
+use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+use Throwable;
+use WP;
 
 /**
- * Public (front-end) routing surface: maps pretty URLs to handlers via the
- * WordPress rewrite system, the third routing surface beside the REST
- * {@see RestRouteRegistrar} and the admin {@see AdminRouteRegistrar}.
+ * The front entry of a product (WP-008 rules 20 to 22), the third routing
+ * surface beside the REST registrars and the admin
+ * {@see AdminRouteRegistrar}.
  *
- * All routes for one component funnel through a single per-component query var
- * (`{component}_route`, derived from componentName() — no brand literal), so two
- * plugins never collide on a shared `query_vars` slot. On register() it adds one
- * rewrite rule per route and registers the query var; it adds no
- * `template_redirect` hook. The product kernel's `handle()` on
- * `template_redirect` is the only front dispatcher and calls dispatch()
- * ({@see WpKernel::handle()}). Rewrite flushing is
- * expensive and is driven from the plugin lifecycle, not from register():
+ * - **`addRoute()`** has the shape of the router surface: a Symfony path, the
+ *   controller and its action, the captures' requirements and the methods,
+ *   never empty. The route joins the router's collection, marked as a front
+ *   route, so the admin entry never serves it. Access is the action's own
+ *   declaration, read by the kernel's gate: no `#[Auth]` requires login,
+ *   `#[Auth(login: false)]` in the concrete body opens it, and a route that
+ *   requires login with no capability is refused here, as every surface
+ *   refuses it (rule 4). Routes are bound at boot: a call after
+ *   {@see register()} is a `LogicException`.
+ * - **`register()` on `init`** exposes the product's query variable and adds
+ *   one rewrite rule per route, derived from its path and requirements, with
+ *   the target `index.php?<queryVar>=<name>`. It stores a fingerprint of the
+ *   rules in the option `<component>_rewrite_fingerprint` and flushes the
+ *   rewrite rules once (soft) when the fingerprint changed or a rule is
+ *   missing from the stored `rewrite_rules`: after the activation (which
+ *   deletes the fingerprint, {@see WpKernel::activate()}), after an update
+ *   that changes the routes, and after a flush that ran without the product.
+ * - **{@see dispatch()} on `template_redirect`**, called by the product
+ *   kernel's `handle()` only, acts when WordPress matched one of this
+ *   product's rules: `$wp->matched_rule` equals the route's rule and the
+ *   exact key of the product's query variable names the route in
+ *   `$wp->matched_query`. A query variable never selects a route or a
+ *   capture: WordPress fills `query_vars` from `$_POST` and `$_GET` too, so a
+ *   request that sends `?<queryVar>=<name>` without the rule having matched
+ *   falls through to WordPress. The request is built once by
+ *   {@see WpRequestFactory} for the path WordPress matched (`$wp->request`),
+ *   matched by Symfony against that one route (captures, methods: a wrong
+ *   method answers 405), and handed to the kernel with the route approved,
+ *   whose access listener decides with the gate before any argument is
+ *   resolved. The response is emitted and the request ends.
  *
- *     // composition root
- *     $lifecycle->onActivate(function () use ($public): void {
- *         $public->register();   // add the rules this request…
- *         $public->flushRules(); // …then persist them
- *     });
- *     $lifecycle->onDeactivate(fn () => $public->flushRules());
+ * With plain permalinks WordPress matches no rewrite rule, so no front route
+ * is served.
  *
  * @api
  */
 final class PublicRouteRegistrar
 {
+    /** The route option that marks a front route in the router's collection. */
+    public const string FRONT_OPTION = '_wp_front_route';
+
+    /** The route names a rewrite target can carry unencoded. */
+    private const string NAME_PATTERN = '/^[A-Za-z0-9_.\-]+$/';
+
     /**
-     * @var array<string, array{regex: string, handler: Closure}>
+     * @var array<string, string> route name => its rewrite regex
      */
-    private array $routes = [];
+    private array $rules = [];
 
     private readonly string $queryVar;
 
+    private readonly string $fingerprintOption;
+
+    private readonly EntryResponder $responder;
+
+    private bool $registered = false;
+
+    private bool $handled = false;
+
     public function __construct(
         HostComponentContextInterface $context,
+        private readonly WpRouter $router,
+        private readonly HttpKernelInterface $kernel,
+        private readonly AccessRequirementReader $reader,
+        ExceptionRendererInterface $renderer,
+        ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        private readonly WpRequestFactory $requests = new WpRequestFactory(),
+        private readonly ?LoggerInterface $logger = null,
     ) {
         // sanitize_key keeps [a-z0-9_-]; collapse '-' to '_' so the query var is
         // a single valid identifier, then suffix '_route' to namespace it.
         $slug = str_replace('-', '_', SanitizeSupport::key($context->componentName()));
         $this->queryVar = $slug . '_route';
+        $this->fingerprintOption = $context->componentName() . '_rewrite_fingerprint';
+        $this->responder = new EntryResponder($renderer, $emitter);
     }
 
     /**
-     * Register a public route. $regex is a WordPress rewrite regex (matched
-     * against the request path); $handler runs on `template_redirect` when the
-     * route matches and owns its own output/exit.
+     * Add a front route.
+     *
+     * @param string                $path         a Symfony path below the root (`/orders/{id}`)
+     * @param class-string          $controller   the controller service
+     * @param array<string, string> $requirements capture => regex
+     * @param list<string>          $methods      the methods the route takes; never empty
+     *
+     * @throws InvalidArgumentException when the name, the path or the methods are not usable
+     * @throws LogicException           after register(), for a name the router already holds, an action that is not a public instance method, or an action that requires login and declares no capability
      */
-    public function addRoute(string $name, string $regex, callable $handler): void
+    public function addRoute(string $name, string $path, string $controller, string $method, array $requirements, array $methods): void
     {
-        $this->routes[$name] = [
-            'regex' => $regex,
-            'handler' => $handler(...),
-        ];
+        if ($this->registered) {
+            throw new LogicException(sprintf('The front route "%s" is added after register(): front routes are bound at boot, before the rewrite rules are registered.', $name));
+        }
+
+        if ($methods === []) {
+            throw new InvalidArgumentException(sprintf('The front route "%s" declares no method; list the methods it takes.', $name));
+        }
+
+        if (preg_match(self::NAME_PATTERN, $name) !== 1) {
+            throw new InvalidArgumentException(sprintf('The front route name "%s" may only hold letters, digits, "_", "." and "-".', $name));
+        }
+
+        if ($this->router->getRoutes()->get($name) instanceof Route) {
+            throw new LogicException(sprintf('The router already holds a route named "%s"; a front route never replaces another route.', $name));
+        }
+
+        $this->assertAction($name, $controller, $method);
+
+        $route = new Route(
+            path: $path,
+            defaults: ['_controller' => [$controller, $method]],
+            requirements: $requirements,
+            options: [self::FRONT_OPTION => true],
+            methods: $methods,
+        );
+
+        $regex = $this->ruleOf($name, $route);
+
+        $this->router->getRoutes()->add($name, $route);
+        $this->rules[$name] = $regex;
     }
 
     /**
@@ -83,17 +179,28 @@ final class PublicRouteRegistrar
     }
 
     /**
-     * Wire the front-end routing on a normal request (call from `init`): expose
-     * the query var and add a rewrite rule per route. It hooks no dispatcher:
-     * the product kernel's `handle()` on `template_redirect` dispatches.
+     * Wire the front routing (call once, on `init`): expose the query var,
+     * add a rewrite rule per route and flush the rules when their fingerprint
+     * changed or one of them is missing. It hooks no dispatcher: the product
+     * kernel's `handle()` on `template_redirect` dispatches.
+     *
+     * @throws LogicException on a second call
      */
     public function register(): void
     {
+        if ($this->registered) {
+            throw new LogicException('The front routes are registered once per request.');
+        }
+
+        $this->registered = true;
+
         HookSupport::addFilter('query_vars', [$this, 'registerQueryVar']);
 
-        foreach ($this->routes as $name => $route) {
-            RewriteSupport::addRule($route['regex'], 'index.php?' . $this->queryVar . '=' . $name, 'top');
+        foreach ($this->rules as $name => $regex) {
+            RewriteSupport::addRule($regex, $this->target($name), 'top');
         }
+
+        $this->flushWhenStale();
     }
 
     /**
@@ -112,29 +219,29 @@ final class PublicRouteRegistrar
 
     /**
      * The front entry, called by the product kernel's `handle()` on
-     * `template_redirect`: invoke the matched route handler, or do nothing
-     * (letting WordPress render the normal template) when no route matched
-     * this request.
+     * `template_redirect`. It acts only when WordPress matched one of this
+     * product's rules, and then answers the request and ends it; otherwise
+     * WordPress renders its own template.
      */
     public function dispatch(): void
     {
-        $name = (string) RewriteSupport::queryVar($this->queryVar);
-
-        if ($name === '' || !isset($this->routes[$name])) {
+        if ($this->handled) {
             return;
         }
 
-        ($this->routes[$name]['handler'])();
-    }
+        $wp = $GLOBALS['wp'] ?? null;
+        $name = $wp instanceof WP ? $this->matchedRoute($wp) : null;
 
-    /**
-     * Persist the current rewrite rule set. Expensive — drive it from the plugin
-     * activation/deactivation lifecycle only (see the class docblock), never on a
-     * normal request.
-     */
-    public function flushRules(): void
-    {
-        RewriteSupport::flush(true);
+        if ($name === null || !$wp instanceof WP) {
+            return;
+        }
+
+        $this->handled = true;
+
+        $physical = $this->requests->fromGlobals(WpSurface::Front);
+        $request = $this->requests->forRoute($physical, '/' . ltrim((string) $wp->request, '/'));
+
+        $this->send($request, $this->respond($name, $request));
     }
 
     /**
@@ -142,6 +249,210 @@ final class PublicRouteRegistrar
      */
     public function getRegisteredRoutes(): array
     {
-        return array_map(static fn (array $route): string => $route['regex'], $this->routes);
+        return $this->rules;
+    }
+
+    /**
+     * The route WordPress matched for this product: the rule WordPress
+     * matched is this route's own, and the exact key of the product's query
+     * variable in the query of that rule names it. Never the request's query
+     * variables, which the client fills.
+     */
+    private function matchedRoute(WP $wp): ?string
+    {
+        // Both are null until WordPress matched a rule (class-wp.php declares
+        // them without a default).
+        $rule = $wp->matched_rule;
+        $query = $wp->matched_query;
+
+        if (!\is_string($rule) || !\is_string($query) || $rule === '') {
+            return null;
+        }
+
+        parse_str($query, $vars);
+        $name = $vars[$this->queryVar] ?? null;
+
+        if (!\is_string($name) || !isset($this->rules[$name]) || $this->rules[$name] !== $rule) {
+            return null;
+        }
+
+        return $name;
+    }
+
+    /**
+     * The response of a matched front route: Symfony's match of the path
+     * against this route alone, then the kernel on the approved route. The
+     * kernel's access listener decides with the gate.
+     */
+    private function respond(string $name, Request $request): Response
+    {
+        $route = $this->router->getRoutes()->get($name);
+
+        if (!$route instanceof Route) {
+            return $this->responder->notFound($request);
+        }
+
+        $own = new RouteCollection();
+        $own->add($name, $route);
+
+        $context = (new RequestContext())->fromRequest($request);
+
+        try {
+            $parameters = (new UrlMatcher($own, $context))->matchRequest($request);
+        } catch (MethodNotAllowedException $methodNotAllowedException) {
+            return $this->responder->methodNotAllowed($request, $methodNotAllowedException);
+        } catch (ResourceNotFoundException) {
+            return $this->responder->notFound($request);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The front request could not be matched: {exception}', ['exception' => $throwable]);
+
+            return $this->responder->serverError($throwable, $request);
+        }
+
+        try {
+            ApprovedRoute::write($request, $parameters, $this->kernel, $context);
+
+            return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The front route failed outside the kernel: {exception}', ['exception' => $throwable]);
+
+            return $this->responder->serverError($throwable, $request);
+        }
+    }
+
+    /**
+     * Emit the response, terminate the kernel and end the request.
+     */
+    private function send(Request $request, Response $response): void
+    {
+        try {
+            $this->responder->head($response);
+            $this->responder->body($response);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The front response could not be emitted: {exception}', ['exception' => $throwable]);
+        }
+
+        if ($this->kernel instanceof TerminableInterface) {
+            try {
+                $this->kernel->terminate($request, $response);
+            } catch (Throwable $throwable) {
+                $this->logger?->error('The kernel failed to terminate a front request: {exception}', ['exception' => $throwable]);
+            }
+        }
+
+        $this->responder->end();
+    }
+
+    /**
+     * The action is a public instance method, neither the constructor nor a
+     * magic method other than `__invoke()`, and a route that is not public
+     * declares a capability: on WordPress any visitor can be a logged-in
+     * user (WP-008, rule 4).
+     */
+    private function assertAction(string $name, string $controller, string $method): void
+    {
+        $route = sprintf('"%s" (%s::%s())', $name, $controller, $method);
+
+        if (!method_exists($controller, $method)) {
+            throw new LogicException(sprintf('The front route %s names an action that does not exist.', $route));
+        }
+
+        $reflection = new ReflectionMethod($controller, $method);
+        $action = $reflection->getName();
+
+        if (!$reflection->isPublic() || $reflection->isStatic() || $reflection->isConstructor() || ($action !== '__invoke' && str_starts_with($action, '__'))) {
+            throw new LogicException(sprintf('The front route %s names a method that is not an action; an action is a public instance method, neither the constructor nor a magic method other than __invoke().', $route));
+        }
+
+        $requirements = $this->reader->forAction($controller, $method);
+
+        if ($requirements->source !== AccessSource::OptOut && $requirements->requirements === []) {
+            throw new LogicException(sprintf('The front route %s requires login and declares no capability; on WordPress any visitor can be a logged-in user. Declare #[Auth(capabilities: [...])] with a key of the capability map, or #[Auth(login: false)] for a public route.', $route));
+        }
+    }
+
+    /**
+     * The rewrite regex of a route: its compiled path, from the first segment
+     * (WordPress matches the path without its leading slash), each capture as
+     * a non-capturing group of its requirement, an optional trailing slash and
+     * the end anchor. WordPress wraps it in `#^...#`, so every `#` is escaped.
+     *
+     * @throws InvalidArgumentException for the root path or an optional capture
+     */
+    private function ruleOf(string $name, Route $route): string
+    {
+        foreach ($route->compile()->getPathVariables() as $variable) {
+            if ($route->hasDefault($variable)) {
+                throw new InvalidArgumentException(sprintf('The front route "%s" has the optional capture "%s"; a rewrite rule needs every capture of the path.', $name, $variable));
+            }
+        }
+
+        $regex = '';
+
+        foreach (array_reverse($route->compile()->getTokens()) as $token) {
+            if ($token[0] === 'text') {
+                $regex .= preg_quote((string) $token[1], '#');
+
+                continue;
+            }
+
+            $regex .= preg_quote((string) $token[1], '#') . '(?:' . str_replace('#', '\#', (string) $token[2]) . ')';
+        }
+
+        $regex = ltrim($regex, '/');
+
+        if ($regex === '') {
+            throw new InvalidArgumentException(sprintf('The front route "%s" is on the root path, which is the front page of the site; give it a path below the root.', $name));
+        }
+
+        // WordPress matches the path without its trailing slash, and the
+        // entry hands Symfony that path: a route that ends with a slash would
+        // never match it.
+        if (str_ends_with($route->getPath(), '/')) {
+            throw new InvalidArgumentException(sprintf('The front route "%s" ends with a slash; give it a path without one (the rule accepts an optional trailing slash).', $name));
+        }
+
+        return '^' . $regex . '/?$';
+    }
+
+    private function target(string $name): string
+    {
+        return 'index.php?' . $this->queryVar . '=' . $name;
+    }
+
+    /**
+     * Flush the rewrite rules once (soft) when the stored fingerprint of the
+     * product's rules differs, or when a rule of the product is missing from
+     * the stored `rewrite_rules`. WordPress defers a flush before
+     * `wp_loaded` to that action, so every plugin's rules are in it. With no
+     * stored rules (plain permalinks, or rules WordPress will rebuild) only a
+     * changed fingerprint flushes.
+     */
+    private function flushWhenStale(): void
+    {
+        $rules = [];
+
+        foreach ($this->rules as $name => $regex) {
+            $rules[] = [$regex, $this->target($name)];
+        }
+
+        $fingerprint = hash('sha256', (string) json_encode([$this->queryVar, $rules]));
+        $stored = get_option('rewrite_rules');
+        $missing = false;
+
+        if (\is_array($stored) && $stored !== []) {
+            foreach ($this->rules as $regex) {
+                if (!\array_key_exists($regex, $stored)) {
+                    $missing = true;
+                }
+            }
+        }
+
+        if (!$missing && get_option($this->fingerprintOption) === $fingerprint) {
+            return;
+        }
+
+        RewriteSupport::flush(false);
+        update_option($this->fingerprintOption, $fingerprint, true);
     }
 }

@@ -32,6 +32,7 @@ use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\EntryResponder;
 use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\ApprovedRoute;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCapabilityMap;
@@ -427,6 +428,11 @@ final class AdminRouteRegistrar
 
     private function ownsRoute(string $page, Route $route): bool
     {
+        // A front route is served by the front entry only, whatever its path.
+        if ($route->getOption(PublicRouteRegistrar::FRONT_OPTION) === true) {
+            return false;
+        }
+
         $prefix = $route->compile()->getStaticPrefix();
 
         return $this->belongsTo($page, $prefix === '' ? '/' : $prefix);

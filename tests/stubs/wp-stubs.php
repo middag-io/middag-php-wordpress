@@ -1470,6 +1470,22 @@ if (!function_exists('get_query_var')) {
     }
 }
 
+// Stubbed WP — the request-parsing class whose global $wp carries the rule
+// WordPress matched; a test sets request, matched_rule and matched_query.
+if (!class_exists('WP')) {
+    class WP
+    {
+        /** @var string */
+        public $request = '';
+
+        /** @var string */
+        public $matched_rule = '';
+
+        /** @var string */
+        public $matched_query = '';
+    }
+}
+
 // Stubbed wp_upload_dir() — configurable via $__wp_test_upload_dir.
 if (!function_exists('wp_upload_dir')) {
     function wp_upload_dir(?string $time = null, bool $create_dir = true, bool $refresh_cache = false): array

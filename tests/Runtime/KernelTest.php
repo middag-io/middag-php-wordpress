@@ -12,11 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
-use LogicException;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Exception\KernelBootException;
-use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Fixture\Acme\Greeter;
@@ -162,79 +160,5 @@ final class KernelTest extends TestCase
         $this->expectExceptionMessage(AcmeKernel::class . '::init()');
 
         AcmeKernel::get(AcmeKernel::MARKER);
-    }
-
-    #[Test]
-    public function theDocumentedFrontWiringRunsAMatchedRouteOnce(): void
-    {
-        AcmeKernel::init();
-
-        $public = AcmeKernel::get(PublicRouteRegistrar::class);
-        self::assertInstanceOf(PublicRouteRegistrar::class, $public);
-
-        $runs = 0;
-        $public->addRoute('orders', '^orders/?$', static function () use (&$runs): void {
-            ++$runs;
-        });
-
-        // The entry hooks of the documented wire(): register() on init, handle() on template_redirect.
-        add_action('init', static fn () => AcmeKernel::get(PublicRouteRegistrar::class)->register(), 5);
-        add_action('template_redirect', static fn () => AcmeKernel::handle());
-
-        $GLOBALS['__wp_test_current_action'] = 'init';
-        do_action('init');
-
-        self::assertCount(1, $GLOBALS['__wp_test_actions']['template_redirect'], 'register() adds no template_redirect hook.');
-
-        $GLOBALS['__wp_test_query_vars'] = [$public->queryVar() => 'orders'];
-        $GLOBALS['__wp_test_current_action'] = 'template_redirect';
-        do_action('template_redirect');
-
-        self::assertSame(1, $runs, 'The matched front route runs once.');
-    }
-
-    #[Test]
-    public function handleFollowsTheCurrentAction(): void
-    {
-        AcmeKernel::init();
-
-        $public = AcmeKernel::get(PublicRouteRegistrar::class);
-        self::assertInstanceOf(PublicRouteRegistrar::class, $public);
-
-        $runs = 0;
-        $public->addRoute('orders', '^orders/?$', static function () use (&$runs): void {
-            ++$runs;
-        });
-        $GLOBALS['__wp_test_query_vars'] = [$public->queryVar() => 'orders'];
-
-        // The front entry dispatches the matched route on template_redirect.
-        $GLOBALS['__wp_test_current_action'] = 'template_redirect';
-        AcmeKernel::handle();
-        self::assertSame(1, $runs);
-
-        // The admin early entry runs the product's registrar, which acts only
-        // on admin.php with a page slug the product registered: here neither.
-        $GLOBALS['__wp_test_current_action'] = 'admin_init';
-        $GLOBALS['pagenow'] = 'admin-post.php';
-
-        try {
-            AcmeKernel::handle();
-        } finally {
-            unset($GLOBALS['pagenow']);
-        }
-
-        // Any other action, or none, reaches no registrar.
-        foreach (['init', false] as $action) {
-            $GLOBALS['__wp_test_current_action'] = $action;
-
-            try {
-                AcmeKernel::handle();
-                self::fail('handle() outside its two actions must throw.');
-            } catch (LogicException $exception) {
-                self::assertStringContainsString('::handle() runs on "admin_init" or "template_redirect"', $exception->getMessage());
-            }
-        }
-
-        self::assertSame(1, $runs, 'Only the template_redirect call dispatched the route.');
     }
 }

@@ -28,6 +28,8 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpAccessCheck;
@@ -666,6 +668,33 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         yield 'request factory' => [3, '$requests', WpRequestFactory::class];
 
         yield 'authenticator dropped' => [5, '$authenticator', null];
+    }
+
+    #[Test]
+    #[DataProvider('frontEntryPorts')]
+    public function aProductPassAfterRemovingCannotRepointAPortOfTheFrontEntry(int $index, string $argument, string $replacement): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
+                $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                $container->getDefinition(PublicRouteRegistrar::class)->replaceArgument($index, new Reference('product.port'));
+            }),
+            sprintf('The front entry "%s" must take the reference "%s" as its %s argument', PublicRouteRegistrar::class, $replacement, $argument),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, string, string}>
+     */
+    public static function frontEntryPorts(): iterable
+    {
+        yield 'router' => [1, '$router', WpRouter::class];
+
+        yield 'kernel' => [2, '$kernel', HttpKernelFactory::KERNEL_ID];
+
+        yield 'reader' => [3, '$reader', HttpKernelFactory::ACCESS_READER_ID];
+
+        yield 'request factory' => [6, '$requests', WpRequestFactory::class];
     }
 
     #[Test]

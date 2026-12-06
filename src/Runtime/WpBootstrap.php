@@ -318,10 +318,22 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(RestRouteAttributeRegistrar::class, RestRouteAttributeRegistrar::class)->setAutowired(true)
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
 
-        // The front routing surface: the product adds its routes and calls
-        // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.
+        // The front entry (WP-008 rules 20 to 22): the product adds its routes
+        // and calls register() on `init`; WpKernel::handle() dispatches on
+        // `template_redirect` through `http_kernel`, whose access listener
+        // decides with the gate; WpAccessCheck verifies the kernel after the
+        // compile.
         $builder->register(PublicRouteRegistrar::class, PublicRouteRegistrar::class)
-            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                new Reference(WpRouter::class),
+                new Reference(HttpKernelFactory::KERNEL_ID),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+                new Reference(ExceptionRendererInterface::class),
+                new Definition(PhpSapiEmitter::class),
+                new Reference(WpRequestFactory::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
 
         // Boot step 6: the modules, in the order the module loader wrote at
         // build step 5 (none until it runs), then every discovered
