@@ -31,9 +31,10 @@ use WP_Error;
  * The framework's checks run first (an `Email`, every envelope recipient in
  * To, Cc or Bcc, no CR or LF in a header). This transport then refuses, before
  * `wp_mail()` is called, an inline part, an attachment that is not readable or
- * whose path has `..` or a NUL byte, and a `Sender` or envelope sender that
- * differs from the From address, because `wp_mail()` cannot honour any of
- * them on every supported core.
+ * whose path has `..` or a NUL byte, more than one From address, an address
+ * that `wp_mail()` would split or reparse, and a `Sender` or envelope sender
+ * that differs from the From address, because `wp_mail()` cannot honour any
+ * of them on every supported core.
  *
  * Nothing is partly sent, and every hook it adds for the call is removed in a
  * `finally`.
@@ -42,6 +43,14 @@ use WP_Error;
  */
 final class WpMailTransport extends AbstractHostTransport
 {
+    /**
+     * A character `wp_mail()` splits a header on, or that only a quoted local
+     * part or a domain literal can carry: a comma, a quote, a bracket, a
+     * parenthesis, an angle bracket, a semicolon, a backslash, whitespace or a
+     * control character.
+     */
+    private const string UNSAFE_ADDRESS = '/[,"\[\]()<>;\\\\\x00-\x20\x7F\p{Z}]/u';
+
     /** Headers `wp_mail()` writes itself, or the transport writes from the `Email`. */
     private const array OWN_HEADERS = [
         'to', 'subject', 'date', 'message-id', 'mime-version', 'content-type', 'content-transfer-encoding',
@@ -65,6 +74,7 @@ final class WpMailTransport extends AbstractHostTransport
 
     protected function deliver(Email $email, Envelope $envelope): void
     {
+        $this->assertAddresses($email);
         $from = $email->getFrom()[0] ?? null;
         $this->assertSender($email, $envelope, $from);
 
@@ -113,6 +123,32 @@ final class WpMailTransport extends AbstractHostTransport
             $reason = $failure instanceof WP_Error ? $failure->get_error_message() : 'wp_mail() returned false';
 
             throw new TransportException(sprintf('wp_mail() could not send the message to %s: %s', $recipients, $reason));
+        }
+    }
+
+    /**
+     * `wp_mail()` splits To, Cc, Bcc and Reply-To on every comma and ignores
+     * quoting (`pluggable.php:367-374`), so an address with a quoted local part
+     * or a domain literal (`"x,eve@evil.test,y"@example.com`) would add a
+     * recipient beyond the envelope and drop the approved one. Every address
+     * of From, To, Cc, Bcc and Reply-To is refused when it holds such a
+     * character. `wp_mail()` keeps the last From line while the sender check
+     * reads the first, so more than one From address is refused too.
+     *
+     * @throws TransportException when an address cannot be sent safely
+     */
+    private function assertAddresses(Email $email): void
+    {
+        if (\count($email->getFrom()) > 1) {
+            throw new TransportException('wp_mail() sends one From address: the message has more than one.');
+        }
+
+        foreach (['From' => $email->getFrom(), 'To' => $email->getTo(), 'Cc' => $email->getCc(), 'Bcc' => $email->getBcc(), 'Reply-To' => $email->getReplyTo()] as $header => $addresses) {
+            foreach ($addresses as $address) {
+                if (preg_match(self::UNSAFE_ADDRESS, $address->getAddress()) !== 0) {
+                    throw new TransportException(sprintf('The %s address "%s" contains a character that wp_mail() would read as a second address or cannot parse.', $header, addcslashes($address->getAddress(), "\0..\37\177")));
+                }
+            }
         }
     }
 

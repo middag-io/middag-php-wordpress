@@ -37,6 +37,8 @@ final class WpMailTransportRefusalsTest extends TestCase
             'unreadable' => $this->email()->attachFromPath('/no/such/file.pdf'),
             'traversal' => $this->email()->attachFromPath(__DIR__ . '/../Mail/Fixture/templates/emails/welcome.php'),
             'sender' => $this->email()->sender('bounce@example.com'),
+            // wp_mail() keeps the last From line; the sender check reads the first.
+            'two from' => $this->email()->from('shop@example.com', 'attacker@evil.test')->sender('shop@example.com'),
         ];
 
         foreach ($cases as $case => $email) {

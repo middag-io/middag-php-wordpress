@@ -85,6 +85,60 @@ final class WpMailTransportHeadersTest extends TestCase
         yield 'Bcc' => ['bcc'];
     }
 
+    /**
+     * `wp_mail()` splits on the comma inside a quoted local part or a domain
+     * literal, so the address is refused in every header before `wp_mail()`.
+     */
+    #[Test]
+    #[DataProvider('smuggledAddresses')]
+    public function anAddressThatWpMailWouldSplitIsRefused(string $method, string $address): void
+    {
+        $email = $method === 'from'
+            ? (new Email())->from(new Address($address))->to('buyer@example.com')->subject('Hi')->text('Body')
+            : $this->email()->{$method}(new Address($address));
+        // A set Message-ID keeps Symfony from deriving one from the From address,
+        // so the transport's own check is what refuses it.
+        $email->getHeaders()->addIdHeader('Message-ID', 'fixed@example.com');
+
+        try {
+            $this->transport()->send($email);
+            self::fail('An address that wp_mail() would split must be refused.');
+        } catch (TransportException $transportException) {
+            self::assertStringContainsString('address', $transportException->getMessage());
+            self::assertCount(0, $this->sent());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function smuggledAddresses(): iterable
+    {
+        $methods = ['From' => 'from', 'To' => 'to', 'Cc' => 'cc', 'Bcc' => 'bcc', 'Reply-To' => 'replyTo'];
+
+        foreach ($methods as $header => $method) {
+            yield $header . ' quoted local part' => [$method, '"x,attacker@evil.test,y"@example.com'];
+
+            yield $header . ' domain literal' => [$method, 'a@[x,attacker@evil.test,y]'];
+        }
+
+        yield 'To quoted space' => ['to', '"a b"@example.com'];
+
+        yield 'Cc quoted semicolon' => ['cc', '"a;b"@example.com'];
+
+        yield 'Bcc quoted angle bracket' => ['bcc', '"a<b"@example.com'];
+    }
+
+    #[Test]
+    public function aPlainAddressInEveryHeaderIsSent(): void
+    {
+        $email = $this->email()->cc('cc@example.com')->bcc('bcc@example.com')->replyTo('help@example.com');
+
+        $this->transport()->send($email);
+
+        self::assertCount(1, $this->sent());
+    }
+
     #[Test]
     public function aCommaInTheFromNameIsQuotedAndSent(): void
     {
