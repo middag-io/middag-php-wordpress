@@ -52,13 +52,21 @@ use Throwable;
  * Login is never enough: an action that is not public and declares no
  * capability is a `LogicException` at every call. CSRF does not apply to a
  * safe method; a callback that acts on a GET action link passes
- * `nonceOnSafeMethod`, and the link carries the `_wpnonce` of
- * `<componentName>:<tokenId>` ({@see WpNonceVerifier::actionUrl()}).
+ * `nonceOnSafeMethod: true`, and the link carries the `_wpnonce` of
+ * `<componentName>:<tokenId>` ({@see WpNonceVerifier::actionUrl()}). A
+ * method list with a safe method (`GET`, `HEAD`, `OPTIONS`, `TRACE`, `QUERY`) for an
+ * action that is not `#[Csrf(disabled: true)]` must say which it is:
+ * without `nonceOnSafeMethod` it is a `LogicException`, so a state-changing
+ * handler that lists GET is never reachable from an image tag on another
+ * site by omission; a page that only renders passes `false`.
  *
  * @api
  */
 final readonly class WpCallbackGate
 {
+    /** The methods CSRF does not apply to, as the framework's SafeRequest lists them. */
+    private const array SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY'];
+
     public function __construct(
         private AccessGate $gate,
         private AccessRequirementReader $reader,
@@ -69,15 +77,16 @@ final readonly class WpCallbackGate
     ) {}
 
     /**
-     * @param list<string> $methods the HTTP methods the callback accepts
+     * @param list<string> $methods           the HTTP methods the callback accepts
+     * @param bool|null    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
      *
      * @throws InvalidArgumentException  for an empty method list or the REST surface
-     * @throws LogicException            when the action requires login and declares no capability, or its access cannot be read
+     * @throws LogicException            when the action requires login and declares no capability, its access cannot be read, or the list holds a safe method of an action that checks CSRF and `nonceOnSafeMethod` is not given
      * @throws WordPressAdapterException for an unknown host state (WP-008, rule 7): no outcome stands for it, so the caller fails closed
      */
-    public function decide(object|string $controller, string $action, WpSurface $surface, array $methods, bool $nonceOnSafeMethod = false): AccessOutcome
+    public function decide(object|string $controller, string $action, WpSurface $surface, array $methods, ?bool $nonceOnSafeMethod = null): AccessOutcome
     {
-        [$requirements, $request] = $this->prepare($controller, $action, $surface, $methods);
+        [$requirements, $request, $nonceOnSafeMethod] = $this->prepare($controller, $action, $surface, $methods, $nonceOnSafeMethod);
 
         if (!$this->accepts($request, $methods)) {
             return AccessOutcome::CsrfRejected;
@@ -91,14 +100,15 @@ final readonly class WpCallbackGate
      * for a method outside the list, 401 for a caller who is not logged in,
      * 403 for the rest, 500 for an unknown host state.
      *
-     * @param list<string> $methods the HTTP methods the callback accepts
+     * @param list<string> $methods           the HTTP methods the callback accepts
+     * @param bool|null    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
      *
      * @throws InvalidArgumentException for an empty method list or the REST surface
-     * @throws LogicException           when the action requires login and declares no capability, or its access cannot be read
+     * @throws LogicException           when the action requires login and declares no capability, its access cannot be read, or the list holds a safe method of an action that checks CSRF and `nonceOnSafeMethod` is not given
      */
-    public function enforce(object|string $controller, string $action, WpSurface $surface, array $methods, bool $nonceOnSafeMethod = false): void
+    public function enforce(object|string $controller, string $action, WpSurface $surface, array $methods, ?bool $nonceOnSafeMethod = null): void
     {
-        [$requirements, $request] = $this->prepare($controller, $action, $surface, $methods);
+        [$requirements, $request, $nonceOnSafeMethod] = $this->prepare($controller, $action, $surface, $methods, $nonceOnSafeMethod);
 
         if (!$this->accepts($request, $methods)) {
             if (!headers_sent()) {
@@ -148,13 +158,14 @@ final readonly class WpCallbackGate
     }
 
     /**
-     * The requirements and the request of a call that takes a method list.
+     * The requirements, the request and the link nonce choice of a call that
+     * takes a method list.
      *
      * @param list<string> $methods
      *
-     * @return array{0: AccessRequirements, 1: Request}
+     * @return array{0: AccessRequirements, 1: Request, 2: bool}
      */
-    private function prepare(object|string $controller, string $action, WpSurface $surface, array $methods): array
+    private function prepare(object|string $controller, string $action, WpSurface $surface, array $methods, ?bool $nonceOnSafeMethod): array
     {
         $requirements = $this->requirements($controller, $action);
         $this->assertSurface($surface);
@@ -163,7 +174,11 @@ final readonly class WpCallbackGate
             throw new InvalidArgumentException(sprintf('The callback of %s lists no method; list the methods it accepts (["POST"] when it changes state).', $this->describe($controller, $action)));
         }
 
-        return [$requirements, $this->requests->fromGlobals($surface)];
+        if ($nonceOnSafeMethod === null && !$requirements->csrfExempt && array_intersect($this->normalized($methods), self::SAFE_METHODS) !== []) {
+            throw new LogicException(sprintf('The callback of %s accepts a safe method and its action checks CSRF; pass nonceOnSafeMethod: true for an action link built with WpNonceVerifier::actionUrl(), or false for a callback that only renders.', $this->describe($controller, $action)));
+        }
+
+        return [$requirements, $this->requests->fromGlobals($surface), $nonceOnSafeMethod ?? false];
     }
 
     /**

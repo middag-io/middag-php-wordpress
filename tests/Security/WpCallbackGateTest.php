@@ -104,8 +104,42 @@ final class WpCallbackGateTest extends FrontEntryTestCase
         self::assertSame(['admin_post_acme_approve_link'], $this->ran);
 
         // Without nonceOnSafeMethod a GET needs no nonce: CSRF does not apply to it.
-        self::assertSame(AccessOutcome::Granted, $this->decide('approveLink', 'GET', ['GET']));
+        self::assertSame(AccessOutcome::Granted, $this->decide('approveLink', 'GET', ['GET'], nonceOnSafeMethod: false));
         self::assertSame(AccessOutcome::CsrfRejected, $this->decide('approveLink', 'GET', ['GET'], nonceOnSafeMethod: true));
+    }
+
+    #[Test]
+    public function aSafeMethodInTheListMustSayWhetherItNeedsTheLinkNonce(): void
+    {
+        $this->logIn('orders.view');
+        $this->globals('GET');
+
+        // An action that checks CSRF, a list with a safe method and no
+        // choice: an image tag on another site could run it.
+        foreach ([['GET'], ['GET', 'POST'], ['head'], ['OPTIONS']] as $methods) {
+            try {
+                $this->gate()->enforce(CallbackActions::class, 'approve', WpSurface::Admin, $methods);
+                self::fail('enforce() accepted a safe method without nonceOnSafeMethod: ' . implode(',', $methods));
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('nonceOnSafeMethod', $logicException->getMessage());
+            }
+
+            try {
+                $this->gate()->decide(CallbackActions::class, 'approve', WpSurface::Admin, $methods);
+                self::fail('decide() accepted a safe method without nonceOnSafeMethod: ' . implode(',', $methods));
+            } catch (LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        self::assertSame([], $this->ran);
+
+        // The explicit choice, a list of unsafe methods, or an action exempt
+        // from CSRF needs none.
+        self::assertSame(AccessOutcome::CsrfRejected, $this->decide('approve', 'GET', ['GET', 'POST'], nonceOnSafeMethod: true));
+        self::assertSame(AccessOutcome::Granted, $this->decide('approve', 'GET', ['GET'], nonceOnSafeMethod: false));
+        self::assertSame(AccessOutcome::CsrfRejected, $this->decide('approve', 'POST', ['POST']));
+        self::assertSame(AccessOutcome::Granted, $this->decide('exemptRead', 'GET', ['GET']));
     }
 
     #[Test]
@@ -153,7 +187,7 @@ final class WpCallbackGateTest extends FrontEntryTestCase
         self::assertNull($this->fire('admin_post_acme_approve', 'POST', [], ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test', 'HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT']));
         self::assertSame(['admin_post_acme_approve'], $this->ran);
 
-        $this->handle('wp_ajax_nopriv_acme_badge', fn (): null => $this->gate()->enforce(CallbackActions::class, 'badge', WpSurface::Admin, ['GET', 'HEAD']));
+        $this->handle('wp_ajax_nopriv_acme_badge', fn (): null => $this->gate()->enforce(CallbackActions::class, 'badge', WpSurface::Admin, ['GET', 'HEAD'], nonceOnSafeMethod: false));
         self::assertSame(405, $this->fire('wp_ajax_nopriv_acme_badge', 'POST'));
         self::assertNull($this->fire('wp_ajax_nopriv_acme_badge', 'HEAD'));
     }
@@ -350,7 +384,7 @@ final class WpCallbackGateTest extends FrontEntryTestCase
     /**
      * @param list<string> $methods
      */
-    private function decide(string $action, string $method, array $methods, bool $nonceOnSafeMethod = false, bool $loggedIn = true): AccessOutcome
+    private function decide(string $action, string $method, array $methods, ?bool $nonceOnSafeMethod = null, bool $loggedIn = true): AccessOutcome
     {
         if ($loggedIn) {
             $this->logIn('orders.view');

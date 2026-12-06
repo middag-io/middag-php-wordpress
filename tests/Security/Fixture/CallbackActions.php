@@ -36,4 +36,8 @@ final class CallbackActions
 
     #[Auth(login: false)]
     public function badge(): void {}
+
+    #[Auth(capabilities: ['orders.view'])]
+    #[Csrf(disabled: true)]
+    public function exemptRead(): void {}
 }
