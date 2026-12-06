@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Database;
 
 use Closure;
+use Error;
 use InvalidArgumentException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
@@ -133,8 +134,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `CREATE TABLE ... SELECT` report the rows they copied, and the contract
      * names 0 for DDL. Any other count is read from the mysqli connection
      * itself (`mysqli_affected_rows()`, which wpdb reads for its own DML
-     * branch) when `$wpdb` holds one, and is the value `query()` returned
-     * when it does not.
+     * branch) when `$wpdb` holds an open one, and is the value `query()`
+     * returned when it does not.
      *
      * MySQL and MariaDB report changed rows, not matched rows: an `UPDATE`
      * that writes the values a row already holds affects 0 rows. A site that
@@ -158,7 +159,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $connection = $this->mysqli();
 
         if ($connection instanceof mysqli) {
-            $affected = mysqli_affected_rows($connection);
+            try {
+                $affected = mysqli_affected_rows($connection);
+            } catch (Error) {
+                // A connection that is not open (never connected, or closed).
+                $affected = -1;
+            }
 
             if (\is_int($affected) && $affected >= 0) {
                 return $affected;
@@ -599,8 +605,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * (`mysqli_character_set_name()`), because `wpdb::set_charset()` changes
      * the connection and leaves `$wpdb->charset`, the configured name, as it
      * was. The property is read too, and either one outside the safe list
-     * counts: a drop-in with no mysqli connection is judged by the property
-     * alone. A raw `SET NAMES` sent as a query is not seen by mysqli, by
+     * counts: a drop-in with no mysqli connection, or with one that is not
+     * open, is judged by the property alone. A raw `SET NAMES` sent as a query is not seen by mysqli, by
      * this check or by the escape of a bound value; see WP-012.
      */
     private function hasAsciiTrailBytes(): bool
@@ -610,7 +616,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $charsets = [\is_string($this->wpdb->charset) ? $this->wpdb->charset : ''];
 
         if ($connection instanceof mysqli) {
-            $charsets[] = mysqli_character_set_name($connection);
+            try {
+                $charsets[] = mysqli_character_set_name($connection);
+            } catch (Error) {
+                // A connection that is not open is judged by the property;
+                // a query on it fails in wpdb.
+            }
         }
 
         foreach ($charsets as $charset) {

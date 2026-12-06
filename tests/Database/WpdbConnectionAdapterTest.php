@@ -150,6 +150,50 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertSame(3, (new WpdbConnectionAdapter($dml, new WpTableNames($dml, '')))->execute('UPDATE wp_t SET a = 1'));
     }
 
+    /**
+     * A drop-in may keep a mysqli object that never connected or was closed;
+     * PHP throws an Error on any read of it. The count is then the one
+     * query() returned, and the charset check judges the property alone.
+     */
+    #[Test]
+    public function aMysqliConnectionThatIsNotOpenFallsBackToWhatWpdbReports(): void
+    {
+        $dropIn = new class extends wpdb {
+            /** @var list<string> */
+            public array $sent = [];
+
+            public mixed $dbh;
+
+            public function __construct()
+            {
+                $this->dbh = mysqli_init();
+            }
+
+            public function query(string $query): int
+            {
+                $this->sent[] = $query;
+
+                return 3;
+            }
+
+            public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): mixed
+            {
+                $this->sent[] = (string) $query;
+
+                return ['a' => '1'];
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($dropIn, new WpTableNames($dropIn, ''));
+
+        self::assertSame(3, $adapter->execute('UPDATE wp_t SET a = ?', [1]));
+        self::assertSame(['a' => '1'], $adapter->fetch('SELECT ? AS a', [1]));
+        self::assertSame(['UPDATE wp_t SET a = 1', 'SELECT 1 AS a'], $dropIn->sent);
+
+        $dropIn->charset = 'gbk';
+        $this->expectException(WordPressDatabaseException::class);
+        $adapter->fetch("SELECT ? AS `caf\u{e9}`", [1]);
+    }
+
     #[Test]
     public function aNamedParamWithNoMatchingTokenLeavesTheSqlUnchanged(): void
     {
