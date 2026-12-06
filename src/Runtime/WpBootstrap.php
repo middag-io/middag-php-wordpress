@@ -15,6 +15,8 @@ namespace Middag\WordPress\Runtime;
 use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -48,6 +50,7 @@ use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
+use Middag\WordPress\Bus\FailedMessagesConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Bus\WpHostEventBridge;
@@ -161,6 +164,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpRouteAccessReport::class,
         WpSessionHooks::class,
         WpMessengerHooks::class,
+        FailedMessagesConsole::class,
     ];
 
     /**
@@ -466,10 +470,10 @@ final readonly class WpBootstrap implements BootstrapInterface
 
     /**
      * The messenger of WordPress (WP-010): the two transport factories, the
-     * task, the redelivery, the hooks the base kernel registers at boot step 7
-     * and the pass that checks and wires them. The definitions they read (the
-     * worker factory, the serializer) are the framework's, resolved at
-     * compile.
+     * task, the redelivery, the hooks the base kernel registers at boot step 7,
+     * the failed messages console and the pass that checks and wires them. The
+     * definitions they read (the worker factory, the serializer, the bus) are
+     * the framework's, resolved at compile.
      */
     private function configureMessenger(ContainerBuilder $builder): void
     {
@@ -492,6 +496,15 @@ final readonly class WpBootstrap implements BootstrapInterface
                 $component,
                 new ServiceClosureArgument(new Reference(WpMessengerTask::class)),
                 new ServiceClosureArgument(new Reference(WpRedelivery::class)),
+            ]);
+
+        $builder->register(FailedMessagesConsole::class, FailedMessagesConsole::class)
+            ->setArguments([
+                '%' . MessengerConfigurator::FAILURE_PARAMETER . '%',
+                new Reference(MessengerDefinitions::RECEIVER_LOCATOR),
+                new Reference('messenger.routable_message_bus'),
+                new Reference(MessengerDefinitions::EVENT_DISPATCHER),
+                $logger,
             ]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);

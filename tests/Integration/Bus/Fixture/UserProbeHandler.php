@@ -17,7 +17,8 @@ use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
 /**
  * Records `value => user id` for each run; a `fail` command throws the first
- * time its value runs, so a retry from the failure transport succeeds.
+ * time its value runs, so a retry from the failure transport succeeds, and
+ * every time when its value starts with `always`.
  *
  * @internal
  */
@@ -32,7 +33,7 @@ final class UserProbeHandler
         $failedBefore = \in_array($command->value, array_column(self::$runs, 0), true);
         self::$runs[] = [$command->value, get_current_user_id()];
 
-        if ($command->fail && !$failedBefore) {
+        if ($command->fail && (!$failedBefore || str_starts_with($command->value, 'always'))) {
             throw new UnrecoverableMessageHandlingException('probe: fails once');
         }
     }
