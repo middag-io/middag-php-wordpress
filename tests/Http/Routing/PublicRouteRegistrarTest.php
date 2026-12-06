@@ -322,6 +322,29 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
     }
 
     #[Test]
+    public function aLaterRouteOfTheSameNameIsNeverServedFromTheFrontUrl(): void
+    {
+        $this->boot();
+
+        // After the front routes, the product loads a route of the same name
+        // into the router (as an admin route), whose action declares no
+        // capability and relies on the page capability the admin entry adds.
+        $router = FrontKernel::get(WpRouter::class);
+        self::assertInstanceOf(WpRouter::class, $router);
+        $router->register('order', '/orders/{id}', OrdersController::class, 'undeclared');
+
+        $this->logIn();
+        $this->request('/orders/42', 'GET', [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $this->templateRedirect();
+
+        // The front entry serves the route addRoute() stored: its action
+        // requires orders.view, which the user does not hold.
+        self::assertTrue($this->ended);
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([], OrdersController::$ran);
+    }
+
+    #[Test]
     public function undeclaredRequiresLoginAndOptOutIsPublic(): void
     {
         $this->boot();

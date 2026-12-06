@@ -98,6 +98,11 @@ final class PublicRouteRegistrar
      */
     private array $rules = [];
 
+    /**
+     * @var array<string, Route> route name => the route addRoute() built
+     */
+    private array $routes = [];
+
     private readonly string $queryVar;
 
     private readonly string $fingerprintOption;
@@ -175,6 +180,7 @@ final class PublicRouteRegistrar
 
         $this->router->getRoutes()->add($name, $route);
         $this->rules[$name] = $regex;
+        $this->routes[$name] = $route;
     }
 
     /**
@@ -288,12 +294,15 @@ final class PublicRouteRegistrar
 
     /**
      * The response of a matched front route: Symfony's match of the path
-     * against this route alone, then the kernel on the approved route. The
-     * kernel's access listener decides with the gate.
+     * against the route addRoute() built, then the kernel on the approved
+     * route. The kernel's access listener decides with the gate. The route
+     * is never looked up by name in the router, where a later route of the
+     * same name (an admin route, which relies on the page capability the
+     * admin entry adds) would replace it.
      */
     private function respond(string $name, Request $request): Response
     {
-        $route = $this->router->getRoutes()->get($name);
+        $route = $this->routes[$name] ?? null;
 
         if (!$route instanceof Route) {
             return $this->responder->notFound($request);
