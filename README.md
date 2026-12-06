@@ -170,7 +170,8 @@ $this->shortcode('acme_orders', static fn (): string => static::get(WpCallbackGa
 ```
 
 `enforce()` refuses a method outside the list (405) before the gate and ends
-a refusal with `wp_die()` (401, 403); `isGranted()` answers false so the
+a refusal with `wp_die()` (401, 403), then `exit` if the site's `wp_die()`
+handler returns; `isGranted()` answers false so the
 callback returns its empty value. A GET action link is built with
 `WpNonceVerifier::actionUrl()` and enforced with `nonceOnSafeMethod: true`.
 `WpRouteAccessReport::rows()` lists the access of every admin, front and REST

@@ -431,19 +431,31 @@ What a product built on this adapter does when it moves to the kernel:
   capability or `#[Auth(login: false)]`, never a closure; the route runs only
   when WordPress matched its own rewrite rule (a `?<component>_route=<name>`
   query no longer selects it), through the kernel and its gate, and
-  `register()` flushes the rewrite rules once when they change;
+  `register()` flushes the rewrite rules once when they change. A front
+  route is served only with pretty permalinks: under plain permalinks
+  WordPress matches no rewrite rule, so no front route runs. An
+  `addRoute()` after `register()`, a second `register()` and a second front
+  route on the same path (WordPress keeps one rewrite rule per regex) throw
+  `LogicException`: one route lists every method of its path.
+  `getRegisteredRoutes()` returns the rule regex the registrar derives from
+  the path and the requirements;
 - gate every `admin_post_*`, `wp_ajax_*` and menu callback with
   `WpCallbackGate::enforce()` and the methods it accepts (`['POST']` when it
   changes state), a shortcode or a filter that returns domain data with
   `isGranted()`, and a GET action link with `WpNonceVerifier::actionUrl()`
-  and `nonceOnSafeMethod`; every callback action declares a capability. A
+  and `nonceOnSafeMethod`; every callback action declares a capability.
+  `enforce()` ends a refusal with `exit` after `wp_die()`, even when a
+  `wp_die_handler` returns. A
   method of a class read by id that carries `#[Auth]` and no capability now
   fails the compile;
 - expect an authentication error code outside the closed list of
   `WpAuthenticator` to answer 500 on an admin page and a front route, and
   the `middag:routes:access` command to list the admin, front and REST routes
   with the names prefixed `admin:`, `front:` and `rest:`
-  (`WpRouteAccessReport`);
+  (`WpRouteAccessReport`). The command reads the routes when it is created,
+  so register the routes before the console builds it; an admin row shows
+  the action's own requirement, not the page capability the admin entry
+  joins to it;
 - expect a failed CSRF check to answer 403 with `csrf_token_mismatch` on every
   surface, never 419, and no `XSRF-TOKEN` cookie on any response: read the
   token from the `csrfToken` prop or the `X-WP-Nonce` header. A host
