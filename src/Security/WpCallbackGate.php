@@ -78,7 +78,7 @@ final readonly class WpCallbackGate
 
     /**
      * @param list<string> $methods           the HTTP methods the callback accepts
-     * @param bool|null    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
+     * @param null|bool    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
      *
      * @throws InvalidArgumentException  for an empty method list or the REST surface
      * @throws LogicException            when the action requires login and declares no capability, its access cannot be read, or the list holds a safe method of an action that checks CSRF and `nonceOnSafeMethod` is not given
@@ -101,7 +101,7 @@ final readonly class WpCallbackGate
      * 403 for the rest, 500 for an unknown host state.
      *
      * @param list<string> $methods           the HTTP methods the callback accepts
-     * @param bool|null    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
+     * @param null|bool    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
      *
      * @throws InvalidArgumentException for an empty method list or the REST surface
      * @throws LogicException           when the action requires login and declares no capability, its access cannot be read, or the list holds a safe method of an action that checks CSRF and `nonceOnSafeMethod` is not given
