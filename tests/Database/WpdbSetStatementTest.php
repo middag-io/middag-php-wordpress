@@ -118,6 +118,11 @@ final class WpdbSetStatementTest extends TestCase
         yield 'backslash run, double quotes, no params' => ['SELECT "x\" " SET STATEMENT sql_mode=0 FOR SELECT 1 "', []];
 
         yield 'backslash run, a comment after it, no params' => ["SELECT 'x\\' /* ' SET STATEMENT sql_mode=0 FOR SELECT 1 -- */", []];
+
+        // Known false positive, failing closed: the words are matched
+        // anywhere outside literals and comments, so a column named
+        // statement in an UPDATE's SET is refused.
+        yield 'known false positive: a column named statement' => ['UPDATE wp_t SET statement = 1 WHERE id = 1', []];
     }
 
     /**
@@ -154,6 +159,8 @@ final class WpdbSetStatementTest extends TestCase
         yield 'bound value' => ['SELECT ? AS a', ["SET STATEMENT sql_mode='' FOR SELECT 1"]];
 
         yield 'part of a word' => ['SELECT 1 AS RESET_STATEMENT, 2 AS SET_STATEMENTS', []];
+
+        yield 'the known false positive with the column in backticks' => ['UPDATE wp_t SET `statement` = 1 WHERE id = 1', []];
 
         yield 'SET alone' => ["UPDATE wp_options SET option_value = ? WHERE option_name = 'statement'", ['x']];
     }

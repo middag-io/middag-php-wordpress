@@ -700,7 +700,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `HANDLER FOR`, whose condition names may be quoted (`` `c-x` ``, or
      * `"c-x"` under `ANSI_QUOTES`). So the `SET` of `UPDATE t SET names = 1` is a clause and
      * never matches, nor does a column of that clause named like one of the
-     * four variables.
+     * four variables. `BEGIN`, `ATOMIC` and `DO` are non-reserved, so a
+     * table or alias with that name right before an `UPDATE`'s `SET`
+     * (`UPDATE t do SET names = 1`) reads as a boundary and is refused: a
+     * known false positive that fails closed.
      *
      * @throws WordPressDatabaseException
      */

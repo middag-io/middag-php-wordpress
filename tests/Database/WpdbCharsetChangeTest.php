@@ -198,6 +198,15 @@ final class WpdbCharsetChangeTest extends TestCase
         // and the words in a later literal start a statement there.
         yield 'known false positive: prose after a backslash literal, no params' => ["UPDATE wp_posts SET post_content = 'It\\'s easy: if you see mojibake, then SET NAMES utf8mb4.' WHERE ID = 1", []];
 
+        // Known false positives, failing closed: BEGIN, ATOMIC and DO are
+        // non-reserved words, so a table or alias with that name in front
+        // of an UPDATE's SET reads as a statement boundary.
+        yield 'known false positive: alias do before UPDATE ... SET charset' => ["UPDATE wp_orders do SET charset = 'utf8' WHERE id = 1", []];
+
+        yield 'known false positive: alias AS atomic before SET names' => ["UPDATE wp_orders AS atomic SET names = 'x'", []];
+
+        yield 'known false positive: table named begin' => ["UPDATE begin SET names = 'x' WHERE id = 1", []];
+
         yield 'backslash run, double quotes' => ['SELECT "x\" "; SET character_set_client = gbk', []];
     }
 
@@ -271,6 +280,8 @@ final class WpdbCharsetChangeTest extends TestCase
         yield 'UTF-8 alias next to the word NAMES' => ["SELECT 1 AS \u{e9}names", []];
 
         yield 'the known false positive with the quote doubled' => ["UPDATE wp_posts SET post_content = 'It''s easy: if you see mojibake, then SET NAMES utf8mb4.' WHERE ID = 1", []];
+
+        yield 'the known false positive with the alias in backticks' => ["UPDATE wp_orders `do` SET charset = 'utf8' WHERE id = 1", []];
 
         yield 'part of a word' => ['SELECT 1 AS RESET_NAMES, 2 AS my_character_set_client', []];
     }
