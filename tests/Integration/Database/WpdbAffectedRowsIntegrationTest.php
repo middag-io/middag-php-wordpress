@@ -155,6 +155,27 @@ final class WpdbAffectedRowsIntegrationTest extends TestCase
     }
 
     /**
+     * The count of an upsert is the driver's: ON DUPLICATE KEY UPDATE counts
+     * 1 for an inserted row, 2 for an updated row and 0 for a row left
+     * unchanged; REPLACE counts 1 for a new row plus 1 for each row it
+     * deleted.
+     */
+    #[Test]
+    public function anUpsertCountsAsTheDriverReports(): void
+    {
+        $upsert = sprintf('INSERT INTO %s (id, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)', $this->table);
+
+        self::assertSame(1, $this->adapter->execute($upsert, [4, 'n4']), 'Inserted.');
+        self::assertSame(2, $this->adapter->execute($upsert, [4, 'other']), 'Updated.');
+        self::assertSame(0, $this->adapter->execute($upsert, [4, 'other']), 'Unchanged.');
+
+        $replace = sprintf('REPLACE INTO %s (id, name) VALUES (?, ?)', $this->table);
+
+        self::assertSame(1, $this->adapter->execute($replace, [5, 'n5']), 'New row.');
+        self::assertSame(2, $this->adapter->execute($replace, [5, 'other']), 'One row deleted, one inserted.');
+    }
+
+    /**
      * A site whose wp-config.php sets MYSQL_CLIENT_FLAGS with
      * MYSQLI_CLIENT_FOUND_ROWS opens the wpdb connection in found-rows mode:
      * an UPDATE then reports the rows it matched, an unchanged row included.

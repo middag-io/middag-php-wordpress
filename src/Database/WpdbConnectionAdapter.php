@@ -156,14 +156,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * is the value `query()` returned when it does not.
      * A drop-in that answers `query()` without running the statement on
      * that connection (a query cache, or a router that ran it on another
-     * handle) leaves the previous statement's count there; see WP-012.
+     * handle) leaves the previous statement's count there; so does a
+     * `log_query_custom_data` callback that runs a query when `SAVEQUERIES`
+     * is on, as it does for wpdb's own count; see WP-012.
      *
      * MySQL and MariaDB report changed rows, not matched rows: an `UPDATE`
      * that writes the values a row already holds affects 0 rows. A site that
      * opens the connection with `MYSQLI_CLIENT_FOUND_ROWS` in the
      * `MYSQL_CLIENT_FLAGS` constant gets matched rows instead; a guarded
      * claim (`UPDATE ... WHERE ... IS NULL`) is unaffected, because the
-     * guard leaves the claimed row unmatched.
+     * guard leaves the claimed row unmatched. The count of an upsert is the
+     * driver's too: `INSERT ... ON DUPLICATE KEY UPDATE` counts 1 for each
+     * inserted row, 2 for each updated row and 0 for a row left unchanged,
+     * and `REPLACE` counts 1 for each new row plus 1 for each row it
+     * deleted to make room.
      *
      * `OPTIMIZE`, `ANALYZE`, `REPAIR` and `CHECK TABLE` are not DDL: they
      * answer with a status result set, which wpdb reads as rows, and are run
