@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Architecture;
 
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -22,7 +23,9 @@ use PHPUnit\Framework\TestCase;
  * A user callback calls `WpCallbackGate` or enters the kernel; a system
  * callback reads no request input and no current user; a hook not on the
  * table is a user callback; the session-token read of `wp_logout` is the
- * one sanctioned request-bound read.
+ * one sanctioned request-bound read, and the recurring tick's save of the
+ * user it restores after dispatching with user 0 the one sanctioned user
+ * read.
  *
  * @internal
  */
@@ -30,6 +33,8 @@ use PHPUnit\Framework\TestCase;
 final class HostCallbackTableTest extends TestCase
 {
     private const string SANCTIONED = 'Http/Session/WpSessionHooks.php';
+
+    private const string SANCTIONED_USER = 'Bus/WpRecurringScheduler.php';
 
     private static ?HostCallbackScanner $source = null;
 
@@ -62,7 +67,7 @@ final class HostCallbackTableTest extends TestCase
         // The scan reaches the system callbacks of the table.
         $hooks = array_column(array_filter($scanner->registrations(), static fn (array $r): bool => $r['class'] === HostCallbackScanner::SYSTEM), 'hook');
 
-        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'option_page_capability_*', '*_messenger_envelope', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue'] as $hook) {
+        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue'] as $hook) {
             self::assertContains($hook, $hooks);
         }
     }
@@ -70,7 +75,12 @@ final class HostCallbackTableTest extends TestCase
     #[Test]
     public function noSystemCallbackReadsTheCurrentUser(): void
     {
-        self::assertSame([], $this->source()->reads([HostCallbackScanner::SYSTEM], ['user']));
+        $reads = $this->source()->reads([HostCallbackScanner::SYSTEM], ['user']);
+
+        self::assertSame([], array_values(array_filter($reads, static fn (string $read): bool => !self::isSanctionedUserRead($read))));
+        // The tick saves the user only to restore it after it dispatched
+        // with user 0 (WP-010, rule 28), and reads it nowhere else.
+        self::assertCount(1, array_filter($reads, self::isSanctionedUserRead(...)));
     }
 
     #[Test]
@@ -216,6 +226,11 @@ final class HostCallbackTableTest extends TestCase
     private function source(): HostCallbackScanner
     {
         return self::$source ??= HostCallbackScanner::source();
+    }
+
+    private static function isSanctionedUserRead(string $read): bool
+    {
+        return str_starts_with($read, self::SANCTIONED_USER . ':') && str_contains($read, '(' . WpRecurringScheduler::class . '::register) "*_recurring_*": get_current_user_id() @ ' . self::SANCTIONED_USER . ':');
     }
 
     private static function isSanctioned(string $read): bool

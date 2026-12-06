@@ -129,13 +129,15 @@ final class FixturePluginLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function activationRestoresParkedMessagesAndResetsRewriteFingerprint(): void
+    public function activationResetsRecurringStateAndRewriteFingerprint(): void
     {
+        $GLOBALS['__wp_test_options']['lifecycle_recurring_state'] = ['fingerprint' => 'old', 'hooks' => ['lifecycle_recurring_0a1b2c3d']];
         $GLOBALS['__wp_test_options']['lifecycle_messenger_parked'] = [['timestamp' => 1_700_000_000, 'args' => [['id' => 'p1', 'origin' => 'wp-cron']]]];
         $GLOBALS['__wp_test_cron'] = [];
 
         LifecycleKernel::activate();
 
+        self::assertArrayNotHasKey('lifecycle_recurring_state', $GLOBALS['__wp_test_options'], 'the next reconcile writes the plan again');
         self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
         self::assertArrayNotHasKey('lifecycle_messenger_parked', $GLOBALS['__wp_test_options'], 'the parked messages are scheduled again');
         self::assertSame([['id' => 'p1', 'origin' => 'wp-cron']], array_values($GLOBALS['__wp_test_cron'][1_700_000_000]['lifecycle_messenger_envelope'])[0]['args']);
@@ -153,6 +155,7 @@ final class FixturePluginLifecycleTest extends TestCase
                 'globex_messenger_envelope' => [md5(serialize($other)) => ['schedule' => false, 'args' => $other]],
             ],
         ];
+        $GLOBALS['__wp_test_options']['lifecycle_recurring_state'] = ['fingerprint' => 'f', 'hooks' => ['lifecycle_recurring_0a1b2c3d', 'globex_recurring_0a1b2c3d']];
 
         LifecycleKernel::deactivate();
 
@@ -160,6 +163,12 @@ final class FixturePluginLifecycleTest extends TestCase
         self::assertSame([['timestamp' => 1_700_000_000, 'args' => $message]], $GLOBALS['__wp_test_options']['lifecycle_messenger_parked']);
         self::assertSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['lifecycle_messenger_envelope']);
         self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['globex_messenger_envelope'], 'another plugin keeps its messages');
+
+        // The recurring schedule is cleared, only the product's own hooks.
+        self::assertArrayNotHasKey('lifecycle_recurring_state', $GLOBALS['__wp_test_options']);
+        self::assertContains('lifecycle_recurring_0a1b2c3d', $GLOBALS['__wp_test_unscheduled_hooks']);
+        self::assertContains('lifecycle_recurring_reconcile', $GLOBALS['__wp_test_unscheduled_hooks']);
+        self::assertNotContains('globex_recurring_0a1b2c3d', $GLOBALS['__wp_test_unscheduled_hooks']);
 
         // The session sweep and the rewrite rules, as before.
         self::assertSame([WpSessionGarbageCollector::hookFor('lifecycle')], $GLOBALS['__wp_test_cleared_hooks']);

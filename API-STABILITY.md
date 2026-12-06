@@ -1432,6 +1432,10 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Bus\WpMessengerHooks`
 - `Middag\WordPress\Bus\WpMessengerTask`
 - `Middag\WordPress\Bus\WpMessengerUninstaller`
+- `Middag\WordPress\Bus\WpRecurringProjection`
+- `Middag\WordPress\Bus\WpRecurringScheduler`
+- `Middag\WordPress\Bus\WpScheduleTarget`
+- `Middag\WordPress\Bus\WpScheduledCommand`
 - `Middag\WordPress\Bus\WpUserContext`
 
 ### Cache

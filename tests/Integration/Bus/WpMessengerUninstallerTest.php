@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Exception\WordPressConfigurationException;
@@ -25,7 +26,7 @@ use PHPUnit\Framework\Attributes\Test;
 
 /**
  * WP-010, rule 21: the uninstall removes the plugin's own actions, events,
- * option and failure table with no container, and nothing of another
+ * options and failure table with no container, and nothing of another
  * plugin, another group or a component whose name starts the same way.
  *
  * @internal
@@ -41,6 +42,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
     {
         foreach (self::OTHERS as $other) {
             self::resetQueue($other);
+            delete_option($other . WpRecurringScheduler::STATE_SUFFIX);
             delete_option($other . WpRedelivery::PARKED_OPTION_SUFFIX);
             $GLOBALS['wpdb']->query('DROP TABLE IF EXISTS ' . $GLOBALS['wpdb']->prefix . $other . '_messenger_failures');
         }
@@ -55,7 +57,11 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
 
         foreach ([self::GROUP, ...self::OTHERS] as $component) {
             as_enqueue_async_action(WpMessengerHooks::hookFor($component), [['id' => $component]], $component);
+            as_schedule_cron_action(time(), '0 3 * * *', $component . WpRecurringScheduler::INFIX . 'abcdef12', ['f'], $component);
             wp_schedule_single_event(time() + 60, WpMessengerHooks::hookFor($component), [['id' => $component . '-cron']]);
+            wp_schedule_event(time() + 60, 'hourly', $component . WpRecurringScheduler::INFIX . '0a1b2c3d', ['f']);
+            wp_schedule_event(time() + 60, 'hourly', $component . WpRecurringScheduler::INFIX . WpRecurringScheduler::RECONCILE);
+            update_option($component . WpRecurringScheduler::STATE_SUFFIX, ['fingerprint' => 'f', 'hooks' => []]);
             update_option($component . WpRedelivery::PARKED_OPTION_SUFFIX, [['timestamp' => 1, 'args' => []]]);
             dbDelta(WpFailureTable::createSql($GLOBALS['wpdb'], $component . '_messenger_failures'));
         }
@@ -67,12 +73,18 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
 
         self::assertSame([], self::actions('pending', self::GROUP), 'the plugin group is cancelled');
         self::assertSame([], self::cronEvents(WpMessengerHooks::hookFor(self::GROUP)));
+        self::assertSame([], self::cronEvents(self::GROUP . '_recurring_0a1b2c3d'));
+        self::assertSame([], self::cronEvents(self::GROUP . '_recurring_reconcile'));
+        self::assertFalse(get_option(self::GROUP . WpRecurringScheduler::STATE_SUFFIX));
         self::assertFalse(get_option(self::GROUP . WpRedelivery::PARKED_OPTION_SUFFIX));
         self::assertNull($GLOBALS['wpdb']->get_var("SHOW TABLES LIKE '" . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE . "'"));
 
         foreach (self::OTHERS as $other) {
-            self::assertCount($other === 'globex' ? 2 : 1, self::actions('pending', $other), $other . ' keeps its actions');
+            self::assertCount($other === 'globex' ? 3 : 2, self::actions('pending', $other), $other . ' keeps its actions');
             self::assertCount(1, self::cronEvents(WpMessengerHooks::hookFor($other)), $other);
+            self::assertCount(1, self::cronEvents($other . '_recurring_0a1b2c3d'), $other);
+            self::assertCount(1, self::cronEvents($other . '_recurring_reconcile'), $other);
+            self::assertNotFalse(get_option($other . WpRecurringScheduler::STATE_SUFFIX), $other);
             self::assertNotFalse(get_option($other . WpRedelivery::PARKED_OPTION_SUFFIX), $other);
             $table = $GLOBALS['wpdb']->prefix . $other . '_messenger_failures';
             self::assertSame($table, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SHOW TABLES LIKE %s', $GLOBALS['wpdb']->esc_like($table))), $other . ' keeps its table');
