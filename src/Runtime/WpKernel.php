@@ -47,6 +47,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
+use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 use Throwable;
 
 /**
@@ -178,14 +179,42 @@ abstract class WpKernel implements HostKernelInterface
     // ------------------------------------------------------------------
 
     /**
-     * A service of the product's container, read by id. Never null; the
-     * container's own exception reaches the caller.
+     * A service of the product's container, read by id: a facade accessor or
+     * an id tagged `middag.host_entry`. Never null. An id that is neither
+     * throws a `ServiceNotFoundException` that names the tag and
+     * `hostEntries()`; any other container exception reaches the caller.
      *
-     * @throws KernelBootException before a boot or after a failed one
+     * @throws KernelBootException      before a boot or after a failed one
+     * @throws ServiceNotFoundException when the id is not a facade accessor or a host entry
      */
     final public static function get(string $id): object
     {
-        $service = self::container()->get($id);
+        $container = self::container();
+        $service = null;
+        $unreadable = false;
+
+        try {
+            $service = $container->get($id);
+        } catch (ServiceNotFoundException $serviceNotFoundException) {
+            if ($serviceNotFoundException->getId() !== $id) {
+                throw $serviceNotFoundException;
+            }
+
+            $unreadable = true;
+        }
+
+        // Symfony's message for a private id tells to make it public; the
+        // product lists the id instead. The original is not chained, so no
+        // log carries that advice.
+        if ($unreadable) {
+            throw new ServiceNotFoundException($id, msg: sprintf(
+                'The service "%s" cannot be read through %s::get(): it reads only facade accessors and ids tagged "%s". List the id in %s::hostEntries(), or inject the service.',
+                $id,
+                self::productClass(),
+                HostVisibilityPass::HOST_ENTRY_TAG,
+                self::productClass(),
+            ));
+        }
 
         if (!\is_object($service)) {
             throw new LogicException(sprintf('The service "%s" of %s is not an object.', $id, self::productClass()));

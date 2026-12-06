@@ -13,16 +13,22 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use LogicException;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Tests\Fixture\Acme\Greeter;
+use Middag\WordPress\Tests\Fixture\Acme\GreeterFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use stdClass;
+use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 
 /**
  * @internal
@@ -83,6 +89,49 @@ final class KernelTest extends TestCase
             unset($GLOBALS['__wp_test_environment_type']);
             Environment::reset();
             BootRecorder::reset();
+        }
+    }
+
+    #[Test]
+    public function anAccessorResolves(): void
+    {
+        AcmeKernel::init();
+
+        $greeter = AcmeKernel::get(Greeter::class);
+
+        self::assertInstanceOf(Greeter::class, $greeter);
+        self::assertSame($greeter, GreeterFacade::getFacadeRoot());
+    }
+
+    #[Test]
+    public function aHostEntryResolves(): void
+    {
+        AcmeKernel::init();
+
+        $marker = AcmeKernel::get(AcmeKernel::MARKER);
+
+        self::assertInstanceOf(stdClass::class, $marker);
+        self::assertSame('acme', $marker->product);
+    }
+
+    #[Test]
+    public function aPrivateServiceThrowsNotFoundAndCitesTheTag(): void
+    {
+        AcmeKernel::init();
+
+        // A service of the container, neither an accessor nor a host entry,
+        // and an id the container never had.
+        foreach ([WpRequestFactory::class, 'fixture.nowhere'] as $id) {
+            try {
+                AcmeKernel::get($id);
+                self::fail('A private id must throw.');
+            } catch (ServiceNotFoundException $serviceNotFoundException) {
+                self::assertSame($id, $serviceNotFoundException->getId());
+                self::assertStringContainsString('"' . $id . '"', $serviceNotFoundException->getMessage());
+                self::assertStringContainsString('"' . HostVisibilityPass::HOST_ENTRY_TAG . '"', $serviceNotFoundException->getMessage());
+                self::assertStringContainsString(AcmeKernel::class . '::hostEntries()', $serviceNotFoundException->getMessage());
+                self::assertStringNotContainsString('public', $serviceNotFoundException->getMessage());
+            }
         }
     }
 
