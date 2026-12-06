@@ -36,6 +36,9 @@ final readonly class WpProductOptions
 
     private const string IDENTIFIER_PATTERN = '/^[a-z0-9_]+$/D';
 
+    /** The cache group `WpObjectCacheAdapter` accepts. */
+    private const string CACHE_GROUP_PATTERN = '/^[a-z0-9_]{1,40}$/D';
+
     public string $cacheGroup;
 
     public string $textDomain;
@@ -45,7 +48,7 @@ final readonly class WpProductOptions
      * @param string       $componentName      ^[a-z][a-z0-9_-]{0,39}$
      * @param string       $tablePrefix        prefix of the product's tables after the site prefix: ^[a-z0-9_]+$, never empty
      * @param int          $schemaVersion      0 means the product has no tables
-     * @param null|string  $cacheGroup         the component name with '-' as '_' when null
+     * @param null|string  $cacheGroup         [a-z0-9_]{1,40}; the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
      * @param null|string  $failureTable       the durable failure table; null when nothing is async
      * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
@@ -90,8 +93,8 @@ final readonly class WpProductOptions
         $this->cacheGroup = $cacheGroup ?? str_replace('-', '_', $componentName);
         $this->textDomain = $textDomain ?? $componentName;
 
-        if (preg_match(self::IDENTIFIER_PATTERN, $this->cacheGroup) !== 1) {
-            throw new InvalidArgumentException(sprintf('The cache group must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($this->cacheGroup)));
+        if (preg_match(self::CACHE_GROUP_PATTERN, $this->cacheGroup) !== 1) {
+            throw new InvalidArgumentException(sprintf('The cache group must match [a-z0-9_]{1,40}, "%s" given.', WpSqlIdentifier::excerpt($this->cacheGroup)));
         }
 
         if (preg_match(self::COMPONENT_PATTERN, $this->textDomain) !== 1) {
