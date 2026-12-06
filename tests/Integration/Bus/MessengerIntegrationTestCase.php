@@ -17,6 +17,7 @@ use ActionScheduler_QueueRunner;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
 use PHPUnit\Framework\TestCase;
@@ -118,6 +119,11 @@ abstract class MessengerIntegrationTestCase extends TestCase
             foreach (self::actions($status, $group) as $id) {
                 ActionScheduler::store()->delete_action((string) $id);
             }
+        }
+
+        // A claim for redelivery has a status the post store of a hybrid store refuses to query.
+        foreach (ActionSchedulerSupport::staleClaimIds(WpMessengerHooks::hookFor($group), $group, time() + 86400, 100) as $id) {
+            ActionScheduler::store()->delete_action((string) $id);
         }
 
         foreach (_get_cron_array() as $hooks) {
