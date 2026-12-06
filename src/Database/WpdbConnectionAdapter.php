@@ -141,13 +141,19 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `$wpdb->query()` returns `true` for `CREATE`, `ALTER`, `TRUNCATE` and
      * `DROP`, the affected rows only for a statement that starts with
      * `INSERT`, `REPLACE`, `UPDATE` or `DELETE`, and the number of rows read
-     * for anything else, a DML statement that starts with a comment included.
+     * for anything else, a statement that starts with a comment included.
      * `true` is 0, whatever the server counted: a copying `ALTER TABLE` and
      * `CREATE TABLE ... SELECT` report the rows they copied, and the contract
-     * names 0 for DDL. Any other count is read from the mysqli connection
-     * itself (`mysqli_affected_rows()`, which wpdb reads for its own DML
-     * branch) when `$wpdb` holds an open one, and is the value `query()`
-     * returned when it does not.
+     * names 0 for DDL. wpdb tells DDL by a keyword at the start followed by
+     * whitespace, so a DDL statement that starts with a comment
+     * (`/* m *\/ CREATE TABLE x SELECT ...`) or has a comment right after
+     * its keyword (`ALTER/**\/TABLE`) comes back as a number: the first
+     * keyword of the SQL as {@see bind()} walked it, after anything in
+     * {@see GAP}, decides then, and `CREATE`, `ALTER`, `TRUNCATE`, `DROP`
+     * and `RENAME` are 0 too (see {@see isDdl()}). Any other count is read
+     * from the mysqli connection itself (`mysqli_affected_rows()`, which
+     * wpdb reads for its own DML branch) when `$wpdb` holds an open one, and
+     * is the value `query()` returned when it does not.
      * A drop-in that answers `query()` without running the statement on
      * that connection (a query cache, or a router that ran it on another
      * handle) leaves the previous statement's count there; see WP-012.
@@ -158,16 +164,22 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `MYSQL_CLIENT_FLAGS` constant gets matched rows instead; a guarded
      * claim (`UPDATE ... WHERE ... IS NULL`) is unaffected, because the
      * guard leaves the claimed row unmatched.
+     *
+     * `OPTIMIZE`, `ANALYZE`, `REPAIR` and `CHECK TABLE` are not DDL: they
+     * answer with a status result set, which wpdb reads as rows, and are run
+     * with {@see fetchAll()} to read it. Through `execute()` they return
+     * what the driver reports for that result set, as the framework's PDO
+     * adapter does on MySQL.
      */
     public function execute(string $sql, array $params = []): int
     {
-        $result = $this->wpdb->query($this->finalSql($sql, $params));
+        $result = $this->wpdb->query($this->finalSql($sql, $params, $statements));
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
         }
 
-        if ($result === true) {
+        if ($result === true || $this->isDdl($statements)) {
             return 0;
         }
 
@@ -322,11 +334,28 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * @param array<int|string, mixed> $params
      *
+     * @param-out string                 $statements the SQL as {@see bind()} walked it
+     *
      * @throws WordPressDatabaseException
      */
-    private function finalSql(string $sql, array $params): string
+    private function finalSql(string $sql, array $params, ?string &$statements = null): string
     {
-        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params));
+        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params, $statements));
+    }
+
+    /**
+     * Whether the statement is DDL by its first keyword: `CREATE`, `ALTER`,
+     * `TRUNCATE`, `DROP` or `RENAME`, in any case, after anything in
+     * {@see GAP} (whitespace, a byte above 0x7F, a comment, the marker of an
+     * executable comment, whose text the server reads as SQL) and followed
+     * by anything but a word character, a comment included.
+     *
+     * `$statements` is the SQL as {@see bind()} walked it, so a comment is
+     * already one space and a quoted run never reads as a keyword.
+     */
+    private function isDdl(string $statements): bool
+    {
+        return preg_match('~\A' . self::GAP . '*(?:CREATE|ALTER|TRUNCATE|DROP|RENAME)(?![\w$])~is', $statements) === 1;
     }
 
     /**
@@ -367,9 +396,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * @param array<int|string, mixed> $params
      *
+     * @param-out string                 $statements the SQL with each literal and comment as one space, as the checks read it
+     *
      * @throws WordPressDatabaseException on `SET STATEMENT`, a charset change, a missing named param, an executable comment, a backslash in a quoted run, charset-dependent SQL or a value with no SQL literal
      */
-    private function bind(string $sql, array $params): string
+    private function bind(string $sql, array $params, ?string &$statements = null): string
     {
         $hasParams = $params !== [];
 

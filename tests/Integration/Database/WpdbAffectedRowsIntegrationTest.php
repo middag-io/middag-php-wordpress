@@ -107,6 +107,54 @@ final class WpdbAffectedRowsIntegrationTest extends TestCase
     }
 
     /**
+     * wpdb::query() tells DDL by a keyword at the start followed by
+     * whitespace: a DDL statement that starts with a comment, or has a
+     * comment right after its keyword, comes back as the rows read (0) while
+     * the connection holds the rows the copy counted. The adapter reads the
+     * first keyword after whitespace and comments and returns 0.
+     */
+    #[Test]
+    public function aDdlStatementThatWpdbDoesNotRecogniseStillReturnsZero(): void
+    {
+        $copy = $this->table . '_copy';
+
+        try {
+            self::assertSame(0, $this->wpdb->query(sprintf('/* raw */ ALTER TABLE %s MODIFY name VARCHAR(40) NOT NULL, ALGORITHM=COPY', $this->table)), 'wpdb reads the statement as a read of no row.');
+            self::assertSame(3, mysqli_affected_rows($this->wpdb->dbh), 'The server counted the copied rows.');
+
+            foreach ([
+                sprintf('/* m */ CREATE TABLE %s SELECT * FROM %s', $copy, $this->table),
+                sprintf("-- x\nALTER TABLE %s MODIFY name VARCHAR(48) NOT NULL, ALGORITHM=COPY", $this->table),
+                sprintf('/* x */ ALTER TABLE %s MODIFY name VARCHAR(56) NOT NULL, ALGORITHM=COPY', $this->table),
+                sprintf('ALTER/**/TABLE %s MODIFY name VARCHAR(64) NOT NULL, ALGORITHM=COPY', $this->table),
+            ] as $ddl) {
+                self::assertSame(0, $this->adapter->execute($ddl), $ddl);
+                self::assertSame(3, mysqli_affected_rows($this->wpdb->dbh), 'The server counted the copied rows: ' . $ddl);
+            }
+
+            self::assertSame(['c' => '3'], $this->adapter->fetch(sprintf('SELECT COUNT(*) AS c FROM %s', $copy)));
+            self::assertSame(1, $this->adapter->execute(sprintf('/* m */ UPDATE %s SET name = ? WHERE id = ?', $copy), ['changed', 1]), 'DML after a comment keeps its count.');
+        } finally {
+            $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $copy));
+        }
+    }
+
+    /**
+     * OPTIMIZE, ANALYZE and REPAIR are not DDL: they answer with a status
+     * result set, read with fetchAll().
+     */
+    #[Test]
+    public function aTableMaintenanceStatementAnswersWithAStatusResultSet(): void
+    {
+        foreach (['OPTIMIZE', 'ANALYZE', 'REPAIR'] as $statement) {
+            $rows = $this->adapter->fetchAll(sprintf('%s TABLE %s', $statement, $this->table));
+
+            self::assertNotSame([], $rows, $statement);
+            self::assertSame(strtolower($statement), $rows[0]['Op'] ?? null, $statement);
+        }
+    }
+
+    /**
      * A site whose wp-config.php sets MYSQL_CLIENT_FLAGS with
      * MYSQLI_CLIENT_FOUND_ROWS opens the wpdb connection in found-rows mode:
      * an UPDATE then reports the rows it matched, an unchanged row included.
