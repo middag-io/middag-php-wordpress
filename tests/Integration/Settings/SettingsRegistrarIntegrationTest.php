@@ -18,6 +18,7 @@ use Middag\WordPress\Support\OptionSupport;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WP_Hook;
 
 /**
  * Settings registered through the WordPress Settings API and stored in the
@@ -148,6 +149,6 @@ final class SettingsRegistrarIntegrationTest extends TestCase
     {
         $hook = $GLOBALS['wp_filter']['sanitize_option_' . $option] ?? null;
 
-        return $hook instanceof \WP_Hook ? array_sum(array_map(\count(...), $hook->callbacks)) : 0;
+        return $hook instanceof WP_Hook ? array_sum(array_map(\count(...), $hook->callbacks)) : 0;
     }
 }
