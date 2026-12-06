@@ -209,6 +209,9 @@ if (!class_exists('wpdb')) {
     {
         public string $prefix = 'wp_';
 
+        /** The connection charset, as wpdb::init_charset() sets it. */
+        public string $charset = 'utf8mb4';
+
         public int $insert_id = 0;
 
         public string $last_error = '';
@@ -916,6 +919,17 @@ if (!function_exists('wp_create_nonce')) {
     function wp_create_nonce(string $action = '-1'): string
     {
         return $GLOBALS['__wp_test_nonces'][$action] ?? ('nonce-' . $action);
+    }
+}
+
+// Stubbed wp_nonce_url() — appends the nonce of the action as a query
+// argument, as add_query_arg() does in WordPress (without the HTML escape).
+if (!function_exists('wp_nonce_url')) {
+    function wp_nonce_url($actionurl, $action = -1, $name = '_wpnonce'): string
+    {
+        $actionurl = (string) $actionurl;
+
+        return $actionurl . (str_contains($actionurl, '?') ? '&' : '?') . rawurlencode((string) $name) . '=' . rawurlencode(wp_create_nonce((string) $action));
     }
 }
 

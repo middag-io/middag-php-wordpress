@@ -36,6 +36,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use RuntimeException;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
@@ -220,22 +221,61 @@ final class TwoPluginsOneRequestTest extends TestCase
     #[Test]
     public function theDumpedClassesDoNotCollide(): void
     {
-        AcmeKernel::init();
-        OtherKernel::init();
+        // Each product in its own plugin directory, both dumping into one
+        // directory: the cold boots write two dumps and neither prunes the
+        // other's, and both warm boots of the next request include their own.
+        $root = DumpTestCase::base() . '/middag-two-' . bin2hex(random_bytes(6));
+        $directory = $root . '/container';
+        AcmeKernel::$ownPlugin = true;
+        OtherKernel::$ownPlugin = true;
 
-        $values = ['1.0.0', 'production', false, '/srv/www/plugins/shared', 'fingerprint'];
-        $classes = [];
+        AcmeKernel::$directory = $directory;
+        OtherKernel::$directory = $directory;
 
-        foreach ([AcmeKernel::class, OtherKernel::class] as $kernel) {
-            $component = $kernel::get(WpKernel::class)->component();
-            $key = WpContainerCache::keyFor($component->componentName(), ...$values);
-            $classes[] = (new WpContainerCache($component, null, $key, false))->className();
+        try {
+            AcmeKernel::init();
+            OtherKernel::init();
+
+            self::assertInstanceOf(ContainerBuilder::class, AcmeKernel::container());
+            self::assertInstanceOf(ContainerBuilder::class, OtherKernel::container());
+            $dumps = glob($directory . '/MiddagWpContainer_*.php') ?: [];
+            self::assertCount(2, $dumps);
+
+            WpKernel::resetAll();
+            AcmeKernel::init();
+            OtherKernel::init();
+
+            $acme = AcmeKernel::container();
+            $other = OtherKernel::container();
+
+            self::assertNotInstanceOf(ContainerBuilder::class, $acme);
+            self::assertNotInstanceOf(ContainerBuilder::class, $other);
+            self::assertNotSame($acme::class, $other::class);
+            $loaded = [$acme::class . '.php', $other::class . '.php'];
+            $written = array_map(basename(...), $dumps);
+            sort($loaded);
+            sort($written);
+            self::assertSame($written, $loaded);
+            self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->product);
+            self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->product);
+            self::assertSame('hello', AcmeGreeterFacade::getFacadeRoot()->greet());
+            self::assertSame('bonjour', OtherGreeterFacade::getFacadeRoot()->greet());
+        } finally {
+            WpKernel::resetAll();
+            AcmeKernel::$ownPlugin = false;
+            OtherKernel::$ownPlugin = false;
+            AcmeKernel::$directory = null;
+            OtherKernel::$directory = null;
+
+            foreach ([...(glob($directory . '/{,.}*', GLOB_BRACE) ?: [])] as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
+            }
+
+            @rmdir($directory);
+            @rmdir($root);
         }
-
-        // The same version, environment, base path and library set: the component alone tells the classes apart.
-        self::assertNotSame($classes[0], $classes[1]);
-        self::assertStringContainsString('acme', $classes[0]);
-        self::assertStringContainsString('other', $classes[1]);
     }
 
     #[Test]

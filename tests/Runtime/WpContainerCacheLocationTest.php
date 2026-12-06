@@ -40,8 +40,9 @@ final class WpContainerCacheLocationTest extends DumpTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // Outside the system temporary directory, which the default refuses.
-        $this->uploads = \dirname(__DIR__, 2) . '/.cache/uploads-' . bin2hex(random_bytes(6));
+        // Beside the dump root, outside the system temporary directory, which
+        // the default refuses.
+        $this->uploads = \dirname($this->root) . '/uploads-' . bin2hex(random_bytes(6));
     }
 
     protected function tearDown(): void
@@ -63,6 +64,30 @@ final class WpContainerCacheLocationTest extends DumpTestCase
         DumpKernel::init();
 
         self::assertCount(1, glob($this->uploads . '/middaglib-cache/fixture/container/MiddagWpContainer_dumped_*.php') ?: []);
+    }
+
+    #[Test]
+    public function aStandardUploadsTreeIsAccepted(): void
+    {
+        // The usual modes of a WordPress install: uploads `0755`, and
+        // wp-content writable by a deploy group (`0775`). Only the dump
+        // directory itself, which the adapter creates `0750`, is held to
+        // `0750`; the group of an ancestor is not judged.
+        $content = $this->uploads . '/wp-content';
+        $uploads = $content . '/uploads';
+        mkdir($uploads, 0o755, true);
+        chmod($content, 0o775);
+        chmod($uploads, 0o755);
+        $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $uploads, 'baseurl' => 'http://example.test/uploads'];
+        DumpKernel::$directory = null;
+
+        self::assertSame($uploads . '/middaglib-cache/fixture/container', WpContainerCache::defaultDirectory('fixture'));
+
+        DumpKernel::init();
+
+        self::assertCount(1, glob($uploads . '/middaglib-cache/fixture/container/MiddagWpContainer_dumped_*.php') ?: []);
+        self::assertSame(0o750, fileperms($uploads . '/middaglib-cache/fixture/container') & 0o777);
+        self::assertSame(0, substr_count($this->log(), 'compiles its container on every request'));
     }
 
     #[Test]
@@ -152,7 +177,11 @@ final class WpContainerCacheLocationTest extends DumpTestCase
 
     private function cache(string $directory, ?WpDumpDirectoryProbe $probe = null): WpContainerCache
     {
-        return new WpContainerCache(new WpComponentContext('dumped', '1.0.0', \dirname(DumpKernel::PLUGIN_FILE)), $directory, str_repeat('a', 16), false, $probe);
+        $component = new WpComponentContext('dumped', '1.0.0', \dirname(DumpKernel::PLUGIN_FILE));
+
+        return $probe instanceof WpDumpDirectoryProbe
+            ? WpContainerCache::withProbe($component, $directory, str_repeat('a', 16), false, $probe)
+            : new WpContainerCache($component, $directory, str_repeat('a', 16), false);
     }
 
     private function renderNotices(): string

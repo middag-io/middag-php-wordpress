@@ -24,3 +24,9 @@ parameters:
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:
         - identifier: missingType.iterableValue
+        # WpContainerCache::initialize() is the one initializer of the readonly
+        # state, called once from the constructor or from the @internal
+        # withProbe(), which keeps the probe out of the @api constructor.
+        - identifier: property.readOnlyAssignNotInConstructor
+          path: src/Runtime/WpContainerCache.php
+          count: 5

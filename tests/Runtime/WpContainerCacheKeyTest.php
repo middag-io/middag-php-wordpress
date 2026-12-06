@@ -79,7 +79,7 @@ final class WpContainerCacheKeyTest extends DumpTestCase
                 (string) WpLibraryFingerprint::of(DumpKernel::VENDOR),
             );
 
-            self::assertSame('MiddagWpContainer_dumped_' . $expected . '.php', basename($files[0]));
+            self::assertSame('MiddagWpContainer_dumped_' . substr(hash('sha256', 'dumped'), 0, 8) . '_' . $expected . '.php', basename($files[0]));
         } finally {
             unset($GLOBALS['__wp_test_environment_type']);
             Environment::reset();

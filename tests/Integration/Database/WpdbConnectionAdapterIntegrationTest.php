@@ -383,6 +383,42 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     /**
+     * `insert()`, `update()` and `delete()` are wpdb's own: wpdb escapes the
+     * values and only its `query` filter swaps the placeholder-escape string
+     * back. wpdb adds that filter again on every escape, so taking it off
+     * before a call changes nothing; a `query` callback that takes it off
+     * while the query is filtered leaves the string in the stored value.
+     * That is wpdb's limit, recorded in WP-012, and the adapter does not
+     * rewrite wpdb's helpers around it.
+     */
+    #[Test]
+    public function theRecordWritesRestoreAPercentThroughWpdbsOwnFilter(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $value = '100% %s';
+
+        remove_filter('query', [$wpdb, 'remove_placeholder_escape'], 0);
+        $id = $this->adapter->insert($this->table, ['code' => 'r', 'label' => $value]);
+        self::assertSame(['label' => $value], $this->adapter->fetch(sprintf('SELECT label FROM %s WHERE id = ?', $this->table), [$id]));
+
+        $detach = static function (string $query) use ($wpdb): string {
+            remove_filter('query', [$wpdb, 'remove_placeholder_escape'], 0);
+
+            return $query;
+        };
+        add_filter('query', $detach, -1000);
+
+        try {
+            $this->adapter->update($this->table, ['id' => $id, 'label' => $value . '!']);
+        } finally {
+            remove_filter('query', $detach, -1000);
+        }
+
+        $stored = $this->adapter->fetch(sprintf('SELECT label FROM %s WHERE id = ?', $this->table), [$id])['label'] ?? null;
+        self::assertSame(str_replace('%', $wpdb->placeholder_escape(), $value . '!'), $stored);
+    }
+
+    /**
      * A bound float is a DOUBLE whatever `serialize_precision` says: `10 % ?`
      * with `0.1` equals the server's own DOUBLE `10 % CAST(0.1 AS DOUBLE)`
      * (a DECIMAL `0.1` gives `0.0`), and each value reaches the database
@@ -472,6 +508,56 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         );
         self::assertSame(['v' => '6', 'w' => '4'], $this->adapter->fetch('SELECT 5--? AS v, 5--? AS w', [1, -1]));
         self::assertSame(['v' => '6'], $this->adapter->fetch('SELECT 5--:a AS v', ['a' => 1]));
+    }
+
+    /**
+     * The server reads `-9223372036854775808` as a unary minus on a number
+     * past the signed range; the bound `PHP_INT_MIN` is still a BIGINT with
+     * its value.
+     */
+    #[Test]
+    public function theSmallestIntIsBoundAsABigint(): void
+    {
+        $probe = $this->adapter->dialect()->table('middaglib_it_int_min');
+        $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $probe));
+
+        try {
+            $this->adapter->execute(sprintf('CREATE TABLE %s AS SELECT ? AS v', $probe), [PHP_INT_MIN]);
+            $column = $this->adapter->fetch(sprintf("SELECT DATA_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '%s' AND COLUMN_NAME = 'v'", $probe));
+
+            self::assertSame(['t' => 'bigint'], $column);
+            self::assertSame(['v' => (string) PHP_INT_MIN], $this->adapter->fetch(sprintf('SELECT v FROM %s', $probe)));
+            self::assertSame(['v' => '1'], $this->adapter->fetch('SELECT ? = CAST(? AS SIGNED) AS v', [PHP_INT_MIN, (string) PHP_INT_MIN]));
+        } finally {
+            $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $probe));
+        }
+    }
+
+    /**
+     * A reserved word is a column of the record helpers: `find()` and
+     * `findAll()` quote it through the dialect, and `$wpdb` quotes it in
+     * `insert()`, `update()` and `delete()`.
+     */
+    #[Test]
+    public function aReservedWordIsAColumnOfTheRecordHelpers(): void
+    {
+        $reserved = $this->adapter->dialect()->table('middaglib_it_reserved');
+        $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $reserved));
+        $this->adapter->execute(sprintf('CREATE TABLE %s (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, `order` INT NOT NULL, `group` VARCHAR(32) NOT NULL, `key` VARCHAR(32) NULL, PRIMARY KEY (id)) ENGINE=InnoDB', $reserved));
+
+        try {
+            $id = $this->adapter->insert($reserved, ['order' => 1, 'group' => 'g', 'key' => 'k']);
+            $this->adapter->insert($reserved, ['order' => 2, 'group' => 'g', 'key' => null]);
+            $this->adapter->update($reserved, ['id' => $id, 'order' => 3]);
+
+            self::assertSame((string) $id, $this->adapter->find($reserved, ['order' => 3, 'group' => 'g', 'key' => 'k'])['id'] ?? null);
+            self::assertCount(1, $this->adapter->findAll($reserved, ['group' => 'g', 'key' => null]));
+
+            $this->adapter->delete($reserved, ['order' => 3, 'key' => 'k']);
+            self::assertSame([['order' => '2']], $this->adapter->fetchAll(sprintf('SELECT `order` FROM %s', $reserved)));
+        } finally {
+            $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $reserved));
+        }
     }
 
     #[Test]

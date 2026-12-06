@@ -94,11 +94,11 @@ runs the product's static `onActivate()`. `uninstall()` runs the library's
 container-free cleanup, then the product's static `onUninstall()`. Neither hook
 reads the container.
 
-The adapter's process state is a closed list of three static properties of
-`WpKernel` (the instance map, the serving-product record and the once-per-process
-shutdown-guard flag), each keyed by the product kernel class where it holds
-product state, and cleared by
-`WpKernel::resetAll()` (tests only); no other class of `src/` declares a static
+The adapter's process state is a closed list of static properties of
+`WpKernel`, cleared by `WpKernel::resetAll()` (tests only). Today it holds one:
+the instance map `WpKernel::$kernels`, keyed by the product kernel class. The
+serving-product record and the once-per-process shutdown-guard flag that WP-011
+plans join the list when they land. No other class of `src/` declares a static
 property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
 Two product kernels in one process never read each other's instance or
 container. A static entry called on `WpKernel` itself throws `LogicException`.
@@ -157,11 +157,14 @@ The file name and the dumped class carry a key: an HMAC under the site's
 environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
 and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
-directory is refused when it is a symbolic link, writable by others, under an
-ancestor others can write without the sticky bit, or owned by another user than
-the PHP process (checked where the posix functions exist). The place rules
-apply to the configured path and to the path it resolves to, and the dump is
-read and written through the resolved path that was checked. The directory holds
+directory is refused when it is a symbolic link, has a mode bit outside `0750`
+(the group can write it, or others have any access), is under an ancestor
+others can write without the sticky bit, or is owned by another user than the
+PHP process (checked where the posix functions exist). A dump file, or its
+`.meta` file, that the group or others can write or that another user owns is
+never included. The place rules apply to the configured path and to the path
+it resolves to, and the dump is read, written and cleared through the resolved
+path that was checked. The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.
 Nginx reads neither, so add this rule to the site's `server` block:
 
@@ -182,7 +185,9 @@ The library ships no facade base and no concrete facade. A product declares
 (a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
 that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
 at the cold build and returns each once, keyed by its short name, the hook
-facade included; two facades with one short name are refused. The boot
+facade included; two facades with one short name are refused, and so is a
+facade or hook facade whose slot is not the slot of the product's facade base
+(a facade of another product would read that product's container). The boot
 binds the product's facade slot to its container and sets its Model slot (a lazy
 connection from the container, the container as cast resolver, the event
 dispatcher); a slot another container holds is replaced with the framework's
@@ -192,6 +197,11 @@ an action argument, a service built after the swap); an object built before the
 swap keeps what it received, a non-accessor id throws `LogicException` and a
 wrong type `InvalidArgumentException`. `Kernel::dispatch($event, $eventName)`
 has the signature of Symfony's dispatcher and wraps nothing.
+
+The product configures Inertia the Symfony way: it overrides the
+`InertiaConfiguration` definition in its `services()`, and that definition wins
+over the default `WpBootstrap` registers
+(`tests/Runtime/Composition/InertiaConfigurationOverrideTest`).
 
 ### Hook classes
 
@@ -292,6 +302,13 @@ What a product built on this adapter does when it moves to the kernel:
   unreachable through that page (404). A main page on `/` does not reach a
   sub-page's routes. Two pages on the same route base under different keys
   fail the registration.
+- expect no redirect of the URL matcher through the admin entry: a route
+  declared with a trailing slash, or with `schemes` the admin does not use,
+  answered a 301 to a front-end URL (on `http` for an `http`-only route) and
+  now answers the 404 of a path that matches nothing. Declare admin routes
+  without a trailing slash and without `schemes`. A route condition that
+  throws answers that same 404 when it belongs to another page's route; under
+  its own page it is still the kernel's 500;
 - keep the container directory out of the system temporary directory and owned
   by the user PHP runs as: an override under `sys_get_temp_dir()`, `/tmp`,
   `/var/tmp` or `/dev/shm`, a directory another user owns, or one under an
@@ -300,8 +317,32 @@ What a product built on this adapter does when it moves to the kernel:
   The rule reads the configured path as well as the resolved one: a symbolic
   link under a temporary directory or inside such an ancestor is refused even
   when it points to a safe place.
-  `WpContainerCache::__construct()` takes an optional fifth argument, the
-  internal directory probe, which a product never passes;
+  `WpContainerCache::__construct()` keeps its four arguments; the directory
+  probe of tests goes through the `@internal` `WpContainerCache::withProbe()`,
+  and `refusesDump()` is `@internal` too;
+- create a container directory override `0750` (or narrower): a dump
+  directory the group can write, or that others can read or enter, was
+  accepted before and is now refused, so the plugin compiles in memory with
+  the administrator notice. Only the dump directory itself is held to `0750`;
+  a group-writable `wp-content` or an uploads tree at `0755` keeps working;
+- expect a dump file that the group or others can write, or that another
+  user owns, to be neither included nor written over: the plugin compiles in
+  memory with the warning and the administrator notice until the file is
+  fixed or removed. `deactivate()` and `uninstall()` clear and remove the dump
+  only through a directory that passes the same checks, and leave a refused
+  one alone;
+- expect the container dump to be refused, too, under an ancestor directory
+  (up to the filesystem root) owned by a user other than the one PHP runs as
+  and root, and for a configured directory with a `..` segment, which is now
+  refused before any directory is created; both compile in memory with the
+  administrator notice. The dump file and class name gain a tag of the
+  component name (`MiddagWpContainer_<component>_<tag>_<key>`), so the first
+  request after the update compiles once and its cold build prunes the file of
+  the old name (only `prune()` matches an old name, never `clear()` or
+  `remove()`, and never for a component part that ends in `_<8 hex>`); `prune()`,
+  `clear()` and `remove()` now touch only the product's own dumps, and
+  `remove()` (on `uninstall()`) keeps the directory and its deny files while
+  another product's dump is in it;
 - expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
   container used to build `WpAuthenticator` without it. The kernel now hands
   the product's closure to the authenticator at run time (the dump holds no
@@ -327,6 +368,23 @@ What a product built on this adapter does when it moves to the kernel:
   service in `services()` or keep the module enabled. A module that shares its
   namespace with an enabled one keeps its classes, except the hook classes it
   lists in `HOOKS`;
+- give every facade and the hook facade the product's own slot: a facade
+  class that extends another product's facade base, or a facade copied from
+  another plugin, was accepted at boot and resolved from that product's
+  container; it now fails the boot with `LogicException`;
+- give every attachment of an `Email` sent through `WpMailTransport` its own
+  file name: two attachments with one name were sent as one (the second
+  replaced the first) and now throw `TransportException` before `wp_mail()`;
+- expect `WpdbConnectionAdapter::execute()`, `fetch()` and `fetchAll()` to
+  refuse, with `WordPressDatabaseException` and before `$wpdb` is called,
+  SQL with parameters that holds a NUL byte, `--` followed by a byte above
+  0x7F, or, on a Big5, CP932, GBK, GB18030, SJIS or other connection charset
+  not known to be safe (an empty, unknown or alias name such as `cp936`
+  included; the safe ones are the UTF-8 names, `ujis`, `eucjpms`, `gb2312`
+  and the single-byte charsets), a byte above 0x7F outside a quoted string
+  (a backtick identifier included); bind such text as a value. Without parameters, SQL with a `'` or
+  `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
+  so a statement that the server may read as `SET STATEMENT` is refused;
 
 ## Lifecycle
 

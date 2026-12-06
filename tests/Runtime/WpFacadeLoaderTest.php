@@ -20,6 +20,9 @@ use Middag\WordPress\Tests\Fixture\Other\GreeterFacade as OtherGreeterFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeHookFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\Facade\GreeterFacade as SameNameGreeterFacade;
+use Middag\WordPress\Tests\Runtime\Fixture\OtherFacade;
+use Middag\WordPress\Tests\Runtime\Fixture\OtherHookFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -55,14 +58,14 @@ final class WpFacadeLoaderTest extends TestCase
     #[Test]
     public function twoFacadesWithOneShortNameAreRefusedNamingBoth(): void
     {
-        $loader = $this->loader([GreeterFacade::class, OtherGreeterFacade::class]);
+        $loader = $this->loader([GreeterFacade::class, SameNameGreeterFacade::class]);
 
         try {
             $loader->getDefinitions();
             self::fail('Two facades with one short name must be refused.');
         } catch (LogicException $logicException) {
             self::assertStringContainsString(GreeterFacade::class, $logicException->getMessage());
-            self::assertStringContainsString(OtherGreeterFacade::class, $logicException->getMessage());
+            self::assertStringContainsString(SameNameGreeterFacade::class, $logicException->getMessage());
             self::assertStringContainsString(AcmeKernel::class, $logicException->getMessage());
             self::assertStringContainsString('"GreeterFacade"', $logicException->getMessage());
         }
@@ -80,6 +83,32 @@ final class WpFacadeLoaderTest extends TestCase
             self::assertStringContainsString(stdClass::class, $logicException->getMessage());
             self::assertStringContainsString(AcmeKernel::class, $logicException->getMessage());
         }
+    }
+
+    #[Test]
+    public function aFacadeOfAnotherProductsSlotIsRefusedNamingBothSlots(): void
+    {
+        // Copied from another plugin, the facade would resolve from that
+        // product's container.
+        try {
+            $this->loader([OtherGreeterFacade::class])->getDefinitions();
+            self::fail("A facade on another product's slot must be refused.");
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString(OtherGreeterFacade::class, $logicException->getMessage());
+            self::assertStringContainsString('"' . OtherFacade::class . '"', $logicException->getMessage());
+            self::assertStringContainsString('"' . AcmeFacade::class . '"', $logicException->getMessage());
+            self::assertStringContainsString(AcmeKernel::class, $logicException->getMessage());
+        }
+    }
+
+    #[Test]
+    public function aHookFacadeOfAnotherProductsSlotIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(OtherHookFacade::class);
+
+        // @phpstan-ignore argument.type
+        (new WpFacadeLoader(AcmeKernel::class, AcmeFacade::class, OtherHookFacade::class, []))->getDefinitions();
     }
 
     #[Test]

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use FilesystemIterator;
+use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use PHPUnit\Framework\TestCase;
@@ -20,9 +21,11 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * A fresh dump directory per test, under the repository's gitignored
- * `.cache/` (the dump refuses the system temporary directory), set as the
- * product's container directory.
+ * A fresh dump directory per test, set as the product's container
+ * directory. It lives under the repository's gitignored `.cache/`, or, when
+ * the repository itself is checked out under a system temporary directory
+ * (which the dump refuses), under `$HOME/.cache/`, so the suite passes
+ * wherever it is checked out.
  *
  * @internal
  */
@@ -38,7 +41,7 @@ abstract class DumpTestCase extends TestCase
     {
         WpKernel::resetAll();
         $GLOBALS['__wp_test_actions'] = [];
-        $this->root = \dirname(__DIR__, 2) . '/.cache/middag-dump-' . bin2hex(random_bytes(6));
+        $this->root = self::base() . '/middag-dump-' . bin2hex(random_bytes(6));
         @mkdir(\dirname($this->root), 0o750, true);
         $this->directory = $this->root . '/container';
         DumpKernel::$directory = $this->directory;
@@ -54,6 +57,29 @@ abstract class DumpTestCase extends TestCase
         ini_set('error_log', (string) $this->originalLog);
         @unlink($this->root . '.log');
         self::removeTree($this->root);
+    }
+
+    /**
+     * The first of the repository's `.cache/` and `$HOME/.cache/middag-wordpress-tests`
+     * that is under no system temporary directory: the base of every dump
+     * directory a test makes.
+     */
+    public static function base(): string
+    {
+        $home = getenv('HOME');
+        $candidates = [\dirname(__DIR__, 2) . '/.cache'];
+
+        if (\is_string($home) && $home !== '') {
+            $candidates[] = rtrim($home, '/') . '/.cache/middag-wordpress-tests';
+        }
+
+        foreach ($candidates as $candidate) {
+            if (!self::underTemporary($candidate)) {
+                return $candidate;
+            }
+        }
+
+        self::fail('No dump test directory outside the system temporary directories: set HOME to one.');
     }
 
     /**
@@ -93,5 +119,26 @@ abstract class DumpTestCase extends TestCase
         }
 
         @rmdir($path);
+    }
+
+    private static function underTemporary(string $path): bool
+    {
+        $real = $path;
+
+        while (!file_exists($real) && \dirname($real) !== $real) {
+            $real = \dirname($real);
+        }
+
+        $real = (string) realpath($real);
+
+        foreach ((new WpDumpDirectoryProbe())->temporaryDirectories() as $temporary) {
+            foreach (array_unique([rtrim($temporary, '/'), rtrim((string) realpath($temporary), '/')]) as $form) {
+                if ($form !== '' && ($real === $form || str_starts_with($real, $form . '/') || str_starts_with($path, $form . '/'))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

@@ -203,12 +203,15 @@ final class WpMailTransport extends AbstractHostTransport
     /**
      * The attachments as `wp_mail()` takes them: file name => path. A part
      * whose body is in memory is written to a temporary file, listed in
-     * `$temporary` so the caller deletes it, also on failure.
+     * `$temporary` so the caller deletes it, also on failure. Two parts with
+     * one file name are refused: a refusal is better than a silent drop.
      *
      * @param list<DataPart> $parts
      * @param list<string>   $temporary
      *
      * @return array<string, string>
+     *
+     * @throws TransportException when two attachments share a file name, or a part cannot be written
      */
     private function attachmentFiles(array $parts, array &$temporary): array
     {
@@ -216,6 +219,13 @@ final class WpMailTransport extends AbstractHostTransport
 
         foreach ($parts as $index => $part) {
             $name = $part->getFilename() ?? 'attachment-' . $index;
+
+            // wp_mail() keys the attachments by file name: a second one with
+            // the same name would replace the first without a word.
+            if (isset($files[$name])) {
+                throw new TransportException(sprintf('Two attachments are named "%s": wp_mail() takes attachments keyed by file name and would send only one.', addcslashes($name, "\0..\37\177")));
+            }
+
             $file = $this->fileOf($part);
 
             if ($file instanceof File) {

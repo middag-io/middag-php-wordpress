@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use LogicException;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpHookRegisters;
@@ -24,8 +25,10 @@ use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\AlphaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\BetaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\DeltaHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\DeltaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\EpsilonHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\EpsilonModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\FreeHooks;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\GammaHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\GammaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Eta\EtaHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Eta\EtaModule;
@@ -33,6 +36,9 @@ use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\OwnedFreeHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Zeta\ZetaExtraHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Zeta\ZetaHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Zeta\ZetaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Dropped\DroppedModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Dropped\SharedHooks;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Kept\KeptModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModulesKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -241,6 +247,44 @@ final class WpModulesTest extends TestCase
         self::assertTrue($builder->hasDefinition('free.hooks'), 'A namespace an enabled module shares keeps its unlisted classes.');
         self::assertTrue($builder->hasDefinition('owned.free'));
         self::assertTrue($builder->hasDefinition('no.class'));
+    }
+
+    #[Test]
+    public function theHooksOfADiscoveredModuleThatIsNotEnabledAreSkipped(): void
+    {
+        // Delta is discovered but not enabled: its HOOKS reach the skip list
+        // through the discovered list alone.
+        $modules = new WpModules([GammaModule::class], [DeltaModule::class, EpsilonModule::class, GammaModule::class]);
+
+        self::assertSame([GammaHooks::class, DeltaHooks::class, EpsilonHooks::class], $modules->hookRegisters());
+
+        $manager = $this->createStub(HookManagerInterface::class);
+        $hookRegisters = new WpHookRegisters([new GammaHooks(), new FreeHooks(), new EpsilonHooks()], $manager);
+        $hookRegisters->register($modules->hookRegisters());
+        self::assertSame(['hooks:free'], ModuleRecorder::$events);
+    }
+
+    #[Test]
+    public function theDiscoveredModulesAreSortedByClassName(): void
+    {
+        $sorted = [AlphaModule::class, BetaModule::class, DeltaModule::class, GammaModule::class];
+
+        self::assertSame($sorted, WpModules::discovered([GammaModule::class, DeltaModule::class, null, AlphaModule::class, FreeHooks::class, BetaModule::class, AlphaModule::class]));
+        self::assertSame($sorted, WpModules::discovered(array_reverse($sorted)));
+    }
+
+    #[Test]
+    public function aHookAnEnabledModuleListsIsNeverRemoved(): void
+    {
+        // SharedHooks lives in the namespace of the disabled DroppedModule,
+        // which lists it, and the enabled KeptModule lists it too.
+        $builder = new ContainerBuilder();
+        $builder->register('shared.hooks', SharedHooks::class);
+
+        $removed = WpModules::removeLeftOut($builder, ['shared.hooks' => SharedHooks::class], [DroppedModule::class, KeptModule::class], [KeptModule::class]);
+
+        self::assertSame([], $removed);
+        self::assertTrue($builder->hasDefinition('shared.hooks'));
     }
 
     #[Test]

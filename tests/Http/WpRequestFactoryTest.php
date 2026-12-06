@@ -343,6 +343,26 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function forRouteIgnoresTheIisRewriteKeys(): void
+    {
+        // IIS with URL Rewrite: Symfony reads UNENCODED_URL instead of
+        // REQUEST_URI, so the routed request would read the physical URL.
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['IIS_WasUrlRewritten'] = '1';
+        $_SERVER['UNENCODED_URL'] = '/things/report';
+        $_SERVER['HTTP_X_ORIGINAL_URL'] = '/things/report';
+        $_SERVER['HTTP_X_REWRITE_URL'] = '/things/report';
+        $factory = new WpRequestFactory();
+        $physical = $factory->fromGlobals(WpSurface::Admin);
+
+        $routed = $factory->forRoute($physical, '/things/1');
+
+        self::assertSame('/things/1', $routed->getRequestUri());
+        self::assertSame('/things/1', $routed->getPathInfo());
+        self::assertSame('/things/report', $physical->getPathInfo());
+    }
+
+    #[Test]
     public function forRouteAppliesTheDispatchedMethodWithoutTouchingThePhysicalRequest(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
