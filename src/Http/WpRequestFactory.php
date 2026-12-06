@@ -35,9 +35,14 @@ use WP_REST_Request;
  * proxies that other code set process-wide. `X-Forwarded-For` is kept.
  *
  * The factory does not classify credentials and sets no credential attribute.
- * It registers every request it builds from the physical request with the
- * authenticator ({@see WpAuthenticator::adopt()}), the one object that says
- * which request is stateless; a request built anywhere else never is.
+ * When it holds the authenticator (the container's factory does), it
+ * registers the requests of {@see fromGlobals()} and {@see fromRestRequest()}
+ * with it ({@see WpAuthenticator::adopt()}), the one object that says which
+ * request is stateless. A request of {@see forRoute()}, a request of a factory
+ * without the authenticator (the defaults of `WpRouter` and
+ * `AdminRouteRegistrar`) and a request built anywhere else are not registered
+ * and are never stateless; none of them is a REST request, which is the only
+ * kind that can be.
  *
  * @api
  */
@@ -78,7 +83,7 @@ final readonly class WpRequestFactory
      *                                                    POST. Off by default; the product turns it on. It works per request: the
      *                                                    factory copies `_method` into the `X-HTTP-Method-Override` header of the
      *                                                    request it builds and never touches Symfony's process-wide switch
-     * @param null|WpAuthenticator $authenticator         the authenticator that adopts every request built from the physical request
+     * @param null|WpAuthenticator $authenticator         the authenticator that adopts the requests of fromGlobals() and fromRestRequest(); null adopts none
      */
     public function __construct(
         private bool $honourMethodParameter = false,

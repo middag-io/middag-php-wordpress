@@ -274,9 +274,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpXsrfCookieGuard::class, WpXsrfCookieGuard::class)
             ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpXsrfCookieGuard::PRIORITY]);
 
-        // One request factory: every request it builds from the physical
-        // request is adopted by the authenticator, the one object that says
-        // which request is stateless (WP-008, rule 7).
+        // One request factory: the requests of fromGlobals() and
+        // fromRestRequest() are adopted by the authenticator, the one object
+        // that says which request is stateless (WP-008, rule 7); forRoute()
+        // adopts none.
         $builder->register(WpRequestFactory::class, WpRequestFactory::class)
             ->setArguments([false, new Reference(WpAuthenticator::class)]);
 

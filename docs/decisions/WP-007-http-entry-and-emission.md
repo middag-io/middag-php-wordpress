@@ -73,7 +73,7 @@ Rejected alternatives:
    public function fromRestRequest(WP_REST_Request $request): Request;
    ```
 
-   `enum WpSurface: string { case Admin = 'admin'; case Front = 'front'; case Rest = 'rest'; }` is `@api`. The factory does not classify the credential: whether a REST request is stateless is `WpAuthenticator::isStateless(Request $request): bool` (`middag-php-wordpress:WP-008`, rule 7), computed once per process from WordPress's state and answered for every `Request` this factory built and registered with the authenticator (`adopt()`), never from a request attribute.
+   `enum WpSurface: string { case Admin = 'admin'; case Front = 'front'; case Rest = 'rest'; }` is `@api`. The factory does not classify the credential: whether a REST request is stateless is `WpAuthenticator::isStateless(Request $request): bool` (`middag-php-wordpress:WP-008`, rule 7), computed once per process from WordPress's state and answered for a `Request` this factory built with `fromGlobals()` or `fromRestRequest()` and registered with the authenticator (`adopt()`), never from a request attribute. The container's factory holds the authenticator and registers those two; `forRoute()` registers nothing, and neither does a factory without the authenticator (the default factories of `WpRouter` and `AdminRouteRegistrar`). Neither matters: only a REST request can be stateless, and a REST request is always converted by the container's factory in `WpRestKernel`.
 
    | Rule | Detail |
    |---|---|
