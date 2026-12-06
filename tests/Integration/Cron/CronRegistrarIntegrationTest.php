@@ -14,13 +14,12 @@ namespace Middag\WordPress\Tests\Integration\Cron;
 
 use Middag\WordPress\Cron\CronRegistrar;
 use Middag\WordPress\Cron\Enum\CronInterval;
-use Middag\WordPress\Cron\JobScheduler;
-use Middag\WordPress\Cron\WpCronDriver;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Integration\Translation\WpTranslatorIntegrationTest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 /**
  * Cron schedules and events registered in the real WP-Cron option.
@@ -28,15 +27,11 @@ use PHPUnit\Framework\TestCase;
  * @internal
  */
 #[CoversClass(CronRegistrar::class)]
-#[CoversClass(WpCronDriver::class)]
-#[CoversClass(JobScheduler::class)]
 final class CronRegistrarIntegrationTest extends TestCase
 {
     private const string COMPONENT = 'middaglib_it';
 
     private const string HOOK = 'middaglib_it_cron_sync';
-
-    private const string JOB_HOOK = 'middaglib_it_job';
 
     private CronRegistrar $registrar;
 
@@ -48,6 +43,7 @@ final class CronRegistrarIntegrationTest extends TestCase
         $this->registrar = new CronRegistrar(
             new WpComponentContext(self::COMPONENT, '1.0.0'),
             WpTranslatorIntegrationTest::translator(),
+            new NullLogger(),
         );
         $this->registrar->addEvent(self::HOOK, CronInterval::FiveMinutes, static function (): void {});
     }
@@ -55,7 +51,6 @@ final class CronRegistrarIntegrationTest extends TestCase
     protected function tearDown(): void
     {
         $this->registrar->unregister();
-        wp_clear_scheduled_hook(self::JOB_HOOK, [7]);
         remove_filter('cron_schedules', [$this->registrar, 'registerIntervals']);
         remove_all_actions(self::HOOK);
         unload_textdomain(WpTranslatorIntegrationTest::DOMAIN);
@@ -100,16 +95,5 @@ final class CronRegistrarIntegrationTest extends TestCase
         $this->registrar->unregister();
 
         self::assertFalse(wp_next_scheduled(self::HOOK));
-    }
-
-    #[Test]
-    public function theWpCronDriverEnqueuesASingleEvent(): void
-    {
-        $scheduler = JobScheduler::make();
-
-        self::assertInstanceOf(WpCronDriver::class, $scheduler, 'Without Action Scheduler the factory falls back to WP-Cron.');
-        self::assertTrue($scheduler->enqueue(self::JOB_HOOK, [7]));
-        self::assertIsInt(wp_next_scheduled(self::JOB_HOOK, [7]));
-        self::assertFalse(wp_get_schedule(self::JOB_HOOK, [7]));
     }
 }

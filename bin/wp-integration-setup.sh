@@ -11,12 +11,19 @@
 # a wp-config.php that reads the database settings from the environment:
 # WORDPRESS_DB_HOST, WORDPRESS_DB_NAME, WORDPRESS_DB_USER and
 # WORDPRESS_DB_PASSWORD. The database itself is installed by the integration
-# bootstrap. Prints the target directory on success.
+# bootstrap. It also installs Action Scheduler (the version and SHA-256 pinned
+# below, from downloads.wordpress.org) as a plugin of the tree and a
+# must-use loader that includes it before plugins_loaded, as a product that
+# ships it does from its main file (WP-010). Prints the target directory on
+# success.
 
 set -euo pipefail
 
 readonly STABLE_CHECK_URL='https://api.wordpress.org/core/stable-check/1.0/'
 readonly DOWNLOAD_BASE_URL='https://wordpress.org'
+readonly ACTION_SCHEDULER_VERSION='3.9.3'
+readonly ACTION_SCHEDULER_SHA256='c4a441be948a1730ddc564607442e25e99c03e0f8ab2ee7719420545522112eb'
+readonly ACTION_SCHEDULER_URL="https://downloads.wordpress.org/plugin/action-scheduler.${ACTION_SCHEDULER_VERSION}.zip"
 
 die() {
     echo "wp-integration-setup: $*" >&2
@@ -63,6 +70,38 @@ else
     mv "$work/wordpress" "$target"
     echo "WordPress $version unpacked in $target" >&2
 fi
+
+# Action Scheduler, pinned by version and SHA-256.
+as_dir="$target/wp-content/plugins/action-scheduler"
+if [[ -f "$as_dir/action-scheduler.php" ]] && grep -q "Version: $ACTION_SCHEDULER_VERSION\$" "$as_dir/action-scheduler.php"; then
+    echo "Action Scheduler $ACTION_SCHEDULER_VERSION already in $as_dir" >&2
+else
+    as_work="$(mktemp -d "${target%/}.action-scheduler.XXXXXX")"
+    as_zip="$as_work/action-scheduler.zip"
+    curl -fsSL -o "$as_zip" "$ACTION_SCHEDULER_URL"
+    as_actual="$("$php_bin" -r 'echo hash_file("sha256", $argv[1]);' "$as_zip")"
+    if [[ "$as_actual" != "$ACTION_SCHEDULER_SHA256" ]]; then
+        rm -rf "$as_work"
+        die "SHA-256 mismatch for action-scheduler $ACTION_SCHEDULER_VERSION (expected $ACTION_SCHEDULER_SHA256, got $as_actual)"
+    fi
+    unzip -q "$as_zip" -d "$as_work"
+    rm -rf "$as_dir"
+    mv "$as_work/action-scheduler" "$as_dir"
+    rm -rf "$as_work"
+    echo "Action Scheduler $ACTION_SCHEDULER_VERSION unpacked in $as_dir" >&2
+fi
+
+mkdir -p "$target/wp-content/mu-plugins"
+cat >"$target/wp-content/mu-plugins/action-scheduler-loader.php" <<'PHP'
+<?php
+
+// Written by bin/wp-integration-setup.sh: loads Action Scheduler before
+// plugins_loaded, as a product that ships it does from its main file. The
+// installer of the suite runs without it.
+if (!defined('WP_INSTALLING') || !WP_INSTALLING) {
+    require_once WP_CONTENT_DIR . '/plugins/action-scheduler/action-scheduler.php';
+}
+PHP
 
 cat >"$target/wp-config.php" <<'PHP'
 <?php
