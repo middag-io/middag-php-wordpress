@@ -149,6 +149,18 @@ final class WpdbCharsetChangeTest extends TestCase
 
         yield 'list with comments and newlines' => ["SET\n  sql_mode = '', # keep\n  character_set_client = gbk", []];
 
+        yield 'NBSP between SET and NAMES (latin1 whitespace)' => ["SET\xA0NAMES gbk", []];
+
+        yield 'NBSP between SET and NAMES, with params' => ["SET\xA0NAMES gbk, @x = ?", ['a']];
+
+        yield 'NBSP between CHARACTER and SET' => ["SET CHARACTER\xA0SET gbk", []];
+
+        yield 'NBSP before SET and before the =' => ["\xA0SET\xA0character_set_client\xA0=\xA0gbk", []];
+
+        yield 'NBSP after a separator' => ["SELECT 1;\xA0SET NAMES gbk", []];
+
+        yield 'dash comment opened by NBSP (latin1), no params' => ["--\xA0x\nSET NAMES gbk", []];
+
         yield 'MariaDB anonymous block' => ['BEGIN NOT ATOMIC SET NAMES gbk; END', []];
 
         yield 'IF ... THEN' => ['IF 1 THEN SET character_set_client = gbk; END IF', []];
@@ -234,6 +246,10 @@ final class WpdbCharsetChangeTest extends TestCase
         yield 'dash comment' => ["SELECT 1 -- ; SET NAMES gbk\n", []];
 
         yield 'backtick identifier' => ['SELECT 1 AS `; SET NAMES gbk`', []];
+
+        yield 'UTF-8 text in a literal after SET of another variable' => ["SET @a = 'caf\u{e9}', @b = 1", []];
+
+        yield 'UTF-8 alias next to the word NAMES' => ["SELECT 1 AS \u{e9}names", []];
 
         yield 'part of a word' => ['SELECT 1 AS RESET_NAMES, 2 AS my_character_set_client', []];
     }

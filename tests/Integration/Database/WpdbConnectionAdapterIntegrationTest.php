@@ -563,6 +563,38 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         }
     }
 
+    /**
+     * On a latin1 connection the server reads 0xA0 as whitespace, so
+     * `SET<0xA0>NAMES gbk` changes the charset there. The adapter refuses
+     * it, and the server's charset and mysqli's stay latin1.
+     */
+    #[Test]
+    public function setNamesAfterANoBreakSpaceIsRefusedOnLatin1(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $before = $this->adapter->fetch('SELECT @@character_set_connection AS charset, @@collation_connection AS collation');
+        self::assertIsArray($before);
+        $wpdb->set_charset($wpdb->dbh, 'latin1', 'latin1_swedish_ci');
+
+        try {
+            self::assertSame('latin1', mysqli_character_set_name($wpdb->dbh));
+
+            foreach (["SET\xA0NAMES gbk" => [], "SET\xA0NAMES gbk, @x = ?" => ['a'], "--\xA0x\nSET NAMES gbk" => []] as $sql => $params) {
+                try {
+                    $this->adapter->execute($sql, $params);
+                    self::fail(sprintf('"%s" must be refused.', $sql));
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    self::assertStringContainsString('changes the connection charset', $wordPressDatabaseException->getMessage(), $sql);
+                }
+
+                self::assertSame(['client' => 'latin1'], $this->adapter->fetch('SELECT @@character_set_client AS client'), $sql);
+                self::assertSame('latin1', mysqli_character_set_name($wpdb->dbh), $sql);
+            }
+        } finally {
+            $wpdb->set_charset($wpdb->dbh, $before['charset'], $before['collation']);
+        }
+    }
+
     #[Test]
     public function scalarLiteralsReachTheDatabaseWithTheirType(): void
     {

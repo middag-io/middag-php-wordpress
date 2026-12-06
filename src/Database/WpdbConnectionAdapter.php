@@ -643,9 +643,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         // Whitespace, the markers of an executable comment (whose text the
         // server reads), or a comment, left only in the text after a quoted
-        // run with a backslash. Every pattern below refuses on any match, so
-        // a wider gap only refuses more.
-        $gap = '(?:\s|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F]|\z)[^\n]*)';
+        // run with a backslash. A byte above 0x7F counts as whitespace, and
+        // after `--` as the space that opens a comment: a single-byte
+        // charset such as latin1 reads 0xA0 so, and `--` is not blanked by
+        // the walker then when no params are given. Every pattern below
+        // refuses on any match, so a wider gap only refuses more.
+        $gap = '(?:[\s\x80-\xFF]|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F-\xFF]|\z)[^\n]*)';
         // A handler condition: SQLSTATE [VALUE] (its literal is blanked),
         // NOT FOUND, or one word (SQLWARNING, SQLEXCEPTION, an error code, a
         // condition name).
