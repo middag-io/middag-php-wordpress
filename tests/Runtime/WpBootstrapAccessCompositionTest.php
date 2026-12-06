@@ -35,6 +35,7 @@ use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
@@ -697,6 +698,35 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         yield 'request factory' => [6, '$requests', WpRequestFactory::class];
 
         yield 'authenticator' => [8, '$authenticator', WpAuthenticator::class];
+    }
+
+    #[Test]
+    #[DataProvider('callbackGatePorts')]
+    public function aProductPassAfterRemovingCannotRepointAPortOfTheCallbackGate(int $index, string $argument, string $replacement): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
+                $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                $container->getDefinition(WpCallbackGate::class)->replaceArgument($index, new Reference('product.port'));
+            }),
+            sprintf('The callback gate "%s" must take the reference "%s" as its %s argument', WpCallbackGate::class, $replacement, $argument),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, string, string}>
+     */
+    public static function callbackGatePorts(): iterable
+    {
+        yield 'gate' => [0, '$gate', HttpKernelFactory::ACCESS_GATE_ID];
+
+        yield 'reader' => [1, '$reader', HttpKernelFactory::ACCESS_READER_ID];
+
+        yield 'request factory' => [2, '$requests', WpRequestFactory::class];
+
+        yield 'nonce verifier' => [3, '$nonces', CsrfTokenVerifierInterface::class];
+
+        yield 'authenticator' => [5, '$authenticator', WpAuthenticator::class];
     }
 
     #[Test]

@@ -895,6 +895,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
+- `Middag\WordPress\Security\WpCallbackGate`
 - `Middag\WordPress\Security\WpCapabilityChecker`
 - `Middag\WordPress\Security\WpCapabilityMap`
 - `Middag\WordPress\Security\WpNonceVerifier`

@@ -1,0 +1,229 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Security;
+
+use InvalidArgumentException;
+use LogicException;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessRequirements;
+use Middag\Framework\Http\Security\AccessSource;
+use Middag\Framework\Http\Security\SafeRequest;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Throwable;
+
+/**
+ * The gate of a WordPress callback that does not enter through the kernel
+ * (WP-008, rules 24 and 25): an `admin_post_*` or `wp_ajax_*` handler, a
+ * menu or Settings page callback, a shortcode, a block render, a filter
+ * that returns domain data. The callback names a domain action, the method
+ * that carries `#[Auth]` (and `#[Csrf]`), and runs its body only when the
+ * kernel's own gate grants it, on the request the factory builds from the
+ * physical request.
+ *
+ * - {@see decide()} answers the outcome. A request whose real method is
+ *   not in the callback's list is refused before the gate
+ *   (`CsrfRejected`): WordPress fires these callbacks for any method.
+ * - {@see enforce()} serves a callback with no empty value: it ends the
+ *   request with `wp_die()` and 401, 403 or 405 (500 for an unknown host
+ *   state), and returns on a grant.
+ * - {@see isGranted()} serves a callback that only returns a value and
+ *   changes nothing: it decides login and capability, runs no CSRF step,
+ *   and answers false on any refusal or failure, so the callback returns its
+ *   empty value (`''` for a shortcode, its input for a filter).
+ *
+ * Login is never enough: an action that is not public and declares no
+ * capability is a `LogicException` at every call. CSRF does not apply to a
+ * safe method; a callback that acts on a GET action link passes
+ * `nonceOnSafeMethod`, and the link carries the `_wpnonce` of
+ * `<componentName>:<tokenId>` ({@see WpNonceVerifier::actionUrl()}).
+ *
+ * @api
+ */
+final readonly class WpCallbackGate
+{
+    public function __construct(
+        private AccessGate $gate,
+        private AccessRequirementReader $reader,
+        private WpRequestFactory $requests,
+        private WpNonceVerifier $nonces,
+        private ?LoggerInterface $logger = null,
+        private ?WpAuthenticator $authenticator = null,
+    ) {}
+
+    /**
+     * @param list<string> $methods the HTTP methods the callback accepts
+     *
+     * @throws InvalidArgumentException for an empty method list or the REST surface
+     * @throws LogicException           when the action requires login and declares no capability, or its access cannot be read
+     */
+    public function decide(object|string $controller, string $action, WpSurface $surface, array $methods, bool $nonceOnSafeMethod = false): AccessOutcome
+    {
+        [$requirements, $request] = $this->prepare($controller, $action, $surface, $methods);
+
+        if (!$this->accepts($request, $methods)) {
+            return AccessOutcome::CsrfRejected;
+        }
+
+        return $this->outcome($requirements, $request, $nonceOnSafeMethod);
+    }
+
+    /**
+     * Return on a grant; otherwise end the request through `wp_die()`: 405
+     * for a method outside the list, 401 for a caller who is not logged in,
+     * 403 for the rest, 500 for an unknown host state.
+     *
+     * @param list<string> $methods the HTTP methods the callback accepts
+     *
+     * @throws InvalidArgumentException for an empty method list or the REST surface
+     * @throws LogicException           when the action requires login and declares no capability, or its access cannot be read
+     */
+    public function enforce(object|string $controller, string $action, WpSurface $surface, array $methods, bool $nonceOnSafeMethod = false): void
+    {
+        [$requirements, $request] = $this->prepare($controller, $action, $surface, $methods);
+
+        if (!$this->accepts($request, $methods)) {
+            if (!headers_sent()) {
+                header('Allow: ' . implode(', ', $this->normalized($methods)));
+            }
+
+            wp_die('Method not allowed.', '', ['response' => 405]);
+        }
+
+        try {
+            $outcome = $this->outcome($requirements, $request, $nonceOnSafeMethod);
+        } catch (Throwable $throwable) {
+            $this->logger?->critical('The access of a WordPress callback could not be decided; the request answers 500.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
+
+            wp_die('The request could not be completed.', '', ['response' => 500]);
+        }
+
+        match ($outcome) {
+            AccessOutcome::Granted => null,
+            AccessOutcome::LoginRequired => wp_die('Authentication required.', '', ['response' => 401]),
+            AccessOutcome::CapabilityDenied => wp_die('Access denied.', '', ['response' => 403]),
+            AccessOutcome::CsrfRejected => wp_die('The link you followed has expired.', '', ['response' => 403]),
+        };
+    }
+
+    /**
+     * Whether login and capability grant the action, with no CSRF step:
+     * false on any refusal or failure (logged).
+     *
+     * @throws InvalidArgumentException for the REST surface
+     * @throws LogicException           when the action requires login and declares no capability, or its access cannot be read
+     */
+    public function isGranted(object|string $controller, string $action, WpSurface $surface): bool
+    {
+        $requirements = $this->requirements($controller, $action);
+        $this->assertSurface($surface);
+
+        try {
+            $this->authenticator?->assertKnownHostState();
+
+            return $this->gate->decide($requirements->withCsrf(true, $requirements->csrfTokenId), $this->requests->fromGlobals($surface)) === AccessOutcome::Granted;
+        } catch (Throwable $throwable) {
+            $this->logger?->critical('The access of a WordPress callback could not be decided; it is refused.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
+
+            return false;
+        }
+    }
+
+    /**
+     * The requirements and the request of a call that takes a method list.
+     *
+     * @param list<string> $methods
+     *
+     * @return array{0: AccessRequirements, 1: Request}
+     */
+    private function prepare(object|string $controller, string $action, WpSurface $surface, array $methods): array
+    {
+        $requirements = $this->requirements($controller, $action);
+        $this->assertSurface($surface);
+
+        if ($methods === []) {
+            throw new InvalidArgumentException(sprintf('The callback of %s lists no method; list the methods it accepts (["POST"] when it changes state).', $this->describe($controller, $action)));
+        }
+
+        return [$requirements, $this->requests->fromGlobals($surface)];
+    }
+
+    /**
+     * The action's declaration; login alone is refused (WP-008, rule 4).
+     */
+    private function requirements(object|string $controller, string $action): AccessRequirements
+    {
+        $requirements = $this->reader->forAction($controller, $action);
+
+        if ($requirements->source !== AccessSource::OptOut && $requirements->requirements === []) {
+            throw new LogicException(sprintf('The callback action %s requires login and declares no capability; on WordPress any visitor can be a logged-in user. Declare #[Auth(capabilities: [...])] with a key of the capability map, or #[Auth(login: false)].', $this->describe($controller, $action)));
+        }
+
+        return $requirements;
+    }
+
+    /**
+     * The gate's outcome, then the action link's nonce on a safe method when
+     * the callback asks for it.
+     */
+    private function outcome(AccessRequirements $requirements, Request $request, bool $nonceOnSafeMethod): AccessOutcome
+    {
+        $this->authenticator?->assertKnownHostState();
+
+        $outcome = $this->gate->decide($requirements, $request);
+
+        if ($outcome !== AccessOutcome::Granted || !$nonceOnSafeMethod || $requirements->csrfExempt || !SafeRequest::check($request)) {
+            return $outcome;
+        }
+
+        return $this->nonces->isActionLinkValid($request, $requirements->csrfTokenId) ? AccessOutcome::Granted : AccessOutcome::CsrfRejected;
+    }
+
+    /**
+     * Whether the real method of the request is one the callback accepts: an
+     * override never turns a GET into an accepted POST.
+     *
+     * @param list<string> $methods
+     */
+    private function accepts(Request $request, array $methods): bool
+    {
+        return \in_array($request->getRealMethod(), $this->normalized($methods), true);
+    }
+
+    /**
+     * @param list<string> $methods
+     *
+     * @return list<string>
+     */
+    private function normalized(array $methods): array
+    {
+        return array_values(array_unique(array_map(strtoupper(...), $methods)));
+    }
+
+    private function assertSurface(WpSurface $surface): void
+    {
+        if ($surface === WpSurface::Rest) {
+            throw new InvalidArgumentException('A REST route is decided by its permission callback and the kernel, never by the callback gate.');
+        }
+    }
+
+    private function describe(object|string $controller, string $action): string
+    {
+        return (\is_object($controller) ? $controller::class : $controller) . '::' . $action . '()';
+    }
+}

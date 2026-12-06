@@ -29,6 +29,7 @@ use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use ReflectionMethod;
@@ -163,6 +164,7 @@ final readonly class WpAccessCheck
         self::verifyAdminEntry($container);
         self::verifyRestEntry($container);
         self::verifyFrontEntry($container);
+        self::verifyCallbackGate($container);
     }
 
     /**
@@ -251,6 +253,36 @@ final readonly class WpAccessCheck
 
             if (!$value instanceof Reference || $id !== (string) $value) {
                 throw new LogicException(sprintf('The front entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', PublicRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+            }
+        }
+    }
+
+    /**
+     * The gate of the callbacks outside the kernel decides with the checked
+     * gate, the library's reader and request factory, the checked CSRF
+     * verifier and the authenticator (WP-008, rule 25).
+     */
+    private static function verifyCallbackGate(ContainerBuilder $container): void
+    {
+        $gate = self::publicDefinition($container, WpCallbackGate::class, 'callback gate');
+
+        if (WpCallbackGate::class !== self::classOf($container, $gate) || null !== $gate->getConfigurator()) {
+            throw new LogicException(sprintf('The callback gate "%s" must be built as %s, with no factory and no configurator; a product replaced it.', WpCallbackGate::class, WpCallbackGate::class));
+        }
+
+        $ports = [
+            '$gate' => HttpKernelFactory::ACCESS_GATE_ID,
+            '$reader' => HttpKernelFactory::ACCESS_READER_ID,
+            '$requests' => WpRequestFactory::class,
+            '$nonces' => CsrfTokenVerifierInterface::class,
+            '$authenticator' => WpAuthenticator::class,
+        ];
+
+        foreach ($ports as $argument => $id) {
+            $value = self::argument(WpCallbackGate::class, $gate, $argument);
+
+            if (!$value instanceof Reference || $id !== (string) $value) {
+                throw new LogicException(sprintf('The callback gate "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', WpCallbackGate::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }

@@ -71,6 +71,7 @@ use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
@@ -125,6 +126,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         AdminRouteRegistrar::class,
         ConnectionAdapterInterface::class,
         WpBearerTokenCheck::class,
+        WpCallbackGate::class,
         WpHookRegisters::class,
         WpModules::class,
         LibraryVersionGuard::class,
@@ -318,6 +320,19 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
         $builder->register(RestRouteAttributeRegistrar::class, RestRouteAttributeRegistrar::class)->setAutowired(true)
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
+
+        // The gate of the callbacks outside the kernel (WP-008, rule 25): the
+        // kernel's own gate, reader and request factory, and the nonce
+        // verifier for a GET action link; WpAccessCheck verifies them.
+        $builder->register(WpCallbackGate::class, WpCallbackGate::class)
+            ->setArguments([
+                new Reference(HttpKernelFactory::ACCESS_GATE_ID),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+                new Reference(WpRequestFactory::class),
+                new Reference(CsrfTokenVerifierInterface::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
+            ]);
 
         // The front entry (WP-008 rules 20 to 22): the product adds its routes
         // and calls register() on `init`; WpKernel::handle() dispatches on
