@@ -29,7 +29,8 @@ use WP_User;
  * `WpCallbackGate` does nothing for a forged GET, and a GET action link
  * built with `WpNonceVerifier::actionUrl()` carries the nonce WordPress
  * verifies for the logged-in user; `wp_die()` ends the refusal with its
- * status, through a handler that throws instead of exiting.
+ * status, through a handler that throws instead of exiting, and a handler
+ * that returns still leaves the refused body unrun.
  *
  * @internal
  */
@@ -152,6 +153,22 @@ final class WpCallbackGateIntegrationTest extends TestCase
         // The link of one user is no link for another.
         wp_set_current_user(1);
         self::assertSame(403, $this->fire('admin_post_callback_it_link', 'GET', $query));
+    }
+
+    #[Test]
+    public function aRefusalEndsTheRequestWhenTheDieHandlerReturns(): void
+    {
+        // wp_die() ends the request only through its handler; a handler of
+        // another plugin may return, and the refused body must still not run.
+        foreach (['GET' => "wp_die 405\n", 'POST' => "wp_die 401\n"] as $method => $expected) {
+            $process = proc_open([PHP_BINARY, __DIR__ . '/Fixture/callback-refusal.php', $method], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            self::assertIsResource($process);
+            $output = (string) stream_get_contents($pipes[1]);
+            $errors = (string) stream_get_contents($pipes[2]);
+            proc_close($process);
+
+            self::assertSame($expected, $output, $method . ' ' . $errors);
+        }
     }
 
     private function gate(): WpCallbackGate

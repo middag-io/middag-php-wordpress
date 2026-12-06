@@ -41,7 +41,8 @@ use Throwable;
  *   (`CsrfRejected`): WordPress fires these callbacks for any method.
  * - {@see enforce()} serves a callback with no empty value: it ends the
  *   request with `wp_die()` and 401, 403 or 405 (500 for an unknown host
- *   state), and returns on a grant.
+ *   state), and then with `exit` when the site's `wp_die()` handler
+ *   returns; it returns only on a grant.
  * - {@see isGranted()} serves a callback that only returns a value and
  *   changes nothing: it decides login and capability, runs no CSRF step,
  *   and answers false on any refusal or failure, so the callback returns its
@@ -102,7 +103,7 @@ final readonly class WpCallbackGate
                 header('Allow: ' . implode(', ', $this->normalized($methods)));
             }
 
-            wp_die('Method not allowed.', '', ['response' => 405]);
+            $this->refuse('Method not allowed.', 405);
         }
 
         try {
@@ -110,14 +111,14 @@ final readonly class WpCallbackGate
         } catch (Throwable $throwable) {
             $this->logger?->critical('The access of a WordPress callback could not be decided; the request answers 500.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
 
-            wp_die('The request could not be completed.', '', ['response' => 500]);
+            $this->refuse('The request could not be completed.', 500);
         }
 
         match ($outcome) {
             AccessOutcome::Granted => null,
-            AccessOutcome::LoginRequired => wp_die('Authentication required.', '', ['response' => 401]),
-            AccessOutcome::CapabilityDenied => wp_die('Access denied.', '', ['response' => 403]),
-            AccessOutcome::CsrfRejected => wp_die('The link you followed has expired.', '', ['response' => 403]),
+            AccessOutcome::LoginRequired => $this->refuse('Authentication required.', 401),
+            AccessOutcome::CapabilityDenied => $this->refuse('Access denied.', 403),
+            AccessOutcome::CsrfRejected => $this->refuse('The link you followed has expired.', 403),
         };
     }
 
@@ -213,6 +214,20 @@ final readonly class WpCallbackGate
     private function normalized(array $methods): array
     {
         return array_values(array_unique(array_map(strtoupper(...), $methods)));
+    }
+
+    /**
+     * End the request with `wp_die()` and the status. WordPress leaves the
+     * end to the `wp_die()` handler, which another plugin may replace with
+     * one that returns; the refused callback must not run its body then, so
+     * the request ends here whatever the handler did.
+     */
+    private function refuse(string $message, int $status): never
+    {
+        wp_die($message, '', ['response' => $status]);
+
+        // @phpstan-ignore deadCode.unreachable (the stubs declare wp_die() never; WordPress returns when the handler does)
+        exit;
     }
 
     private function assertSurface(WpSurface $surface): void
