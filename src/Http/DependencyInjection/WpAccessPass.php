@@ -34,7 +34,9 @@ use Symfony\Component\Routing\Attribute\Route;
  * requirement reader, every action of every service tagged
  * `middag.rest_controller`: the `#[Route]` actions, and for a
  * {@see RestControllerInterface} every public method but `routes()`, since
- * its route list is known only at run time. It throws a `LogicException`
+ * its route list is known only at run time. A static method is read like any
+ * other: a route may name it, and `WpRestKernel::registerRoute()` refuses it
+ * at run time. It throws a `LogicException`
  * that names the route, the controller and the action.
  *
  * An admin route is joined with its page's capability by the admin entry, so
@@ -87,11 +89,17 @@ final class WpAccessPass implements CompilerPassInterface
         foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             $name = $method->getName();
 
-            if ($method->isStatic() || $method->isConstructor() || ($name !== '__invoke' && str_starts_with($name, '__')) || $name === 'routes') {
+            if ($method->isConstructor() || ($name !== '__invoke' && str_starts_with($name, '__'))) {
                 continue;
             }
 
             $routes = $method->getAttributes(Route::class);
+
+            // routes() of a listed controller is its route list, not an
+            // action; on any other controller, or with a #[Route], it is read.
+            if ($listed && $name === 'routes' && $routes === []) {
+                continue;
+            }
 
             if ($routes === [] && $name === '__invoke') {
                 $routes = $classRoutes;

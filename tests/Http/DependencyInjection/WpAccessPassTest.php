@@ -83,6 +83,14 @@ final class WpAccessPassTest extends TestCase
         yield 'listed route without #[Auth]' => [UndeclaredListedController::class, 'index', 'listed by'];
 
         yield 'opt-out inherited from an ancestor' => [InheritedOptOutController::class, 'show', '"/inherited"'];
+
+        yield 'listed static action without #[Auth]' => [StaticListedController::class, 'wipe', 'listed by'];
+
+        yield 'listed static action with #[Auth] and no capability' => [StaticLoginOnlyListedController::class, 'peek', 'listed by'];
+
+        yield 'attribute route on a static action' => [StaticAttributeController::class, 'peek', '"/probe-static"'];
+
+        yield 'attribute route on an action named routes' => [RoutesNamedAttributeController::class, 'routes', '"/routes"'];
     }
 
     #[Test]
@@ -211,4 +219,43 @@ final class DeclaredController implements RestControllerInterface
     #[Route('/items', methods: ['GET'])]
     #[Auth(capabilities: ['items.view'])]
     public function index(): void {}
+}
+
+/** @internal */
+final class StaticListedController implements RestControllerInterface
+{
+    public function routes(): array
+    {
+        return [new RestRoute('/wipe', 'POST', 'wipe')];
+    }
+
+    public static function wipe(): void {}
+}
+
+/** @internal */
+final class StaticLoginOnlyListedController implements RestControllerInterface
+{
+    public function routes(): array
+    {
+        return [new RestRoute('/peek', 'GET', 'peek')];
+    }
+
+    #[Auth]
+    public static function peek(): void {}
+}
+
+/** @internal */
+final class StaticAttributeController
+{
+    #[Route('/probe-static', methods: ['GET'])]
+    #[Auth]
+    public static function peek(): void {}
+}
+
+/** @internal */
+final class RoutesNamedAttributeController
+{
+    #[Route('/routes', methods: ['GET'])]
+    #[Auth]
+    public function routes(): void {}
 }
