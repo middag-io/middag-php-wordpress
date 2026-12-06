@@ -17,7 +17,7 @@ Every type carries a class-level annotation that states its stability:
 | Annotation | Meaning |
 |---|---|
 | `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
-| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
+| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Database\WpTransactionManager`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has no annotation, treat it as `@internal`. Every type in `src/`
@@ -1041,6 +1041,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Database\WpTableNames`
 - `Middag\WordPress\Database\WpdbConnectionAdapter`
 - `Middag\WordPress\Database\WpdbSqlDialect`
+- `Middag\WordPress\Database\WpTransactionManager` (`@experimental`)
 
 ### Definition
 

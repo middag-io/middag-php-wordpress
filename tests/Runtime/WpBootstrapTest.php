@@ -17,6 +17,7 @@ use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -42,6 +43,7 @@ use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -236,6 +238,7 @@ final class WpBootstrapTest extends TestCase
             SqlDialectInterface::class => WpdbSqlDialect::class,
             VersionTrackerInterface::class => VersionTracker::class,
             FilesystemInterface::class => WpPrivateFilesystem::class,
+            TransactionManagerInterface::class => WpTransactionManager::class,
             CacheBindings::SERVICE_ID => WpObjectCacheAdapter::class,
             HostSessionStorage::class => WpSessionStorage::class,
         ];

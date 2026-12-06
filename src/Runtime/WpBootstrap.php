@@ -17,6 +17,7 @@ use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -52,6 +53,7 @@ use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
@@ -185,6 +187,8 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
+        $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
+            ->setArguments([new Reference(ConnectionAdapterInterface::class)]);
 
         // Infrastructure ends that already exist. Each takes the identity of the
         // product from its options, so two plugins never share a prefix, a group,
