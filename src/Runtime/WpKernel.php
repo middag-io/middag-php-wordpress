@@ -40,6 +40,7 @@ use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
@@ -251,7 +252,8 @@ abstract class WpKernel implements HostKernelInterface
      * Activation. It never boots: WordPress includes the plugin file after
      * `plugins_loaded` in the activation request. It brings the schema up to
      * date, deletes the rewrite fingerprint so the next `init` flushes the
-     * product's rules, schedules again the WP-Cron messages the deactivation
+     * product's rules, deletes the recurring state so the next reconcile
+     * writes the plan, schedules again the WP-Cron messages the deactivation
      * parked (WP-010), schedules the daily session sweep (WP-013), then runs
      * the product's {@see onActivate()}.
      */
@@ -262,6 +264,7 @@ abstract class WpKernel implements HostKernelInterface
         self::upgradeSchema($options);
 
         delete_option(self::rewriteFingerprintOption($options));
+        delete_option($options->componentName . WpRecurringScheduler::STATE_SUFFIX);
         WpRedelivery::unpark($options->componentName);
 
         $sweep = WpSessionGarbageCollector::hookFor($options->componentName);
@@ -277,8 +280,8 @@ abstract class WpKernel implements HostKernelInterface
      * Deactivation. It reads no container: it clears the container dump,
      * deletes the rewrite fingerprint and the `rewrite_rules` option, so
      * WordPress rebuilds its rules without the product's on the next request,
-     * clears the session sweep's schedule (WP-013) and parks the pending
-     * WP-Cron messages (WP-010).
+     * clears the session sweep's schedule (WP-013), parks the pending WP-Cron
+     * messages and clears the recurring schedule (WP-010).
      */
     final public static function deactivate(): void
     {
@@ -287,6 +290,7 @@ abstract class WpKernel implements HostKernelInterface
         self::lifecycleCache($options)?->clear();
 
         WpRedelivery::park($options->componentName);
+        WpRecurringScheduler::clear($options->componentName);
 
         CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
 

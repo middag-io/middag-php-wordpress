@@ -20,9 +20,9 @@ use wpdb;
 /**
  * The messenger cleanup of an uninstall (WP-010, rule 21), with no container.
  * It touches only what the component owns: the pending actions of its Action
- * Scheduler group, the WP-Cron events of its messenger hook, its parked
- * option and its failure table. Another product's group, hooks, options and
- * tables are left alone.
+ * Scheduler group, the WP-Cron events of its messenger hook and of its
+ * recurring hooks, its parked and recurring options, and its failure table.
+ * Another product's group, hooks, options and tables are left alone.
  *
  * @api
  */
@@ -39,8 +39,19 @@ final class WpMessengerUninstaller
 
         ActionSchedulerSupport::unscheduleAll('', $component);
 
-        wp_unschedule_hook(WpMessengerHooks::hookFor($component));
+        $messengerHook = WpMessengerHooks::hookFor($component);
 
+        foreach (_get_cron_array() as $hooks) {
+            foreach (array_keys($hooks) as $hook) {
+                $hook = (string) $hook;
+
+                if ($hook === $messengerHook || WpRecurringScheduler::isRecurringHook($component, $hook)) {
+                    wp_unschedule_hook($hook);
+                }
+            }
+        }
+
+        delete_option($component . WpRecurringScheduler::STATE_SUFFIX);
         delete_option($component . WpRedelivery::PARKED_OPTION_SUFFIX);
 
         if ($failureTable === null) {

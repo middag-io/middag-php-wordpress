@@ -37,6 +37,7 @@
     "symfony/messenger": "^7.4 || ^8.1",
     "symfony/mime": "^7.4 || ^8.1",
     "symfony/routing": "^7.4 || ^8.1",
+    "symfony/scheduler": "^7.4 || ^8.1",
     "symfony/translation-contracts": "^3.0"
   },
   "require-dev": {
@@ -50,7 +51,7 @@
     "symfony/expression-language": "^7.4 || ^8.1"
   },
   "suggest": {
-    "woocommerce/action-scheduler": "Runs the queued messages of WP-010; without it, queued messages use WP-Cron single events"
+    "woocommerce/action-scheduler": "Runs the queued messages and the cron and calendar recurring commands of WP-010; without it, queued messages use WP-Cron single events"
   },
   "autoload": {
     "psr-4": {

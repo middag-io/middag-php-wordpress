@@ -12,9 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Bus;
 
-use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\WordPress\Bus\ActionSchedulerRequirement;
 use Middag\WordPress\Exception\WordPressConfigurationException;
+use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -33,10 +33,10 @@ final class ActionSchedulerRequirementTest extends TestCase
         self::assertFalse(ActionSchedulerRequirement::isLoaded(), 'the unit suite has no Action Scheduler');
 
         try {
-            ActionSchedulerRequirement::assert(ConformanceCommand::class);
+            ActionSchedulerRequirement::assert(PruneCommand::class);
             self::fail('A missing Action Scheduler must fail.');
         } catch (WordPressConfigurationException $wordPressConfigurationException) {
-            self::assertStringContainsString(ConformanceCommand::class, $wordPressConfigurationException->getMessage());
+            self::assertStringContainsString(PruneCommand::class, $wordPressConfigurationException->getMessage());
             self::assertStringContainsString('woocommerce/action-scheduler', $wordPressConfigurationException->getMessage());
         }
     }

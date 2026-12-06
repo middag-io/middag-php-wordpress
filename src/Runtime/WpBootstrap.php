@@ -17,6 +17,7 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -56,6 +57,7 @@ use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -470,10 +472,11 @@ final readonly class WpBootstrap implements BootstrapInterface
 
     /**
      * The messenger of WordPress (WP-010): the two transport factories, the
-     * task, the redelivery, the hooks the base kernel registers at boot step 7,
-     * the failed messages console and the pass that checks and wires them. The
-     * definitions they read (the worker factory, the serializer, the bus) are
-     * the framework's, resolved at compile.
+     * task, the redelivery, the recurring scheduler, the hooks the base kernel
+     * registers at boot step 7, the failed messages console and the pass that
+     * checks and wires them. The definitions they read (the worker factory,
+     * the serializer, the bus, the catalog) are the framework's, resolved at
+     * compile.
      */
     private function configureMessenger(ContainerBuilder $builder): void
     {
@@ -491,11 +494,21 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, []]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
             ->setArguments([$component, $logger]);
+        $builder->register(WpRecurringScheduler::class, WpRecurringScheduler::class)
+            ->setArguments([
+                $component,
+                [],
+                new ServiceClosureArgument(new Reference(RecurringCommandCatalog::class)),
+                new ServiceClosureArgument(new Reference('messenger.default_bus')),
+                $logger,
+            ]);
         $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
             ->setArguments([
                 $component,
                 new ServiceClosureArgument(new Reference(WpMessengerTask::class)),
                 new ServiceClosureArgument(new Reference(WpRedelivery::class)),
+                new ServiceClosureArgument(new Reference(WpRecurringScheduler::class)),
+                null,
             ]);
 
         $builder->register(FailedMessagesConsole::class, FailedMessagesConsole::class)
