@@ -394,6 +394,14 @@ What a product built on this adapter does when it moves to the kernel:
   `wp-config.php` sets `MYSQLI_CLIENT_FOUND_ROWS` in `MYSQL_CLIENT_FLAGS`, an
   `UPDATE` count is the rows matched, not the rows changed (see
   [Database](#database));
+- expect the charset check of SQL with parameters to read the charset of the
+  mysqli connection (`mysqli_character_set_name()`) as well as
+  `$wpdb->charset`: after `$wpdb->set_charset()` to an unsafe charset, which
+  leaves the property as configured, SQL with parameters and a byte above
+  0x7F outside a quoted string was sent and is now refused. Change the
+  connection charset with `$wpdb->set_charset()`, never with a raw
+  `SET NAMES`, which neither this check nor the escape of a bound value can
+  see;
 
 ## Lifecycle
 

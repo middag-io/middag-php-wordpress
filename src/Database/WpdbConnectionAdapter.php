@@ -587,13 +587,32 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * bytes, would take for a quote or an escape the server does not see.
      * Only the charsets in {@see SAFE_CHARSETS} are known not to; any other
      * value, empty or unknown, counts as one of them.
+     *
+     * The charset is read from the mysqli connection
+     * (`mysqli_character_set_name()`), because `wpdb::set_charset()` changes
+     * the connection and leaves `$wpdb->charset`, the configured name, as it
+     * was. The property is read too, and either one outside the safe list
+     * counts: a drop-in with no mysqli connection is judged by the property
+     * alone. A raw `SET NAMES` sent as a query is not seen by mysqli, by
+     * this check or by the escape of a bound value; see WP-012.
      */
     private function hasAsciiTrailBytes(): bool
     {
+        $connection = $this->mysqli();
         // A drop-in wpdb may leave the property unset.
-        $charset = \is_string($this->wpdb->charset) ? strtolower($this->wpdb->charset) : '';
+        $charsets = [\is_string($this->wpdb->charset) ? $this->wpdb->charset : ''];
 
-        return !in_array($charset, self::SAFE_CHARSETS, true);
+        if ($connection instanceof mysqli) {
+            $charsets[] = mysqli_character_set_name($connection);
+        }
+
+        foreach ($charsets as $charset) {
+            if (!in_array(strtolower($charset), self::SAFE_CHARSETS, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
