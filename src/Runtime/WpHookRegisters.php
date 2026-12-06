@@ -25,7 +25,9 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
  * tags it `middag.hook_register`, and boot step 6 calls {@see register()},
  * which calls each instance's `register()` with the product's hook manager. A
  * class outside the discovered resources is never registered, and no file
- * name decides.
+ * name decides. A class an enabled module lists in its `HOOKS` constant is
+ * run by that module's `boot()` ({@see WpModules}) and skipped here, so it
+ * registers once.
  *
  * @internal
  */
@@ -40,9 +42,16 @@ final readonly class WpHookRegisters
         private HookManagerInterface $manager,
     ) {}
 
-    public function register(): void
+    /**
+     * @param list<string> $skip the hook classes a module runs itself
+     */
+    public function register(array $skip = []): void
     {
         foreach ($this->hooks as $hook) {
+            if (\in_array($hook::class, $skip, true)) {
+                continue;
+            }
+
             $hook->register($this->manager);
         }
     }

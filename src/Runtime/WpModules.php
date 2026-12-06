@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Runtime;
+
+use LogicException;
+use Middag\Framework\Kernel\Module\AbstractModule;
+use Middag\Framework\Kernel\Module\ModuleLoader;
+use Psr\Container\ContainerInterface;
+use ReflectionClass;
+
+/**
+ * Runs the product's modules at boot step 6 (WP-011, "Boot sequence").
+ *
+ * The cold build composes the modules through the framework's
+ * {@see ModuleLoader} (build step 5): each extension, then each `build()`,
+ * and the loader writes the enabled classes, in dependency order, to the
+ * container parameter `middag.modules`. This service receives that list, so
+ * a boot from the dumped container builds nothing and runs the same modules
+ * in the same order. {@see run()} calls every module's `register()` with the
+ * product's container, then every module's `boot()`, both in that order.
+ *
+ * A module that throws, a dependency cycle or a missing dependency is a boot
+ * failure: the base kernel's failed-boot boundary catches it.
+ *
+ * @internal
+ */
+final readonly class WpModules
+{
+    /**
+     * @param list<class-string<AbstractModule>> $modules the enabled modules in dependency order, as the loader wrote them
+     */
+    public function __construct(private array $modules) {}
+
+    /**
+     * The module classes a product's discovery registered: every concrete
+     * {@see AbstractModule} among the definitions, sorted by class name so the
+     * loader's ties do not depend on the order of the file system.
+     *
+     * @param iterable<null|string> $classes the classes of the discovered definitions
+     *
+     * @return list<class-string<AbstractModule>>
+     */
+    public static function discovered(iterable $classes): array
+    {
+        $modules = [];
+
+        foreach ($classes as $class) {
+            if ($class === null || !class_exists($class) || !is_subclass_of($class, AbstractModule::class)) {
+                continue;
+            }
+
+            if ((new ReflectionClass($class))->isAbstract()) {
+                continue;
+            }
+
+            $modules[$class] = $class;
+        }
+
+        ksort($modules);
+
+        return array_values($modules);
+    }
+
+    /**
+     * Each module's `register()`, then each module's `boot()`, in dependency
+     * order.
+     *
+     * @throws LogicException for a class that is not a listed module, a missing dependency or a dependency cycle
+     */
+    public function run(ContainerInterface $container): void
+    {
+        $modules = (new ModuleLoader($this->modules))->modulesOf($this->modules);
+
+        foreach ($modules as $module) {
+            $module->register($container);
+        }
+
+        foreach ($modules as $module) {
+            $module->boot();
+        }
+    }
+
+    /**
+     * The hook registers the modules list in their `HOOKS` constant: each
+     * module runs its own at `boot()`, so {@see WpHookRegisters} skips them.
+     *
+     * @return list<string>
+     */
+    public function hookRegisters(): array
+    {
+        $hooks = [];
+
+        foreach ($this->modules as $class) {
+            $listed = class_exists($class) ? (new ReflectionClass($class))->getConstant('HOOKS') : [];
+
+            foreach (\is_array($listed) ? $listed : [] as $hook) {
+                if (\is_string($hook)) {
+                    $hooks[$hook] = $hook;
+                }
+            }
+        }
+
+        return array_values($hooks);
+    }
+}

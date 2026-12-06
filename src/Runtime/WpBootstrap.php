@@ -34,6 +34,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
@@ -116,6 +117,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         AdminRouteRegistrar::class,
         ConnectionAdapterInterface::class,
         WpHookRegisters::class,
+        WpModules::class,
         LibraryVersionGuard::class,
         PublicRouteRegistrar::class,
         WpRouter::class,
@@ -269,7 +271,12 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(PublicRouteRegistrar::class, PublicRouteRegistrar::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
-        // Boot step 6: every discovered HookRegisterInterface class.
+        // Boot step 6: the modules, in the order the module loader wrote at
+        // build step 5 (none until it runs), then every discovered
+        // HookRegisterInterface class.
+        $builder->setParameter(ModuleLoader::ENABLED_PARAMETER, []);
+        $builder->register(WpModules::class, WpModules::class)
+            ->setArguments(['%' . ModuleLoader::ENABLED_PARAMETER . '%']);
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
 
         // Lookups by id go through locators built from these tags.

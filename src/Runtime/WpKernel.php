@@ -28,6 +28,7 @@ use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
@@ -42,6 +43,7 @@ use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Throwable;
 
@@ -306,7 +308,10 @@ abstract class WpKernel implements HostKernelInterface
      * `ServiceDiscovery`: the root directory, its PSR-4 namespace, and
      * optionally the `exclude` globs (relative to the source directory;
      * `ServiceDiscovery::DEFAULT_EXCLUDE` when absent) and the
-     * `sourceDirectory` under the root (`src` when absent).
+     * `sourceDirectory` under the root (`src` when absent). Every concrete
+     * `AbstractModule` discovery finds there is a module: the framework's
+     * module loader composes it at build step 5, and boot step 6 runs its
+     * `register()` then its `boot()` in dependency order.
      *
      * @return list<array{0: string, 1: string, exclude?: list<string>, sourceDirectory?: string}>
      */
@@ -422,14 +427,23 @@ abstract class WpKernel implements HostKernelInterface
         // 5. The product's facade slot and Model slot, each its own.
         $this->bindSlots($container);
 
-        // 6. Hook classes.
+        // 6. Modules, register() then boot() in dependency order, then the
+        //    hook classes no module runs itself.
+        $modules = $container->get(WpModules::class);
+
+        if (!$modules instanceof WpModules) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpModules::class, static::class, WpModules::class));
+        }
+
+        $modules->run($container);
+
         $hookRegisters = $container->get(WpHookRegisters::class);
 
         if (!$hookRegisters instanceof WpHookRegisters) {
             throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpHookRegisters::class, static::class, WpHookRegisters::class));
         }
 
-        $hookRegisters->register();
+        $hookRegisters->register($modules->hookRegisters());
 
         // 7. Library hooks (session, messenger) are registered here (WP-010, WP-013).
 
@@ -464,6 +478,7 @@ abstract class WpKernel implements HostKernelInterface
 
         // 4. Discovery over each module row.
         $facades = [];
+        $before = array_fill_keys(array_keys($builder->getDefinitions()), true);
 
         foreach (static::moduleDirectories() as $row) {
             $found = ServiceDiscovery::register(
@@ -476,7 +491,14 @@ abstract class WpKernel implements HostKernelInterface
             array_push($facades, ...$found);
         }
 
-        // 5. The module loader runs each extension and its build() here.
+        // 5. The module loader over the modules discovery found: each
+        //    extension, then its build(); it writes the enabled classes, in
+        //    dependency order, for boot step 6 on both paths.
+        $discovered = array_map(
+            static fn (Definition $definition): ?string => $definition->getClass(),
+            array_diff_key($builder->getDefinitions(), $before),
+        );
+        (new ModuleLoader(WpModules::discovered($discovered)))->applyTo($builder);
 
         // 6. The product's explicit definitions win over discovery.
         static::services($builder);

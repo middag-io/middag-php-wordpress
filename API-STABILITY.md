@@ -112,7 +112,12 @@ the facade accessors and the ids tagged `middag.host_entry`. A product lists
 the ids its WordPress callbacks read by id in `hostEntries()`; any other id
 throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
 rows are `[root, namespace]`, with the optional keys `exclude` and
-`sourceDirectory` handed to the framework's `ServiceDiscovery`.
+`sourceDirectory` handed to the framework's `ServiceDiscovery`. Every concrete
+`AbstractModule` that discovery finds under the rows is a module: the
+framework's `ModuleLoader` composes it at build step 5 (its extension, then
+its `build()`), and boot step 6 runs every enabled module's `register()`, then
+every `boot()`, in dependency order, before the hook classes. A dependency
+cycle, a missing dependency or a module that throws is a boot failure.
 
 `Kernel::handle()` is the product's entry for the current WordPress action.
 On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
@@ -282,6 +287,13 @@ What a product built on this adapter does when it moves to the kernel:
   unreachable through that page (404). A main page on `/` does not reach a
   sub-page's routes. Two pages on the same route base under different keys
   fail the registration.
+- expect every concrete `AbstractModule` under the `moduleDirectories()` rows
+  to run: the kernel now composes it through the framework's `ModuleLoader`
+  and calls its `register()` and `boot()` at boot step 6, where it was only a
+  discovered service before. A module with a dependency cycle or a missing
+  dependency, or one that throws, now fails the boot (the plugin is inert, one
+  `critical` line, the administrator notice). A hook class a module lists in
+  `HOOKS` is registered by that module only, once;
 
 ## Lifecycle
 

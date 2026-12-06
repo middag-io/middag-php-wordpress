@@ -50,6 +50,7 @@ use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
+use Middag\WordPress\Runtime\WpModules;
 use Middag\WordPress\Runtime\WpProductOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -261,7 +262,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, PublicRouteRegistrar::class, WpRouter::class, WpHookRegisters::class], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, PublicRouteRegistrar::class, WpRouter::class, WpHookRegisters::class, WpModules::class], $tagged);
     }
 
     #[Test]
