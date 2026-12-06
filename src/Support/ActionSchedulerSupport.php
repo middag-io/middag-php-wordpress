@@ -33,7 +33,7 @@ final class ActionSchedulerSupport
      * redelivery. Action Scheduler runs only pending actions and its cleaner
      * deletes only finished ones, so it leaves this status alone.
      */
-    public const string STATUS_REDELIVERING = 'middag-redelivering';
+    public const string STATUS_REDELIVERING = 'middaglib-redeliver';
 
     /**
      * Whether the data store is ready: `as_*` calls before `init` priority 1
