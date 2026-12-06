@@ -268,7 +268,9 @@ final class KernelBootFailureTest extends TestCase
         FaultyKernel::init();
         FaultyKernel::handle(...);
 
-        $lines = array_values(array_filter(explode("\n", (string) file_get_contents($this->log))));
+        // Only the critical lines: the version guard may add its own warning
+        // the first time a product boots in the process.
+        $lines = array_values(array_filter(explode("\n", (string) file_get_contents($this->log)), static fn (string $line): bool => str_contains($line, 'critical')));
 
         self::assertCount(1, $lines);
         self::assertStringContainsString('critical', $lines[0]);
