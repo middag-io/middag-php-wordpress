@@ -161,8 +161,8 @@ directory is refused when it is a symbolic link, has a mode bit outside `0750`
 (the group can write it, or others have any access), is under an ancestor
 others can write without the sticky bit, or is owned by another user than the
 PHP process (checked where the posix functions exist). A dump file, or its
-`.meta` file, that the group or others can write or that another user owns is
-never included. The place rules apply to the configured path and to the path
+`.meta` or `.meta.json` file, that is a symbolic link, that the group or others
+can write or that another user owns is never included. The place rules apply to the configured path and to the path
 it resolves to, and the dump is read, written and cleared through the resolved
 path that was checked. The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.

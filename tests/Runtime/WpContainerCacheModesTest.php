@@ -327,6 +327,44 @@ final class WpContainerCacheModesTest extends DumpTestCase
     }
 
     #[Test]
+    public function aMetaJsonFileBesideTheDumpIsHeldToTheSameRules(): void
+    {
+        // ConfigCache writes `<dump>.meta.json` next to `<dump>.meta`: a
+        // writable, linked or foreign one refuses the dump like the file.
+        [$cache, $component] = $this->freshDump($this->directory);
+        $path = (string) $cache->path();
+        $json = $path . '.meta.json';
+        $owner = fileowner($path);
+        self::assertIsInt($owner);
+
+        file_put_contents($json, '{}');
+        chmod($json, 0o640);
+        self::assertFalse($cache->refusesDump());
+
+        foreach ([0o660, 0o642] as $mode) {
+            chmod($json, $mode);
+            clearstatcache();
+            self::assertTrue($cache->refusesDump(), sprintf('%o', $mode));
+            self::assertNull($cache->load());
+        }
+
+        chmod($json, 0o640);
+        $foreign = WpContainerCache::withProbe($component, $this->directory, substr($cache->className(), -16), false, new WpDumpDirectoryProbe(
+            processUser: static fn (): int => $owner,
+            ownerOf: static fn (string $file): int => str_ends_with($file, '.meta.json') ? $owner + 1 : $owner,
+        ));
+        self::assertTrue($foreign->refusesDump(), 'a .meta.json another user owns');
+
+        unlink($json);
+        symlink($path . '.meta', $json);
+        self::assertTrue($cache->refusesDump(), 'a .meta.json that is a symbolic link, even a dangling one');
+        unlink($json);
+
+        self::assertFalse($cache->refusesDump());
+        self::assertInstanceOf($cache->className(), $cache->load());
+    }
+
+    #[Test]
     public function theDumpIsIncludedThroughTheCheckedPath(): void
     {
         $safe = $this->root . '/safe';

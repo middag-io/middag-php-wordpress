@@ -505,9 +505,13 @@ final readonly class WpContainerCache
     }
 
     /**
-     * Whether the dump file or a `.meta` file beside it (which `ConfigCache`
-     * unserializes with debug on) can be written by the group or by others,
-     * or is owned by another user than the PHP process. Without the posix
+     * Whether the dump file, or a `.meta` or `.meta.json` file beside it,
+     * is a symbolic link, can be written by the group or by others, or is
+     * owned by another user than the PHP process. With debug on
+     * `ConfigCache` unserializes `.meta` and writes `.meta.json` next to it;
+     * both are held to the rules of the dump, so a metadata file another
+     * user placed or can change refuses the dump instead of being read or
+     * written over. Without the posix
      * functions the owner is not checked; an owner that cannot be read is
      * refused.
      */
