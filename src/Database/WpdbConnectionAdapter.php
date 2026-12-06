@@ -101,6 +101,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private const string STATE = 'middaglib_transaction_state';
 
+    /**
+     * The version of the shape of that state (see {@see sharedState()}). A
+     * change of the shape raises it.
+     */
+    private const int STATE_VERSION = 1;
+
     private SqlDialectInterface $dialect;
 
     /**
@@ -317,6 +323,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $state = $this->transactionState;
         $depth = $state->depth;
         $savepoint = 'wp_adapter_sp_' . $depth;
+
+        if ($state->version !== self::STATE_VERSION) {
+            throw new WordPressDatabaseException('The transaction state on this connection was left by another copy of middag-io/wordpress, of an unknown version: no boundary opens, since that copy may hold an open transaction that a START TRANSACTION would commit. Install one version of the package for every product on the site.');
+        }
 
         if ($depth > 0 && $state->ended) {
             throw new WordPressDatabaseException('The transaction was ended by the server; no boundary opens in it.');
@@ -1103,23 +1113,51 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `START TRANSACTION`, which commits the open transaction implicitly.
      * Kept on the connection, every adapter sees the same depth, so that
      * boundary is a savepoint, and its name, from the shared depth, is unique
-     * on the connection. wpdb allows the dynamic property (WordPress marks
-     * the class `#[AllowDynamicProperties]`); a value there that is not this
-     * state is replaced.
+     * on the connection.
+     *
+     * The state is a protocol between the copies of this package that the
+     * products on a site bundle: the property `middaglib_transaction_state`
+     * of `$wpdb` holds a `stdClass` with `version` (int, {@see STATE_VERSION}),
+     * `depth` (int), `ended` (bool), and, once set, `session` (?int) and
+     * `rollbackOnTimeout` (bool). A change of that shape raises the version.
+     * The property is set when it is unset or null; a value of any other
+     * kind, or a state of another version, is left as it is and fails
+     * closed: this adapter opens no boundary (see {@see transaction()}),
+     * since the copy that left it may hold an open transaction that a
+     * `START TRANSACTION` would commit. Its other calls run as outside a
+     * boundary.
+     *
+     * The supported WordPress versions are 7.0 and 7.1 (see the README),
+     * where `wpdb` is `#[AllowDynamicProperties]` (it is from 6.1), so the
+     * property raises no PHP 8.2 deprecation, and `wpdb::__set()` and
+     * `__get()` pass it through.
      */
     private function sharedState(wpdb $wpdb): stdClass
     {
         $state = $wpdb->{self::STATE} ?? null;
 
-        if (!$state instanceof stdClass || !\is_int($state->depth ?? null) || !\is_bool($state->ended ?? null)) {
+        if ($state === null) {
             $state = new stdClass();
+            $state->version = self::STATE_VERSION;
             $state->depth = 0;
             $state->ended = false;
             // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the state lives on the connection)
             $wpdb->{self::STATE} = $state;
+
+            return $state;
         }
 
-        return $state;
+        if ($state instanceof stdClass && ($state->version ?? null) === self::STATE_VERSION && \is_int($state->depth ?? null) && \is_bool($state->ended ?? null)) {
+            return $state;
+        }
+
+        // Fails closed: kept apart from the foreign state, with no version.
+        $local = new stdClass();
+        $local->version = null;
+        $local->depth = 0;
+        $local->ended = false;
+
+        return $local;
     }
 
     /**

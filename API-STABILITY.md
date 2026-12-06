@@ -630,7 +630,15 @@ What a product built on this adapter does when it moves to the kernel:
   the connection adapter. Inside an open boundary a failure rethrows and
   undoes only the inner work; the outer boundary decides. The transaction
   belongs to the `$wpdb` connection: a boundary another product opens inside
-  yours is a savepoint and commits with yours. `executeGraceful()` refuses
+  yours is a savepoint and commits with yours. The copies of this package
+  that the products on a site bundle share that state through the
+  `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with
+  `version` (1), `depth`, `ended`, `session` and `rollbackOnTimeout`; this
+  shape is part of the promise, and a change of it raises `version`. An
+  adapter that finds a state of another version there, or another value,
+  leaves it as it is and opens no boundary (it throws
+  `WordPressDatabaseException`), since the copy that left it may hold an
+  open transaction. `executeGraceful()` refuses
   an operation that returns a `Throwable` with a `LogicException`. When the
   server ends the transaction (a deadlock, MariaDB's record changed since
   last read (1020), DDL, a lock wait timeout when

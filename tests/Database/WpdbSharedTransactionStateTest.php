@@ -17,9 +17,11 @@ use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 use wpdb;
 
 /**
@@ -140,5 +142,67 @@ final class WpdbSharedTransactionStateTest extends TestCase
 
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $first->sent);
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $second->sent);
+    }
+
+    #[Test]
+    public function theStateCarriesItsVersion(): void
+    {
+        $wpdb = new wpdb();
+        new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
+
+        $state = $wpdb->middaglib_transaction_state ?? null;
+        self::assertInstanceOf(stdClass::class, $state);
+        self::assertSame(1, $state->version ?? null);
+        self::assertSame(0, $state->depth ?? null);
+        self::assertFalse($state->ended ?? null);
+    }
+
+    /**
+     * @param mixed $foreign the state another copy of this package left on the connection
+     */
+    #[Test]
+    #[DataProvider('unknownStates')]
+    public function aStateOfAnUnknownVersionFailsClosed(mixed $foreign): void
+    {
+        // Another copy of this package, of another state version, may hold
+        // an open transaction on the connection: replacing its state would
+        // let a START TRANSACTION commit its work, so no boundary opens.
+        $wpdb = new wpdb();
+        $wpdb->middaglib_transaction_state = $foreign;
+
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
+
+        try {
+            $adapter->transaction(static fn (): null => null);
+            self::fail('A boundary opened over a transaction state of an unknown version.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('unknown version', $wordPressDatabaseException->getMessage());
+        }
+
+        // The foreign state is neither read nor replaced.
+        self::assertSame(0, $adapter->transactionDepth());
+        self::assertSame([], $wpdb->sent);
+        self::assertSame($foreign, $wpdb->middaglib_transaction_state);
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function unknownStates(): iterable
+    {
+        $newer = new stdClass();
+        $newer->version = 2;
+        $newer->depth = 1;
+        $newer->ended = false;
+
+        yield 'a newer version' => [$newer];
+
+        $unversioned = new stdClass();
+        $unversioned->depth = 1;
+        $unversioned->ended = false;
+
+        yield 'no version' => [$unversioned];
+
+        yield 'not a state' => ['x'];
     }
 }
