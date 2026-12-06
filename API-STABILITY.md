@@ -641,7 +641,12 @@ What a product built on this adapter does when it moves to the kernel:
   wpdb swallows: the outermost boundary holds a savepoint of its own, whose
   release before the `COMMIT` fails once the server ended the transaction.
   A failed nested boundary then throws that exception, with the original as
-  its previous. With InnoDB's default, a lock wait timeout rolls back only
+  its previous. A failed boundary whose rollback cannot run on the session
+  that started the transaction (wpdb reconnected, or a read/write-splitting
+  drop-in such as HyperDB read from a replica) still sends a plain
+  `ROLLBACK`, which such a drop-in routes to the primary, before it throws,
+  so it never leaves the transaction open; a nested one rolls back the
+  whole transaction then. With InnoDB's default, a lock wait timeout rolls back only
   its statement. `execute()` refuses inside a boundary DDL and every
   statement that ends the open transaction: transaction control (`COMMIT`,
   `ROLLBACK`, `BEGIN`, `START`, `RELEASE`, `XA`, a `SET` of `autocommit`)

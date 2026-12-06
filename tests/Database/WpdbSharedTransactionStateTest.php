@@ -121,7 +121,9 @@ final class WpdbSharedTransactionStateTest extends TestCase
 
         self::assertSame(0, $acme->transactionDepth());
         self::assertSame(0, $other->transactionDepth());
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $wpdb->sent);
+        // The failed ROLLBACK TO escalates to a full ROLLBACK at once; the
+        // outermost boundary rolls back again when it ends.
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK', 'ROLLBACK'], $wpdb->sent);
     }
 
     #[Test]

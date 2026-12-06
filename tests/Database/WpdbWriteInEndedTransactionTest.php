@@ -257,7 +257,9 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
             self::assertStringContainsString('ended by the server', $message);
         }
 
-        self::assertSame(['query', 'query', 'query', 'query', 'query'], array_column($wpdb->calls, 'method'));
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $wpdb->sent);
+        // The failed ROLLBACK TO escalates to a full ROLLBACK at once; the
+        // outermost boundary rolls back again when it ends.
+        self::assertSame(['query', 'query', 'query', 'query', 'query', 'query'], array_column($wpdb->calls, 'method'));
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK', 'ROLLBACK'], $wpdb->sent);
     }
 }

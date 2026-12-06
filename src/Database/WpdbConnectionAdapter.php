@@ -282,7 +282,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * {@see WordPressDatabaseException}, no nested call opens, and the
      * outermost call rolls back and throws instead of committing. A deadlock
      * or such a timeout that the work catches, from a statement this adapter
-     * sent, is recorded too. `execute()` refuses DDL and every statement
+     * sent, is recorded too. A savepoint statement, the `COMMIT` or the
+     * rollback of a failed call that fails, or that runs on another session
+     * than the one that started the transaction (a reconnect, or a
+     * read/write-splitting drop-in that read from a replica), rolls back the
+     * whole transaction with a plain `ROLLBACK` before it throws, in a
+     * nested call too: no failed call leaves the transaction open on the
+     * session that holds it. `execute()` refuses DDL and every statement
      * that ends the open transaction inside a call, and every write
      * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
      * transaction is known to be ended, since it would run in autocommit.
@@ -315,13 +321,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $state->ended = false;
             $state->session = $this->sessionId();
 
-            try {
-                $this->control('SAVEPOINT ' . $savepoint, null, true);
-            } catch (Throwable $throwable) {
-                $this->wpdb->query('ROLLBACK');
-
-                throw $throwable;
-            }
+            $this->control('SAVEPOINT ' . $savepoint, null, true);
         } else {
             $this->control('SAVEPOINT ' . $savepoint, null, true);
         }
@@ -353,13 +353,16 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 // statement sent past the adapter whose error wpdb swallowed.
                 $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
             } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                // control() rolled the transaction back already.
                 $state->ended = true;
                 $released = $wordPressDatabaseException;
             }
         }
 
         if ($state->ended) {
-            $this->control('ROLLBACK');
+            if (!$released instanceof WordPressDatabaseException) {
+                $this->control('ROLLBACK');
+            }
 
             throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
         }
@@ -1122,21 +1125,55 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * call cannot commit. With `$inSession`, the statement belongs to the
      * open transaction: the session is checked before it and after it (see
      * {@see assertSession()}).
+     *
+     * A statement of the open transaction (`$inSession`) that fails, or
+     * that the session check stops before or after it, rolls back the whole
+     * transaction with a plain `ROLLBACK` sent through `$wpdb->query()`
+     * before the exception is thrown, and marks it ended in a nested frame:
+     * a nested frame that cannot roll back to its own savepoint on the
+     * recorded session escalates to the full rollback, since the outer
+     * frames can no longer commit either. Without it the session that holds
+     * the transaction would keep it open, with its locks, while the depth is
+     * back at 0, and the next `START TRANSACTION` on it would commit the
+     * failed work. That `ROLLBACK` is sent whatever the session check found:
+     * on a session wpdb replaced it is a no-op, since the new session runs
+     * in autocommit, and a read/write-splitting drop-in (HyperDB,
+     * LudicrousDB) reads it as a write, as it reads any statement that is
+     * not a `SELECT`, `SHOW`, `DESCRIBE` or `EXPLAIN`, so it sends it to the
+     * primary, which holds the transaction, even after a read inside the
+     * boundary pointed `$wpdb->dbh` at a replica. A drop-in that sends it
+     * elsewhere leaves the transaction open until its connection to the
+     * primary closes, which rolls it back. A `ROLLBACK` that itself failed
+     * is not sent again.
      */
     private function control(string $sql, ?Throwable $previous = null, bool $inSession = false): void
     {
-        if ($inSession) {
-            $this->assertSession($previous);
-        }
+        $sent = false;
 
-        if ($this->wpdb->query($sql) === false) {
-            $this->transactionState->ended = $this->transactionState->depth > 0;
+        try {
+            if ($inSession) {
+                $this->assertSession($previous);
+            }
 
-            throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
-        }
+            $sent = true;
 
-        if ($inSession) {
-            $this->assertSession($previous);
+            if ($this->wpdb->query($sql) === false) {
+                $this->transactionState->ended = $this->transactionState->depth > 0;
+
+                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
+            }
+
+            if ($inSession) {
+                $this->assertSession($previous);
+            }
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            // The failure marked the transaction ended already (see above
+            // and assertSession()).
+            if ($inSession && (!$sent || $sql !== 'ROLLBACK')) {
+                $this->wpdb->query('ROLLBACK');
+            }
+
+            throw $wordPressDatabaseException;
         }
     }
 
@@ -1160,7 +1197,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * The id is per server: a read/write-splitting drop-in (HyperDB,
      * LudicrousDB) that points the handle at a replica for a read inside a
-     * boundary changes it, and the boundary fails closed under that drop-in.
+     * boundary changes it, and so does a drop-in that cannot answer
+     * `SELECT CONNECTION_ID()` there. The boundary then fails closed under
+     * that drop-in: the next write or savepoint statement is refused, and
+     * the boundary rolls the whole transaction back with a plain `ROLLBACK`,
+     * which the drop-in sends to the primary that holds it (see
+     * {@see control()}), and throws.
      * A new session after a restart or a failover may get the recorded id
      * again, and that reconnect is not seen here; the savepoint the
      * outermost boundary holds is gone with the old session, so its release

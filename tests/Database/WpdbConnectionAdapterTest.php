@@ -571,8 +571,10 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertStringContainsString('does not exist', $inner->getMessage());
         self::assertSame('deadlock', $inner->getPrevious()?->getMessage());
         self::assertSame(0, $adapter->transactionDepth());
+        // The failed ROLLBACK TO escalates to a full ROLLBACK at once; the
+        // outermost boundary rolls back again when it ends.
         self::assertSame(
-            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK']],
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK'], ['ROLLBACK']],
             array_column($ended->calls, 'args'),
         );
     }
