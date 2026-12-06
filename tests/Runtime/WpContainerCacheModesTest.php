@@ -260,6 +260,15 @@ final class WpContainerCacheModesTest extends DumpTestCase
             chmod($this->directory, 0o700);
             self::assertTrue($this->cache($this->directory)->ensureDirectory(), 'Less than 0750 is accepted.');
 
+            // Only the group-write and other bits are judged: a setgid
+            // directory, as a group-shared uploads tree makes them, passes.
+            chmod($this->directory, 0o2750);
+            clearstatcache();
+
+            if ((fileperms($this->directory) & 0o2000) !== 0) {
+                self::assertTrue($this->cache($this->directory)->ensureDirectory(), 'A setgid 02750 directory is accepted.');
+            }
+
             // A product whose directory the group can write compiles in memory.
             chmod($this->directory, 0o770);
             DumpKernel::init();

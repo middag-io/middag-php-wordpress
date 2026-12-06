@@ -157,8 +157,9 @@ The file name and the dumped class carry a key: an HMAC under the site's
 environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
 and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
-directory is refused when it is a symbolic link, has a mode bit outside `0750`
-(the group can write it, or others have any access), is under an ancestor
+directory is refused when it is a symbolic link, the group can write it or
+others have any access to it (`& 0027`; the setuid, setgid and sticky bits are
+not judged, so a setgid `02750` directory is accepted), is under an ancestor
 others can write without the sticky bit, or is owned by another user than the
 PHP process (checked where the posix functions exist). A dump file, or its
 `.meta` or `.meta.json` file, that is a symbolic link, that the group or others

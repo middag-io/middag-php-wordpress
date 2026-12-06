@@ -32,7 +32,8 @@ use Symfony\Component\Config\Resource\ResourceInterface;
  * three deny files (`index.php`, `.htaccess`, `web.config`) and the nginx rule
  * is documented; the dump holds no secret (`WpDumpParametersPass`);
  * directories are `0750`, files `0640`, and a directory is refused when it
- * is a symbolic link, has a mode bit outside `0750`, is under an ancestor
+ * is a symbolic link, the group can write it or others can access it
+ * (`& 0027`; a setgid `02750` directory passes), is under an ancestor
  * others can write without the sticky bit or another user than the PHP
  * process and root owns, is under a system temporary directory, is owned by
  * another user than the PHP process, or is configured with a `..` segment; a
@@ -293,8 +294,9 @@ final readonly class WpContainerCache
 
     /**
      * Create the directory (`0750`) and its three deny files (`0640`). False
-     * when there is no directory, or it is a symbolic link, has a mode bit
-     * outside `0750` (writable by the group, or open to others), is
+     * when there is no directory, or it is a symbolic link, is writable by
+     * the group or open to others (`& 0027`; setuid, setgid and sticky are
+     * not judged), is
      * configured with a `..` segment, is under an ancestor others can write
      * without the sticky bit or another user than the PHP process and root
      * owns, is inside a plugins directory or a system temporary directory, is
@@ -458,8 +460,8 @@ final readonly class WpContainerCache
 
     /**
      * The resolved path of the directory when it exists, is a real
-     * directory, has no mode bit outside `0750` (the group cannot write it,
-     * others have no access at all), sits under no ancestor others
+     * directory, the group cannot write it and others have no access at
+     * all (`& 0027`; setuid, setgid and sticky are not judged), sits under no ancestor others
      * can write without the sticky bit and under no system temporary
      * directory (both checked on the configured path and on the resolved
      * one), and is owned by the user the PHP process runs as (when the posix
