@@ -85,26 +85,11 @@ final class PhpSapiEmitterTest extends TestCase
         // coverage) the function exists but always returns an empty list.
         $emitter->header('X-Middag-Test', 'hello');
 
-        if (self::xdebugRecordsHeaders()) {
+        if ($this->xdebugRecordsHeaders()) {
             self::assertContains('X-Middag-Test: hello', xdebug_get_headers());
         } else {
             self::assertTrue(true, 'header() completed without throwing');
         }
-    }
-
-    /**
-     * Whether Xdebug is loaded in its develop mode, the one in which
-     * xdebug_get_headers() records the headers sent.
-     */
-    private static function xdebugRecordsHeaders(): bool
-    {
-        if (!function_exists('xdebug_get_headers') || !function_exists('xdebug_info')) {
-            return false;
-        }
-
-        $modes = xdebug_info('mode');
-
-        return \is_array($modes) && \in_array('develop', $modes, true);
     }
 
     #[Test]
@@ -206,5 +191,20 @@ final class PhpSapiEmitterTest extends TestCase
         } finally {
             unlink($scriptPath);
         }
+    }
+
+    /**
+     * Whether Xdebug is loaded in its develop mode, the one in which
+     * xdebug_get_headers() records the headers sent.
+     */
+    private function xdebugRecordsHeaders(): bool
+    {
+        if (!function_exists('xdebug_get_headers') || !function_exists('xdebug_info')) {
+            return false;
+        }
+
+        $modes = xdebug_info('mode');
+
+        return \is_array($modes) && \in_array('develop', $modes, true);
     }
 }
