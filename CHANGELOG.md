@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.0.0-rc.6](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.5...v2.0.0-rc.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* check the charset of the mysqli connection, not only the configured one ([230518f](https://github.com/middag-io/middag-php-wordpress/commit/230518f019bc96f9997bc92602de64b4f307fbcf))
+* count a DDL statement that wpdb reads as a query as zero affected rows ([147c351](https://github.com/middag-io/middag-php-wordpress/commit/147c351cf96d1bb63fd615f24e0511a6e9c10119))
+* fall back to what wpdb reports when its mysqli object is not open ([958f66a](https://github.com/middag-io/middag-php-wordpress/commit/958f66ae137310ae2ad20d64a5231bded09ff995))
+* keep the affected rows of DML after a dash comment opened by a byte above 0x7F ([ee08f78](https://github.com/middag-io/middag-php-wordpress/commit/ee08f78ddd2aa244bbb6b4b253299e96a7823ab9))
+* list the dump directory with scandir(), so a glob metacharacter in its path matches no neighbour ([20e1bac](https://github.com/middag-io/middag-php-wordpress/commit/20e1bacb3bf4030f7d262157ea227eb79ca95a40))
+* read a byte above 0x7F as whitespace in the charset SET check ([d103db6](https://github.com/middag-io/middag-php-wordpress/commit/d103db615138e1a95ef161bd5ec6f620f9216712))
+* read a quoted condition name of a handler before the charset SET check ([d6ad4f5](https://github.com/middag-io/middag-php-wordpress/commit/d6ad4f570d53426102e18ee8945316d9ad653784))
+* read the charset SET list to the end of the SQL, past a semicolon in a skipped executable comment ([9df157d](https://github.com/middag-io/middag-php-wordpress/commit/9df157d45741eed25092f5ccc299b485bd912729))
+* read the SET STATEMENT words across the same gap as the charset check ([410e5d3](https://github.com/middag-io/middag-php-wordpress/commit/410e5d38fddf87be7219b81361a94d5130f67e2a))
+* refuse a double-quoted charset variable that ANSI_QUOTES reads as a name ([ba2e80d](https://github.com/middag-io/middag-php-wordpress/commit/ba2e80d44c63c9a4ee6eb2f1ad1ae087eff1765a))
+* refuse a SET that changes the connection charset in wpdb adapter SQL ([f877db2](https://github.com/middag-io/middag-php-wordpress/commit/f877db2630cfa3799375e21ebca7aa845685f5b9))
+* return 0 for DDL even when the server counted the rows it copied ([173a830](https://github.com/middag-io/middag-php-wordpress/commit/173a83096fcb9fbc216487c09970ade762faa319))
+* return the affected rows from WpdbConnectionAdapter::execute(), 0 for DDL ([c9bf843](https://github.com/middag-io/middag-php-wordpress/commit/c9bf84390b09587652b960876910fe3d4c7b9802))
+
+
+### Documentation
+
+* list RENAME and DDL that wpdb answers with a number in the execute() count notes ([6454928](https://github.com/middag-io/middag-php-wordpress/commit/6454928721071f1f0f9040e8cb1ff80b881ba0f4))
+* name EXECUTE IMMEDIATE next to PREPARE as a charset change the check cannot see ([13b091d](https://github.com/middag-io/middag-php-wordpress/commit/13b091dc797181ae33259715037d7eb87786cfad))
+* name the boundary-word and SET STATEMENT column false positives ([c0c2f8b](https://github.com/middag-io/middag-php-wordpress/commit/c0c2f8b8bda319ba5922c881a26abb93690464ea))
+* name the charset SET false positive after a backslash literal ([39311a3](https://github.com/middag-io/middag-php-wordpress/commit/39311a37b8ff007b6572f17292e0aa8298f00c4a))
+* name the charset SET refusal and keep a raw wpdb query as the host limit ([ae80a05](https://github.com/middag-io/middag-php-wordpress/commit/ae80a05bcf929677fc184ff46aa2741a10386649))
+* name the drop-in limits of the affected-rows count and the charset check ([b8c8cb7](https://github.com/middag-io/middag-php-wordpress/commit/b8c8cb7b90d097d0b171b132ee14c3a78962a033))
+* name the PREPARE and EXECUTE IMMEDIATE limit in the charset check docblock ([dec4b02](https://github.com/middag-io/middag-php-wordpress/commit/dec4b0252c0ecc296eb940a18f5ccfe6d5b04583))
+* name the SAVEQUERIES count limit and the upsert counts of execute() ([5279af4](https://github.com/middag-io/middag-php-wordpress/commit/5279af437e211f0e98bbd77498d43987e7525630))
+* name the version-gated executable comment as an accepted limit of the DDL count ([8db5962](https://github.com/middag-io/middag-php-wordpress/commit/8db5962244f8d970cf20757b7089578de41d6e7b))
+* the dump directory check judges group write and other access (& 0027), so a setgid 02750 directory passes ([daa3dd3](https://github.com/middag-io/middag-php-wordpress/commit/daa3dd3a5ba62fb439396bcd6f8832f5a5009681))
+
 ## [2.0.0-rc.5](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.4...v2.0.0-rc.5) (2026-12-06)
 
 
