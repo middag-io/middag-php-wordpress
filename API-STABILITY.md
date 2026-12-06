@@ -385,7 +385,9 @@ What a product built on this adapter does when it moves to the kernel:
   and the single-byte charsets), a byte above 0x7F outside a quoted string
   (a backtick identifier included); bind such text as a value. Without parameters, SQL with a `'` or
   `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
-  so a statement that the server may read as `SET STATEMENT` is refused;
+  so a statement that the server may read as `SET STATEMENT` is refused,
+  and so is one whose two words are apart by an executable comment marker
+  (`SET/*!STATEMENT`) or a byte above 0x7F (latin1 reads 0xA0 as a space);
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`) returns 0, where it returned 1, a copying

@@ -79,6 +79,18 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         'latin5', 'latin7', 'macce', 'macroman', 'swe7', 'tis620',
     ];
 
+    /**
+     * What the server may read between two words of a statement in the SQL
+     * as {@see bind()} walked it: whitespace, the markers of an executable
+     * comment (whose text the server reads), or a comment, left only in the
+     * text after a quoted run with a backslash. A byte above 0x7F counts as
+     * whitespace, and after `--` as the space that opens a comment: a
+     * single-byte charset such as latin1 reads 0xA0 so, and `--` is not
+     * blanked by the walker then when no params are given. Every pattern
+     * built on it refuses on any match, so a wider gap only refuses more.
+     */
+    private const string GAP = '(?:[\s\x80-\xFF]|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F-\xFF]|\z)[^\n]*)';
+
     private SqlDialectInterface $dialect;
 
     /**
@@ -596,13 +608,16 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * round trip, so the next value `$wpdb->_real_escape()` quotes is escaped
      * for the wrong mode and can leave its literal. `$statements` is the SQL
      * with its literals and comments blanked by the walker, so the words are
-     * matched only where the server reads them as SQL.
+     * matched only where the server reads them as SQL. Between the two words
+     * anything in {@see GAP} may stand: the opening marker of an executable
+     * comment (`SET/*!STATEMENT`), a byte above 0x7F that latin1 reads as a
+     * space, or a `--` comment the walker kept.
      *
      * @throws WordPressDatabaseException
      */
     private function assertNoSetStatement(string $statements): void
     {
-        if (preg_match('/\bSET\s+STATEMENT\b/i', $statements) === 1) {
+        if (preg_match('~\bSET' . self::GAP . '+STATEMENT\b~is', $statements) === 1) {
             throw new WordPressDatabaseException('SET STATEMENT is refused: it changes the sql_mode for one statement and leaves the connection escaping the next bound value for the wrong mode.');
         }
     }
@@ -641,14 +656,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private function assertNoCharsetChange(string $words): void
     {
-        // Whitespace, the markers of an executable comment (whose text the
-        // server reads), or a comment, left only in the text after a quoted
-        // run with a backslash. A byte above 0x7F counts as whitespace, and
-        // after `--` as the space that opens a comment: a single-byte
-        // charset such as latin1 reads 0xA0 so, and `--` is not blanked by
-        // the walker then when no params are given. Every pattern below
-        // refuses on any match, so a wider gap only refuses more.
-        $gap = '(?:[\s\x80-\xFF]|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F-\xFF]|\z)[^\n]*)';
+        $gap = self::GAP;
         // A handler condition: SQLSTATE [VALUE] (its literal is blanked),
         // NOT FOUND, or one word (SQLWARNING, SQLEXCEPTION, an error code, a
         // condition name).

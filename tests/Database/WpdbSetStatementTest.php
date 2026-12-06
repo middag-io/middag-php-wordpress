@@ -91,6 +91,16 @@ final class WpdbSetStatementTest extends TestCase
 
         yield 'dash comment between the words' => ["SET -- x\nSTATEMENT sql_mode='' FOR SELECT 1", []];
 
+        yield 'executable comment between the words, no params' => ["SET/*!STATEMENT*/ sql_mode='' FOR SELECT 1", []];
+
+        yield 'empty executable comment between the words, no params' => ["SET/*!*/STATEMENT sql_mode='' FOR SELECT 1", []];
+
+        yield 'NBSP between the words (latin1 whitespace)' => ["SET\xA0STATEMENT sql_mode='' FOR SELECT 1", []];
+
+        yield 'NBSP between the words, with params' => ["SET\xA0STATEMENT sql_mode='' FOR SELECT ?", ['x']];
+
+        yield 'dash comment opened by NBSP (latin1), no params' => ["SET--\xA0x\nSTATEMENT sql_mode='' FOR SELECT 1", []];
+
         yield 'executable comment, no params' => ["/*!100000 SET STATEMENT sql_mode='' FOR */ SELECT 1", []];
 
         yield 'MariaDB executable comment, no params' => ["/*M! SET STATEMENT sql_mode='' FOR */ SELECT 1", []];
