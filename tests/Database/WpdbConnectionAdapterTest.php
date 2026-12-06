@@ -123,6 +123,34 @@ final class WpdbConnectionAdapterTest extends TestCase
     }
 
     #[Test]
+    public function ddlReportedAsTrueByWpdbIsZeroAffectedRows(): void
+    {
+        // wpdb::query() returns true for CREATE, ALTER, TRUNCATE and DROP;
+        // (int) true would read as one affected row.
+        $ddl = new class extends wpdb {
+            public function query(string $query): bool
+            {
+                return true;
+            }
+        };
+
+        self::assertSame(0, (new WpdbConnectionAdapter($ddl, new WpTableNames($ddl, '')))->execute('CREATE TABLE wp_t (id INT)'));
+    }
+
+    #[Test]
+    public function withoutAMysqliConnectionTheCountWpdbReturnsIsReturned(): void
+    {
+        $dml = new class extends wpdb {
+            public function query(string $query): int
+            {
+                return 3;
+            }
+        };
+
+        self::assertSame(3, (new WpdbConnectionAdapter($dml, new WpTableNames($dml, '')))->execute('UPDATE wp_t SET a = 1'));
+    }
+
+    #[Test]
     public function aNamedParamWithNoMatchingTokenLeavesTheSqlUnchanged(): void
     {
         // ":id" has no matching token in the SQL — replaceFirst() returns the

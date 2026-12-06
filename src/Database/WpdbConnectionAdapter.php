@@ -12,12 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Database;
 
+use Closure;
 use InvalidArgumentException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
+use mysqli;
 use stdClass;
 use Throwable;
 use wpdb;
@@ -119,6 +121,25 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         return $this->dialect;
     }
 
+    /**
+     * Returns the number of rows the statement affected, as the driver
+     * reports it: 0 when no row matched or changed, and 0 for DDL.
+     *
+     * `$wpdb->query()` returns `true` for `CREATE`, `ALTER`, `TRUNCATE` and
+     * `DROP`, the affected rows only for a statement that starts with
+     * `INSERT`, `REPLACE`, `UPDATE` or `DELETE`, and the number of rows read
+     * for anything else, a DML statement that starts with a comment included.
+     * So the count is read from the mysqli connection itself
+     * (`mysqli_affected_rows()`, which wpdb reads for its own DML branch)
+     * when `$wpdb` holds one, and `true` is 0 when it does not.
+     *
+     * MySQL and MariaDB report changed rows, not matched rows: an `UPDATE`
+     * that writes the values a row already holds affects 0 rows. A site that
+     * opens the connection with `MYSQLI_CLIENT_FOUND_ROWS` in the
+     * `MYSQL_CLIENT_FLAGS` constant gets matched rows instead; a guarded
+     * claim (`UPDATE ... WHERE ... IS NULL`) is unaffected, because the
+     * guard leaves the claimed row unmatched.
+     */
     public function execute(string $sql, array $params = []): int
     {
         $result = $this->wpdb->query($this->finalSql($sql, $params));
@@ -127,7 +148,17 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
         }
 
-        return (int) $result;
+        $connection = $this->mysqli();
+
+        if ($connection instanceof mysqli) {
+            $affected = mysqli_affected_rows($connection);
+
+            if (\is_int($affected) && $affected >= 0) {
+                return $affected;
+            }
+        }
+
+        return $result === true ? 0 : $result;
     }
 
     public function fetch(string $sql, array $params = []): ?array
@@ -563,6 +594,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $charset = \is_string($this->wpdb->charset) ? strtolower($this->wpdb->charset) : '';
 
         return !in_array($charset, self::SAFE_CHARSETS, true);
+    }
+
+    /**
+     * The mysqli connection of `$wpdb`, or null. wpdb keeps it in the
+     * protected property `$dbh` (its `__get()` hands it out); it is read in
+     * the scope of wpdb, so a drop-in that holds something else there, or
+     * declares no such property, gives null.
+     */
+    private function mysqli(): ?mysqli
+    {
+        $read = Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class);
+        $connection = $read instanceof Closure ? $read($this->wpdb) : null;
+
+        return $connection instanceof mysqli ? $connection : null;
     }
 
     private function multibyteRefusal(): WordPressDatabaseException

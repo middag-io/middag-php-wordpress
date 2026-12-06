@@ -385,6 +385,15 @@ What a product built on this adapter does when it moves to the kernel:
   (a backtick identifier included); bind such text as a value. Without parameters, SQL with a `'` or
   `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
   so a statement that the server may read as `SET STATEMENT` is refused;
+- read the count of `WpdbConnectionAdapter::execute()` as the number of
+  rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
+  `ALTER`, `TRUNCATE`, `DROP`) returns 0, where it returned 1, and a DML
+  statement that starts with a comment (`/* note */ UPDATE ...`) returns its
+  affected rows, where it returned 0. `Capability::AffectedRows` is removed
+  from the framework: delete any check of it. On a site whose
+  `wp-config.php` sets `MYSQLI_CLIENT_FOUND_ROWS` in `MYSQL_CLIENT_FLAGS`, an
+  `UPDATE` count is the rows matched, not the rows changed (see
+  [Database](#database));
 
 ## Lifecycle
 
@@ -535,6 +544,19 @@ in the SQL `find()` and `findAll()` write, and by `$wpdb` itself in
 a column that is not a bare name in either list and quotes each one. `delete()` with empty conditions is refused with
 `Middag\Framework\Exception\MiddagPersistenceException`. The tests are
 `WpdbIdentifierValidationTest` and `WpdbDeleteRefusesEmptyConditionsTest`.
+
+`WpdbConnectionAdapter::execute()` returns the number of rows the statement
+affected, read from the mysqli connection of `$wpdb`: 0 when no row matched or
+changed, and 0 for DDL. It passes the framework's connection and dialect kit
+on MySQL 8.0 and 8.4 and MariaDB 10.11 and 11.4. MySQL and MariaDB count
+changed rows: an `UPDATE` that writes the values a row already holds affects
+0 rows. A site that sets `MYSQLI_CLIENT_FOUND_ROWS` in the `MYSQL_CLIENT_FLAGS`
+constant gets the matched rows instead; the adapter passes that through as a
+host configuration limit (mysqli exposes no client flag to detect it). A
+guarded claim (`UPDATE ... WHERE ... IS NULL`) and `updateOrInsert()` work in
+both modes; code that reads an `UPDATE` count of 0 as "the row already held
+these values" does not, on such a site. The tests are
+`WpdbConnectionDialectConformanceTest` and `WpdbAffectedRowsIntegrationTest`.
 
 ## Shortcode output
 
