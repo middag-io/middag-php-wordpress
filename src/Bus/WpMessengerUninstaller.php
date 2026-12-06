@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Bus;
+
+use LogicException;
+use Middag\WordPress\Support\ActionSchedulerSupport;
+use wpdb;
+
+/**
+ * The messenger cleanup of an uninstall (WP-010, rule 21), with no container.
+ * It touches only what the component owns: the pending actions of its Action
+ * Scheduler group, the WP-Cron events of its messenger hook, its parked
+ * option and its failure table. Another product's group, hooks, options and
+ * tables are left alone.
+ *
+ * @api
+ */
+final class WpMessengerUninstaller
+{
+    public static function uninstall(string $component, ?string $failureTable): void
+    {
+        ActionSchedulerSupport::unscheduleAll('', $component);
+
+        wp_unschedule_hook(WpMessengerHooks::hookFor($component));
+
+        delete_option($component . WpRedelivery::PARKED_OPTION_SUFFIX);
+
+        if ($failureTable === null) {
+            return;
+        }
+
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+
+        if (!$wpdb instanceof wpdb) {
+            throw new LogicException('The messenger uninstall needs the global $wpdb.');
+        }
+
+        $wpdb->query('DROP TABLE IF EXISTS ' . WpFailureTable::name($wpdb, $failureTable));
+    }
+}
