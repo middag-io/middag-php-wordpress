@@ -43,6 +43,15 @@ final class RestFixtureKernel extends FixtureProductKernel
 
     public const string LOGGER_ID = 'test.rest_logger';
 
+    /** The environment variable that gives the token plugin of rest-server.php its token. */
+    public const string BEARER_TOKEN_ENV = 'MIDDAG_REST_FIXTURE_BEARER_TOKEN';
+
+    /** A token with this suffix is authenticated by the token plugin but not confirmed to the product. */
+    public const string UNCONFIRMED_SUFFIX = '.unconfirmed';
+
+    /** Set by the token plugin of rest-server.php when it authenticated the request by a confirmed token. */
+    public static bool $bearerConfirmed = false;
+
     protected static function product(): WpProductOptions
     {
         return new WpProductOptions(
@@ -50,6 +59,7 @@ final class RestFixtureKernel extends FixtureProductKernel
             componentName: self::COMPONENT,
             tablePrefix: 'rest_fixture_',
             capabilities: new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES)),
+            bearerTokenCheck: static fn (): bool => self::$bearerConfirmed,
         );
     }
 

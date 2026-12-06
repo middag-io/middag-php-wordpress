@@ -26,7 +26,8 @@ use WP_User;
 
 /**
  * WP-004 rule 7 and WP-008 rule 14, over real HTTP: a write authenticated by
- * an application password, with no login cookie and no `X-WP-Nonce`, is
+ * an application password, or by a bearer token that the product's
+ * `bearerTokenCheck` confirms, with no login cookie and no `X-WP-Nonce`, is
  * stateless and needs no nonce, because the host session storage of WP-013
  * reports no session for it and the CSRF check asks the verifier's stateless
  * hook. The exemption is narrow: the capability still applies, a browser
@@ -57,6 +58,8 @@ final class RestStatelessWriteOverHttpTest extends TestCase
 
     private static string $plainPassword = '';
 
+    private static string $bearerToken = '';
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
@@ -84,13 +87,16 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         fclose($socket);
         self::$port = (int) substr($name, (int) strrpos($name, ':') + 1);
 
+        // The token the fixture's token plugin accepts (rest-server.php).
+        self::$bearerToken = bin2hex(random_bytes(16));
+
         // Application passwords need HTTPS or a local environment.
         $server = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:' . self::$port, __DIR__ . '/Fixture/rest-server.php'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes,
             null,
-            [...getenv(), 'WP_ENVIRONMENT_TYPE' => 'local'],
+            [...getenv(), 'WP_ENVIRONMENT_TYPE' => 'local', RestFixtureKernel::BEARER_TOKEN_ENV => self::$bearerToken],
         );
         self::assertIsResource($server);
         self::$server = $server;
@@ -162,6 +168,48 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::assertSame(200, $status, $body);
         [$status, $body] = $this->write([$this->basic(), 'Sec-Fetch-Site: same-origin']);
         self::assertSame(200, $status, $body);
+    }
+
+    #[Test]
+    public function aBearerTheProductConfirmsWritesWithNoNonce(): void
+    {
+        $bearer = 'Authorization: Bearer ' . self::$bearerToken;
+
+        // The token plugin authenticates the token: a read is granted.
+        [$status] = $this->request('GET', self::NS . '/items/5', [$bearer]);
+        self::assertSame(200, $status);
+
+        // A token the plugin does not know authenticates nobody.
+        [$status, $body] = $this->request('GET', self::NS . '/items/5', ['Authorization: Bearer unknown']);
+        self::assertSame(401, $status);
+        self::assertSame('unauthorized', $this->code($body));
+
+        // The product's bearerTokenCheck confirms it, so the write is
+        // stateless: no nonce, the action runs, no cookie is set.
+        [$status, $body, $headers] = $this->write([$bearer]);
+        self::assertSame(200, $status, $body);
+        self::assertSame(['name' => 'x'], json_decode($body, true));
+        self::assertSame([], $this->setCookies($headers), 'A stateless write sets no cookie.');
+
+        // A browser header naming another origin is still refused.
+        [$status, $body] = $this->write([$bearer, 'Origin: https://evil.example']);
+        self::assertSame(403, $status, $body);
+        self::assertSame('csrf_token_mismatch', $this->code($body));
+
+        // A token the plugin authenticates but the product's check does not
+        // confirm is cookie-based: the write needs the nonce.
+        [$status] = $this->request('GET', self::NS . '/items/5', [$bearer . RestFixtureKernel::UNCONFIRMED_SUFFIX]);
+        self::assertSame(200, $status);
+        [$status, $body] = $this->write([$bearer . RestFixtureKernel::UNCONFIRMED_SUFFIX]);
+        self::assertSame(403, $status, $body);
+        self::assertSame('csrf_token_mismatch', $this->code($body));
+
+        // A login cookie keeps the request cookie-based: the token plugin
+        // authenticates the user, but the write needs the nonce.
+        $stale = 'Cookie: ' . LOGGED_IN_COOKIE . '=' . rawurlencode('admin|1|forged|forged');
+        [$status, $body] = $this->write([$bearer, $stale]);
+        self::assertSame(403, $status, $body);
+        self::assertSame('csrf_token_mismatch', $this->code($body));
     }
 
     #[Test]
