@@ -74,15 +74,37 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
     #[Test]
     public function aStatelessCredentialGetsTheSameOutcomeFromBoth(): void
     {
-        // An application password WordPress validated, no login cookie. Until
-        // the host session storage is wired, the framework still asks a
-        // stateless write for a nonce; both deciders agree either way.
+        // An application password WordPress validated, no login cookie: the
+        // host session storage reports no session, so the CSRF check asks the
+        // stateless hook and a write needs no nonce. The capability still
+        // applies, and both deciders agree on each case.
         $GLOBALS['__wp_test_app_password'] = 'b2b1c5c0-0000-4000-8000-000000000001';
 
         try {
             self::assertSame(AccessOutcome::Granted, $this->agree('stateless GET', ['known.capability'], 'act', 'GET', null));
-            self::assertSame(AccessOutcome::CsrfRejected, $this->agree('stateless POST', ['known.capability'], 'act', 'POST', null));
+            self::assertSame(AccessOutcome::Granted, $this->agree('stateless POST', ['known.capability'], 'act', 'POST', null));
             self::assertSame(AccessOutcome::CapabilityDenied, $this->agree('stateless without the capability', [], 'act', 'GET', null));
+            self::assertSame(AccessOutcome::CapabilityDenied, $this->agree('stateless POST without the capability', [], 'act', 'POST', null));
+        } finally {
+            unset($GLOBALS['__wp_test_app_password']);
+        }
+    }
+
+    #[Test]
+    public function aStatelessRequestIsGrantedByBoth(): void
+    {
+        // The same write without the application password is cookie-based and
+        // needs the nonce: the credential WordPress validated is what exempts it.
+        self::assertSame(AccessOutcome::CsrfRejected, $this->agree('cookie POST', ['known.capability'], 'act', 'POST', null));
+
+        $GLOBALS['__wp_test_app_password'] = 'b2b1c5c0-0000-4000-8000-000000000001';
+
+        try {
+            self::assertSame(AccessOutcome::Granted, $this->agree('application password POST', ['known.capability'], 'act', 'POST', null));
+            self::assertSame(AccessOutcome::Granted, $this->agree('application password POST, no origin header', ['known.capability'], 'act', 'POST', null, null));
+            // A browser header naming another origin is refused before the
+            // stateless hook, by both deciders.
+            self::assertSame(AccessOutcome::CsrfRejected, $this->agree('application password POST from another origin', ['known.capability'], 'act', 'POST', null, 'https://evil.example'));
         } finally {
             unset($GLOBALS['__wp_test_app_password']);
         }
@@ -93,9 +115,10 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
      * request, asserted equal to the permission callback's answer and to the
      * listener's answer through `handle()`.
      *
-     * @param null|list<string> $keys null for a caller who is not logged in
+     * @param null|list<string> $keys   null for a caller who is not logged in
+     * @param null|string       $origin the `Origin` header, none when null
      */
-    private function agree(string $scenario, ?array $keys, string $action, string $method, ?string $nonce): AccessOutcome
+    private function agree(string $scenario, ?array $keys, string $action, string $method, ?string $nonce, ?string $origin = 'https://example.test'): AccessOutcome
     {
         $this->tearDown();
         $this->setUp();
@@ -112,7 +135,7 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
         $_SERVER['REQUEST_URI'] = '/wp-json/access-kit/v1/items';
         $rest = new ConfigurableRestRequest();
         $rest->set_method($method);
-        $rest->restHeaders = ['origin' => ['https://example.test']];
+        $rest->restHeaders = $origin === null ? [] : ['origin' => [$origin]];
 
         if ($nonce !== null) {
             $rest->restHeaders['x_wp_nonce'] = [wp_create_nonce($nonce)];
