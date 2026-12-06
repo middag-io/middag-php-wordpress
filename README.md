@@ -181,9 +181,9 @@ or it throws `LogicException`.
 The library gates the user callbacks it registers for a product the same
 way. `PrivacyRegistrar` (`Kernel::get(PrivacyRegistrar::class)`) runs a
 provider's `export()` or `erase()` only when the gate grants that method,
-which carries its own `#[Auth(capabilities: [...])]`: a refused exporter
-returns the empty page and a refused eraser returns a `WP_Error`, so the
-erasure fails and reports nothing done. `SettingsPageRegistrar`
+which carries its own `#[Auth(capabilities: [...])]`: a refused exporter or
+eraser returns a `WP_Error`, so the export fails visibly instead of looking
+complete, and the erasure fails and reports nothing done. `SettingsPageRegistrar`
 (`Kernel::get(SettingsPageRegistrar::class)`) takes a capability key of the
 map, with no default, for `register()` and `addPage()`: the `options.php`
 save checks the mapped capability (`option_page_capability_<group>`), the

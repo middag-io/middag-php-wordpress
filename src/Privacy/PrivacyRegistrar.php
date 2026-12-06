@@ -34,10 +34,11 @@ use WP_Error;
  * its own `#[Auth(capabilities: [...])]`, and the registrar asks
  * {@see WpCallbackGate::isGranted()} before it calls them. WordPress already
  * checks its own privacy capability and nonce before it calls the callback;
- * the gate adds the product's capability. On a refusal an exporter returns
- * the empty page (`['data' => [], 'done' => true]`), and an eraser returns a
- * `WP_Error`, which WordPress sends as the error of the request: the eraser
- * removes nothing and never reports a page done. A provider method without
+ * the gate adds the product's capability. On a refusal the exporter and the
+ * eraser return a `WP_Error`, which WordPress sends as the error of the
+ * request: the export fails visibly instead of looking complete without the
+ * provider's data, and the eraser removes nothing and never reports a page
+ * done. A provider method without
  * a capability is the gate's `LogicException` at every call.
  *
  * @api
@@ -99,7 +100,8 @@ final class PrivacyRegistrar
      * exporter entry per registered provider.
      *
      * The entry's callback runs the provider's export only on a grant of its
-     * `export` action and returns the empty page otherwise.
+     * `export` action and returns a `WP_Error` otherwise, so the export fails
+     * visibly instead of completing without the provider's data.
      *
      * @param array<string, array{exporter_friendly_name: string, callback: callable}> $exporters
      *
@@ -110,9 +112,9 @@ final class PrivacyRegistrar
         foreach ($this->providers as $key => $provider) {
             $exporters[$key] = [
                 'exporter_friendly_name' => $provider->label(),
-                'callback' => fn (string $email, int $page = 1): array => $this->gate->isGranted($provider, 'export', WpSurface::Admin)
+                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'export', WpSurface::Admin)
                     ? $provider->export($email, $page)
-                    : ['data' => [], 'done' => true],
+                    : new WP_Error('forbidden', 'Sorry, you are not allowed to export this personal data.', ['status' => 403]),
             ];
         }
 

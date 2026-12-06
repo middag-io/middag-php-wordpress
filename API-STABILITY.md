@@ -475,9 +475,9 @@ What a product built on this adapter does when it moves to the kernel:
   on the named action before your render. Get `PrivacyRegistrar` from the
   container (its constructor takes the callback gate) and declare
   `#[Auth(capabilities: [...])]` on each provider's `export()` and
-  `erase()`: a refused exporter returns the empty page, a refused eraser a
-  `WP_Error`, and a method without a capability throws `LogicException`
-  when WordPress calls it. A block `render_callback`, a
+  `erase()`: a refused exporter or eraser returns a `WP_Error`, which
+  WordPress shows as the error of the request, and a method without a
+  capability throws `LogicException` when WordPress calls it. A block `render_callback`, a
   `register_rest_field()` callback and a meta `auth_callback` have no
   library helper: gate them yourself;
 - expect an authentication error code outside the closed list of

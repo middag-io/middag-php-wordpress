@@ -53,7 +53,7 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
     }
 
     #[Test]
-    public function anExporterReturnsTheEmptyPageOnRefusal(): void
+    public function anExporterFailsVisiblyOnRefusal(): void
     {
         $provider = $this->makeProvider('mine', 'Mine');
         $registrar = $this->privacy();
@@ -61,10 +61,21 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
 
         $export = $registrar->collectExporters([])['mine']['callback'];
 
+        // WordPress sends a WP_Error as the error of the export request
+        // (wp_ajax_wp_privacy_export_personal_data()); an empty page would
+        // be taken as a complete export without the provider's data.
         $this->logOut();
-        self::assertSame(['data' => [], 'done' => true], $export('jane@example.com', 1));
+        $result = $export('jane@example.com', 1);
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
+
+        // Logged in without the product capability, with WordPress's own
+        // privacy capabilities.
         $this->logIn();
-        self::assertSame(['data' => [], 'done' => true], $export('jane@example.com', 1));
+        $GLOBALS['__wp_test_caps'] = ['export_others_personal_data' => true, 'manage_options' => true];
+        $result = $export('jane@example.com', 1);
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('forbidden', $result->get_error_code());
         self::assertNull($provider->lastCall, 'the provider never ran');
 
         $this->logIn('orders.view');
