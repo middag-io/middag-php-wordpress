@@ -17,9 +17,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\Header\AbstractHeader;
+use Symfony\Component\Mime\Header\UnstructuredHeader;
 use Symfony\Component\Mime\Part\DataPart;
 
 /**
@@ -155,5 +158,94 @@ final class WpMailTransportRefusalsTest extends TestCase
         yield 'closing angle bracket' => ['Shop > Store'];
 
         yield 'quote' => ['The "Shop"'];
+    }
+
+    /**
+     * Symfony accepts a `:` in a header name, and `wp_mail()` splits each line
+     * on its first `:`, so `Bcc:x` would add a Bcc recipient, `From:x` would
+     * replace the sender and `Resent-To` behind a prefix would pass the
+     * Resent check. Every name outside letters, digits and hyphens is refused
+     * before `wp_mail()`.
+     */
+    #[Test]
+    #[DataProvider('smuggledHeaderNames')]
+    public function refusesAHeaderNameWpMailWouldSplit(string $name, string $value): void
+    {
+        $email = $this->email();
+        $header = new UnstructuredHeader('X-Placeholder', $value);
+        // Symfony refuses some of these names itself; the transport must not rest on that.
+        (new ReflectionProperty(AbstractHeader::class, 'name'))->setValue($header, $name);
+        $email->getHeaders()->add($header);
+
+        try {
+            $this->transport()->send($email);
+            self::fail($name . ' must be refused.');
+        } catch (TransportException $transportException) {
+            self::assertStringContainsString('header name', $transportException->getMessage());
+            self::assertSame([], $this->sent());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function smuggledHeaderNames(): iterable
+    {
+        yield 'Bcc:x' => ['Bcc:x', '<eve@evil.test>'];
+
+        yield 'Cc:a@b,x' => ['Cc:eve2@evil.test,x', 'y'];
+
+        yield 'From:x' => ['From:x', '<spoof@evil.test>'];
+
+        yield 'Return-Path:x' => ['Return-Path:x', '<eve@evil.test>'];
+
+        yield 'Resent-To behind a prefix' => ['X:Resent-To', 'eve@evil.test'];
+
+        yield 'Resent-To:x' => ['Resent-To:x', 'eve@evil.test'];
+
+        yield 'To:x' => ['To:x', 'eve@evil.test'];
+
+        yield 'space' => ['X Custom', 'value'];
+
+        yield 'underscore' => ['X_Custom', 'value'];
+
+        yield 'trailing newline' => ["X-Custom\n", 'value'];
+    }
+
+    /**
+     * Symfony folds a long encoded value over several lines; `wp_mail()` would
+     * drop such a line, so it is refused and no line handed to `wp_mail()`
+     * holds a CR or LF.
+     */
+    #[Test]
+    public function refusesAHeaderValueThatSpansLines(): void
+    {
+        $email = $this->email();
+        $email->getHeaders()->addTextHeader('X-Note', str_repeat("\u{e7}\u{e3} ", 60));
+
+        try {
+            $this->transport()->send($email);
+            self::fail('A folded header value must be refused.');
+        } catch (TransportException $transportException) {
+            self::assertStringContainsString('X-Note', $transportException->getMessage());
+            self::assertSame([], $this->sent());
+        }
+    }
+
+    #[Test]
+    public function sendsACustomHeaderOnOneLine(): void
+    {
+        $email = $this->email();
+        $email->getHeaders()->addTextHeader('X-Custom-Header', 'a: b, c@example.com');
+        $email->getHeaders()->addTextHeader('X-Short', "\u{e7}\u{e3}");
+
+        $this->transport()->send($email);
+        $headers = $this->sent()[0]['headers'];
+
+        self::assertContains('X-Custom-Header: a: b, c@example.com', $headers);
+        self::assertContains('X-Short: =?utf-8?Q?=C3=A7=C3=A3?=', $headers);
+        foreach ($headers as $line) {
+            self::assertMatchesRegularExpression('/^[A-Za-z0-9-]+: [^\r\n\0]*$/D', $line);
+        }
     }
 }

@@ -52,6 +52,14 @@ final class WpMailTransport extends AbstractHostTransport
      */
     private const string UNSAFE_ADDRESS = '/[,"\[\]()<>;\\\\\x00-\x20\x7F\p{Z}]/u';
 
+    /**
+     * The header names the transport hands to `wp_mail()`: letters, digits and
+     * hyphens. Symfony accepts any of `!` to `~` (a `:` too), and `wp_mail()`
+     * splits each line on its first `:`, so a name such as `Bcc:x` would be
+     * read as a Bcc header.
+     */
+    private const string SAFE_HEADER_NAME = '/^[A-Za-z0-9-]+$/D';
+
     /** Headers `wp_mail()` writes itself, or the transport writes from the `Email`. */
     private const array OWN_HEADERS = [
         'to', 'subject', 'date', 'message-id', 'mime-version', 'content-type', 'content-transfer-encoding',
@@ -245,7 +253,14 @@ final class WpMailTransport extends AbstractHostTransport
     }
 
     /**
+     * Every line is one header: the name is checked against
+     * `SAFE_HEADER_NAME` before anything else, so `wp_mail()` splits it where
+     * the transport did, and a value holds no CR, LF or NUL once encoded
+     * (Symfony folds a long encoded value over several lines).
+     *
      * @return list<string>
+     *
+     * @throws TransportException when a header cannot be sent as one line
      */
     private function headerLines(Email $email, bool $html): array
     {
@@ -258,14 +273,25 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         foreach ($email->getHeaders()->all() as $header) {
+            if (preg_match(self::SAFE_HEADER_NAME, $header->getName()) !== 1) {
+                throw new TransportException(sprintf('wp_mail() cannot send the header "%s": a header name holds only letters, digits and hyphens, and wp_mail() reads a name up to its first ":".', addcslashes($header->getName(), "\0..\37\177")));
+            }
+
             $name = strtolower($header->getName());
             if ($name === 'return-path' || str_starts_with($name, 'resent-')) {
                 throw new TransportException(sprintf('wp_mail() cannot send the %s header: a sendmail -t delivery may take the return path or the recipients from it.', $header->getName()));
             }
 
-            if (!\in_array($name, self::OWN_HEADERS, true)) {
-                $lines[] = $header->getName() . ': ' . $header->getBodyAsString();
+            if (\in_array($name, self::OWN_HEADERS, true)) {
+                continue;
             }
+
+            $value = $header->getBodyAsString();
+            if (strpbrk($value, "\r\n\0") !== false) {
+                throw new TransportException(sprintf('wp_mail() cannot send the %s header: its encoded value spans more than one line, which wp_mail() drops or could read as a new header.', $header->getName()));
+            }
+
+            $lines[] = $header->getName() . ': ' . $value;
         }
 
         return $lines;
