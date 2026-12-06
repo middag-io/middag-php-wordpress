@@ -142,11 +142,32 @@ final class WpdbSqlDialectTest extends TestCase
     }
 
     #[Test]
-    public function quoteIdentifierRefusesASegmentOutsideTheGrammar(): void
+    public function quoteIdentifierDoublesAnInnerBacktick(): void
+    {
+        self::assertSame('`a``b`', $this->dialect()->quoteIdentifier('a`b'));
+        self::assertSame('``````', $this->dialect()->quoteIdentifier('``'));
+    }
+
+    #[Test]
+    public function quoteIdentifierQuotesDotSeparatedPartsOneByOne(): void
+    {
+        self::assertSame('`db`.`tbl`', $this->dialect()->quoteIdentifier('db.tbl'));
+        self::assertSame('`a``b`.`c`', $this->dialect()->quoteIdentifier('a`b.c'));
+    }
+
+    #[Test]
+    public function quoteIdentifierKeepsUnicodeAsIs(): void
+    {
+        self::assertSame('`título`', $this->dialect()->quoteIdentifier('título'));
+        self::assertSame('`表`.`列`', $this->dialect()->quoteIdentifier('表.列'));
+    }
+
+    #[Test]
+    public function quoteIdentifierRefusesANulByte(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        $this->dialect()->quoteIdentifier('a`b');
+        $this->dialect()->quoteIdentifier("a\0b");
     }
 
     private function dialect(): WpdbSqlDialect

@@ -43,16 +43,25 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
     }
 
     /**
-     * MySQL and MariaDB quote with backticks. The segment must be a bare
-     * identifier: a name outside the grammar is refused, never escaped.
+     * MySQL and MariaDB quoting, as Doctrine's MySQLPlatform does it: a
+     * dot-separated name is quoted part by part, each part wrapped in
+     * backticks with an inner backtick doubled. A NUL byte has no safe
+     * encoding and is refused.
+     *
+     * @throws InvalidArgumentException when the name holds a NUL byte
      */
     public function quoteIdentifier(string $segment): string
     {
-        if (!WpSqlIdentifier::isValid($segment)) {
-            throw new InvalidArgumentException(sprintf('Identifier "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($segment)));
+        if (str_contains($segment, "\0")) {
+            throw new InvalidArgumentException('An identifier must not contain a NUL byte.');
         }
 
-        return '`' . $segment . '`';
+        $parts = array_map(
+            static fn (string $part): string => '`' . str_replace('`', '``', $part) . '`',
+            explode('.', $segment),
+        );
+
+        return implode('.', $parts);
     }
 
     public function inClause(array $values, string $prefix = 'p'): array
