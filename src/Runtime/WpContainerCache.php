@@ -15,6 +15,7 @@ namespace Middag\WordPress\Runtime;
 use InvalidArgumentException;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Psr\Container\ContainerInterface;
+use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Config\ConfigCache;
 use Symfony\Component\Config\Resource\ResourceInterface;
@@ -31,14 +32,16 @@ use Symfony\Component\Config\Resource\ResourceInterface;
  * three deny files (`index.php`, `.htaccess`, `web.config`) and the nginx rule
  * is documented; the dump holds no secret (`WpDumpParametersPass`);
  * directories are `0750`, files `0640`, and a directory is refused when it
- * is a symbolic link, writable by others, under an ancestor others can write
- * without the sticky bit or another user than the PHP process and root owns,
- * under a system temporary directory, owned by another user than the PHP
- * process, or configured with a `..` segment; the key is an HMAC under the site's
- * `wp_salt('auth')`. The place rules hold for the configured path and for
- * the path it resolves to, and the dump is read and written through the
- * resolved path that was checked, so a symbolic link in the configured path
- * swapped after the check changes nothing.
+ * is a symbolic link, has a mode bit outside `0750`, is under an ancestor
+ * others can write without the sticky bit or another user than the PHP
+ * process and root owns, is under a system temporary directory, is owned by
+ * another user than the PHP process, or is configured with a `..` segment; a
+ * dump file another user owns or the group or others can write is never
+ * included; the key is an HMAC under the site's `wp_salt('auth')`. The place
+ * rules hold for the configured path and for the path it resolves to, and the
+ * dump is read, written and cleared through the resolved path that was
+ * checked, so a symbolic link in the configured path swapped after the check
+ * changes nothing.
  *
  * @api
  */
@@ -55,6 +58,12 @@ final readonly class WpContainerCache
     private const string KEY_PATTERN = '/^[0-9a-f]{16}$/';
 
     private const string SLUG_PATTERN = '/^[a-z0-9][a-z0-9_-]*$/';
+
+    /** The mode bits a dump directory may have: nothing for others, no write for the group. */
+    private const int DIRECTORY_REFUSED_BITS = 0o027;
+
+    /** The mode bits a dump file may not have: write for the group or for others. */
+    private const int FILE_REFUSED_BITS = 0o022;
 
     private const string HTACCESS = <<<'TXT'
         # middag-io/wordpress: no file of this directory is served.
@@ -84,29 +93,38 @@ final readonly class WpContainerCache
 
         TXT;
 
+    private HostComponentContextInterface $component;
+
+    private ?string $directory;
+
+    private bool $debug;
+
     private string $className;
 
     private WpDumpDirectoryProbe $probe;
 
     /**
-     * @param string                    $key   {@see keyFor()} of the six values
-     * @param bool                      $debug turns resource tracking on: the dump refreshes when a tracked source changes
-     * @param null|WpDumpDirectoryProbe $probe what the system answers about a directory; the system itself when null (tests only)
+     * @param string $key   {@see keyFor()} of the six values
+     * @param bool   $debug turns resource tracking on: the dump refreshes when a tracked source changes
      */
-    public function __construct(
-        private HostComponentContextInterface $component,
-        private ?string $directory,
-        string $key,
-        private bool $debug,
-        ?WpDumpDirectoryProbe $probe = null,
-    ) {
-        if (preg_match(self::KEY_PATTERN, $key) !== 1) {
-            throw new InvalidArgumentException('The container dump key must be 16 lowercase hex characters, from WpContainerCache::keyFor().');
-        }
+    public function __construct(HostComponentContextInterface $component, ?string $directory, string $key, bool $debug)
+    {
+        $this->initialize($component, $directory, $key, $debug, new WpDumpDirectoryProbe());
+    }
 
-        $this->probe = $probe ?? new WpDumpDirectoryProbe();
+    /**
+     * The same dump with a probe that answers for the system: a process
+     * user, an owner or temporary directories a test cannot produce with
+     * real files. Not part of the `@api` signature.
+     *
+     * @internal tests only
+     */
+    public static function withProbe(HostComponentContextInterface $component, ?string $directory, string $key, bool $debug, WpDumpDirectoryProbe $probe): self
+    {
+        $cache = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
+        $cache->initialize($component, $directory, $key, $debug, $probe);
 
-        $this->className = $this->componentPrefix() . $key;
+        return $cache;
     }
 
     /**
@@ -177,8 +195,9 @@ final readonly class WpContainerCache
 
     /**
      * Include the fresh dump of this key and return the instance it returns,
-     * or null when there is none, it is stale, it is a symbolic link, or its
-     * class is already declared in this process.
+     * or null when there is none, it is stale, it is a symbolic link, it is
+     * refused for its owner or its mode ({@see refusesDump()}), or its class
+     * is already declared in this process.
      */
     public function load(): ?ContainerInterface
     {
@@ -190,7 +209,7 @@ final readonly class WpContainerCache
 
         $path = $this->fileIn($directory);
 
-        if (!is_file($path) || is_link($path)) {
+        if (!is_file($path) || is_link($path) || $this->refusedFiles($path)) {
             return null;
         }
 
@@ -208,6 +227,29 @@ final readonly class WpContainerCache
         $container = include $path;
 
         return $container instanceof ContainerInterface ? $container : null;
+    }
+
+    /**
+     * Whether a dump of this key is in the checked directory and {@see load()}
+     * refuses it for its owner or its mode: the file, or a `.meta` file of
+     * it, is owned by another user than the PHP process (when the posix
+     * functions can tell, refused when the owner cannot be read) or can be
+     * written by the group or by others. The kernel then compiles in memory
+     * and writes nothing over it, as without a usable directory.
+     *
+     * @internal the kernel's
+     */
+    public function refusesDump(): bool
+    {
+        $directory = $this->checkedDirectory();
+
+        if ($directory === null) {
+            return false;
+        }
+
+        $path = $this->fileIn($directory);
+
+        return is_file($path) && !is_link($path) && $this->refusedFiles($path);
     }
 
     /**
@@ -251,12 +293,12 @@ final readonly class WpContainerCache
 
     /**
      * Create the directory (`0750`) and its three deny files (`0640`). False
-     * when there is no directory, or it is a symbolic link, writable by
-     * others, configured with a `..` segment, under an ancestor others can
-     * write without the sticky bit or another user than the PHP process and
-     * root owns,
-     * inside a plugins directory or a system temporary directory, owned by
-     * another user than the PHP process, or cannot be created. The default
+     * when there is no directory, or it is a symbolic link, has a mode bit
+     * outside `0750` (writable by the group, or open to others), is
+     * configured with a `..` segment, is under an ancestor others can write
+     * without the sticky bit or another user than the PHP process and root
+     * owns, is inside a plugins directory or a system temporary directory, is
+     * owned by another user than the PHP process, or cannot be created. The default
      * directory and the product's override are held to the same rules, on
      * the configured path and on the path it resolves to.
      */
@@ -271,9 +313,15 @@ final readonly class WpContainerCache
      */
     public function prune(): void
     {
+        $directory = $this->checkedDirectory();
+
+        if ($directory === null) {
+            return;
+        }
+
         $own = $this->className . '.php';
 
-        foreach ($this->componentFiles() as $file) {
+        foreach ($this->componentFiles($directory, true) as $file) {
             $name = basename($file);
 
             if ($name !== $own && !str_starts_with($name, $own . '.')) {
@@ -284,40 +332,65 @@ final readonly class WpContainerCache
 
     /**
      * Remove every dump file of this component; the directory, its deny
-     * files and the dumps of another product in it stay.
+     * files and the dumps of another product in it stay. Nothing happens
+     * when the directory is refused.
      */
     public function clear(): void
     {
-        foreach ($this->componentFiles() as $file) {
+        $directory = $this->checkedDirectory();
+
+        if ($directory === null) {
+            return;
+        }
+
+        foreach ($this->componentFiles($directory, false) as $file) {
             @unlink($file);
         }
     }
 
     /**
-     * Remove the dumps of this component and, when no other product's dump
-     * remains, the directory and its deny files.
+     * Remove the dumps of this component and, when no other dump file
+     * remains, the directory and its deny files. Nothing happens when the
+     * directory is refused.
      */
     public function remove(): void
     {
-        if ($this->directory === null || !is_dir($this->directory) || is_link($this->directory)) {
+        $directory = $this->checkedDirectory();
+
+        if ($directory === null) {
             return;
         }
 
-        $this->clear();
+        foreach ($this->componentFiles($directory, false) as $file) {
+            @unlink($file);
+        }
 
-        if ($this->dumpFiles() !== []) {
+        if ($this->dumpFiles($directory) !== []) {
             return;
         }
 
         foreach (['index.php', '.htaccess', 'web.config'] as $name) {
-            $file = rtrim($this->directory, '/') . '/' . $name;
+            $file = $directory . '/' . $name;
 
             if (is_file($file) || is_link($file)) {
                 @unlink($file);
             }
         }
 
-        @rmdir($this->directory);
+        @rmdir($directory);
+    }
+
+    private function initialize(HostComponentContextInterface $component, ?string $directory, string $key, bool $debug, WpDumpDirectoryProbe $probe): void
+    {
+        if (preg_match(self::KEY_PATTERN, $key) !== 1) {
+            throw new InvalidArgumentException('The container dump key must be 16 lowercase hex characters, from WpContainerCache::keyFor().');
+        }
+
+        $this->component = $component;
+        $this->directory = $directory;
+        $this->debug = $debug;
+        $this->probe = $probe;
+        $this->className = $this->componentPrefix() . $key;
     }
 
     /**
@@ -385,7 +458,8 @@ final readonly class WpContainerCache
 
     /**
      * The resolved path of the directory when it exists, is a real
-     * directory, is not writable by others, sits under no ancestor others
+     * directory, has no mode bit outside `0750` (the group cannot write it,
+     * others have no access at all), sits under no ancestor others
      * can write without the sticky bit and under no system temporary
      * directory (both checked on the configured path and on the resolved
      * one), and is owned by the user the PHP process runs as (when the posix
@@ -408,7 +482,7 @@ final readonly class WpContainerCache
 
         $perms = fileperms($real);
 
-        if ($perms === false || ($perms & 0o002) !== 0) {
+        if ($perms === false || ($perms & self::DIRECTORY_REFUSED_BITS) !== 0) {
             return null;
         }
 
@@ -428,6 +502,40 @@ final readonly class WpContainerCache
     private function fileIn(string $directory): string
     {
         return $directory . '/' . $this->className . '.php';
+    }
+
+    /**
+     * Whether the dump file or a `.meta` file beside it (which `ConfigCache`
+     * unserializes with debug on) can be written by the group or by others,
+     * or is owned by another user than the PHP process. Without the posix
+     * functions the owner is not checked; an owner that cannot be read is
+     * refused.
+     */
+    private function refusedFiles(string $path): bool
+    {
+        $user = $this->probe->processUser();
+
+        foreach ([$path, $path . '.meta', $path . '.meta.json'] as $file) {
+            if ($file !== $path && !file_exists($file) && !is_link($file)) {
+                continue;
+            }
+
+            if (is_link($file)) {
+                return true;
+            }
+
+            $perms = @fileperms($file);
+
+            if ($perms === false || ($perms & self::FILE_REFUSED_BITS) !== 0) {
+                return true;
+            }
+
+            if ($user !== null && $this->probe->ownerOf($file) !== $user) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -482,17 +590,13 @@ final readonly class WpContainerCache
     }
 
     /**
-     * Every dump file of the directory, of any product.
+     * Every dump file of the checked directory, of any product.
      *
      * @return list<string>
      */
-    private function dumpFiles(): array
+    private function dumpFiles(string $directory): array
     {
-        if ($this->directory === null || !is_dir($this->directory) || is_link($this->directory)) {
-            return [];
-        }
-
-        $base = rtrim($this->directory, '/') . '/' . self::CLASS_PREFIX;
+        $base = $directory . '/' . self::CLASS_PREFIX;
 
         return array_values(array_filter(
             [...(glob($base . '*.php') ?: []), ...(glob($base . '*.php.meta') ?: []), ...(glob($base . '*.php.meta.json') ?: [])],
@@ -502,20 +606,31 @@ final readonly class WpContainerCache
 
     /**
      * The dump files of this component, any key: the whole name is matched,
-     * so a component whose name extends this one's (`shop` and `shop_pro`)
-     * or maps to the same class-name part (`shop-pro` and `shop_pro`) never
-     * matches. A file named before the tag
-     * (`MiddagWpContainer_<component>_<key>`) matches too, so the first cold
-     * build after an update prunes it.
+     * tag included, so a component whose name extends this one's (`shop`
+     * and `shop_pro`) or maps to the same class-name part (`shop-pro` and
+     * `shop_pro`) never matches.
+     *
+     * With `$legacy` (the cold build's {@see prune()} only), a file of the
+     * name before the tag (`MiddagWpContainer_<component part>_<key>`)
+     * matches too, so the first cold build after an update prunes it. A
+     * component part that itself ends in `_<8 hex>` matches no old name:
+     * `<part>_<key>` would then also read as the current name of another
+     * component (`<other part>_<tag>_<key>`), whose live dump it would
+     * prune.
      *
      * @return list<string>
      */
-    private function componentFiles(): array
+    private function componentFiles(string $directory, bool $legacy): array
     {
-        $legacy = self::CLASS_PREFIX . $this->componentPart() . '_';
-        $pattern = '/^(?:' . preg_quote($this->componentPrefix(), '/') . '|' . preg_quote($legacy, '/') . ')[0-9a-f]{16}\.php(?:\.meta(?:\.json)?)?$/D';
+        $prefixes = [preg_quote($this->componentPrefix(), '/')];
 
-        return array_values(array_filter($this->dumpFiles(), static fn (string $file): bool => preg_match($pattern, basename($file)) === 1));
+        if ($legacy && preg_match('/_[0-9a-f]{8}$/D', $this->componentPart()) !== 1) {
+            $prefixes[] = preg_quote(self::CLASS_PREFIX . $this->componentPart() . '_', '/');
+        }
+
+        $pattern = '/^(?:' . implode('|', $prefixes) . ')[0-9a-f]{16}\.php(?:\.meta(?:\.json)?)?$/D';
+
+        return array_values(array_filter($this->dumpFiles($directory), static fn (string $file): bool => preg_match($pattern, basename($file)) === 1));
     }
 
     /**

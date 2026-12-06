@@ -157,11 +157,14 @@ The file name and the dumped class carry a key: an HMAC under the site's
 environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
 and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
-directory is refused when it is a symbolic link, writable by others, under an
-ancestor others can write without the sticky bit, or owned by another user than
-the PHP process (checked where the posix functions exist). The place rules
-apply to the configured path and to the path it resolves to, and the dump is
-read and written through the resolved path that was checked. The directory holds
+directory is refused when it is a symbolic link, has a mode bit outside `0750`
+(the group can write it, or others have any access), is under an ancestor
+others can write without the sticky bit, or is owned by another user than the
+PHP process (checked where the posix functions exist). A dump file, or its
+`.meta` file, that the group or others can write or that another user owns is
+never included. The place rules apply to the configured path and to the path
+it resolves to, and the dump is read, written and cleared through the resolved
+path that was checked. The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.
 Nginx reads neither, so add this rule to the site's `server` block:
 
@@ -314,15 +317,29 @@ What a product built on this adapter does when it moves to the kernel:
   The rule reads the configured path as well as the resolved one: a symbolic
   link under a temporary directory or inside such an ancestor is refused even
   when it points to a safe place.
-  `WpContainerCache::__construct()` takes an optional fifth argument, the
-  internal directory probe, which a product never passes;
+  `WpContainerCache::__construct()` keeps its four arguments; the directory
+  probe of tests goes through the `@internal` `WpContainerCache::withProbe()`,
+  and `refusesDump()` is `@internal` too;
+- create a container directory override `0750` (or narrower): a dump
+  directory the group can write, or that others can read or enter, was
+  accepted before and is now refused, so the plugin compiles in memory with
+  the administrator notice. Only the dump directory itself is held to `0750`;
+  a group-writable `wp-content` or an uploads tree at `0755` keeps working;
+- expect a dump file that the group or others can write, or that another
+  user owns, to be neither included nor written over: the plugin compiles in
+  memory with the warning and the administrator notice until the file is
+  fixed or removed. `deactivate()` and `uninstall()` clear and remove the dump
+  only through a directory that passes the same checks, and leave a refused
+  one alone;
 - expect the container dump to be refused, too, under an ancestor directory
   (up to the filesystem root) owned by a user other than the one PHP runs as
   and root, and for a configured directory with a `..` segment, which is now
   refused before any directory is created; both compile in memory with the
   administrator notice. The dump file and class name gain a tag of the
   component name (`MiddagWpContainer_<component>_<tag>_<key>`), so the first
-  request after the update compiles once and prunes the file of the old name; `prune()`,
+  request after the update compiles once and its cold build prunes the file of
+  the old name (only `prune()` matches an old name, never `clear()` or
+  `remove()`, and never for a component part that ends in `_<8 hex>`); `prune()`,
   `clear()` and `remove()` now touch only the product's own dumps, and
   `remove()` (on `uninstall()`) keeps the directory and its deny files while
   another product's dump is in it;

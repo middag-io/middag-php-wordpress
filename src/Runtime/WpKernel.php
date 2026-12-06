@@ -439,6 +439,13 @@ abstract class WpKernel implements HostKernelInterface
         $cache = $this->containerCache($this->component, $options, $debug);
         $container = $cache instanceof WpContainerCache ? $cache->load() : null;
 
+        // A dump another user owns, or the group or others can write, is
+        // neither included nor written over: the product compiles in memory,
+        // with the warning and the notice of a missing directory.
+        if (!$container instanceof SymfonyContainerInterface && $cache instanceof WpContainerCache && $cache->refusesDump()) {
+            $cache = null;
+        }
+
         if (!$container instanceof SymfonyContainerInterface) {
             $container = $this->build($this->component, $options, $cache instanceof WpContainerCache && $debug);
 

@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpContainerCache;
+use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -143,6 +144,93 @@ final class WpContainerCacheClearTest extends DumpTestCase
         DumpKernel::uninstall();
 
         self::assertDirectoryDoesNotExist($this->directory);
+    }
+
+    #[Test]
+    public function deactivateAndUninstallLeaveARefusedDirectoryAlone(): void
+    {
+        DumpKernel::init();
+        $dumps = $this->dumpFiles();
+        self::assertCount(1, $dumps);
+        chmod($this->directory, 0o770);
+
+        try {
+            DumpKernel::deactivate();
+            self::assertSame($dumps, $this->dumpFiles());
+
+            DumpKernel::uninstall();
+            self::assertSame($dumps, $this->dumpFiles());
+            self::assertFileExists($this->directory . '/index.php');
+        } finally {
+            chmod($this->directory, 0o750);
+        }
+
+        // A directory another user owns: clear() and remove() touch nothing.
+        $owner = fileowner($this->directory);
+        self::assertIsInt($owner);
+        $foreign = WpContainerCache::withProbe(new WpComponentContext('dumped', '1.0.0'), $this->directory, str_repeat('0', 16), false, new WpDumpDirectoryProbe(processUser: static fn (): int => $owner + 1));
+        $foreign->clear();
+        $foreign->remove();
+        self::assertSame($dumps, $this->dumpFiles());
+
+        // A configured path that is a symbolic link to the directory.
+        $link = $this->root . '/link';
+        symlink($this->directory, $link);
+        DumpKernel::$directory = $link;
+        DumpKernel::deactivate();
+        DumpKernel::uninstall();
+        self::assertSame($dumps, $this->dumpFiles());
+    }
+
+    #[Test]
+    public function aProductNamedAfterAnotherProductsTagPrunesNothingOfIt(): void
+    {
+        // `shop_<tag of shop>` would read `shop`'s current names as its own
+        // names before the tag.
+        $shop = $this->cache('shop', '1111111111111111');
+        self::assertTrue($shop->ensureDirectory());
+        file_put_contents((string) $shop->path(), '<?php');
+        file_put_contents($shop->path() . '.meta', '');
+
+        $impostor = $this->cache('shop_' . substr(hash('sha256', 'shop'), 0, 8), '2222222222222222');
+        self::assertStringStartsWith('MiddagWpContainer_shop_' . substr(hash('sha256', 'shop'), 0, 8) . '_', $shop->className());
+
+        $impostor->prune();
+        $impostor->clear();
+        $impostor->remove();
+
+        self::assertFileExists((string) $shop->path());
+        self::assertFileExists($shop->path() . '.meta');
+    }
+
+    #[Test]
+    public function onlyTheColdBuildPrunesAFileOfTheNameBeforeTheTag(): void
+    {
+        // `shop-pro` and `shop_pro` share the class-name part `shop_pro`: a
+        // file of the old name cannot tell which one wrote it.
+        $dash = $this->cache('shop-pro', '1111111111111111');
+        $underscore = $this->cache('shop_pro', '1111111111111111');
+        self::assertTrue($dash->ensureDirectory());
+        $legacy = $this->directory . '/MiddagWpContainer_shop_pro_0123456789abcdef.php';
+        file_put_contents($legacy, '<?php');
+        file_put_contents($legacy . '.meta', '');
+
+        // clear() (deactivate) and remove() (uninstall) leave it, and it
+        // keeps the directory like another product's dump.
+        $dash->clear();
+        $underscore->clear();
+        $dash->remove();
+        self::assertFileExists($legacy);
+        self::assertFileExists($legacy . '.meta');
+        self::assertFileExists($this->directory . '/index.php');
+
+        // The cold build's prune() takes it, the part matched whole.
+        $this->cache('shop', '1111111111111111')->prune();
+        self::assertFileExists($legacy);
+
+        $underscore->prune();
+        self::assertFileDoesNotExist($legacy);
+        self::assertFileDoesNotExist($legacy . '.meta');
     }
 
     private function cache(string $component, string $key): WpContainerCache
