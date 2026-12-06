@@ -352,8 +352,10 @@ What a product built on this adapter does when it moves to the kernel:
   No request outcome changes yet: the nonce exemption that verdict leads to
   (WP-004 rule 7) takes effect only once the session storage of WP-013
   (`WpSessionStorage`) is wired as the verifier's host session storage. Until
-  then a `Bearer` request the closure confirms still needs `X-WP-Nonce` like
-  any other write, so a bearer client keeps sending the nonce;
+  then a write by an application password or by a `Bearer` token the
+  closure confirms still needs `X-WP-Nonce` like any other write, and
+  without it is refused with 403 `csrf_token_mismatch`, so such a client
+  keeps sending the nonce;
 - expect every concrete `AbstractModule` under the `moduleDirectories()` rows
   to run: the kernel now composes it through the framework's `ModuleLoader`
   and calls its `register()` and `boot()` at boot step 6, where it was only a
