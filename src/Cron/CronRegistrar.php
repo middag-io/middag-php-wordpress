@@ -16,7 +16,9 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Cron\Enum\CronInterval;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\HookSupport;
+use Psr\Log\LoggerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Throwable;
 
 /**
  * Per-component WP-Cron registrar.
@@ -26,6 +28,12 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * keyed by the host component (resolved through the plugin's own DI), so two
  * plugins in the same request keep independent schedules. Interval labels are
  * translated through the host {@see TranslatorInterface}.
+ *
+ * It schedules a hook, never a command: a command runs on the bus, as a
+ * `#[RecurringCommand]` (WP-010, rule 33). Each callback runs inside a guard
+ * that logs a `Throwable` once at `error`, with the exception object, and
+ * never rethrows: an uncaught exception would end the cron request and the
+ * events after it (WP-009, rule 12).
  *
  * @api
  */
@@ -39,6 +47,7 @@ final class CronRegistrar
     public function __construct(
         private readonly HostComponentContextInterface $context,
         private readonly TranslatorInterface $translator,
+        private readonly LoggerInterface $logger,
     ) {}
 
     public function addEvent(string $hook, CronInterval $interval, callable $callback): void
@@ -46,7 +55,7 @@ final class CronRegistrar
         $this->events[] = [
             'hook' => $hook,
             'interval' => $interval,
-            'callback' => $callback,
+            'callback' => $this->guard($hook, $callback),
         ];
     }
 
@@ -57,7 +66,7 @@ final class CronRegistrar
 
         // Register events and their callbacks.
         foreach ($this->events as $event) {
-            HookSupport::addAction($event['hook'], $event['callback']);
+            HookSupport::addAction($event['hook'], $event['callback'], 10, \PHP_INT_MAX);
 
             if (!CronSupport::nextScheduled($event['hook'])) {
                 CronSupport::scheduleEvent(
@@ -105,5 +114,24 @@ final class CronRegistrar
     public function getRegisteredHooks(): array
     {
         return array_column($this->events, 'hook');
+    }
+
+    /**
+     * The callback inside the guard: a `Throwable` is logged once, with the
+     * exception object, and never rethrown.
+     */
+    private function guard(string $hook, callable $callback): callable
+    {
+        return function (mixed ...$args) use ($hook, $callback): void {
+            try {
+                $callback(...$args);
+            } catch (Throwable $throwable) {
+                $this->logger->error('The cron event {hook} failed: {exception_class}', [
+                    'hook' => $hook,
+                    'exception_class' => $throwable::class,
+                    'exception' => $throwable,
+                ]);
+            }
+        };
     }
 }

@@ -1448,12 +1448,8 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Cron
 
-- `Middag\WordPress\Cron\ActionSchedulerDriver`
-- `Middag\WordPress\Cron\Contract\JobSchedulerInterface`
 - `Middag\WordPress\Cron\CronRegistrar`
 - `Middag\WordPress\Cron\Enum\CronInterval`
-- `Middag\WordPress\Cron\JobScheduler`
-- `Middag\WordPress\Cron\WpCronDriver`
 
 ### Database
 
