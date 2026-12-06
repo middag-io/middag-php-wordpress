@@ -14,10 +14,11 @@ namespace Middag\WordPress\Http;
 
 use Closure;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Production {@see ResponseEmitterInterface}: the single home for the native
- * PHP/WordPress output primitives (`http_response_code`, `header`,
+ * PHP/WordPress output primitives (the status line, `header`,
  * `wp_redirect`, `echo`, `exit`) that the adapter's HTTP pipeline used to inline
  * across InertiaAdapter and AdminRouteRegistrar. The `headers_sent()` guard lives here
  * once, so no caller repeats it.
@@ -52,11 +53,21 @@ final class PhpSapiEmitter implements ResponseEmitterInterface
         };
     }
 
+    /**
+     * Send the status as a full status line, `header($line, true, $code)`.
+     * WordPress has often sent one already (`status_header()` in
+     * `WP::handle_404()` runs before `template_redirect`), and once a status
+     * line was sent with `header()`, PHP keeps it and `http_response_code()`
+     * no longer changes what goes out. A line of our own replaces it.
+     */
     public function status(int $code): void
     {
-        if (!headers_sent()) {
-            http_response_code($code);
+        if (headers_sent()) {
+            return;
         }
+
+        $text = Response::$statusTexts[$code] ?? '';
+        header(rtrim(sprintf('%s %d %s', $this->protocol(), $code, $text)), true, $code);
     }
 
     public function header(string $name, string $value): void
@@ -88,5 +99,14 @@ final class PhpSapiEmitter implements ResponseEmitterInterface
     public function terminate(): never
     {
         exit;
+    }
+
+    /**
+     * The protocol of the request, as WordPress reads it
+     * (`wp_get_server_protocol()`); `HTTP/1.1` outside WordPress.
+     */
+    private function protocol(): string
+    {
+        return \function_exists('wp_get_server_protocol') ? wp_get_server_protocol() : 'HTTP/1.1';
     }
 }
