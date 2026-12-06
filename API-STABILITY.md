@@ -954,7 +954,9 @@ Each guarantee names the tests that prove it (WP-010); the tests under
 - **The failure transport is durable and runs a message once.** It is a table
   of the product, checked at compile (`wp-failure://default?table=<name>`, the
   product's own table, never in memory); a retry claims each row with one
-  conditional update, so two runners never run the same failed message.
+  conditional update, so two runners never run the same failed message
+  within one claim of `WpFailureTransport::CLAIM_SECONDS` (300 seconds, not
+  renewed while the handler runs: keep retried handlers shorter).
   `Bus\WpFailureTransportFactoryTest::validatesTheTable`,
   `Bus\DependencyInjection\WpMessengerPassTest::failsForAnInMemoryFailureTransport`,
   `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`.
@@ -986,6 +988,12 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
 - A `#[RecurringCommand]` declaration fails the compile: no WordPress
   scheduler runs one yet.
 - `woocommerce/action-scheduler` is suggested, never required.
+- Give each product a table prefix that is not the start of another
+  product's: the uninstall drops the failure table by its name.
+- On a site where a `rewrite_rules_array` filter strips a product's public
+  routes, the first request after the upgrade flushes the rewrite rules once
+  (soft) more: the recorded hash of the stored rules is now taken over JSON,
+  not `serialize()`, so it no longer matches.
 
 ## Database
 

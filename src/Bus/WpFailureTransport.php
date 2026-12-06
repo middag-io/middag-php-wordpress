@@ -34,7 +34,9 @@ use wpdb;
  * that `find()` and `all()` return on a {@see claiming()} copy, the one the
  * retry command reads. A row another runner holds is not returned until its
  * claim expires ({@see CLAIM_SECONDS}), so two concurrent retries never run
- * the same message. `ack()` and `reject()` delete the row, under the token
+ * the same message within one claim. The claim is not renewed while a handler
+ * runs: a retried handler that runs longer than {@see CLAIM_SECONDS} can be
+ * claimed and run again. `ack()` and `reject()` delete the row, under the token
  * when this instance holds the claim. A listing that only shows rows takes no
  * claim.
  *
