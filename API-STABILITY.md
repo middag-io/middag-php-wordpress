@@ -636,10 +636,19 @@ What a product built on this adapter does when it moves to the kernel:
   `innodb_rollback_on_timeout` is ON, or a session it dropped and wpdb
   replaced), the adapter throws `WordPressDatabaseException`, refuses every
   further write in the boundary and never reports a commit; work before and
-  after that point may be committed. A failed nested boundary then throws
-  that exception, with the original as its previous. With InnoDB's default,
-  a lock wait timeout rolls back only its statement. `execute()` refuses DDL
-  inside a boundary. A rollback does not undo a write to a table without
+  after that point may be committed. This holds for a statement sent
+  straight through `$wpdb` too, such as a WordPress core write whose error
+  wpdb swallows: the outermost boundary holds a savepoint of its own, whose
+  release before the `COMMIT` fails once the server ended the transaction.
+  A failed nested boundary then throws that exception, with the original as
+  its previous. With InnoDB's default, a lock wait timeout rolls back only
+  its statement. `execute()` refuses inside a boundary DDL and every
+  statement that ends the open transaction: transaction control (`COMMIT`,
+  `ROLLBACK`, `BEGIN`, `START`, `RELEASE`, `XA`, a `SET` of `autocommit`)
+  and the statements the server commits the open transaction before
+  (`LOCK`, `UNLOCK`, `OPTIMIZE`, `ANALYZE`, `REPAIR`, `FLUSH`, `GRANT`,
+  `REVOKE`, `RESET`, `INSTALL`, `UNINSTALL`, `LOAD INDEX`, `CACHE INDEX`,
+  `SET PASSWORD`). A rollback does not undo a write to a table without
   transactions (MyISAM).
   `WpdbConnectionAdapter::transactionDepth()` and the nullable
   `WpProductOptions::$privateDirectory` are new and additive;
