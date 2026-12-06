@@ -69,14 +69,29 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
 
     private DefaultDestinationGuard $addresses;
 
+    /** The host of the site's proxy, the only one {@see self::resolveProxy()} resolves; null without one. */
+    private ?string $proxyHost;
+
     /**
      * @param null|Closure(string): (list<string>|string) $resolve the DNS seam: the addresses of a host name;
      *                                                             the system's A and AAAA records when null
+     * @param null|string                                 $proxy   the site's proxy URL, from {@see WpHttpOptions}; null without one
      */
-    public function __construct(?Closure $resolve = null)
+    public function __construct(?Closure $resolve = null, ?string $proxy = null)
     {
         $this->resolve = $resolve ?? $this->systemResolve(...);
         $this->addresses = new DefaultDestinationGuard($this->resolve);
+        $host = $proxy === null ? null : parse_url($proxy, \PHP_URL_HOST);
+        $this->proxyHost = \is_string($host) && $this->bare($host) !== '' ? $this->bare($host) : null;
+    }
+
+    /**
+     * The same guard for the site's proxy URL, as the client options carry
+     * it: {@see WpHttpClientFactory} gives it the proxy it configures.
+     */
+    public function withProxy(?string $proxy): self
+    {
+        return new self($this->resolve, $proxy);
     }
 
     public function pin(string $host, string $url): string
@@ -128,29 +143,12 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
     public function resolveProxy(string $host): array
     {
         $bare = $this->bare($host);
-        $site = $this->siteProxyHost();
 
-        if ($site === null || strcasecmp($bare, $site) !== 0) {
-            throw new TransportException(\sprintf('The proxy host "%s" is not the site proxy of WP_PROXY_HOST and WP_PROXY_PORT; a WordPress request connects only through that one.', $bare));
+        if ($this->proxyHost === null || strcasecmp($bare, $this->proxyHost) !== 0) {
+            throw new TransportException(\sprintf('The proxy host "%s" is not the site proxy (WP_PROXY_HOST); a WordPress request connects only through that one.', $bare));
         }
 
         return $this->addresses->resolveProxy($bare);
-    }
-
-    /**
-     * The host of `WP_PROXY_HOST` when `WP_PROXY_HOST` and `WP_PROXY_PORT`
-     * are both set, as {@see WpHttpOptions} reads them; null otherwise.
-     * Constants, so the guard keeps no state.
-     */
-    private function siteProxyHost(): ?string
-    {
-        if (!\defined('WP_PROXY_HOST') || !\defined('WP_PROXY_PORT')) {
-            return null;
-        }
-
-        $host = $this->bare((string) \constant('WP_PROXY_HOST'));
-
-        return $host === '' || (string) \constant('WP_PROXY_PORT') === '' ? null : $host;
     }
 
     private function bare(string $host): string

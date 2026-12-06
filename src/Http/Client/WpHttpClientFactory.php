@@ -27,7 +27,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * first built in a request.
  *
  * The guard is given the options it applies itself: the proxy (or that
- * there is none) and `no_proxy`, so it tells the proxy's address from a
+ * there is none), whose host is the only one its `resolveProxy()` accepts,
+ * and `no_proxy`, so it tells the proxy's address from a
  * destination's, and `max_redirects`, which its own redirect loop follows
  * (the transport gets 0).
  *
@@ -54,6 +55,7 @@ final class WpHttpClientFactory
     {
         $options = $settings->toArray();
         $guardOptions = array_intersect_key($options, ['proxy' => true, 'no_proxy' => true, 'max_redirects' => true]);
+        $guard = $guard->withProxy(isset($options['proxy']) && \is_string($options['proxy']) ? $options['proxy'] : null);
 
         return new WpSiteProxyHttpClient((new GuardedHttpClient(HttpClient::create($options), $guard))->withOptions($guardOptions));
     }
