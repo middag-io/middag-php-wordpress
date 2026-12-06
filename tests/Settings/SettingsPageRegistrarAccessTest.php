@@ -127,6 +127,61 @@ final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
     }
 
     #[Test]
+    public function aFieldNamedAfterAnOptionOfWordPressIsRefused(): void
+    {
+        // options.php saves every option a group lists with the group's
+        // capability: a field named after a core option in the product's
+        // group would let the product's capability write it.
+        foreach (['default_role', 'users_can_register', 'siteurl', 'home', 'admin_email', 'active_plugins', 'template', 'wp_user_roles', 'wp_2_user_roles'] as $name) {
+            $tabs = [new Tab('general', 'General', [new Section('acme_core', 'Core', [new Field('acme_name', 'Name'), new Field($name, 'Core')])])];
+
+            try {
+                $this->settingsPages()->register('acme', 'acme_settings', $tabs, 'orders.view');
+                self::fail('register() accepted the field ' . $name);
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('"' . $name . '"', $logicException->getMessage());
+            }
+        }
+
+        // Nothing of the page was staged, and the capability is not lowered.
+        self::assertSame([], $GLOBALS['__wp_test_settings']);
+        self::assertSame([], $GLOBALS['__wp_test_settings_sections']);
+        self::assertArrayNotHasKey('option_page_capability_acme_settings', $GLOBALS['__wp_test_filters']);
+
+        // The product's own options pass.
+        $this->settingsPages()->register('acme', 'acme_settings', $this->tabs(), 'orders.view');
+        self::assertArrayHasKey('option_page_capability_acme_settings', $GLOBALS['__wp_test_filters']);
+    }
+
+    #[Test]
+    public function anOptionAnotherGroupRegisteredIsRefusedAsAFieldName(): void
+    {
+        // What register_setting() keeps and get_registered_settings() returns.
+        $GLOBALS['wp_registered_settings'] = ['acme_foreign' => ['group' => 'other_settings']];
+
+        try {
+            $tabs = [new Tab('general', 'General', [new Section('acme_core', 'Core', [new Field('acme_foreign', 'Foreign')])])];
+
+            try {
+                $this->settingsPages()->register('acme', 'acme_settings', $tabs, 'orders.view');
+                self::fail('register() accepted an option of another group');
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('"other_settings"', $logicException->getMessage());
+            }
+
+            self::assertSame([], $GLOBALS['__wp_test_settings']);
+            self::assertArrayNotHasKey('option_page_capability_acme_settings', $GLOBALS['__wp_test_filters']);
+
+            // An option the same group registered is the group's own.
+            $GLOBALS['wp_registered_settings'] = ['acme_foreign' => ['group' => 'acme_settings']];
+            $this->settingsPages()->register('acme', 'acme_settings', $tabs, 'orders.view');
+            self::assertArrayHasKey('option_page_capability_acme_settings', $GLOBALS['__wp_test_filters']);
+        } finally {
+            unset($GLOBALS['wp_registered_settings']);
+        }
+    }
+
+    #[Test]
     public function aWordPressOptionGroupIsRefused(): void
     {
         // options.php checks only option_page_capability_<group> before it

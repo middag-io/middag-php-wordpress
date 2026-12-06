@@ -481,7 +481,9 @@ What a product built on this adapter does when it moves to the kernel:
   throws `LogicException`), WordPress's `options.php` save then checks the
   mapped capability through `option_page_capability_<group>` (a WordPress
   group such as `general` or `options` throws `LogicException`: register
-  your fields under a group of your own), and the page
+  your fields under a group of your own, and so does a field named after an
+  option of WordPress, such as `default_role` or `users_can_register`, or
+  after an option another group registered: name your own options), and the page
   goes in the menu through `addPage()`, whose page callback calls the gate
   on the named action before your render. Get `PrivacyRegistrar` from the
   container (its constructor takes the callback gate) and declare
@@ -1162,7 +1164,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Settings\SettingsPageRegistrar`
 - `Middag\WordPress\Settings\Tab`
 
-`SettingsPageRegistrar` is built by the library in the product's container (`Kernel::get(SettingsPageRegistrar::class)`) with the capability map and the callback gate. `register(string $page, string $optionGroup, array $tabs, string $capabilityKey)` and `addPage(string $parentSlug, string $page, string $pageTitle, string $menuTitle, string $capabilityKey, object|string $controller, string $action, callable $render)` take a capability key of the map with no default (WP-008, rule 23). `register()` refuses WordPress's own option groups, listed in the public constant `SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS`, with a `LogicException`. The `SettingsRegistrar` it stages settings through is `@internal` and defaults to a fresh instance, so consumers never name it. Do not pass one from outside the package.
+`SettingsPageRegistrar` is built by the library in the product's container (`Kernel::get(SettingsPageRegistrar::class)`) with the capability map and the callback gate. `register(string $page, string $optionGroup, array $tabs, string $capabilityKey)` and `addPage(string $parentSlug, string $page, string $pageTitle, string $menuTitle, string $capabilityKey, object|string $controller, string $action, callable $render)` take a capability key of the map with no default (WP-008, rule 23). `register()` refuses WordPress's own option groups, listed in the public constant `SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS`, with a `LogicException`, and so it refuses a field named after an option of WordPress (`WORDPRESS_OPTIONS`, `WORDPRESS_PROTECTED_OPTIONS`, any name that ends with `user_roles`) or after an option another group registered, before it stages anything. The `SettingsRegistrar` it stages settings through is `@internal` and defaults to a fresh instance, so consumers never name it. Do not pass one from outside the package.
 
 ### Support
 

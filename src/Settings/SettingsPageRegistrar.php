@@ -74,6 +74,115 @@ final readonly class SettingsPageRegistrar
      */
     public const array WORDPRESS_OPTION_GROUPS = ['general', 'discussion', 'media', 'reading', 'writing', 'misc', 'options', 'privacy', 'permalink'];
 
+    /**
+     * The options WordPress's own settings screens save (`$allowed_options`
+     * of `wp-admin/options.php`), which {@see register()} refuses as a field
+     * name: `options.php` saves every option a group lists with the group's
+     * capability, so a field named `default_role` or `users_can_register` in
+     * a group of the product would let the product's capability write it.
+     *
+     * @var list<non-empty-string>
+     */
+    public const array WORDPRESS_OPTIONS = [
+        'WPLANG',
+        'avatar_default',
+        'avatar_rating',
+        'blog_charset',
+        'blog_public',
+        'blogdescription',
+        'blogname',
+        'close_comments_days_old',
+        'close_comments_for_old_posts',
+        'comment_max_links',
+        'comment_moderation',
+        'comment_order',
+        'comment_previously_approved',
+        'comment_registration',
+        'comments_notify',
+        'comments_per_page',
+        'date_format',
+        'default_category',
+        'default_comment_status',
+        'default_comments_page',
+        'default_email_category',
+        'default_link_category',
+        'default_ping_status',
+        'default_pingback_flag',
+        'default_post_format',
+        'default_role',
+        'disallowed_keys',
+        'gmt_offset',
+        'home',
+        'image_default_align',
+        'image_default_link_type',
+        'image_default_size',
+        'large_size_h',
+        'large_size_w',
+        'mailserver_login',
+        'mailserver_pass',
+        'mailserver_port',
+        'mailserver_url',
+        'medium_size_h',
+        'medium_size_w',
+        'moderation_keys',
+        'moderation_notify',
+        'new_admin_email',
+        'page_comments',
+        'page_for_posts',
+        'page_on_front',
+        'ping_sites',
+        'posts_per_page',
+        'posts_per_rss',
+        'require_name_email',
+        'rss_use_excerpt',
+        'show_avatars',
+        'show_comments_cookies_opt_in',
+        'show_on_front',
+        'site_icon',
+        'siteurl',
+        'start_of_week',
+        'thread_comments',
+        'thread_comments_depth',
+        'thumbnail_crop',
+        'thumbnail_size_h',
+        'thumbnail_size_w',
+        'time_format',
+        'timezone_string',
+        'upload_path',
+        'upload_url_path',
+        'uploads_use_yearmonth_folders',
+        'use_balanceTags',
+        'use_smilies',
+        'users_can_register',
+        'wp_notes_notify',
+    ];
+
+    /**
+     * Options of WordPress that no settings screen lists and that decide who
+     * may do what or what code runs, also refused as a field name. The role
+     * table, `<table prefix>user_roles`, is refused as any name that ends
+     * with `user_roles`.
+     *
+     * @var list<non-empty-string>
+     */
+    public const array WORDPRESS_PROTECTED_OPTIONS = [
+        'active_plugins',
+        'active_sitewide_plugins',
+        'admin_email',
+        'auto_update_plugins',
+        'auto_update_themes',
+        'category_base',
+        'cron',
+        'permalink_structure',
+        'recently_activated',
+        'rewrite_rules',
+        'stylesheet',
+        'tag_base',
+        'template',
+        'uninstall_plugins',
+        'wp_page_for_privacy_policy',
+    ];
+
     public function __construct(
         private WpCapabilityMap $capabilities,
         private WpCallbackGate $gate,
@@ -90,7 +199,7 @@ final readonly class SettingsPageRegistrar
      * @param list<Tab>        $tabs
      * @param string           $capabilityKey the domain capability key that may write the options, mapped through the product's capability map
      *
-     * @throws LogicException for a key the capability map does not hold, or for one of WordPress's own option groups ({@see self::WORDPRESS_OPTION_GROUPS})
+     * @throws LogicException for a key the capability map does not hold, for one of WordPress's own option groups ({@see self::WORDPRESS_OPTION_GROUPS}), or for a field named after an option of WordPress ({@see self::WORDPRESS_OPTIONS}, {@see self::WORDPRESS_PROTECTED_OPTIONS}) or of another group
      */
     public function register(string $page, string $optionGroup, array $tabs, string $capabilityKey): void
     {
@@ -102,6 +211,16 @@ final readonly class SettingsPageRegistrar
                 $page,
                 $optionGroup,
             ));
+        }
+
+        // Every field is checked before anything is staged: a refused name
+        // registers nothing of the page.
+        foreach ($tabs as $tab) {
+            foreach ($tab->sections as $section) {
+                foreach ($section->fields as $field) {
+                    $this->assertOwnOption($page, $optionGroup, $field->name);
+                }
+            }
         }
 
         foreach ($tabs as $tab) {
@@ -178,6 +297,36 @@ final readonly class SettingsPageRegistrar
     public function tabPage(string $page, Tab $tab): string
     {
         return $page . '-' . $tab->slug;
+    }
+
+    /**
+     * Refuse a field that would save an option of WordPress, or an option
+     * another group registered, with the product's capability.
+     *
+     * @throws LogicException for an option of WordPress or of another group
+     */
+    private function assertOwnOption(string $page, string $optionGroup, string $optionName): void
+    {
+        // The role table is `<table prefix>user_roles`, whatever the prefix.
+        if (\in_array($optionName, self::WORDPRESS_OPTIONS, true) || \in_array($optionName, self::WORDPRESS_PROTECTED_OPTIONS, true) || str_ends_with($optionName, 'user_roles')) {
+            throw new LogicException(sprintf(
+                'The settings page "%s" has a field "%s", which is an option of WordPress; options.php would save it with the product\'s capability, so name the product\'s own option.',
+                $page,
+                $optionName,
+            ));
+        }
+
+        $registered = SettingsSupport::registeredGroup($optionName);
+
+        if ($registered !== null && $registered !== $optionGroup) {
+            throw new LogicException(sprintf(
+                'The settings page "%s" has a field "%s", which the option group "%s" already registers; options.php would save it with the capability of "%s".',
+                $page,
+                $optionName,
+                $registered,
+                $optionGroup,
+            ));
+        }
     }
 
     /**

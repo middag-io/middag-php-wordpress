@@ -189,9 +189,12 @@ map, with no default, for `register()` and `addPage()`: the `options.php`
 save checks the mapped capability (`option_page_capability_<group>`), the
 menu carries it, and the page callback calls `enforce()` with
 `['GET', 'HEAD']` and `nonceOnSafeMethod: false` before it renders. The
-option group is the product's own: `register()` refuses WordPress's groups
-(`general`, `reading`, `options` and the rest of `options.php`), whose save
-must stay at `manage_options`:
+option group and its options are the product's own: `register()` refuses
+WordPress's groups (`general`, `reading`, `options` and the rest of
+`options.php`), whose save must stay at `manage_options`, and a field named
+after an option of WordPress (`default_role`, `users_can_register`,
+`siteurl`, the role table and the rest) or after an option another group
+registered:
 
 ```php
 $this->on('admin_init', static fn () => static::get(SettingsPageRegistrar::class)

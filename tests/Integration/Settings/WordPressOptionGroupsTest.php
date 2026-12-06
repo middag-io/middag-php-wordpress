@@ -70,4 +70,58 @@ final class WordPressOptionGroupsTest extends TestCase
 
         self::assertSame([], array_values(array_diff($groups, SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS)), 'a group of options.php that register() does not refuse');
     }
+
+    #[Test]
+    public function everyOptionOfOptionsPhpIsRefusedAsAFieldName(): void
+    {
+        $file = ABSPATH . 'wp-admin/options.php';
+        $nodes = (new ParserFactory())->createForHostVersion()->parse((string) file_get_contents($file)) ?? [];
+        $finder = new NodeFinder();
+        $allowed = static function (Node $node): bool {
+            while ($node instanceof ArrayDimFetch) {
+                $node = $node->var;
+            }
+
+            return $node instanceof Variable && $node->name === 'allowed_options';
+        };
+        $options = [];
+
+        // Every option an assignment to $allowed_options lists: the values
+        // of the group arrays and each `$allowed_options['g'][] = 'o'`. The
+        // keys are the groups, and a filter call is no list of options.
+        $values = static function (Node $expr) use (&$values): array {
+            if ($expr instanceof String_) {
+                return [$expr->value];
+            }
+
+            if (!$expr instanceof Array_) {
+                return [];
+            }
+
+            $found = [];
+
+            foreach ($expr->items as $item) {
+                if ($item !== null) {
+                    $found = [...$found, ...$values($item->value)];
+                }
+            }
+
+            return $found;
+        };
+
+        foreach ($finder->find($nodes, static fn (Node $n): bool => $n instanceof Assign && $allowed($n->var)) as $assign) {
+            \assert($assign instanceof Assign);
+            $options = [...$options, ...$values($assign->expr)];
+        }
+
+        $options = array_values(array_unique($options));
+        sort($options);
+
+        // The parse found the options the guard exists for.
+        foreach (['default_role', 'users_can_register', 'siteurl', 'home', 'blogname', 'new_admin_email'] as $option) {
+            self::assertContains($option, $options);
+        }
+
+        self::assertSame([], array_values(array_diff($options, SettingsPageRegistrar::WORDPRESS_OPTIONS)), 'an option of options.php that register() does not refuse');
+    }
 }
