@@ -292,6 +292,13 @@ What a product built on this adapter does when it moves to the kernel:
   unreachable through that page (404). A main page on `/` does not reach a
   sub-page's routes. Two pages on the same route base under different keys
   fail the registration.
+- expect no redirect of the URL matcher through the admin entry: a route
+  declared with a trailing slash, or with `schemes` the admin does not use,
+  answered a 301 to a front-end URL (on `http` for an `http`-only route) and
+  now answers the 404 of a path that matches nothing. Declare admin routes
+  without a trailing slash and without `schemes`. A route condition that
+  throws answers that same 404 when it belongs to another page's route; under
+  its own page it is still the kernel's 500;
 - keep the container directory out of the system temporary directory and owned
   by the user PHP runs as: an override under `sys_get_temp_dir()`, `/tmp`,
   `/var/tmp` or `/dev/shm`, a directory another user owns, or one under an

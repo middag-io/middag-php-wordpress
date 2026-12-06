@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\Routing\Matcher\UrlMatcherInterface;
 use Symfony\Component\Routing\Route;
 
 /**
@@ -167,14 +168,59 @@ final class AdminRouteMatchTest extends AdminEntryTestCase
         // would redirect to things_detail: the path it spells is not the path
         // the request reads, so it is the same 404.
         self::assertSame($this->answer(self::REPORTS, '/nowhere'), $this->answer(self::REPORTS, 'things/report/1/detail/?'));
+    }
 
-        // The page's own route redirects as the kernel does.
+    #[Test]
+    public function aRedirectOfThePagesOwnRouteAnswersTheSame404(): void
+    {
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->removeAlias(AdminPageFallbackInterface::class);
+        };
         $this->grant('things.view');
-        $own = $this->answer(self::THINGS, '/things/x/plain');
+        $missing = $this->answer(self::THINGS, '/nowhere');
 
-        self::assertSame(301, $own['status']);
-        self::assertStringStartsWith('http://', $own['headers']['Location'][0] ?? '');
-        self::assertSame([], $own['ran']);
+        // A scheme redirect would downgrade the https admin to http, and on
+        // the front end: the entry never answers it.
+        $scheme = $this->answer(self::THINGS, '/things/x/plain');
+
+        self::assertSame(404, $scheme['status']);
+        self::assertArrayNotHasKey('Location', $scheme['headers']);
+        self::assertSame([], $scheme['ran']);
+        self::assertSame($missing, $scheme);
+
+        // A route declared with a trailing slash: the route value is trimmed,
+        // so its redirect could never be followed through the entry.
+        $folder = static function (): void {
+            $router = AdminKernel::get(WpRouter::class);
+            self::assertInstanceOf(WpRouter::class, $router);
+            $router->getRoutes()->add('things_folder', new Route('/things/folder/', ['_controller' => 'unused']));
+        };
+        $slash = $this->answer(self::THINGS, 'things/folder', 'GET', [], $folder);
+
+        self::assertSame(404, $slash['status']);
+        self::assertArrayNotHasKey('Location', $slash['headers']);
+        self::assertSame($missing, $slash);
+    }
+
+    #[Test]
+    public function theSharedContextIsSyncedFromTheRequestAfterTheAllowedMethodsAreProbed(): void
+    {
+        // The 405 probes each allowed method on the kernel's shared request
+        // context; the context then reads the request's own method again.
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->addCompilerPass(new CallbackPass(static function (ContainerBuilder $container): void {
+                $container->getDefinition(HttpKernelFactory::URL_MATCHER_ID)->setPublic(true);
+            }));
+        };
+        $this->grant('things.view');
+
+        self::assertSame(405, $this->answer(self::THINGS, '/things/open', 'POST')['status']);
+
+        $matcher = AdminKernel::get(HttpKernelFactory::URL_MATCHER_ID);
+        self::assertInstanceOf(UrlMatcherInterface::class, $matcher);
+        self::assertSame('POST', $matcher->getContext()->getMethod());
     }
 
     #[Test]
@@ -193,6 +239,30 @@ final class AdminRouteMatchTest extends AdminEntryTestCase
         self::assertArrayNotHasKey('Access-Control-Allow-Origin', $foreign['headers']);
         self::assertSame($missing, $foreign);
         self::assertSame($missing, $own);
+    }
+
+    #[Test]
+    public function aMatcherFailureOfAnotherPagesRouteAnswersTheSame404(): void
+    {
+        // `/things/{a}/{b}/explode` belongs to the things page and its
+        // condition cannot be evaluated: under the reports base its 500 would
+        // tell that it exists.
+        $this->grant('things.report');
+        $explode = static function (): void {
+            $router = AdminKernel::get(WpRouter::class);
+            self::assertInstanceOf(WpRouter::class, $router);
+            $router->getRoutes()->add('things_explode', new Route('/things/{a}/{b}/explode', ['_controller' => 'unused'], condition: 'undefined_function()'));
+        };
+
+        $foreign = $this->answer(self::REPORTS, '/things/report/1/explode', 'GET', [], $explode);
+
+        self::assertSame(404, $foreign['status']);
+        self::assertSame([], $foreign['ran']);
+        self::assertSame($this->answer(self::REPORTS, '/nowhere', 'GET', [], $explode), $foreign);
+
+        // The same failing route under its own page stays the kernel's 500.
+        $this->grant('things.view');
+        self::assertSame(500, $this->answer(self::THINGS, '/things/x/1/explode', 'GET', [], $explode)['status']);
     }
 
     #[Test]

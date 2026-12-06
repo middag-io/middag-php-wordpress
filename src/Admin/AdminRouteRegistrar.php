@@ -54,6 +54,7 @@ use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\RequestMatcherInterface;
 use Symfony\Component\Routing\Matcher\UrlMatcherInterface;
 use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
 use Throwable;
 
 /**
@@ -82,10 +83,11 @@ use Throwable;
  *   matches no route runs the product's {@see AdminPageFallbackInterface};
  *   without one, or for an unsafe method, the entry answers 404 (405 for a
  *   method the page's route does not take). Before the gate is asked, the
- *   path is bound to the page: a path, or a route (a redirect's target and
- *   the routes behind a 405 included), that belongs to another page answers
- *   404 without the gate, the kernel or the fallback, alike whether a route
- *   exists there or not ({@see belongsTo()}).
+ *   path is bound to the page: a path, or a route (the routes behind a 405
+ *   and a route whose condition fails included), that belongs to another
+ *   page answers 404 without the gate, the kernel or the fallback, alike
+ *   whether a route exists there or not ({@see belongsTo()}). A trailing-slash
+ *   or scheme redirect of the matcher answers the same 404.
  * - **Emission.** A 200 HTML render of a safe, non-Inertia request is split:
  *   status, headers and cookies leave on `admin_init`, before WordPress prints
  *   the admin header, and {@see renderApp()}, the menu page callback, emits the
@@ -322,23 +324,29 @@ final class AdminRouteRegistrar
             $notAllowed = $methodNotAllowedException;
         } catch (Throwable $throwable) {
             // A matcher failure (a route condition that cannot be evaluated,
-            // for instance) is the kernel's 500, never an uncaught throw.
+            // for instance) is never an uncaught throw. It is the kernel's 500
+            // only when a route of this page fails on its own: a failure of
+            // another page's route would tell that the route exists, so it
+            // answers the 404 of a path that matches nothing.
             $this->logger?->error('The admin request could not be matched: {exception}', ['exception' => $throwable]);
 
-            return $this->rendered($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorCode::resolve(Response::HTTP_INTERNAL_SERVER_ERROR), 'Server Error');
+            return $this->ownRoutesFail($page, $request)
+                ? $this->rendered($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorCode::resolve(Response::HTTP_INTERNAL_SERVER_ERROR), 'Server Error')
+                : $this->notFound($request);
         }
 
         // The matched route must belong to the page too: a pattern of another
-        // page whose parameters reach into this page's route base, or the
-        // target of a trailing-slash or scheme redirect, is not served under
-        // this page's key.
-        if ($parameters !== null && !$this->routeBelongsTo($page, $parameters)) {
+        // page whose parameters reach into this page's route base is not
+        // served under this page's key. A trailing-slash or scheme redirect
+        // is never answered: its target is a front-end URL (the routed
+        // request has no base URL), a scheme redirect leaves the scheme of
+        // the admin, and a trailing slash cannot be spelled in the route
+        // value, which the entry trims (WP-007 rule 7).
+        if ($parameters !== null && (isset($parameters[RedirectingUrlMatcher::REDIRECT_URL]) || !$this->routeBelongsTo($page, $parameters))) {
             return $this->notFound($request);
         }
 
-        // A redirect carries the matcher's closure, not an action: it is
-        // decided on the page's requirement alone.
-        $controller = $parameters !== null && !isset($parameters[RedirectingUrlMatcher::REDIRECT_URL]) ? ($parameters['_controller'] ?? null) : null;
+        $controller = $parameters !== null ? ($parameters['_controller'] ?? null) : null;
 
         try {
             $requirements = $this->requirementsOf($page, $controller);
@@ -413,13 +421,50 @@ final class AdminRouteRegistrar
         $name = $parameters['_route'] ?? null;
         $route = \is_string($name) ? $this->router->getRoutes()->get($name) : null;
 
-        if (!$route instanceof Route) {
-            return false;
-        }
+        return $route instanceof Route && $this->ownsRoute($page, $route);
+    }
 
+    private function ownsRoute(string $page, Route $route): bool
+    {
         $prefix = $route->compile()->getStaticPrefix();
 
         return $this->belongsTo($page, $prefix === '' ? '/' : $prefix);
+    }
+
+    /**
+     * Whether the matcher failure can be attributed to a route of the page:
+     * the request is matched again, by a matcher of the same class over the
+     * page's own routes only, on a copy of the request context. A failure
+     * there is the page's; a match, a 404 or a 405 there means the failure
+     * came from another page's route. A route whose pattern cannot be read
+     * counts as another page's.
+     */
+    private function ownRoutesFail(string $page, Request $request): bool
+    {
+        $own = new RouteCollection();
+
+        foreach ($this->router->getRoutes()->all() as $name => $route) {
+            try {
+                if ($this->ownsRoute($page, $route)) {
+                    $own->add($name, $route);
+                }
+            } catch (Throwable) {
+                // A pattern that does not compile is not attributed to the page.
+            }
+        }
+
+        $context = clone $this->matcher->getContext();
+        $context->fromRequest($request);
+
+        try {
+            (new RedirectingUrlMatcher($own, $context))->matchRequest($request);
+        } catch (MethodNotAllowedException|ResourceNotFoundException) {
+            return false;
+        } catch (Throwable) {
+            return true;
+        }
+
+        return false;
     }
 
     private function owns(string $scope, string $path): bool
