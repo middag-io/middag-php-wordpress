@@ -237,28 +237,54 @@ if (!class_exists('wpdb')) {
             return addcslashes($text, '_%\\');
         }
 
+        /**
+         * Reads `%` as the real `wpdb::prepare()` does with its defaults
+         * (`allow_unsafe_unquoted_parameters` true, `class-wpdb.php` 6.2+):
+         * `%%` is one literal `%`, a `%` that starts no placeholder is literal,
+         * a bare `%s` is quoted and escaped (an existing `'%s'` or `"%s"` is
+         * unquoted first), a numbered `%N$s` goes unquoted, `%d` is an int and
+         * `%f` a float. Placeholders are read inside quoted runs too.
+         */
         public function prepare(string $query, mixed ...$args): string
         {
             $this->calls[] = ['method' => 'prepare', 'args' => func_get_args()];
 
-            // Simple sprintf-style substitution for testing
-            $query = str_replace(['%d', '%s', '%f'], ['%s', '%s', '%s'], $query);
-
-            if ($args !== []) {
-                // Flatten nested arrays
-                $flat = [];
-                foreach ($args as $arg) {
-                    if (is_array($arg)) {
-                        $flat = array_merge($flat, $arg);
-                    } else {
-                        $flat[] = $arg;
-                    }
-                }
-
-                return @vsprintf($query, array_map(fn ($v): string => is_null($v) ? 'NULL' : (string) $v, $flat)) ?: $query;
+            if ($args === []) {
+                return $query;
             }
 
-            return $query;
+            $flat = [];
+            foreach ($args as $arg) {
+                if (is_array($arg)) {
+                    $flat = array_merge($flat, $arg);
+                } else {
+                    $flat[] = $arg;
+                }
+            }
+
+            $query = str_replace(["'%s'", '"%s"'], '%s', $query);
+            $next = 0;
+
+            return (string) preg_replace_callback(
+                '/%%|%(?:([1-9][0-9]*)\$)?([sdfF])|%/',
+                static function (array $match) use ($flat, &$next): string {
+                    if (!isset($match[2])) {
+                        return '%';
+                    }
+
+                    $index = ($match[1] ?? '') !== '' ? (int) $match[1] - 1 : $next++;
+                    $value = $flat[$index] ?? null;
+
+                    return match ($match[2]) {
+                        'd' => (string) (int) $value,
+                        'f', 'F' => sprintf('%F', (float) $value),
+                        default => $value === null
+                            ? 'NULL'
+                            : (($match[1] ?? '') !== '' ? (string) $value : "'" . addslashes((string) $value) . "'"),
+                    };
+                },
+                $query,
+            );
         }
 
         public function insert(string $table, array $data, mixed $format = null): false|int

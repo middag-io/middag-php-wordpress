@@ -107,6 +107,31 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aPercentInAQuotedIdentifierOrALiteralReachesTheDatabaseAsWritten(): void
+    {
+        $this->seed();
+        $dialect = $this->adapter->dialect();
+        $value = '` OR 1=1 OR `x';
+
+        $named = $this->adapter->fetchAll(
+            sprintf(
+                "SELECT code AS %s, label AS %s FROM %s WHERE label LIKE 'B%%' AND code <> :v",
+                $dialect->quoteIdentifier('c%1$s'),
+                $dialect->quoteIdentifier('l%%'),
+                $this->table,
+            ),
+            ['v' => $value],
+        );
+        $positional = $this->adapter->fetchAll(
+            sprintf('SELECT code AS %s FROM %s WHERE code = ? OR label = ?', $dialect->quoteIdentifier('c%1$s'), $this->table),
+            ['b', $value],
+        );
+
+        self::assertSame([['c%1$s' => 'b', 'l%%' => 'Beta']], $named);
+        self::assertSame([['c%1$s' => 'b']], $positional);
+    }
+
+    #[Test]
     public function inClauseAndLimitOffsetExecute(): void
     {
         $this->seed();

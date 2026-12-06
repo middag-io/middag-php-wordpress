@@ -239,6 +239,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * in order. Params with no placeholder are ignored; a named placeholder with
      * no param is an error.
      *
+     * `$wpdb->prepare()` reads every `%` of the string it gets as the start of
+     * a placeholder, inside quotes too. So every `%` that is not one of the
+     * placeholders this method writes, in a quoted identifier, a string literal
+     * or bare SQL, is passed doubled: `$wpdb->prepare()` turns `%%` back into
+     * `%`, and an identifier such as `` `a%1$s` `` reaches the database as
+     * written instead of becoming a second, unquoted copy of a parameter. With
+     * no params `$wpdb->prepare()` is not called and the SQL is returned as
+     * given, so the database sees the same text either way.
+     *
      * @param array<int|string, mixed> $params
      */
     private function prepare(string $sql, array $params): string
@@ -264,7 +273,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
             if (in_array($char, ["'", '"', '`'], true)) {
                 $end = $this->quotedEnd($sql, $i, $length);
-                $out .= substr($sql, $i, $end - $i);
+                $out .= str_replace('%', '%%', substr($sql, $i, $end - $i));
                 $i = $end - 1;
 
                 continue;
@@ -289,7 +298,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 continue;
             }
 
-            $out .= $char;
+            $out .= $char === '%' ? '%%' : $char;
         }
 
         return $this->wpdb->prepare($out, ...$ordered);

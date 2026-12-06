@@ -18,6 +18,7 @@ use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -105,7 +106,7 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         $query = $this->wpdb->calls[1];
         self::assertSame('query', $query['method']);
-        self::assertSame('UPDATE wp_t SET a = x WHERE id = 7', $query['args'][0]);
+        self::assertSame("UPDATE wp_t SET a = 'x' WHERE id = 7", $query['args'][0]);
     }
 
     #[Test]
@@ -134,7 +135,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->adapter->execute('UPDATE wp_t SET a = :a', ['a' => 'x', 'id' => 7]);
 
         $query = $this->wpdb->calls[1];
-        self::assertSame('UPDATE wp_t SET a = x', $query['args'][0]);
+        self::assertSame("UPDATE wp_t SET a = 'x'", $query['args'][0]);
     }
 
     #[Test]
@@ -185,6 +186,63 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->adapter->fetchAll("SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = :b", ['b' => 1]);
 
         self::assertSame("SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = %d", $this->wpdb->calls[0]['args'][0]);
+    }
+
+    /**
+     * @param array<int|string, mixed> $params
+     */
+    #[Test]
+    #[DataProvider('percentInAQuotedIdentifier')]
+    public function aPercentInAQuotedIdentifierReachesTheDatabaseAsWrittenAndTheValueStaysQuoted(string $name, string $template, array $params): void
+    {
+        $identifier = (new WpdbSqlDialect(new WpTableNames($this->wpdb, '')))->quoteIdentifier($name);
+
+        $this->adapter->fetchAll(sprintf($template, $identifier), $params);
+
+        $query = $this->wpdb->calls[1];
+        self::assertSame('get_results', $query['method']);
+        self::assertSame(sprintf("SELECT * FROM wp_t WHERE `%s` = '` OR 1=1 OR `x'", $name), $query['args'][0]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, array<int|string, mixed>}>
+     */
+    public static function percentInAQuotedIdentifier(): iterable
+    {
+        $value = '` OR 1=1 OR `x';
+
+        yield 'numbered placeholder, named' => ['a%1$s', 'SELECT * FROM wp_t WHERE %s = :v', ['v' => $value]];
+
+        yield 'numbered placeholder, positional' => ['a%1$s', 'SELECT * FROM wp_t WHERE %s = ?', [$value]];
+
+        yield 'escaped percent, named' => ['a%%', 'SELECT * FROM wp_t WHERE %s = :v', ['v' => $value]];
+
+        yield 'escaped percent, positional' => ['a%%', 'SELECT * FROM wp_t WHERE %s = ?', [$value]];
+    }
+
+    #[Test]
+    public function aPercentInALiteralOrInBareSqlIsNotReadAsAPlaceholder(): void
+    {
+        $this->adapter->fetchAll("SELECT * FROM wp_t WHERE a LIKE '50%s%%' AND \"b%d\" = 1 AND id % 2 = :v", ['v' => 'x']);
+
+        self::assertSame(
+            "SELECT * FROM wp_t WHERE a LIKE '50%%s%%%%' AND \"b%%d\" = 1 AND id %% 2 = %s",
+            $this->wpdb->calls[0]['args'][0],
+        );
+        self::assertSame(
+            "SELECT * FROM wp_t WHERE a LIKE '50%s%%' AND \"b%d\" = 1 AND id % 2 = 'x'",
+            $this->wpdb->calls[1]['args'][0],
+        );
+    }
+
+    #[Test]
+    public function withoutParamsTheSqlIsSentAsGivenAndPrepareIsNotCalled(): void
+    {
+        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE `a%1$s` = 1 AND `b%%` = 2');
+
+        self::assertCount(1, $this->wpdb->calls);
+        self::assertSame('get_results', $this->wpdb->calls[0]['method']);
+        self::assertSame('SELECT * FROM wp_t WHERE `a%1$s` = 1 AND `b%%` = 2', $this->wpdb->calls[0]['args'][0]);
     }
 
     #[Test]
@@ -436,7 +494,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertSame(['id' => '1'], $row);
         $getRow = $this->wpdb->calls[1];
         self::assertSame('get_row', $getRow['method']);
-        self::assertSame('SELECT * FROM wp_t WHERE status = publish AND author = 3 LIMIT 1', $getRow['args'][0]);
+        self::assertSame("SELECT * FROM wp_t WHERE status = 'publish' AND author = 3 LIMIT 1", $getRow['args'][0]);
     }
 
     #[Test]
