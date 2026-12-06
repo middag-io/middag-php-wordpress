@@ -176,7 +176,7 @@ has the signature of Symfony's dispatcher and wraps nothing.
 A class that adds WordPress actions and filters implements the framework's
 `Middag\Framework\Kernel\Contract\HookRegisterInterface`. Discovery makes it a
 service, autoconfiguration tags it `middag.hook_register`, and boot step 6
-calls its static `register()`. The adapter's former hook registrar and hook
+calls its `register(HookManagerInterface $hooks)` with the product's hook manager. The adapter's former hook registrar and hook
 interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
 the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
 `apply_filters()`; a product calls those functions in its own hook classes or

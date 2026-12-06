@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Fixture\Orders;
 
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 
@@ -20,7 +21,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
  */
 final class OrderHooks implements HookRegisterInterface
 {
-    public static function register(): void
+    public function register(HookManagerInterface $hooks): void
     {
         BootRecorder::$events[] = 'hooks';
     }
