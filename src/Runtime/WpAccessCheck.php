@@ -25,6 +25,7 @@ use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
@@ -201,7 +202,18 @@ final readonly class WpAccessCheck
             throw new LogicException(sprintf('The REST entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', WpRestKernel::class, WpRestKernel::class));
         }
 
-        foreach (['$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID] as $argument => $id) {
+        // The reader decides what each route requires, the factory builds the
+        // request the gate decides on, and the authenticator refuses an unknown
+        // host error before the gate: each is the library's own.
+        $ports = [
+            '$kernel' => HttpKernelFactory::KERNEL_ID,
+            '$gate' => HttpKernelFactory::ACCESS_GATE_ID,
+            '$reader' => HttpKernelFactory::ACCESS_READER_ID,
+            '$requests' => WpRequestFactory::class,
+            '$authenticator' => WpAuthenticator::class,
+        ];
+
+        foreach ($ports as $argument => $id) {
             $value = self::argument(WpRestKernel::class, $kernel, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {

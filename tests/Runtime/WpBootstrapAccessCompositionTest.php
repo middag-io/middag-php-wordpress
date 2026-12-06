@@ -28,6 +28,7 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Runtime\WpBootstrap;
@@ -637,6 +638,34 @@ final class WpBootstrapAccessCompositionTest extends TestCase
             },
             sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
         );
+    }
+
+    #[Test]
+    #[DataProvider('restEntryPorts')]
+    public function aProductPassAfterRemovingCannotRepointAPortOfTheRestEntry(int $index, string $argument, ?string $replacement): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
+                if ($replacement !== null) {
+                    $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                }
+
+                $container->getDefinition(WpRestKernel::class)->replaceArgument($index, $replacement === null ? null : new Reference('product.port'));
+            }),
+            sprintf('as its %s argument', $argument),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, string, null|string}>
+     */
+    public static function restEntryPorts(): iterable
+    {
+        yield 'reader' => [2, '$reader', HttpKernelFactory::ACCESS_READER_ID];
+
+        yield 'request factory' => [3, '$requests', WpRequestFactory::class];
+
+        yield 'authenticator dropped' => [5, '$authenticator', null];
     }
 
     #[Test]
