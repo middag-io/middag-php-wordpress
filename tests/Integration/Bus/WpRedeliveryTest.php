@@ -1,0 +1,291 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Integration\Bus;
+
+use ActionScheduler;
+use ActionScheduler_QueueCleaner;
+use Exception;
+use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Conformance\ConformanceCommand;
+use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
+use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpCronLease;
+use Middag\WordPress\Bus\WpMessengerHooks;
+use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\HandledStamp;
+
+/**
+ * WP-010, rules 12 to 14, against the real Action Scheduler and WP-Cron.
+ *
+ * @internal
+ */
+#[CoversClass(WpRedelivery::class)]
+#[CoversClass(WpCronLease::class)]
+final class WpRedeliveryTest extends MessengerIntegrationTestCase
+{
+    #[Test]
+    public function redeliversAFailedExecution(): void
+    {
+        $this->bootProduct();
+        // A plumbing failure: the failure table is gone, so the failure send
+        // throws, the task rethrows and Action Scheduler marks the action failed.
+        $GLOBALS['wpdb']->query('DROP TABLE ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE);
+        $GLOBALS['wpdb']->suppress_errors(true);
+        $this->bus()->dispatch(new ConformanceCommand('doomed', ConformanceCommand::UNRECOVERABLE));
+        [$action] = self::actions();
+        $original = self::argumentOf($action);
+
+        self::runAction($action);
+        $GLOBALS['wpdb']->suppress_errors(false);
+
+        self::assertSame([], self::actions('failed'), 'the failed action is deleted');
+        [$copy] = self::actions();
+        $argument = self::argumentOf($copy);
+        self::assertSame(1, $argument['redelivery']);
+        self::assertSame($original['body'], $argument['body']);
+        self::assertSame($original['headers'], $argument['headers']);
+        self::assertSame($original['id'], $argument['id']);
+    }
+
+    #[Test]
+    public function redeliversAFatalError(): void
+    {
+        $this->bootProduct();
+        $action = $this->failedAction();
+
+        do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+
+        self::assertSame([], self::actions('failed'));
+        self::assertSame(1, self::argumentOf(self::actions()[0])['redelivery']);
+    }
+
+    #[Test]
+    public function redeliversATimedOutAction(): void
+    {
+        $this->bootProduct();
+        $action = $this->failedAction();
+
+        do_action('action_scheduler_failed_action', $action, 300);
+
+        self::assertSame([], self::actions('failed'));
+        self::assertSame(1, self::argumentOf(self::actions()[0])['redelivery']);
+    }
+
+    #[Test]
+    public function atLeastOnceAfterTheFailurePeriod(): void
+    {
+        $this->bootProduct();
+        $this->bus()->dispatch(new ConformanceCommand('slow'));
+        [$action] = self::actions();
+        ActionScheduler::store()->log_execution((string) $action);
+        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d', '2000-01-01 00:00:00', '2000-01-01 00:00:00', $action));
+
+        // Action Scheduler's cleaner marks a run older than the failure period failed.
+        (new ActionScheduler_QueueCleaner(ActionScheduler::store()))->mark_failures(300);
+
+        [$copy] = self::actions();
+        self::assertSame(1, self::argumentOf($copy)['redelivery'], 'a run past the failure period is redelivered while it may still run: at least once');
+    }
+
+    #[Test]
+    public function deletesTheFailedActionOnce(): void
+    {
+        $this->bootProduct();
+        $action = $this->failedAction();
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+        do_action('action_scheduler_failed_action', $action, 300);
+        do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'x', 'file' => __FILE__, 'line' => __LINE__]);
+
+        self::assertCount(1, self::actions(), 'one copy, however many hooks report the same failure');
+    }
+
+    #[Test]
+    public function ignoresOtherHooks(): void
+    {
+        $this->bootProduct();
+        $other = as_enqueue_async_action('globex_messenger_envelope', [['id' => 'x', 'redelivery' => 0]], 'globex');
+        $sameHookOtherGroup = as_enqueue_async_action(WpMessengerHooks::hookFor(self::GROUP), [['id' => 'y', 'redelivery' => 0]], 'globex');
+        ActionScheduler::store()->mark_failure((string) $other);
+        ActionScheduler::store()->mark_failure((string) $sameHookOtherGroup);
+
+        do_action('action_scheduler_failed_action', $other, 300);
+        do_action('action_scheduler_failed_action', $sameHookOtherGroup, 300);
+
+        self::assertSame([$other, $sameHookOtherGroup], self::actions('failed', 'globex'), "another product's actions stay as they are");
+        self::assertSame([], self::actions('pending', 'globex'));
+        self::resetQueue('globex');
+    }
+
+    #[Test]
+    public function delayDoublesAndCaps(): void
+    {
+        self::assertSame([60, 120, 240, 480], array_map(WpRedelivery::delay(...), [0, 1, 2, 3]));
+        self::assertSame(61_440, WpRedelivery::delay(10));
+        self::assertSame(86_400, WpRedelivery::delay(11));
+        self::assertSame(86_400, WpRedelivery::delay(1_000));
+        self::assertSame(300, WpRedelivery::leaseDelay(0), 'a lease never comes before the failure period');
+        self::assertSame(480, WpRedelivery::leaseDelay(3));
+    }
+
+    #[Test]
+    public function reconcileRedeliversAfterAFailedBoot(): void
+    {
+        // The action failed in a request where the product did not boot: no hook saw it.
+        $id = $this->sendWithoutTheProduct();
+        self::runAction($id);
+        self::assertSame([$id], self::actions('failed'));
+
+        $this->bootProduct();
+        do_action('action_scheduler_before_process_queue');
+
+        self::assertSame([], self::actions('failed'));
+        self::assertSame(1, self::argumentOf(self::actions()[0])['redelivery']);
+    }
+
+    #[Test]
+    public function reconcileRedeliversAfterReactivation(): void
+    {
+        $this->bootProduct();
+        QueueFixtureKernel::deactivate();
+        $this->forgetTheProduct();
+        $id = $this->sendWithoutTheProduct();
+        self::runAction($id);
+        self::assertSame([$id], self::actions('failed'), 'with no callback, Action Scheduler marks the action failed');
+
+        $this->bootProduct();
+        do_action('action_scheduler_before_process_queue');
+        self::runAction(self::actions()[0]);
+
+        self::assertSame(['inactive'], ConformanceCommandHandler::$handled, 'no message lost across the deactivation');
+    }
+
+    #[Test]
+    public function aZeroScheduleIsLoggedAndRetried(): void
+    {
+        $logger = new RecordingLogger();
+        $redelivery = new WpRedelivery(self::GROUP, $logger);
+        $action = $this->failedAction(false);
+        $refuse = static fn (): int => 0;
+
+        add_filter('pre_as_schedule_single_action', $refuse);
+        $redelivery->onFailedAction($action);
+        remove_filter('pre_as_schedule_single_action', $refuse);
+
+        self::assertCount(1, $logger->lines('critical'));
+        self::assertSame([$action], self::actions('failed'), 'the failed action is left for the next reconcile');
+
+        self::assertSame(1, $redelivery->reconcile());
+        self::assertSame([], self::actions('failed'));
+    }
+
+    #[Test]
+    public function keepsTheHandledStamp(): void
+    {
+        $envelope = new Envelope(new ConformanceCommand('half'), [new HandledStamp(null, 'first_handler')]);
+        $encoded = (new CommandSerializer())->encode($envelope);
+        $id = as_enqueue_async_action(WpMessengerHooks::hookFor(self::GROUP), [['id' => 'h', 'origin' => 'action-scheduler', 'body' => $encoded['body'], 'headers' => $encoded['headers'], 'transport' => 'async', 'redelivery' => 2]], self::GROUP);
+        ActionScheduler::store()->mark_failure((string) $id);
+
+        (new WpRedelivery(self::GROUP))->onFailedExecution($id);
+
+        $copy = self::argumentOf(self::actions()[0]);
+        self::assertSame(3, $copy['redelivery']);
+        self::assertEqualsWithDelta(time() + 240, ActionScheduler::store()->get_date((string) self::actions()[0])->getTimestamp(), 2);
+        self::assertSame('first_handler', (new CommandSerializer())->decode($copy)->last(HandledStamp::class)?->getHandlerName(), 'a retry never repeats a handler that already succeeded');
+    }
+
+    #[Test]
+    public function aFailedBootKeepsTheWpCronMessage(): void
+    {
+        $hook = WpMessengerHooks::hookFor(self::GROUP);
+        $argument = ['id' => 'boot1', 'origin' => WpActionSchedulerTransport::ORIGIN_WP_CRON, 'transport' => 'async', 'redelivery' => 0];
+
+        // wp-cron.php removed the event; the product did not boot; no lease is pending.
+        WpCronLease::rescheduleAfterFailedBoot(self::GROUP, $argument);
+
+        $events = self::cronEvents($hook);
+        self::assertCount(1, $events);
+        self::assertSame('boot1', $events[0]['args'][0]['id']);
+        self::assertSame(1, $events[0]['args'][0]['redelivery']);
+    }
+
+    #[Test]
+    public function aDeactivatedPluginKeepsItsPendingWpCronMessages(): void
+    {
+        $this->bootProduct();
+        $hook = WpMessengerHooks::hookFor(self::GROUP);
+        $this->fallback()->send(new Envelope(new ConformanceCommand('parked')));
+        $before = self::cronEvents($hook);
+        self::assertCount(2, $before);
+
+        QueueFixtureKernel::deactivate();
+        self::assertSame([], self::cronEvents($hook), 'WP-Cron never consumes them without a callback');
+
+        QueueFixtureKernel::activate();
+        self::assertEqualsCanonicalizing($before, self::cronEvents($hook), 'the activation schedules them again');
+        self::assertFalse(get_option(self::GROUP . WpRedelivery::PARKED_OPTION_SUFFIX));
+    }
+
+    #[Test]
+    public function aFatalBeforeTheLeaseKeepsTheMessage(): void
+    {
+        $hook = WpMessengerHooks::hookFor(self::GROUP);
+        $this->fallback()->send(new Envelope(new ConformanceCommand('lost?')));
+        $original = array_values(array_filter(self::cronEvents($hook), static fn (array $event): bool => !isset($event['args'][0]['lease'])))[0];
+
+        // wp-cron.php removed the event, and the process died before WpCronLease ran.
+        wp_unschedule_event($original['timestamp'], $hook, $original['args']);
+
+        self::assertTrue(WpCronLease::hasPendingLease($hook, $original['args'][0]['id']), 'the lease of send() is still pending: it is the next attempt');
+    }
+
+    /**
+     * An action of the product's hook, failed, with a well-formed argument.
+     */
+    private function failedAction(bool $throughTheBus = true): int
+    {
+        if ($throughTheBus) {
+            $this->bus()->dispatch(new ConformanceCommand('failed'));
+            [$id] = self::actions();
+        } else {
+            $id = $this->sendWithoutTheProduct();
+        }
+
+        ActionScheduler::store()->mark_failure((string) $id);
+
+        return $id;
+    }
+
+    private function sendWithoutTheProduct(): int
+    {
+        $this->fallbackTransport(true)->send(new Envelope(new ConformanceCommand('inactive')));
+
+        return self::actions()[0];
+    }
+
+    private function fallback(): WpActionSchedulerTransport
+    {
+        return $this->fallbackTransport(false);
+    }
+
+    private function fallbackTransport(bool $actionScheduler): WpActionSchedulerTransport
+    {
+        return new WpActionSchedulerTransport('async', WpMessengerHooks::hookFor(self::GROUP), self::GROUP, new CommandSerializer(), $actionScheduler);
+    }
+}

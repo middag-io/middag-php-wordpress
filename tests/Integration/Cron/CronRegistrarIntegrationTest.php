@@ -105,9 +105,9 @@ final class CronRegistrarIntegrationTest extends TestCase
     #[Test]
     public function theWpCronDriverEnqueuesASingleEvent(): void
     {
-        $scheduler = JobScheduler::make();
+        $scheduler = JobScheduler::make(actionScheduler: false);
 
-        self::assertInstanceOf(WpCronDriver::class, $scheduler, 'Without Action Scheduler the factory falls back to WP-Cron.');
+        self::assertInstanceOf(WpCronDriver::class, $scheduler, 'With Action Scheduler off, the factory falls back to WP-Cron.');
         self::assertTrue($scheduler->enqueue(self::JOB_HOOK, [7]));
         self::assertIsInt(wp_next_scheduled(self::JOB_HOOK, [7]));
         self::assertFalse(wp_get_schedule(self::JOB_HOOK, [7]));

@@ -1,0 +1,209 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Integration\Bus;
+
+use Closure;
+use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Conformance\ConformanceCommand;
+use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
+use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpCronLease;
+use Middag\WordPress\Bus\WpMessengerHooks;
+use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
+use Symfony\Component\Messenger\Envelope;
+use WP_Error;
+
+/**
+ * WP-010, rules 6 and 12, the WP-Cron lease against the real cron array.
+ *
+ * @internal
+ */
+#[CoversClass(WpCronLease::class)]
+final class WpCronLeaseTest extends MessengerIntegrationTestCase
+{
+    private string $hook = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->hook = WpMessengerHooks::hookFor(self::GROUP);
+    }
+
+    #[Test]
+    public function theLeaseIsRenewedBeforeTheTaskIsBuilt(): void
+    {
+        [$original] = $this->send();
+        $seen = [];
+        $lease = new WpCronLease(self::GROUP, function () use (&$seen): WpMessengerTask {
+            $seen = array_map(static fn (array $event): array => $event['args'][0], self::cronEvents($this->hook));
+
+            return (new BusWiring())->task();
+        });
+
+        $this->runCronEventThrough($lease, $original);
+
+        self::assertCount(1, $seen, 'when the task was built, exactly one lease was pending: the renewed one');
+        self::assertSame($original['args'][0]['id'], $seen[0]['id']);
+        self::assertSame(1, $seen[0]['redelivery']);
+        self::assertIsString($seen[0]['lease']);
+    }
+
+    #[Test]
+    public function theLeaseIsRemovedOnReturn(): void
+    {
+        [$original] = $this->send();
+
+        $this->runCronEventThrough($this->lease(), $original);
+
+        self::assertSame(['m'], ConformanceCommandHandler::$handled);
+        self::assertSame([], self::cronEvents($this->hook));
+    }
+
+    #[Test]
+    public function theLeaseStaysWhenTheRunDies(): void
+    {
+        [$original] = $this->send();
+
+        try {
+            $this->runCronEventThrough($this->lease(static fn (): never => throw new RuntimeException('died')), $original);
+        } catch (RuntimeException) {
+        }
+
+        $events = self::cronEvents($this->hook);
+        self::assertCount(1, $events);
+        self::assertSame($original['args'][0]['id'], $events[0]['args'][0]['id']);
+        self::assertEqualsWithDelta(time() + WpRedelivery::leaseDelay(0), $events[0]['timestamp'], 2);
+    }
+
+    #[Test]
+    public function aLateCronRunsTheMessageOnce(): void
+    {
+        [$original, $sendLease] = $this->send();
+        $lease = $this->lease();
+
+        // wp-cron.php walks a copy of the due events: both run in the same request.
+        $this->runCronEventThrough($lease, $original);
+        $this->runCronEventThrough($lease, $sendLease);
+
+        self::assertSame(['m'], ConformanceCommandHandler::$handled, 'once per id and process');
+    }
+
+    #[Test]
+    public function aLeaseRunThatDiesKeepsTheMessage(): void
+    {
+        [, $sendLease] = $this->send();
+        wp_unschedule_hook($this->hook);
+
+        try {
+            $this->runCronEventThrough($this->lease(static fn (): never => throw new RuntimeException('died again')), $sendLease);
+        } catch (RuntimeException) {
+        }
+
+        $events = self::cronEvents($this->hook);
+        self::assertCount(1, $events, 'the lease run left the next lease');
+        self::assertSame(2, $events[0]['args'][0]['redelivery']);
+    }
+
+    #[Test]
+    public function aFailedBootWithAPendingLeaseSchedulesNoCopy(): void
+    {
+        [$original] = $this->send();
+        wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
+
+        WpCronLease::rescheduleAfterFailedBoot(self::GROUP, $original['args'][0]);
+
+        self::assertCount(1, self::cronEvents($this->hook), 'the lease of send() is the redelivery; no copy');
+    }
+
+    #[Test]
+    public function aWpCronMessageAfterActionSchedulerLoadsRunsOnce(): void
+    {
+        $this->bootProduct();
+        [$original, $sendLease] = $this->send('loaded');
+
+        // Action Scheduler is loaded now; the argument's origin picks the lease.
+        self::runCronEvent($original['timestamp'], $this->hook, $original['args']);
+        self::runCronEvent($sendLease['timestamp'], $this->hook, $sendLease['args']);
+
+        self::assertSame(['loaded'], ConformanceCommandHandler::$handled);
+        self::assertSame([], self::actions(), 'nothing went to Action Scheduler');
+        self::assertSame([], self::cronEvents($this->hook));
+    }
+
+    #[Test]
+    public function aLeaseSchedulingErrorRunsNoTaskAndLogsCritical(): void
+    {
+        [$original] = $this->send();
+        $logger = new RecordingLogger();
+        $built = false;
+        $lease = new WpCronLease(self::GROUP, static function () use (&$built): WpMessengerTask {
+            $built = true;
+
+            return (new BusWiring())->task();
+        }, $logger);
+        $refuse = static fn (): WP_Error => new WP_Error('refused', 'no');
+
+        add_filter('pre_schedule_event', $refuse);
+
+        try {
+            $this->runCronEventThrough($lease, $original);
+        } finally {
+            remove_filter('pre_schedule_event', $refuse);
+        }
+
+        self::assertFalse($built, 'the task did not run');
+        self::assertCount(1, $logger->lines('critical'));
+        self::assertTrue(WpCronLease::hasPendingLease($this->hook, $original['args'][0]['id']), 'the lease of send() still keeps the message');
+    }
+
+    /**
+     * Sends one message on the fallback.
+     *
+     * @return array{array{timestamp: int, args: list<mixed>}, array{timestamp: int, args: list<mixed>}} the message and the lease of send()
+     */
+    private function send(string $value = 'm'): array
+    {
+        (new WpActionSchedulerTransport('async', $this->hook, self::GROUP, new CommandSerializer(), false))->send(new Envelope(new ConformanceCommand($value)));
+        $events = self::cronEvents($this->hook);
+        usort($events, static fn (array $a, array $b): int => $a['timestamp'] <=> $b['timestamp']);
+
+        return [$events[0], $events[1]];
+    }
+
+    /**
+     * @param null|Closure(): WpMessengerTask $task
+     */
+    private function lease(?Closure $task = null): WpCronLease
+    {
+        $wiring = new BusWiring();
+
+        return new WpCronLease(self::GROUP, $task ?? static fn (): WpMessengerTask => $wiring->task(), new RecordingLogger());
+    }
+
+    /**
+     * What wp-cron.php does, with the lease as the hook's callback.
+     *
+     * @param array{timestamp: int, args: list<mixed>} $event
+     */
+    private function runCronEventThrough(WpCronLease $lease, array $event): void
+    {
+        wp_unschedule_event($event['timestamp'], WpMessengerHooks::hookFor(self::GROUP), $event['args']);
+        $lease($event['args'][0]);
+    }
+}
