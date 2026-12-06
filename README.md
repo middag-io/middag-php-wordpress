@@ -261,7 +261,11 @@ What the host must still do at boot:
   `WpProductOptions::$privateDirectory` and `$containerDirectory` outside the
   web root. The protected store gives no confidentiality or integrity beyond
   the web server's denial: it encrypts nothing and adds no MAC, so encrypt a
-  secret before you write it.
+  secret before you write it. It stores a name only when every extension
+  of it is on an inert list, `txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`,
+  so a server that skips the deny rule has no script (`php`, `cgi`, `pl`,
+  `py`, `jsp`...) to run and no page to serve; a name without an
+  extension is refused too.
 - **Reach an internal service on purpose.** The HTTP client refuses a private
   destination; allow the host through WordPress's
   `http_request_host_is_external` filter (a link-local or cloud metadata

@@ -618,10 +618,14 @@ What a product built on this adapter does when it moves to the kernel:
   product passes as `WpProductOptions::$privateDirectory` (set it from a
   constant, above the document root where one exists); a stored file is not
   served by its URL, and a path with a dot segment, `web.config` or
-  `index.php`, or with a script extension (`php`, `php5`, `phtml`, `phar`,
-  `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) or a page extension
-  (`html`, `htm`, `xhtml`, `xht`, `svg`, `svgz`, `xml`, `xsl`) anywhere in a
-  name (`a.php.txt` too), is refused. The store encrypts nothing and adds no
+  `index.php` is refused. A name is stored only when it has an extension and
+  every extension of every segment is on the inert list
+  `txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin` (`report.txt` and `archive.tar.gz` are stored;
+  `page`, `notes.md`, `key.pem`, `v1.2.txt`, `a.php.txt` and
+  `report.xslt` are refused): rename what you store, for example a key to
+  `key.bin` or `key.txt`. The deny files also send
+  `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`
+  where the server reads them. The store encrypts nothing and adds no
   MAC: encrypt a secret before you write it. Add the nginx rule of
   [Protected store](#protected-store). Keep files that must be public in the
   media library;
@@ -1172,13 +1176,25 @@ byte, a segment that starts with a dot, or a segment named `web.config` or
 `index.php` is refused, so no write lifts a deny file. A segment that ends
 with a space or a dot or holds a colon is refused too: Windows would trim it
 or read it as a stream into another name (`a.php ` or `a.php::$DATA` writes
-`a.php`). A name with an
-extension a web server may run as a script (`php`, `php5`, `phtml`, `phar`,
-`pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), or that a browser may render
-as a page of the site (`html`, `htm`, `xhtml`, `xht`, `svg`, `svgz`, `xml`,
-`xsl`), in any position (`a.php.txt`, which Apache's `mod_mime` also maps),
-is refused, so a server that skips the deny rule has no script to run and no
-same-origin page to serve.
+`a.php`). A name is stored only when it has an extension and every
+extension of every segment, in any position (`a.php.txt` and
+`page.html.gz`, which Apache's `mod_mime` also maps), is on the inert list
+`txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`. The stock types of Apache (its `mime.types`, and
+`AddType application/x-gzip .gz` in its stock `httpd.conf`), nginx and IIS
+map each of them to text, an image, a PDF, an archive or
+`application/octet-stream`, which a browser never renders as a page of the
+site, and to no handler. A name without an extension and every other
+extension are refused: Apache sends no Content-Type for a name it cannot
+map, which the browser sniffs as HTML; it sends `application/*+xml` for
+`xslt`, `rdf`, `atom`, `mathml`, `wsdl`, `kml` and the like, whose XHTML
+elements run script; and a site may map `php`, `phtml`, `phar`, `cgi`,
+`shtml`, `asp`, `pl`, `py`, `jsp` or any other extension to a handler. So a
+server that skips the deny rule has no script to run and no same-origin
+page to serve. Where the server reads them and has the module, the deny
+files also send `X-Content-Type-Options: nosniff` and
+`Content-Disposition: attachment` (the `.htaccess` under `IfModule
+mod_headers.c`, the `web.config` through `customHeaders`), so a file served
+anyway is a download of its declared type.
 
 The store gives no confidentiality or integrity beyond the web server's
 denial and the file modes: nothing is encrypted and nothing carries a MAC.
@@ -1187,9 +1203,12 @@ server that ignores the deny rules, sees or changes the files as they are.
 Encrypt a secret (and authenticate it, for example with libsodium's
 `sodium_crypto_secretbox()`) before you write it. Apache reads the `.htaccess` only when the
 uploads directory allows `AllowOverride AuthConfig` (or `All`); with
-`AllowOverride None` it serves a stored file, so add a server-level
+`AllowOverride None` it serves a stored file (the inert list above keeps it
+from being a script or a page), so add a server-level
 `<Directory>` with `Require all denied` for the store, or set
-`privateDirectory` outside the web root. Nginx reads no deny file, so add
+`privateDirectory` outside the web root. The header lines need
+`AllowOverride FileInfo` too: with `AuthConfig` alone Apache answers 500
+instead of 403, and still serves no file. Nginx reads no deny file, so add
 this rule to the site's `server` block:
 
 ```nginx
