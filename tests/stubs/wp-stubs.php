@@ -448,6 +448,10 @@ if (!defined('ABSPATH')) {
     define('ABSPATH', rtrim(sys_get_temp_dir(), '/') . '/wp-test-' . getmypid() . '/');
 }
 
+if (!defined('WPINC')) {
+    define('WPINC', 'wp-includes');
+}
+
 if (!defined('DAY_IN_SECONDS')) {
     define('DAY_IN_SECONDS', 86400);
 }
@@ -2099,5 +2103,38 @@ if (!function_exists('rest_get_authenticated_app_password')) {
         $uuid = $GLOBALS['__wp_test_app_password'] ?? null;
 
         return \is_string($uuid) ? $uuid : null;
+    }
+}
+
+// Stubbed wp_http_validate_url(): an http or https URL with a host and no
+// user info passes, anything else is false. Only the unit suite runs on it:
+// the destination guard is proved on a real WordPress in tests/Integration.
+if (!function_exists('wp_http_validate_url')) {
+    function wp_http_validate_url(mixed $url): false|string
+    {
+        if (!\is_string($url) || $url === '') {
+            return false;
+        }
+
+        $parts = parse_url($url);
+
+        if (!\is_array($parts) || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true) || ($parts['host'] ?? '') === '' || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        return $url;
+    }
+}
+
+// Stubbed _wp_http_get_object(): block_request() answers $__wp_test_block_request (false by default).
+if (!function_exists('_wp_http_get_object')) {
+    function _wp_http_get_object(): object
+    {
+        return new class {
+            public function block_request(string $uri): bool
+            {
+                return (bool) ($GLOBALS['__wp_test_block_request'] ?? false);
+            }
+        };
     }
 }

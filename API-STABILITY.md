@@ -1091,8 +1091,7 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Http
 
 - `Middag\WordPress\Http\Auth\WpAuthenticator`
-- `Middag\WordPress\Http\Client\HttpClient`
-- `Middag\WordPress\Http\Client\HttpResponse`
+- `Middag\WordPress\Http\Client\WpHttpOptions`
 - `Middag\WordPress\Http\Contract\ResponseEmitterInterface`
 - `Middag\WordPress\Http\Contract\RestControllerInterface`
 - `Middag\WordPress\Http\Contract\RouterInterface`

@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Http\Client;
+
+use Closure;
+use Middag\Framework\Http\Client\DefaultDestinationGuard;
+use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
+use Middag\WordPress\Support\HookSupport;
+use Symfony\Component\HttpClient\Exception\TransportException;
+
+/**
+ * Where an outgoing request of a WordPress product may connect (WP-012,
+ * rules 16 to 20), for the framework's {@see GuardedHttpClient}.
+ *
+ * {@see self::pin()} runs before the first request and before every redirect
+ * hop, and refuses at the first of three checks:
+ *
+ * 1. `wp_http_validate_url()`: a scheme other than http and https, user info,
+ *    a host with `:#?[]` (every IPv6 literal), a port outside
+ *    `http_allowed_safe_ports`, and a host whose IPv4 address WordPress
+ *    calls local;
+ * 2. `WP_Http::block_request()`: `WP_HTTP_BLOCK_EXTERNAL`,
+ *    `WP_ACCESSIBLE_HOSTS` and `block_local_requests`;
+ * 3. the address check WordPress lacks, through the DNS seam: every address
+ *    of the host (A and AAAA) must be public in the framework's
+ *    {@see DefaultDestinationGuard} sense, so loopback, private, link-local
+ *    and cloud-metadata addresses, every IPv6 private range and every IPv6
+ *    form that embeds an IPv4 address are refused, by literal and by name.
+ *
+ * It returns the address it checked, which the client pins through the
+ * `resolve` option, so the connection goes where the check looked and DNS is
+ * never asked a second time for that hop.
+ *
+ * `http_request_host_is_external` is the one switch, as for any WordPress
+ * request: a host it allows skips the address check of step 3 and of
+ * {@see self::assertConnected()}, and is still pinned to the address the
+ * seam gives. WordPress core hooks `allowed_http_request_hosts` on it, which
+ * allows the site's own host and the `allowed_redirect_hosts`; the guard
+ * adds no exemption of its own. `WP_HTTP_BLOCK_EXTERNAL` and
+ * `WP_ACCESSIBLE_HOSTS` only add refusals. No option, constant or other
+ * filter turns the guard off.
+ *
+ * With a proxy, the client checks the destination through {@see self::pin()}
+ * as above but does not pin it, and accepts only the proxy's own addresses
+ * from {@see self::resolveProxy()} as the connected address; any other
+ * connected address goes through {@see self::assertConnected()}, so a client
+ * and a guard that disagree about the proxy fail closed.
+ *
+ * @internal bound by `WpBootstrap::configure()` through {@see WpHttpClientFactory}
+ */
+final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuardInterface
+{
+    /** @var Closure(string): (list<string>|string) */
+    private Closure $resolve;
+
+    private DefaultDestinationGuard $addresses;
+
+    /**
+     * @param null|Closure(string): (list<string>|string) $resolve the DNS seam: the addresses of a host name;
+     *                                                             the system's A and AAAA records when null
+     */
+    public function __construct(?Closure $resolve = null)
+    {
+        $this->resolve = $resolve ?? $this->systemResolve(...);
+        $this->addresses = new DefaultDestinationGuard($this->resolve);
+    }
+
+    public function pin(string $host, string $url): string
+    {
+        if (wp_http_validate_url($url) === false) {
+            throw new TransportException(\sprintf('WordPress refuses the URL "%s" (wp_http_validate_url).', $url));
+        }
+
+        if (_wp_http_get_object()->block_request($url)) {
+            throw new TransportException(\sprintf('WordPress blocks the URL "%s" (WP_HTTP_BLOCK_EXTERNAL, WP_ACCESSIBLE_HOSTS or block_local_requests).', $url));
+        }
+
+        if (!$this->allowedPrivate($host, $url)) {
+            return $this->addresses->pin($host, $url);
+        }
+
+        // The site allows this host through http_request_host_is_external:
+        // its address is not judged, but it is still the one pinned.
+        $bare = rtrim(trim($host, "[] \t\n\r\0\x0B"), '.');
+
+        if (filter_var($bare, \FILTER_VALIDATE_IP) !== false) {
+            return $bare;
+        }
+
+        foreach ((array) ($this->resolve)($bare) as $ip) {
+            if (\is_string($ip) && filter_var($ip, \FILTER_VALIDATE_IP) !== false) {
+                return $ip;
+            }
+        }
+
+        throw new TransportException(\sprintf('Could not resolve host "%s" for "%s".', $bare, $url));
+    }
+
+    public function assertConnected(string $ip, string $url): void
+    {
+        $host = parse_url($url, \PHP_URL_HOST);
+
+        if (\is_string($host) && $this->allowedPrivate($host, $url)) {
+            return;
+        }
+
+        $this->addresses->assertConnected($ip, $url);
+    }
+
+    public function resolveProxy(string $host): array
+    {
+        return $this->addresses->resolveProxy($host);
+    }
+
+    /**
+     * Whether the site allows this host to be a local one, through the
+     * WordPress filter that decides it for every WordPress request. Asked on
+     * every call, so the guard keeps no state.
+     */
+    private function allowedPrivate(string $host, string $url): bool
+    {
+        $bare = rtrim(trim($host, "[] \t\n\r\0\x0B"), '.');
+
+        return $bare !== '' && HookSupport::applyFilters('http_request_host_is_external', false, $bare, $url) === true;
+    }
+
+    /**
+     * Every A and AAAA address of the host.
+     *
+     * @return list<string>
+     */
+    private function systemResolve(string $host): array
+    {
+        $addresses = gethostbynamel($host) ?: [];
+
+        foreach (@dns_get_record($host, \DNS_AAAA) ?: [] as $record) {
+            if (isset($record['ipv6']) && \is_string($record['ipv6'])) {
+                $addresses[] = $record['ipv6'];
+            }
+        }
+
+        return $addresses;
+    }
+}

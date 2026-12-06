@@ -56,6 +56,7 @@ use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
+use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\DependencyInjection\WpAccessPass;
@@ -97,6 +98,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
@@ -207,6 +209,13 @@ final readonly class WpBootstrap implements BootstrapInterface
             ]);
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
+
+        // HTTP (WP-012 rule 14): the framework's GuardedHttpClient with the
+        // WordPress destination guard, built at run time so the dump holds the
+        // call and never the proxy or TLS options; the framework derives the
+        // PSR-18 client from it.
+        $builder->register(HttpClientInterface::class, HttpClientInterface::class)
+            ->setFactory([WpHttpClientFactory::class, 'create']);
 
         // Inertia has one writer (WP-011): the framework's InertiaRequestListener
         // writes this configuration on the main request; it is built at run
