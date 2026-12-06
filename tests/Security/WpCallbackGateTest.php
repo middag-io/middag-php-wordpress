@@ -185,6 +185,10 @@ final class WpCallbackGateTest extends FrontEntryTestCase
         $GLOBALS['__wp_test_logged_in'] = false;
         $GLOBALS['__wp_test_user_id'] = 0;
         self::assertTrue($this->gate()->isGranted(CallbackActions::class, 'badge', WpSurface::Front));
+
+        // Even a public action answers false under an unknown host state.
+        $GLOBALS['wp_rest_application_password_status'] = new WP_Error('acme_token_revoked', 'Revoked.');
+        self::assertFalse($this->gate()->isGranted(CallbackActions::class, 'badge', WpSurface::Front));
     }
 
     #[Test]
