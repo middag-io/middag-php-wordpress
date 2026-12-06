@@ -38,6 +38,12 @@ final class FrontFixtureKernel extends FixtureProductKernel
 
     public const string EMITTER_ID = 'test.front_it_emitter';
 
+    /**
+     * True in the `php -S` router of the tests over real HTTP: the front entry
+     * keeps the production emitter, so the status line PHP sends is checked.
+     */
+    public static bool $realEmitter = false;
+
     public static function addRoutes(PublicRouteRegistrar $public): void
     {
         $public->addRoute('order', '/front-it/orders/{id}', PagesController::class, 'order', ['id' => '\d+'], ['GET']);
@@ -61,6 +67,10 @@ final class FrontFixtureKernel extends FixtureProductKernel
 
     protected static function services(ContainerBuilder $builder): void
     {
+        if (self::$realEmitter) {
+            return;
+        }
+
         $builder->register(self::EMITTER_ID, RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         $builder->getDefinition(PublicRouteRegistrar::class)->replaceArgument(5, new Reference(self::EMITTER_ID));
     }

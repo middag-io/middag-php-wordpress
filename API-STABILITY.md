@@ -719,6 +719,17 @@ Each guarantee names the tests that prove it; a test under
   `Http\Routing\PublicRouteRegistrarTest::theKernelRunsOnlyTheFrontRouteWordPressMatched`,
   `Http\Routing\PublicRouteRegistrarTest::theAdminEntryNeverServesAFrontRoute`,
   `Integration\Http\PublicRouteIntegrationTest::aQueryVarCannotForceARoute`.
+- **A front route answers with its own status.** WordPress sends a status
+  line before `template_redirect` (`WP::handle_404()`), so the emitter sends
+  its own status line, `header($line, true, $code)`: a refusal is 401, 403,
+  405 or 500 on the wire, a login redirect is the framework's 303, and a
+  query WordPress reads as a missing page (`?paged=50`) never changes the
+  status. WordPress's canonical redirect is skipped for a path that matched
+  one of the product's rules, so a route path is never answered with a 301
+  to the same path with a slash.
+  `Integration\Http\FrontStatusOverHttpTest::aGrantedRouteIs200WhateverWordPressSentBefore`,
+  `::aRefusalCarriesItsOwnStatusOnTheWire`,
+  `::anAnonymousPageRequestIsRedirectedToTheLogin`.
 - **A callback outside the kernel runs its body only on a grant.**
   `WpCallbackGate` decides with the kernel's gate; a method outside the
   callback's list is refused before the gate, a GET action link needs the
