@@ -1421,6 +1421,8 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Bus
 
 - `Middag\WordPress\Bus\ActionSchedulerRequirement`
+- `Middag\WordPress\Bus\FailedMessagesCommandRegistrar`
+- `Middag\WordPress\Bus\FailedMessagesConsole`
 - `Middag\WordPress\Bus\WpActionSchedulerTransport`
 - `Middag\WordPress\Bus\WpActionSchedulerTransportFactory`
 - `Middag\WordPress\Bus\WpFailureTable`

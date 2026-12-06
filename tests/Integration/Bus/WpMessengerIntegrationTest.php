@@ -17,31 +17,33 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\WordPress\Bus\FailedMessagesConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
-use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use Psr\Log\NullLogger;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
  * WP-010, end to end on a real WordPress with Action Scheduler: a plugin
  * that declares its queue in `MessengerOptions` sends, runs, retries and
- * fails messages through the compiled container, and the failure is kept in
- * the plugin's table with its user.
+ * fails messages through the compiled container, and the failure survives a
+ * new request and is retried as its user.
  *
  * @internal
  */
 #[CoversClass(WpActionSchedulerTransport::class)]
 #[CoversClass(WpMessengerTask::class)]
 #[CoversClass(WpMessengerHooks::class)]
+#[CoversClass(FailedMessagesConsole::class)]
 final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
 {
     #[Test]
@@ -75,14 +77,21 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
         self::runAction($doomed);
         self::assertSame([], self::actions(), 'the failed message left the host queue');
         self::assertSame([], self::actions('failed'), 'the action completed: the task did not rethrow');
-        self::assertSame([['ok', $admin->ID], ['doomed', $admin->ID]], UserProbeHandler::$runs);
 
-        // The plugin's table keeps it with its user.
-        $failure = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new NullLogger());
-        $failed = [...$failure->all()];
-        self::assertCount(1, $failed);
-        self::assertInstanceOf(UserProbeCommand::class, $failed[0]->getMessage());
-        self::assertSame($admin->ID, $failed[0]->last(UserContextStamp::class)?->getUserId());
+        // A new request reads it from the table, shows it and retries it as its user.
+        WpKernel::resetAll();
+        QueueFixtureKernel::init();
+        $console = QueueFixtureKernel::get(FailedMessagesConsole::class);
+        self::assertInstanceOf(FailedMessagesConsole::class, $console);
+
+        $output = new BufferedOutput();
+        self::assertSame(0, $console->run(['show'], $output));
+        self::assertStringContainsString(UserProbeCommand::class, $output->fetch());
+
+        $row = (int) $GLOBALS['wpdb']->get_var('SELECT id FROM ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE);
+        self::assertSame(0, $console->run(['retry', (string) $row, '--force'], new BufferedOutput()));
+        self::assertSame([['ok', $admin->ID], ['doomed', $admin->ID], ['doomed', $admin->ID]], UserProbeHandler::$runs, 'the retry ran as the stamped user');
+        self::assertSame('0', $GLOBALS['wpdb']->get_var('SELECT COUNT(*) FROM ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE), 'the retried row is deleted');
     }
 
     #[Test]

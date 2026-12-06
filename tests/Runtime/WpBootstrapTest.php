@@ -37,6 +37,7 @@ use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Bus\FailedMessagesConsole;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpUserContext;
@@ -282,7 +283,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, WpMessengerHooks::class, WpBearerTokenCheck::class, PublicRouteRegistrar::class, RestRouteAttributeRegistrar::class, RestRouteRegistrar::class, WpRouteAccessReport::class, WpRouter::class, WpSessionHooks::class, WpRestKernel::class, PrivacyRegistrar::class, WpHookRegisters::class, WpModules::class, WpCallbackGate::class, SettingsPageRegistrar::class, HttpKernelFactory::SESSION_ID], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, FailedMessagesConsole::class, WpMessengerHooks::class, WpBearerTokenCheck::class, PublicRouteRegistrar::class, RestRouteAttributeRegistrar::class, RestRouteRegistrar::class, WpRouteAccessReport::class, WpRouter::class, WpSessionHooks::class, WpRestKernel::class, PrivacyRegistrar::class, WpHookRegisters::class, WpModules::class, WpCallbackGate::class, SettingsPageRegistrar::class, HttpKernelFactory::SESSION_ID], $tagged);
     }
 
     #[Test]
