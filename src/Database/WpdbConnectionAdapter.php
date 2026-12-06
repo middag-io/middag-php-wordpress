@@ -94,11 +94,19 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private const string GAP = '(?:[\s\x80-\xFF]|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F-\xFF]|\z)[^\n]*)';
 
+    /**
+     * The property of the `$wpdb` object that holds the state of its
+     * transaction (see {@see sharedState()}). A plain name, not a class: a
+     * product that bundles its own copy of this package reads the same one.
+     */
+    private const string STATE = 'middaglib_transaction_state';
+
     private SqlDialectInterface $dialect;
 
     /**
-     * Nesting depth of the open transaction, and whether the server ended it,
-     * shared by every call on this adapter.
+     * Nesting depth of the open transaction, and whether the server ended it.
+     * It belongs to the connection, not to this adapter: every adapter over
+     * the same `$wpdb` shares it.
      */
     private stdClass $transactionState;
 
@@ -108,9 +116,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         ?SqlDialectInterface $dialect = null,
     ) {
         $this->dialect = $dialect ?? new WpdbSqlDialect($tables);
-        $this->transactionState = new stdClass();
-        $this->transactionState->depth = 0;
-        $this->transactionState->ended = false;
+        $this->transactionState = $this->sharedState($wpdb);
     }
 
     public function supports(Capability $feature): bool
@@ -231,8 +237,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * How many {@see transaction()} calls are open on this adapter: 0 outside
-     * one, 1 inside the outermost, more inside a nested one.
+     * How many {@see transaction()} calls are open on the connection, by this
+     * adapter or by any other over the same `$wpdb`: 0 outside one, 1 inside
+     * the outermost, more inside a nested one.
      */
     public function transactionDepth(): int
     {
@@ -938,6 +945,34 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt((string) $column)));
             }
         }
+    }
+
+    /**
+     * The transaction state of the connection, kept on the `$wpdb` object.
+     *
+     * Each product on a site builds its own adapter, in its own container,
+     * over the one global `$wpdb`: one MySQL session. Kept per adapter, a
+     * second product's boundary inside the first one's would send
+     * `START TRANSACTION`, which commits the open transaction implicitly.
+     * Kept on the connection, every adapter sees the same depth, so that
+     * boundary is a savepoint, and its name, from the shared depth, is unique
+     * on the connection. wpdb allows the dynamic property (WordPress marks
+     * the class `#[AllowDynamicProperties]`); a value there that is not this
+     * state is replaced.
+     */
+    private function sharedState(wpdb $wpdb): stdClass
+    {
+        $state = $wpdb->{self::STATE} ?? null;
+
+        if (!$state instanceof stdClass || !\is_int($state->depth ?? null) || !\is_bool($state->ended ?? null)) {
+            $state = new stdClass();
+            $state->depth = 0;
+            $state->ended = false;
+            // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the state lives on the connection)
+            $wpdb->{self::STATE} = $state;
+        }
+
+        return $state;
     }
 
     /**

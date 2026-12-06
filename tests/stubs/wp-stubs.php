@@ -212,6 +212,9 @@ if (!function_exists('get_post')) {
 // ─── wpdb stub ────────────────────────────────────────────────────────────────
 
 if (!class_exists('wpdb')) {
+    // WordPress marks wpdb so too: the adapter keeps the transaction state of
+    // the connection on it.
+    #[AllowDynamicProperties]
     class wpdb
     {
         public string $prefix = 'wp_';
