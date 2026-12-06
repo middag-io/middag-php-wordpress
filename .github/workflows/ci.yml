@@ -424,7 +424,9 @@ jobs:
           dependency-versions: ${{ matrix.dependency-versions }}
           unset-platform-php: ${{ matrix.unset-platform-php }}
 
-      - name: Install WordPress ${{ matrix.wordpress }}
+      # Also installs the pinned Action Scheduler and its must-use loader, so
+      # tests/Integration/Bus runs the queue on the real package (WP-010).
+      - name: Install WordPress ${{ matrix.wordpress }} and Action Scheduler
         run: bin/wp-integration-setup.sh "$WORDPRESS_MAJOR" "$WORDPRESS_DIR"
 
       - name: Integration suite
