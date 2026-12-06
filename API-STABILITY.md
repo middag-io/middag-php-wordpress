@@ -1034,6 +1034,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Database
 
+- `Middag\WordPress\Database\Schema\Conformance\PluginSchemaConformanceTestCase`
 - `Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter`
 - `Middag\WordPress\Database\Schema\WpMigrationRunner`
 - `Middag\WordPress\Database\Schema\WpSchemaUpgrader`
