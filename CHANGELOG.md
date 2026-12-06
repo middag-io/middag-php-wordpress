@@ -1,5 +1,43 @@
 # Changelog
 
+## [2.0.0-rc.5](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.4...v2.0.0-rc.5) (2026-12-06)
+
+
+### Features
+
+* run the product's modules at boot step 6 through the framework's module loader ([a5a337a](https://github.com/middag-io/middag-php-wordpress/commit/a5a337a1f6a5a078c22404d4f899d1c3acf23598))
+* the admin entry is decided by the kernel's access gate and wired by the library ([7eedbce](https://github.com/middag-io/middag-php-wordpress/commit/7eedbceeab7a54b5ac2ade3485a823e9c8fed3fd))
+* WpAccessCheck verifies the admin entry's kernel and gate arguments ([853f65a](https://github.com/middag-io/middag-php-wordpress/commit/853f65a452dd27a91ca09a595a9ea08d83c11a35))
+
+
+### Bug Fixes
+
+* answer the uniform 404 for a matcher redirect or a foreign route's failure in the admin entry ([ce6d5ec](https://github.com/middag-io/middag-php-wordpress/commit/ce6d5ecd2ad9ed31672b1ff47c323880054a3820))
+* bind every admin route to the route base of its page ([32cd08a](https://github.com/middag-io/middag-php-wordpress/commit/32cd08a4e824e4f4e686c221af9df6048f4d9efd))
+* bind the kernel's RouteCollection to the router's collection ([b15749a](https://github.com/middag-io/middag-php-wordpress/commit/b15749a4dbb12d8bff204630ff8834aabcf5777d))
+* check a container dump directory's configured path as well as its resolved one, and use the path that was checked ([f892150](https://github.com/middag-io/middag-php-wordpress/commit/f8921509b1a0e7f7d4ef29e2f6dc85b8fbfce4f4))
+* cite the host entry tag when Kernel::get() reads an id that is not readable ([769cbd5](https://github.com/middag-io/middag-php-wordpress/commit/769cbd54fb5fb2fdd89181c2274cf08fe58ec1de))
+* hand the product's bearerTokenCheck to WpAuthenticator at run time ([fc9fa77](https://github.com/middag-io/middag-php-wordpress/commit/fc9fa7783d86ec49b7b5126016b3e0feedd83ba3))
+* hold the container dump to a 0750 directory, refuse foreign or open dump files and clear only through the checked directory ([b8d7d12](https://github.com/middag-io/middag-php-wordpress/commit/b8d7d12c49cdebe1e238abcce2a5ef18d4d4159b))
+* keep each product's container dumps its own and refuse unsafe dump directory ancestors ([1979d8c](https://github.com/middag-io/middag-php-wordpress/commit/1979d8c11d043298ed9a5c8070c5b1c89e553a3d))
+* match an admin request once with the kernel's matcher and run the approved route ([5d56edf](https://github.com/middag-io/middag-php-wordpress/commit/5d56edfa4aba8932fe4002e44d8a699bb756e202))
+* never register the hook classes of a module the loader leaves out ([bab8135](https://github.com/middag-io/middag-php-wordpress/commit/bab8135ecb7a905dc158988474353737340705dc))
+* read the admin route value as the path it spells ([974aa7f](https://github.com/middag-io/middag-php-wordpress/commit/974aa7f79037947bd1fb556c4b54a30ea0a1ab8c))
+* refuse a container dump directory under the temporary directory, an open ancestor or another user's ownership ([519a5da](https://github.com/middag-io/middag-php-wordpress/commit/519a5da799653b407bc62db61a7a1152112a9bf2))
+* refuse a facade or hook facade outside the product's facade slot ([37dbc6f](https://github.com/middag-io/middag-php-wordpress/commit/37dbc6f2f1035128824eac33ff3e806e74b46414))
+* refuse SQL with parameters whose comments or quotes depend on the connection charset ([43c5d7e](https://github.com/middag-io/middag-php-wordpress/commit/43c5d7e3e442fcccf5361431fdf9fdbda6993d75))
+* refuse two mail attachments with one file name ([cb40b43](https://github.com/middag-io/middag-php-wordpress/commit/cb40b43114af697bf0dfb18a10069dcfb20019cc))
+* remove the discovered services a module left out owns before the compile ([ef1b858](https://github.com/middag-io/middag-php-wordpress/commit/ef1b8585f3910c4b0fcc661a9eec113b7906d287))
+* treat every connection charset not known to be safe as having ASCII trail bytes ([bb6c6b0](https://github.com/middag-io/middag-php-wordpress/commit/bb6c6b0c8bb6e14b0d3c15414d9fe2e22695d811))
+
+
+### Documentation
+
+* list AdminSupport::currentScript() and the MenuPage capability change in the consumer impact ([48cc270](https://github.com/middag-io/middag-php-wordpress/commit/48cc270e350f55c01bc9dcfeccafedede7f34d31))
+* list the one static point WpKernel has today and the Inertia override through services() ([5f72a25](https://github.com/middag-io/middag-php-wordpress/commit/5f72a25c2c5becdd0f9ef697ef9d31a19e3c04e5))
+* state that a confirmed bearer still needs a nonce until the host session storage is wired ([565c393](https://github.com/middag-io/middag-php-wordpress/commit/565c39302611bd4d545e316adae92b8cf2c1f2a7))
+* the admin entry is coded in WP-007, WP-008 and WP-011, the README and API-STABILITY ([07ea49b](https://github.com/middag-io/middag-php-wordpress/commit/07ea49b3e6ac9130ba3acca1f17744be438a8ec9))
+
 ## [2.0.0-rc.4](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.3...v2.0.0-rc.4) (2026-12-06)
 
 
