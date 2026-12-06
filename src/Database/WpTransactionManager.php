@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Database;
 
+use LogicException;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Throwable;
 
@@ -36,6 +37,12 @@ use Throwable;
  * does not check the engine of the tables it writes; a product's own tables
  * take the server's default engine, InnoDB unless the site changed it.
  *
+ * A graceful operation must not return a `Throwable`: its return would read
+ * as a failure. It is refused with a `LogicException` whose previous is the
+ * returned value, inside the boundary, so the work is rolled back and the
+ * refusal is returned at depth 0 and rethrown when nested. The atomic
+ * boundary returns whatever the operation returns.
+ *
  * @experimental the framework port is experimental; its shape may change in a MINOR
  */
 final readonly class WpTransactionManager implements TransactionManagerInterface
@@ -51,12 +58,22 @@ final readonly class WpTransactionManager implements TransactionManagerInterface
 
     public function executeGraceful(callable $operation): mixed
     {
+        $refusing = static function () use ($operation): mixed {
+            $result = $operation();
+
+            if ($result instanceof Throwable) {
+                throw new LogicException('A graceful operation returned a Throwable, which would read as a failure: throw it or wrap it.', 0, $result);
+            }
+
+            return $result;
+        };
+
         if ($this->connection->transactionDepth() > 0) {
-            return $this->executeAtomic($operation);
+            return $this->executeAtomic($refusing);
         }
 
         try {
-            return $this->executeAtomic($operation);
+            return $this->executeAtomic($refusing);
         } catch (Throwable $throwable) {
             return $throwable;
         }

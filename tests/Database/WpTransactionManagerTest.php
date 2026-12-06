@@ -99,4 +99,33 @@ final class WpTransactionManagerTest extends TestCase
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(0, $this->connection->transactionDepth());
     }
+
+    #[Test]
+    public function executeGracefulRefusesAnOperationThatReturnsAThrowable(): void
+    {
+        $value = new RuntimeException('a value, not a failure');
+        $operation = static fn (): RuntimeException => $value;
+
+        // At depth 0 the work is rolled back and the refusal is returned, so
+        // a returned Throwable always means a rolled-back failure.
+        $returned = $this->manager->executeGraceful($operation);
+        self::assertInstanceOf(LogicException::class, $returned);
+        self::assertSame($value, $returned->getPrevious());
+        self::assertSame(['START TRANSACTION', 'ROLLBACK'], $this->wpdb->sent);
+
+        // Nested, the refusal is rethrown after its savepoint is rolled back.
+        $this->wpdb->sent = [];
+        $outer = $this->manager->executeGraceful(function () use ($operation): string {
+            try {
+                $this->manager->executeGraceful($operation);
+            } catch (LogicException $logicException) {
+                return $logicException->getMessage();
+            }
+
+            return 'not refused';
+        });
+
+        self::assertStringContainsString('returned a Throwable', $outer);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'COMMIT'], $this->wpdb->sent);
+    }
 }
