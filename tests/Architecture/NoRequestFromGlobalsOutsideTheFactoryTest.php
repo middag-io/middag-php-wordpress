@@ -42,7 +42,7 @@ final class NoRequestFromGlobalsOutsideTheFactoryTest extends TestCase
     /** @var array<string, list<string>> file under src/ => the reads it may make */
     private const array SANCTIONED = [
         'Http/WpRequestFactory.php' => ['$_COOKIE', '$_FILES', '$_GET', '$_POST', '$_SERVER'],
-        'Http/Auth/WpAuthenticator.php' => ['$_COOKIE', '$_SERVER'],
+        'Http/Auth/WpAuthenticator.php' => ['$_COOKIE', '$_GET', '$_SERVER'],
     ];
 
     #[Test]

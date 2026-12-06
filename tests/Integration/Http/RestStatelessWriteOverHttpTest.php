@@ -286,6 +286,34 @@ final class RestStatelessWriteOverHttpTest extends TestCase
     }
 
     #[Test]
+    public function aSafeMethodWordPressOverridesIntoAWriteNeedsTheNonce(): void
+    {
+        // A link of another site makes the browser send a GET with no Origin,
+        // no Referer (`<meta name=referrer content=no-referrer>`) and the Basic
+        // credentials it keeps for the site; WordPress turns the method into
+        // the one `?_method=` or `X-HTTP-Method-Override` names.
+        foreach ([['/items/7', '&_method=DELETE', []], ['/items/7', '&_method=delete', []], ['/items/7', '', ['X-HTTP-Method-Override: DELETE']], ['/items', '&_method=POST', []]] as [$path, $query, $headers]) {
+            $label = $path . $query . implode(' ', $headers);
+            [$status, $body] = $this->request('GET', self::NS . $path, [$this->basic(), ...$headers], '', $query);
+            self::assertSame(403, $status, $label . ': ' . $body);
+            self::assertSame('csrf_token_mismatch', $this->code($body), $label);
+        }
+
+        // HEAD is a safe method too.
+        [$status] = $this->request('HEAD', self::NS . '/items/7', [$this->basic()], '', '&_method=DELETE');
+        self::assertSame(403, $status);
+
+        // The client of an API sends the real method, and stays stateless.
+        [$status, $body] = $this->request('DELETE', self::NS . '/items/7', [$this->basic()]);
+        self::assertSame(200, $status, $body);
+        [$status, $body] = $this->write([$this->basic()]);
+        self::assertSame(200, $status, $body);
+        [$status, $body, $headers] = $this->request('GET', self::NS . '/items/5', [$this->basic()]);
+        self::assertSame(200, $status, $body);
+        self::assertSame([], $this->setCookies($headers));
+    }
+
+    #[Test]
     public function anApplicationPasswordCountsOnlyWhenWordPressValidatedIt(): void
     {
         // A Basic header WordPress does not validate authenticates nobody: the
@@ -449,7 +477,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
      *
      * @return array{0: int, 1: string, 2: list<string>}
      */
-    private function request(string $method, string $route, array $headers, string $content = ''): array
+    private function request(string $method, string $route, array $headers, string $content = '', string $query = ''): array
     {
         $context = stream_context_create(['http' => [
             'method' => $method,
@@ -459,7 +487,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
             'follow_location' => 0,
             'timeout' => 20,
         ]]);
-        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route), false, $context);
+        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route) . $query, false, $context);
         $lines = \function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
         self::assertNotSame([], $lines, 'No response from the php -S server.');
 
