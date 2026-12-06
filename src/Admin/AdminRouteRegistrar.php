@@ -12,39 +12,76 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Admin;
 
-use Closure;
+use LogicException;
+use Middag\Framework\Exception\ErrorCode;
+use Middag\Framework\Exception\MiddagAuthenticationException;
+use Middag\Framework\Exception\MiddagAuthorizationException;
+use Middag\Framework\Exception\MiddagCsrfTokenMismatchException;
+use Middag\Framework\Exception\MiddagException;
+use Middag\Framework\Http\Auth\CapabilityRequirement;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
+use Middag\Framework\Http\Request\ExpectsJson;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessRequirements;
+use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
-use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
+use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Support\AdminSupport;
-use Middag\WordPress\Support\SanitizeSupport;
-use Middag\WordPress\Support\UserSupport;
+use Middag\WordPress\Support\HookSupport;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\TerminableInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\RequestContext;
+use Throwable;
 
 /**
- * Admin routing surface: registers a wp-admin menu tree whose pages all render
- * through one dispatch pipeline — the current page/route resolves against the
- * adapter {@see RouterInterface} route collection (controller-declared
- * `#[Route]` attributes or imperative registrations) and executes through the
- * product's Symfony HTTP kernel (WP-007), whose `RouteAccessListener` applies
- * `#[Auth]` and `#[Csrf]` through the access gate and whose listeners apply
- * `#[Middleware]`.
+ * The admin entry of a product (WP-007, WP-008 rule 23, WP-011).
  *
- * Generalizes the admin-page pattern a plugin would otherwise hand-roll: the menu slug
- * derives from the host component name (no brand literal), unmatched routes
- * flow through the injected fallback (so the lib forces neither Inertia nor a
- * "Dashboard" page), and responses are emitted through the injected
- * {@see ResponseEmitterInterface} so the previously untestable header/echo
- * paths stay assertable. All wp-admin calls go through {@see AdminSupport}.
+ * The library registers it, with the product's kernel (`http_kernel`) and the
+ * kernel's access gate, and the product kernel's `handle()` calls
+ * {@see handleEarlyRequest()} on `admin_init`. Three steps:
+ *
+ * - **`register()` on `admin_menu`** adds the menu tree. Each page carries a
+ *   domain capability key: the mapped WordPress capability goes to the menu,
+ *   so WordPress hides the entry from users without it. An unmapped key is a
+ *   `LogicException`; there is no default capability.
+ * - **`handleEarlyRequest()` on `admin_init`** acts only on `admin.php` with a
+ *   `page` this product registered; in `admin-post.php`, `admin-ajax.php` or
+ *   any other script it does nothing. It builds the request once through
+ *   {@see WpRequestFactory}, re-targeted at the synthetic route path (the
+ *   `route` query value, or the page's route base), matches it against the
+ *   router's collection (the same object the kernel matches) and asks the
+ *   kernel's access gate once, for the page's requirement joined with the
+ *   action's own `#[Auth]` and `#[Csrf]`. A refusal is rendered by the
+ *   framework renderer. A matched route is handled by the kernel as the main
+ *   request; a safe request that matches no route runs the product's
+ *   {@see AdminPageFallbackInterface}, and without one the kernel answers.
+ * - **Emission.** A 200 HTML render of a safe, non-Inertia request is split:
+ *   status, headers and cookies leave on `admin_init`, before WordPress prints
+ *   the admin header, and {@see renderApp()}, the menu page callback, emits the
+ *   body inside the shell and calls no kernel. Any other response (a redirect,
+ *   a download, an error, a response to an unsafe method or to an Inertia XHR)
+ *   is emitted on `admin_init`, the kernel terminates, and the request ends
+ *   through the emitter.
+ *
+ * The registrar holds no capability or nonce code of its own: the decision is
+ * the gate's (`AccessGate::decide()`), and the kernel's access listener
+ * decides the action's requirement again when it runs the controller.
  *
  * @api
  */
@@ -56,43 +93,29 @@ final class AdminRouteRegistrar
     private array $pageHookSuffixes = [];
 
     /**
-     * @var list<string>
+     * @var array<string, array{routeBase: string, capabilityKey: string}> page slug => its route base and capability key
      */
-    private array $pageSlugs = [];
+    private array $pages = [];
 
-    /**
-     * @var array<string, string> page slug => route base
-     */
-    private array $routeBases = [];
+    /** The body of a split render, kept from `admin_init` for the shell. */
+    private ?Response $kept = null;
 
-    /**
-     * @var array<string, string> page slug => required capability
-     */
-    private array $capabilities = [];
+    /** The early entry handles one request once. */
+    private bool $handled = false;
 
-    /**
-     * Capability enforced for a page not present in {@see self::$capabilities}
-     * (defense-in-depth default; overwritten by the main menu's capability on
-     * register()). Fail-closed to WordPress's admin default.
-     */
-    private string $defaultCapability = 'manage_options';
-
-    private readonly Closure $fallback;
-
-    /**
-     * @param callable(string, string): void $fallback runs when no route matches;
-     *                                                 receives (page slug, resolved path)
-     */
     public function __construct(
         private readonly HostComponentContextInterface $context,
         private readonly RouterInterface $router,
         private readonly HttpKernelInterface $kernel,
-        private readonly ResponseEmitterInterface $emitter,
-        callable $fallback,
+        private readonly AccessGate $gate,
+        private readonly AccessRequirementReader $reader,
+        private readonly WpCapabilityMap $capabilities,
+        private readonly ExceptionRendererInterface $renderer,
+        private readonly ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        private readonly ?AdminPageFallbackInterface $fallback = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
-    ) {
-        $this->fallback = Closure::fromCallable($fallback);
-    }
+        private readonly ?LoggerInterface $logger = null,
+    ) {}
 
     /**
      * Top-level menu slug: the host component name.
@@ -111,42 +134,44 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Register the wp-admin menu tree. Every page renders through renderApp().
+     * Register the wp-admin menu tree (call on `admin_menu`). Every page
+     * renders through renderApp().
      *
      * @param list<SubMenuPage> $subPages
+     *
+     * @throws LogicException when a page's capability key is not in the product's capability map
      */
     public function register(MenuPage $main, array $subPages): void
     {
         $mainSlug = $this->menuSlug();
-        $this->pageSlugs[] = $mainSlug;
-        $this->routeBases[$mainSlug] = $main->routeBase;
-        $this->capabilities[$mainSlug] = $main->capability;
-        $this->defaultCapability = $main->capability;
+        $entries = [[$mainSlug, $main->routeBase, $main->capabilityKey, $this->capabilityFor($main->capabilityKey, $mainSlug)]];
+
+        foreach ($subPages as $sub) {
+            $slug = $this->submenuSlug($sub->slugSuffix);
+            $key = $sub->capabilityKey ?? $main->capabilityKey;
+            $entries[] = [$slug, $sub->routeBase, $key, $this->capabilityFor($key, $slug)];
+        }
+
+        // Every key is checked before WordPress receives a page: a failed
+        // registration adds no menu entry.
+        foreach ($entries as [$slug, $routeBase, $key]) {
+            $this->pages[$slug] = ['routeBase' => $routeBase, 'capabilityKey' => $key];
+        }
 
         $this->pageHookSuffixes[] = AdminSupport::addMenuPage(
             $main->pageTitle,
             $main->menuTitle,
-            $main->capability,
+            $entries[0][3],
             $mainSlug,
             [$this, 'renderApp'],
             $main->icon,
             $main->position,
         );
 
-        foreach ($subPages as $sub) {
-            $subSlug = $this->submenuSlug($sub->slugSuffix);
-            $this->pageSlugs[] = $subSlug;
-            $this->routeBases[$subSlug] = $sub->routeBase;
-            $this->capabilities[$subSlug] = $sub->capability ?? $main->capability;
+        foreach ($subPages as $index => $sub) {
+            [$slug, , , $capability] = $entries[$index + 1];
 
-            $suffix = AdminSupport::addSubmenuPage(
-                $mainSlug,
-                $sub->pageTitle,
-                $sub->menuTitle,
-                $sub->capability ?? $main->capability,
-                $subSlug,
-                [$this, 'renderApp'],
-            );
+            $suffix = AdminSupport::addSubmenuPage($mainSlug, $sub->pageTitle, $sub->menuTitle, $capability, $slug, [$this, 'renderApp']);
 
             if ($suffix !== false) {
                 $this->pageHookSuffixes[] = $suffix;
@@ -155,70 +180,52 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * wp-admin page render callback: reads the current page/route/method from
-     * the request at this boundary, then dispatches. The response body is
-     * written inside the admin shell (no termination).
+     * The admin early entry, called by the product kernel's `handle()` on
+     * `admin_init`. It acts only when WordPress serves `admin.php` with a
+     * `page` this product registered, and handles that request once, whatever
+     * its method.
+     */
+    public function handleEarlyRequest(): void
+    {
+        if ($this->handled || AdminSupport::currentScript() !== 'admin.php') {
+            return;
+        }
+
+        $physical = $this->requests->fromGlobals(WpSurface::Admin);
+        $page = $this->queryString($physical, 'page');
+
+        if ($page === null || !isset($this->pages[$page])) {
+            return;
+        }
+
+        $this->handled = true;
+
+        $route = $this->queryString($physical, 'route') ?? '';
+        $path = $route !== '' ? '/' . trim($route, '/') : $this->pages[$page]['routeBase'];
+        $request = $this->requests->forRoute($physical, $path);
+
+        $this->send($request, $this->respond($page, $request));
+    }
+
+    /**
+     * The menu page callback: emits the body that handleEarlyRequest() kept
+     * for the admin shell. It calls no kernel; with nothing kept it prints
+     * nothing.
      */
     public function renderApp(): void
     {
-        $this->respondToCurrentRequest(terminate: false);
-    }
+        $response = $this->kept;
+        $this->kept = null;
 
-    /**
-     * Early Inertia XHR interceptor (wire on `admin_init`): if this is an Inertia
-     * request for one of this registrar's pages, render and terminate before
-     * WordPress emits the admin HTML shell.
-     */
-    public function handleInertiaRequest(): void
-    {
-        if (!InertiaAdapter::isInertiaRequest($_SERVER)) {
+        if (!$response instanceof Response) {
             return;
         }
-
-        $page = $this->requestString($_GET, 'page');
-        if (!in_array($page, $this->pageSlugs, true)) {
-            return;
-        }
-
-        $this->respondToCurrentRequest(terminate: true);
-    }
-
-    /**
-     * Resolve a page/route/method to a route and execute it through the
-     * product's kernel, falling back to the injected callable when nothing
-     * matches.
-     *
-     * The registrar carries no access or CSRF check of its own: the kernel's
-     * access gate decides login, capability and the nonce (WP-004, WP-008).
-     * The fallback runs outside the kernel, so it must only render; a state
-     * change on GET is the consumer's responsibility.
-     */
-    public function dispatch(string $page, string $route, string $method): void
-    {
-        $path = $route !== '' ? '/' . trim($route, '/') : ($this->routeBases[$page] ?? '/');
-
-        // Matching uses the method the kernel will see: Symfony applies an
-        // X-HTTP-Method-Override header to a POST, so the raw REQUEST_METHOD
-        // may differ.
-        $request = $this->request($method, $path);
 
         try {
-            $effectiveMethod = strtoupper($request->getMethod());
-        } catch (SuspiciousOperationException) {
-            // An invalid method override never reaches the fallback: the
-            // kernel answers it as a bad request.
-            $this->emit($this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST));
-
-            return;
+            $this->emitBody($response);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The admin page body could not be emitted: {exception}', ['exception' => $throwable]);
         }
-
-        if ($this->match($path, $effectiveMethod) === null) {
-            ($this->fallback)($page, $path);
-
-            return;
-        }
-
-        $this->emit($this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST));
     }
 
     /**
@@ -232,40 +239,84 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Shared body of renderApp()/handleInertiaRequest(): capability gate at the
-     * WordPress boundary (renderApp() is also reachable through admin_init and
-     * admin-ajax.php, where WP's own menu gate never runs — fail-closed), then
-     * dispatch; optionally terminate (Inertia XHR path, which must pre-empt the
-     * admin shell).
+     * The response for a request of a registered page: one gate decision on
+     * the page's requirement joined with the matched action's, then the
+     * kernel, the fallback or the refusal.
      */
-    private function respondToCurrentRequest(bool $terminate): void
+    private function respond(string $page, Request $request): Response
     {
-        $page = $this->requestString($_GET, 'page', $this->menuSlug());
+        // The path the kernel's RouterListener matches, so the registrar and
+        // the kernel read one route for one request.
+        $path = $request->getPathInfo();
 
-        if (!$this->userCanAccess($page)) {
-            return;
+        try {
+            $method = $request->getMethod();
+        } catch (SuspiciousOperationException $suspiciousOperationException) {
+            // An invalid method override: the entry answers 400 without
+            // reaching the kernel or the fallback (WP-007, rule 5).
+            return $this->renderer->render($suspiciousOperationException, $request, Response::HTTP_BAD_REQUEST, ErrorCode::resolve(Response::HTTP_BAD_REQUEST), 'Bad Request', ExpectsJson::check($request));
         }
 
-        $route = $this->requestString($_GET, 'route');
-        $method = $this->requestString($_SERVER, 'REQUEST_METHOD', 'GET');
+        $parameters = $this->match($request, $path, $method);
 
-        $this->dispatch($page, $route, $method);
+        try {
+            $requirements = $this->requirementsOf($page, $parameters['_controller'] ?? null);
+        } catch (LogicException $logicException) {
+            $this->logger?->error('The access of an admin route cannot be read; the request is refused.', ['exception' => $logicException]);
 
-        if ($terminate) {
-            $this->emitter->terminate();
+            return $this->refusal(new MiddagAuthorizationException('Access denied.'), $request, Response::HTTP_FORBIDDEN);
         }
+
+        $outcome = $this->gate->decide($requirements, $request);
+
+        if ($outcome !== AccessOutcome::Granted) {
+            return match ($outcome) {
+                AccessOutcome::LoginRequired => $this->refusal(new MiddagAuthenticationException('Authentication required.'), $request, Response::HTTP_UNAUTHORIZED),
+                AccessOutcome::CsrfRejected => $this->refusal(new MiddagCsrfTokenMismatchException('CSRF token mismatch.'), $request, Response::HTTP_FORBIDDEN),
+                default => $this->refusal(new MiddagAuthorizationException('Access denied.'), $request, Response::HTTP_FORBIDDEN),
+            };
+        }
+
+        if ($parameters === null && $this->fallback instanceof AdminPageFallbackInterface && $this->isSafe($request)) {
+            return $this->fallback->render($page, $path, $request);
+        }
+
+        return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
     }
 
     /**
-     * The parameters of the route that matches this path/method, or null.
-     * Matching runs here (and again inside the kernel) so the no-match case
-     * can flow to the fallback instead of a kernel 404.
+     * The page's requirement (login and its capability key) joined with the
+     * action's own `#[Auth]`, with the action's `#[Csrf]`. A request that
+     * matches no route carries the page's requirement alone.
+     */
+    private function requirementsOf(string $page, mixed $controller): AccessRequirements
+    {
+        $action = match (true) {
+            \is_array($controller) && \count($controller) === 2 && \is_string($controller[1]) && (\is_string($controller[0]) || \is_object($controller[0])) => $this->reader->forAction($controller[0], $controller[1]),
+            \is_string($controller) && str_contains($controller, '::') => $this->reader->forAction(...explode('::', $controller, 2)),
+            \is_string($controller) && $controller !== '' => $this->reader->forAction($controller, '__invoke'),
+            $controller === null => AccessRequirements::undeclared(),
+            default => throw new LogicException(sprintf('The admin route of page "%s" names a controller the access reader cannot read.', $page)),
+        };
+
+        $requirements = [CapabilityRequirement::from($this->pages[$page]['capabilityKey'])];
+
+        if ($action->source === AccessSource::Declared) {
+            array_push($requirements, ...$action->requirements);
+        }
+
+        return (new AccessRequirements(true, $requirements, AccessSource::Declared))->withCsrf($action->csrfExempt, $action->csrfTokenId);
+    }
+
+    /**
+     * The parameters of the route of the router's collection that matches the
+     * path for the request's method, or null.
      *
      * @return null|array<string, mixed>
      */
-    private function match(string $path, string $method): ?array
+    private function match(Request $request, string $path, string $method): ?array
     {
-        $context = clone $this->router->getContext();
+        $context = (new RequestContext())->fromRequest($request);
         $context->setMethod($method);
 
         try {
@@ -276,33 +327,122 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The request the product's kernel handles: the request the factory built
-     * once for this entry, re-targeted at the synthetic admin route path (the
-     * kernel matches paths, not `admin.php?page=...&route=...`).
+     * A refusal of the gate, rendered by the framework renderer the kernel
+     * renders its own refusals with, so the status and the error code are the
+     * same as the kernel's.
      */
-    private function request(string $method, string $path): Request
+    private function refusal(MiddagException $exception, Request $request, int $status): Response
     {
-        // The caller's method is the real method of this dispatch; the factory
-        // applies it while re-targeting the request.
-        return $this->requests->forRoute($this->requests->fromGlobals(WpSurface::Admin), $path, $method);
+        $code = ErrorCode::resolve($status, $exception->getErrorCode());
+
+        return $this->renderer->render($exception, $request, $status, $code, $exception->getMessage(), ExpectsJson::check($request));
     }
 
     /**
-     * Emit the kernel's response through the emitter seam (status, headers,
-     * cookies, body).
+     * Emit the response: split a shell render, or emit it whole, terminate
+     * the kernel and end the request (WP-007, rule 13).
      */
-    private function emit(Response $response): void
+    private function send(Request $request, Response $response): void
+    {
+        if ($this->isShellRender($request, $response)) {
+            try {
+                $this->emitHead($response);
+            } catch (Throwable $throwable) {
+                $this->logger?->error('The admin page headers could not be emitted: {exception}', ['exception' => $throwable]);
+            }
+
+            $this->kept = $response;
+            HookSupport::addAction('shutdown', function () use ($request, $response): void {
+                $this->terminate($request, $response);
+            });
+
+            return;
+        }
+
+        try {
+            $this->emitHead($response);
+            $this->emitBody($response);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The admin response could not be emitted: {exception}', ['exception' => $throwable]);
+        }
+
+        $this->terminate($request, $response);
+        $this->emitter->terminate();
+    }
+
+    /**
+     * A 200 HTML page for a safe, non-Inertia request: the only response the
+     * admin shell wraps.
+     */
+    private function isShellRender(Request $request, Response $response): bool
+    {
+        if ($response->getStatusCode() !== Response::HTTP_OK
+            || !$this->isSafe($request)
+            || $request->headers->get('X-Inertia') !== null
+            || $response instanceof StreamedResponse
+            || $response instanceof BinaryFileResponse) {
+            return false;
+        }
+
+        $type = $response->headers->get('Content-Type');
+
+        return $type === null || str_starts_with(strtolower(trim($type)), 'text/html');
+    }
+
+    /**
+     * Safe only when both the effective and the real method are safe
+     * (FW-021): a method override never makes a POST safe.
+     */
+    private function isSafe(Request $request): bool
+    {
+        try {
+            return $request->isMethodSafe() && \in_array($request->getRealMethod(), ['GET', 'HEAD'], true);
+        } catch (SuspiciousOperationException) {
+            return false;
+        }
+    }
+
+    private function terminate(Request $request, Response $response): void
+    {
+        if (!$this->kernel instanceof TerminableInterface) {
+            return;
+        }
+
+        try {
+            $this->kernel->terminate($request, $response);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The kernel failed to terminate an admin request: {exception}', ['exception' => $throwable]);
+        }
+    }
+
+    /**
+     * Status, headers and cookies, through the emitter's replace policy.
+     */
+    private function emitHead(Response $response): void
     {
         $this->emitter->status($response->getStatusCode());
 
         foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
             foreach ($values as $value) {
-                $this->emitter->header($name, (string) $value);
+                $this->emitter->header((string) $name, (string) $value);
             }
         }
 
         foreach ($response->headers->getCookies() as $cookie) {
             $this->emitter->header('Set-Cookie', (string) $cookie);
+        }
+    }
+
+    /**
+     * The body: a buffered body through the emitter, a streamed or file body
+     * through sendContent() so it streams.
+     */
+    private function emitBody(Response $response): void
+    {
+        if ($response instanceof StreamedResponse || $response instanceof BinaryFileResponse) {
+            $response->sendContent();
+
+            return;
         }
 
         $body = $response->getContent();
@@ -313,26 +453,26 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Whether the current user may access $page, checked against the page's
-     * registered capability (or the default when the page is unknown). Reads
-     * through {@see UserSupport::currentUserCan()}, which fail-closes to false
-     * when WordPress is absent.
+     * The WordPress capability a page's key maps to.
+     *
+     * @throws LogicException when the key is not in the product's capability map
      */
-    private function userCanAccess(string $page): bool
+    private function capabilityFor(string $key, string $slug): string
     {
-        return UserSupport::currentUserCan($this->capabilities[$page] ?? $this->defaultCapability);
+        return $this->capabilities->capabilityFor($key) ?? throw new LogicException(sprintf(
+            'The admin page "%s" declares the capability key "%s", which is not in the capability map of the product: map it in WpProductOptions; there is no default capability.',
+            $slug,
+            $key,
+        ));
     }
 
     /**
-     * Read a sanitized string from a request superglobal, or $default when the
-     * key is absent or not a string (defends against array-valued params).
-     *
-     * @param array<string, mixed> $source
+     * A string query value of the request, or null when absent or not a string.
      */
-    private function requestString(array $source, string $key, string $default = ''): string
+    private function queryString(Request $request, string $key): ?string
     {
-        $value = $source[$key] ?? null;
+        $value = $request->query->all()[$key] ?? null;
 
-        return is_string($value) ? SanitizeSupport::text($value) : $default;
+        return \is_string($value) && $value !== '' ? $value : null;
     }
 }

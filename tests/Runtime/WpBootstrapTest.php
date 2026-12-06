@@ -32,6 +32,7 @@ use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -260,7 +261,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, PublicRouteRegistrar::class, WpRouter::class, WpHookRegisters::class], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, PublicRouteRegistrar::class, WpRouter::class, WpHookRegisters::class], $tagged);
     }
 
     #[Test]

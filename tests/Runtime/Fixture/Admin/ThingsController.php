@@ -14,6 +14,8 @@ namespace Middag\WordPress\Tests\Runtime\Fixture\Admin;
 
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Cors;
+use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -31,7 +33,7 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Cors(origins: ['https://app.example'], methods: ['GET', 'POST'])]
 final class ThingsController
 {
-    /** Each action the kernel ran, in order. */
+    /** @var list<string> each action the kernel ran, in order */
     public static array $ran = [];
 
     #[Route('/things', name: 'things_index', methods: ['GET'])]
@@ -40,7 +42,10 @@ final class ThingsController
     {
         self::$ran[] = 'index';
 
-        return new Response('<p>things</p>', Response::HTTP_OK, ['X-Things' => 'index']);
+        $response = new Response('<p>things</p>', Response::HTTP_OK, ['X-Things' => 'index']);
+        $response->headers->setCookie(Cookie::create('things_seen', '1'));
+
+        return $response;
     }
 
     #[Route('/things', name: 'things_store', methods: ['POST'])]
@@ -59,6 +64,24 @@ final class ThingsController
         self::$ran[] = 'report';
 
         return new Response('<p>report</p>');
+    }
+
+    #[Route('/things/legacy', name: 'things_legacy', methods: ['GET'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function legacy(): RedirectResponse
+    {
+        self::$ran[] = 'legacy';
+
+        return new RedirectResponse('/wp-admin/admin.php?page=admin-fixture-things', Response::HTTP_FOUND);
+    }
+
+    #[Route('/things/data', name: 'things_data', methods: ['GET'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function data(): JsonResponse
+    {
+        self::$ran[] = 'data';
+
+        return new JsonResponse(['things' => []]);
     }
 
     #[Route('/things/open', name: 'things_open', methods: ['GET'])]

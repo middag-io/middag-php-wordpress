@@ -12,8 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Admin;
 
-use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
-use Middag\WordPress\Security\Enum\NormalizesCapability;
+use Middag\WordPress\Security\WpCapabilityMap;
 
 /**
  * Immutable description of the top-level wp-admin menu entry an
@@ -23,28 +22,22 @@ use Middag\WordPress\Security\Enum\NormalizesCapability;
  * by the registrar, so the brand never appears as a literal. `routeBase` is the
  * path this page dispatches to when no explicit `?route` is present.
  *
+ * `capabilityKey` is a domain capability key of the product's
+ * {@see WpCapabilityMap}, never a WordPress capability: the registrar passes
+ * the mapped capability to the menu, and the kernel's access gate decides
+ * every request of the page on this key joined with the action's `#[Auth]`
+ * (WP-008, rules 10 and 23). There is no default.
+ *
  * @api
  */
 final readonly class MenuPage
 {
-    use NormalizesCapability;
-
-    /**
-     * Capability required to access the page (normalized to a plain string).
-     */
-    public string $capability;
-
-    /**
-     * @param CapabilityEnumInterface|string $capability raw string or typed capability
-     */
     public function __construct(
         public string $pageTitle,
         public string $menuTitle,
-        CapabilityEnumInterface|string $capability = 'manage_options',
+        public string $capabilityKey,
         public string $icon = '',
         public ?int $position = null,
         public string $routeBase = '/',
-    ) {
-        $this->capability = self::capabilityString($capability);
-    }
+    ) {}
 }

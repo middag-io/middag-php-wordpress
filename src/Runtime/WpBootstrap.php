@@ -21,6 +21,7 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
@@ -37,6 +38,8 @@ use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Translation\TranslationProbeInterface;
+use Middag\WordPress\Admin\AdminPageFallbackInterface;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -52,8 +55,10 @@ use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
+use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -108,6 +113,7 @@ final readonly class WpBootstrap implements BootstrapInterface
      * @var list<string>
      */
     private const array HOST_ENTRIES = [
+        AdminRouteRegistrar::class,
         ConnectionAdapterInterface::class,
         WpHookRegisters::class,
         LibraryVersionGuard::class,
@@ -237,6 +243,25 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->setAlias(RouterInterface::class, WpRouter::class);
         $builder->register(RouteCollection::class, RouteCollection::class)
             ->setFactory([new Reference(WpRouter::class), 'getRoutes']);
+
+        // The admin entry (WP-007, WP-008 rule 23): registered here, never
+        // autowired, so its kernel is the reference to `http_kernel` and its
+        // gate the kernel's access gate; WpAccessCheck verifies both after
+        // the compile. The product binds AdminPageFallbackInterface or not.
+        $builder->register(AdminRouteRegistrar::class, AdminRouteRegistrar::class)
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                new Reference(WpRouter::class),
+                new Reference(HttpKernelFactory::KERNEL_ID),
+                new Reference(HttpKernelFactory::ACCESS_GATE_ID),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+                new Reference(WpCapabilityMap::class),
+                new Reference(ExceptionRendererInterface::class),
+                new Definition(PhpSapiEmitter::class),
+                new Reference(AdminPageFallbackInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Definition(WpRequestFactory::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
 
         // The front routing surface: the product adds its routes and calls
         // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.

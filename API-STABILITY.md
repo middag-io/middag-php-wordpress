@@ -430,6 +430,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Admin
 
+- `Middag\WordPress\Admin\AdminPageFallbackInterface`
 - `Middag\WordPress\Admin\AdminRouteRegistrar`
 - `Middag\WordPress\Admin\MenuPage`
 - `Middag\WordPress\Admin\SubMenuPage`

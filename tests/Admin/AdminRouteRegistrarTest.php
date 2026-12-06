@@ -12,476 +12,250 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
+use LogicException;
+use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
-use Middag\WordPress\Http\Routing\WpRouter;
-use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
+use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
+use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
-use RuntimeException;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\Routing\Route;
-
-require_once __DIR__ . '/../stubs/wp-request-stubs.php';
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
+ * WP-008 rules 10 and 23, through the real compiled kernel of a product: the
+ * menu receives the mapped capability of a domain key, an unmapped key fails
+ * the registration, and every admin page request is decided by the kernel's
+ * access gate on the page's requirement joined with the action's, the
+ * fallback included.
+ *
  * @internal
  */
 #[CoversClass(AdminRouteRegistrar::class)]
-final class AdminRouteRegistrarTest extends TestCase
+final class AdminRouteRegistrarTest extends AdminEntryTestCase
 {
-    private WpRouter $router;
-
-    private FakeHttpKernel $kernel;
-
-    private RecordingEmitter $emitter;
-
-    /** @var list<array{0: string, 1: string}> */
-    private array $fallbackCalls = [];
-
-    protected function setUp(): void
-    {
-        $GLOBALS['__wp_test_admin_menus'] = [];
-        $GLOBALS['__wp_test_admin_submenus'] = [];
-        $GLOBALS['__wp_test_caps'] = [];
-        $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test/wp'];
-        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
-
-        $this->router = new WpRouter();
-        $this->kernel = new FakeHttpKernel();
-        $this->emitter = new RecordingEmitter();
-        $this->fallbackCalls = [];
-
-        unset($_GET['page'], $_GET['route'], $_SERVER['REQUEST_METHOD'], $_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'], $_POST['_wpnonce'], $_POST['_method']);
-    }
-
-    protected function tearDown(): void
-    {
-        unset(
-            $GLOBALS['__wp_test_admin_menus'],
-            $GLOBALS['__wp_test_admin_submenus'],
-            $GLOBALS['__wp_test_caps'],
-            $GLOBALS['__wp_test_options'],
-            $GLOBALS['__wp_test_did_action'],
-            $_GET['page'],
-            $_GET['route'],
-            $_SERVER['REQUEST_METHOD'],
-            $_SERVER['HTTP_X_INERTIA'],
-            $_SERVER['HTTP_X_WP_NONCE'],
-            $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'],
-            $_POST['_wpnonce'],
-            $_POST['_method'],
-        );
-    }
-
     #[Test]
     public function slugsDeriveFromComponentName(): void
     {
-        $registrar = $this->makeRegistrar();
+        AdminKernel::init();
 
-        self::assertSame('acme', $registrar->menuSlug());
-        self::assertSame('acme-things', $registrar->submenuSlug('things'));
+        self::assertSame('admin-fixture', $this->registrar()->menuSlug());
+        self::assertSame('admin-fixture-things', $this->registrar()->submenuSlug('things'));
     }
 
     #[Test]
-    public function registerBuildsTheMenuTreeThroughAdminSupport(): void
+    public function menuReceivesTheMappedCapability(): void
     {
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options', 'dashicons-star', 3),
-            [
-                new SubMenuPage('things', 'Things', 'Things', '/things'),
-                new SubMenuPage('reports', 'Reports', 'Reports', '/reports'),
-            ],
-        );
+        $this->boot();
 
-        self::assertArrayHasKey('acme', $GLOBALS['__wp_test_admin_menus']);
-        self::assertArrayHasKey('acme-things', $GLOBALS['__wp_test_admin_submenus']);
-        self::assertArrayHasKey('acme-reports', $GLOBALS['__wp_test_admin_submenus']);
-        self::assertSame('acme', $GLOBALS['__wp_test_admin_submenus']['acme-things']['parent_slug']);
-
-        // Main + 2 submenus → 3 tracked hook suffixes.
-        self::assertCount(3, $registrar->pageHookSuffixes());
+        self::assertSame(AdminKernel::CAPABILITIES['things.view'], $GLOBALS['__wp_test_admin_menus']['admin-fixture']['capability']);
+        self::assertSame(AdminKernel::CAPABILITIES['things.report'], $GLOBALS['__wp_test_admin_submenus']['admin-fixture-reports']['capability']);
+        self::assertSame('admin-fixture', $GLOBALS['__wp_test_admin_submenus']['admin-fixture-things']['parent_slug']);
+        self::assertCount(3, $this->registrar()->pageHookSuffixes());
     }
 
     #[Test]
-    public function submenuInheritsParentCapabilityWhenNoneGiven(): void
+    public function aSubPageWithANullKeyUsesTheMainPageKey(): void
     {
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'edit_posts'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
+        $this->boot();
 
-        self::assertSame('edit_posts', $GLOBALS['__wp_test_admin_submenus']['acme-things']['capability']);
+        self::assertSame(AdminKernel::CAPABILITIES['things.view'], $GLOBALS['__wp_test_admin_submenus']['admin-fixture-things']['capability']);
     }
 
     #[Test]
-    public function dispatchExecutesAMatchedRouteThroughTheKernel(): void
+    public function anUnmappedKeyFailsTheRegistration(): void
     {
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
+        AdminKernel::init();
 
-        $registrar->dispatch('acme-things', '/things', 'GET');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getPathInfo());
-        self::assertSame('GET', $this->kernel->handled->getMethod());
-        self::assertSame([], $this->fallbackCalls);
-    }
-
-    #[Test]
-    public function dispatchEmitsTheKernelResponse(): void
-    {
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $this->kernel->respondWith = new Response('created', 201, ['X-Custom' => 'yes']);
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'GET');
-
-        self::assertSame(201, $this->emitter->statuses[0]);
-        self::assertContains(['X-Custom', 'yes'], $this->emitter->headers);
-        self::assertSame('created', implode('', $this->emitter->written));
-    }
-
-    #[Test]
-    public function dispatchInvokesTheFallbackWhenNoRouteMatches(): void
-    {
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/nowhere', 'GET');
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([['acme-things', '/nowhere']], $this->fallbackCalls);
-    }
-
-    #[Test]
-    public function dispatchFallsBackToRootWhenThePageHasNoRegisteredRouteBase(): void
-    {
-        $registrar = $this->makeRegistrar();
-
-        // Empty route + a page never registered → path defaults to '/', which
-        // resolves to nothing, so the fallback fires with the '/' path.
-        $registrar->dispatch('ghost-page', '', 'GET');
-
-        self::assertSame([['ghost-page', '/']], $this->fallbackCalls);
-    }
-
-    #[Test]
-    public function theDispatchedMethodWinsOverThePhysicalRequestMethod(): void
-    {
-        $this->router->getRoutes()->add('things_create', new Route(
-            '/things',
-            ['_controller' => [FixtureAdminController::class, 'create']],
-            [],
-            [],
-            '',
-            [],
-            ['POST'],
-        ));
-        $registrar = $this->makeRegistrar();
-        $_SERVER['REQUEST_METHOD'] = 'GET';
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('POST', $this->kernel->handled->getMethod());
-        // The registrar never writes the server bag: the factory applies the method.
-        self::assertSame('GET', $_SERVER['REQUEST_METHOD']);
-        self::assertStringNotContainsString(
-            "->server->set('REQUEST_METHOD'",
-            (string) file_get_contents(__DIR__ . '/../../src/Admin/AdminRouteRegistrar.php'),
-        );
-    }
-
-    #[Test]
-    public function dispatchRespectsTheHttpMethodWhenMatching(): void
-    {
-        $this->router->getRoutes()->add('things_create', new Route(
-            '/things',
-            ['_controller' => [FixtureAdminController::class, 'create']],
-            [],
-            [],
-            '',
-            [],
-            ['POST'],
-        ));
-        $registrar = $this->makeRegistrar();
-
-        $registrar->dispatch('acme-things', '/things', 'GET');
-
-        // GET must not match the POST-only route: fallback runs.
-        self::assertNull($this->kernel->handled);
-        self::assertCount(1, $this->fallbackCalls);
-
-        $_SERVER['HTTP_X_WP_NONCE'] = 'nonce-acme_inertia';
-        $registrar->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('POST', $this->kernel->handled->getMethod());
-    }
-
-    #[Test]
-    public function theRegistrarCarriesNoCsrfCheckAndTheKernelDecides(): void
-    {
-        // The access gate of the product's kernel checks the nonce (WP-004,
-        // rule 2): a mutating request without one still reaches the kernel.
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        unset($_SERVER['HTTP_X_WP_NONCE'], $_POST['_wpnonce']);
-
-        $this->makeRegistrar()->dispatch('acme-things', '/things', 'POST');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame(HttpKernelInterface::MAIN_REQUEST, $this->kernel->handledType);
-        self::assertSame([200], $this->emitter->statuses);
-    }
-
-    #[Test]
-    public function anInvalidMethodOverrideGoesToTheKernelAndNeverToTheFallback(): void
-    {
-        $this->addRoute('things_store', '/things', FixtureAdminController::class, 'create', ['POST']);
-        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'NOT A METHOD';
-
-        $this->makeRegistrar()->dispatch('acme-things', '/things', 'POST');
-
-        self::assertSame([], $this->fallbackCalls);
-        self::assertNotNull($this->kernel->handled);
-    }
-
-    #[Test]
-    public function dispatchUsesTheRegisteredRouteBaseWhenNoExplicitRouteIsGiven(): void
-    {
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
-
-        $registrar->dispatch('acme-things', '', 'GET');
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getPathInfo());
-    }
-
-    #[Test]
-    public function renderAppReadsTheRequestAndDispatches(): void
-    {
-        $GLOBALS['__wp_test_caps']['manage_options'] = true;
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
-
-        $_GET['page'] = 'acme-things';
-        $_SERVER['REQUEST_METHOD'] = 'GET';
-
-        $registrar->renderApp();
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getPathInfo());
-        self::assertFalse($this->emitter->terminated);
-    }
-
-    #[Test]
-    public function renderAppTreatsAnArrayValuedPageParamAsAbsent(): void
-    {
-        $GLOBALS['__wp_test_caps']['manage_options'] = true;
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-
-        // A crafted array-valued param must not crash requestString(); it falls
-        // back to the default (the menu slug) instead of a TypeError.
-        $_GET['page'] = ['injected'];
-        $_GET['route'] = '/things';
-        $_SERVER['REQUEST_METHOD'] = 'GET';
-
-        $registrar->renderApp();
-
-        self::assertNotNull($this->kernel->handled);
-        self::assertSame('/things', $this->kernel->handled->getPathInfo());
-    }
-
-    #[Test]
-    public function renderAppDeniesDispatchWhenTheUserLacksThePageCapability(): void
-    {
-        $GLOBALS['__wp_test_caps']['manage_options'] = false;
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
-
-        $_GET['page'] = 'acme-things';
-
-        $registrar->renderApp();
-
-        self::assertNull($this->kernel->handled);
-        self::assertSame([], $this->fallbackCalls);
-    }
-
-    #[Test]
-    public function handleInertiaRequestIgnoresNonInertiaRequests(): void
-    {
-        $registrar = $this->makeRegistrar();
-        $registrar->register(new MenuPage('Acme', 'Acme', 'manage_options'), []);
-
-        $_GET['page'] = 'acme';
-
-        $registrar->handleInertiaRequest();
-
-        self::assertNull($this->kernel->handled);
-        self::assertFalse($this->emitter->terminated);
-    }
-
-    #[Test]
-    public function handleInertiaRequestDispatchesAndTerminatesForAnOwnedPage(): void
-    {
-        $GLOBALS['__wp_test_caps']['manage_options'] = true;
-        $this->router->register('things_index', '/things', FixtureAdminController::class, 'index');
-        $registrar = $this->makeRegistrar();
-        $registrar->register(
-            new MenuPage('Acme', 'Acme', 'manage_options'),
-            [new SubMenuPage('things', 'Things', 'Things', '/things')],
-        );
-
-        $_GET['page'] = 'acme-things';
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
-        $_SERVER['REQUEST_METHOD'] = 'GET';
-
-        try {
-            $registrar->handleInertiaRequest();
-            self::fail('Expected the recording emitter to signal termination.');
-        } catch (EmitterTerminated) {
-            // expected: the Inertia XHR path pre-empts the admin shell.
+        foreach ([
+            [new MenuPage('Admin fixture', 'Admin fixture', 'manage_options'), []],
+            [new MenuPage('Admin fixture', 'Admin fixture', 'things.view'), [new SubMenuPage('other', 'Other', 'Other', '/', 'things.unknown')]],
+        ] as [$main, $subPages]) {
+            try {
+                $this->registrar()->register($main, $subPages);
+                self::fail('An unmapped capability key must fail the registration.');
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('is not in the capability map', $logicException->getMessage());
+            }
         }
 
-        self::assertNotNull($this->kernel->handled);
-        self::assertTrue($this->emitter->terminated);
+        // No page reached WordPress: there is no default capability.
+        self::assertSame([], $GLOBALS['__wp_test_admin_menus']);
+        self::assertSame([], $GLOBALS['__wp_test_admin_submenus']);
     }
 
     #[Test]
-    public function handleInertiaRequestIgnoresAnInertiaRequestForAnUnownedPage(): void
+    public function anUnregisteredPageIsDenied(): void
     {
-        $registrar = $this->makeRegistrar();
-        $registrar->register(new MenuPage('Acme', 'Acme', 'manage_options'), []);
+        $this->grant('things.view', 'things.report');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-ghost', 'route' => '/things']);
 
-        $_GET['page'] = 'somebody-else';
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
+        $this->adminInit();
+        $this->renderPage();
 
-        $registrar->handleInertiaRequest();
-
-        self::assertNull($this->kernel->handled);
-        self::assertFalse($this->emitter->terminated);
+        self::assertSame([], ThingsController::$ran);
+        self::assertSame([], PageFallback::$calls);
+        self::assertNull($this->emitter()->status);
+        self::assertSame('', $this->emitter()->body);
     }
 
     #[Test]
-    public function handleInertiaRequestDeniesWhenTheUserLacksThePageCapability(): void
+    public function theGateDecidesAnAdminRequest(): void
     {
-        $GLOBALS['__wp_test_caps']['manage_options'] = false;
-        $registrar = $this->makeRegistrar();
-        $registrar->register(new MenuPage('Acme', 'Acme', 'manage_options'), []);
+        // No capability: the gate refuses before the controller, and the
+        // refusal is the framework's 403, emitted on admin_init.
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
 
-        $_GET['page'] = 'acme';
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
+        $this->adminInit();
 
-        $registrar->handleInertiaRequest();
+        self::assertTrue($this->ended);
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
 
-        self::assertNull($this->kernel->handled);
-        self::assertFalse($this->emitter->terminated);
+        // A logged-out user (WordPress resolved none) is refused too.
+        $GLOBALS['__wp_test_logged_in'] = false;
+        $GLOBALS['__wp_test_user_id'] = 0;
+        $this->grant('things.view');
+        $this->reboot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(401, $this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
     }
 
-    /**
-     * @param list<string> $methods
-     */
-    private function addRoute(string $name, string $path, string $controller, string $action, array $methods): void
+    #[Test]
+    public function aPostWithoutTheNonceIsRefusedByTheGate(): void
     {
-        $this->router->getRoutes()->add($name, new Route($path, ['_controller' => [$controller, $action]], [], [], '', [], $methods));
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things'], 'POST', ['name' => 'x'], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(403, $this->emitter()->status);
+        self::assertStringContainsString('CSRF token mismatch', $this->emitter()->body);
+        self::assertSame([], ThingsController::$ran);
     }
 
-    private function makeRegistrar(string $component = 'acme'): AdminRouteRegistrar
+    #[Test]
+    public function thePageRequirementJoinsTheActionRequirement(): void
     {
-        return new AdminRouteRegistrar(
-            new WpComponentContext($component, '1.0.0'),
-            $this->router,
-            $this->kernel,
-            $this->emitter,
-            function (string $page, string $path): void {
-                $this->fallbackCalls[] = [$page, $path];
-            },
-        );
-    }
-}
+        // An action with no #[Auth] of its own (login only for the kernel's
+        // listener) is still behind the page's capability.
+        $this->grant('things.report');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/open']);
+        $this->adminInit();
 
-final class FixtureAdminController
-{
-    public function index(): void {}
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
 
-    public function create(): void {}
-}
+        // The page passes (reports: things.report), the action does not
+        // (index: things.view).
+        $this->reboot();
+        $this->request('admin.php', ['page' => 'admin-fixture-reports', 'route' => '/things']);
+        $this->adminInit();
 
-final class FakeHttpKernel implements HttpKernelInterface
-{
-    public ?Request $handled = null;
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
 
-    public ?int $handledType = null;
+        // The action passes (report: things.report), the page does not
+        // (things: things.view).
+        $this->reboot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/report']);
+        $this->adminInit();
 
-    public ?Response $respondWith = null;
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
 
-    public function handle(Request $request, int $type = self::MAIN_REQUEST, bool $catch = true): Response
-    {
-        $this->handled = $request;
-        $this->handledType = $type;
+        // Both granted: the action runs.
+        $this->grant('things.view');
+        $this->reboot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/report']);
+        $this->adminInit();
+        $this->renderPage();
 
-        return $this->respondWith ?? new Response('ok', 200);
-    }
-}
-
-final class EmitterTerminated extends RuntimeException {}
-
-final class RecordingEmitter implements ResponseEmitterInterface
-{
-    /** @var list<int> */
-    public array $statuses = [];
-
-    /** @var list<array{0: string, 1: string}> */
-    public array $headers = [];
-
-    /** @var list<string> */
-    public array $written = [];
-
-    public bool $terminated = false;
-
-    public function status(int $code): void
-    {
-        $this->statuses[] = $code;
+        self::assertSame(200, $this->emitter()->status);
+        self::assertSame(['report'], ThingsController::$ran);
+        self::assertSame('<p>report</p>', $this->emitter()->body);
     }
 
-    public function header(string $name, string $value): void
+    #[Test]
+    public function theFallbackIsGated(): void
     {
-        $this->headers[] = [$name, $value];
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere']);
+        $this->adminInit();
+
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([], PageFallback::$calls);
+
+        $this->grant('things.view');
+        $this->reboot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere']);
+        $this->adminInit();
+        $this->renderPage();
+
+        self::assertSame([['admin-fixture-things', '/nowhere']], PageFallback::$calls);
+        self::assertSame(200, $this->emitter()->status);
+        self::assertSame('<p>fallback</p>', $this->emitter()->body);
+        self::assertSame([], ThingsController::$ran);
     }
 
-    public function redirect(string $url): void {}
-
-    public function write(string $body): void
+    #[Test]
+    public function anUnsafeRequestNeverReachesTheFallback(): void
     {
-        $this->written[] = $body;
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere'], 'POST', ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(404, $this->emitter()->status);
+        self::assertSame([], PageFallback::$calls);
     }
 
-    public function terminate(): never
+    #[Test]
+    public function withoutAFallbackTheKernelAnswers404(): void
     {
-        $this->terminated = true;
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->removeAlias(AdminPageFallbackInterface::class);
+        };
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere']);
 
-        throw new EmitterTerminated('terminated');
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(404, $this->emitter()->status);
+        self::assertSame([], PageFallback::$calls);
+    }
+
+    #[Test]
+    public function theEarlyEntryIgnoresAdminPostAndAdminAjax(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+
+        foreach (['admin-post.php', 'admin-ajax.php'] as $script) {
+            $this->request($script, ['page' => 'admin-fixture-things', 'route' => '/nowhere'], 'POST', ['_wpnonce' => $this->nonce()]);
+            $this->adminInit();
+        }
+
+        self::assertFalse($this->ended);
+        self::assertNull($this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
+        self::assertSame([], PageFallback::$calls);
     }
 }

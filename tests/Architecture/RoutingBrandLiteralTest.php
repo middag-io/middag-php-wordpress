@@ -40,6 +40,9 @@ final class RoutingBrandLiteralTest extends TestCase
     #[DataProvider('routingSourceFileProvider')]
     public function routingSourceFileHasNoBrandStringLiteral(string $path): void
     {
+        // A file without string literals (an interface) passes by itself.
+        self::assertFileIsReadable($path);
+
         $tokens = token_get_all((string) file_get_contents($path));
 
         foreach ($tokens as $token) {

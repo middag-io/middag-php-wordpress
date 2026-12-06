@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Admin;
+
+use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+
+/**
+ * WP-007 rules 2, 3 and 13 and WP-008 rule 23, through the real compiled
+ * kernel of a product: the early entry acts only on `admin.php` with a page
+ * the product registered, handles each page request once on `admin_init`,
+ * splits a 200 render (head on `admin_init`, body in the shell) and emits any
+ * other response on `admin_init` before it ends the request.
+ *
+ * @internal
+ */
+#[CoversClass(AdminRouteRegistrar::class)]
+#[CoversClass(WpKernel::class)]
+final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
+{
+    #[Test]
+    public function theEarlyEntryActsOnlyOnItsOwnAdminPhpPage(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+
+        // admin_init fires in admin-post.php and admin-ajax.php too, before
+        // any login check: a page slug sent there reaches no route.
+        foreach (['admin-post.php', 'admin-ajax.php', 'options.php'] as $script) {
+            $this->request($script, ['page' => 'admin-fixture-things', 'action' => 'anything']);
+            $this->adminInit();
+        }
+
+        // admin.php with another product's slug, or with none.
+        $this->request('admin.php', ['page' => 'another-plugin']);
+        $this->adminInit();
+        $this->request('admin.php', []);
+        $this->adminInit();
+
+        self::assertSame([], ThingsController::$ran);
+        self::assertNull($this->emitter()->status);
+        self::assertFalse($this->ended);
+
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+        $this->adminInit();
+
+        self::assertSame(['index'], ThingsController::$ran);
+    }
+
+    #[Test]
+    public function everyPageRequestIsHandledOnceOnAdminInit(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+
+        $this->adminInit();
+        $this->adminInit();
+        $this->renderPage();
+
+        // The shell callback emits the kept body and calls no kernel.
+        self::assertSame(['index'], ThingsController::$ran);
+        self::assertSame('<p>things</p>', $this->emitter()->body);
+    }
+
+    #[Test]
+    public function aRenderSendsHeadersAndCookiesOnAdminInitAndKeepsTheBody(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+
+        $this->adminInit();
+
+        $emitter = $this->emitter();
+        self::assertFalse($this->ended, 'WordPress ends a rendered admin page.');
+        self::assertSame(200, $emitter->status);
+        self::assertSame(['index'], $emitter->headers['X-Things'] ?? null);
+        self::assertCount(1, $emitter->headers['Set-Cookie'] ?? []);
+        self::assertStringStartsWith('things_seen=1', $emitter->headers['Set-Cookie'][0]);
+        self::assertSame('', $emitter->body, 'The body waits for the shell.');
+        self::assertNotEmpty($GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'terminate() is armed on shutdown.');
+
+        $this->renderPage();
+        self::assertSame('<p>things</p>', $emitter->body);
+
+        // A second render prints nothing: the body leaves once.
+        $this->renderPage();
+        self::assertSame('<p>things</p>', $emitter->body);
+    }
+
+    #[Test]
+    public function earlyEntryTerminatesThenEndsTheRequest(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/data']);
+
+        $this->adminInit();
+
+        // A 200 that is not an HTML render (JSON here) is emitted whole on
+        // admin_init and the request ends there.
+        self::assertTrue($this->ended);
+        self::assertSame(['data'], ThingsController::$ran);
+        self::assertSame(200, $this->emitter()->status);
+        self::assertSame('{"things":[]}', $this->emitter()->body);
+        self::assertEmpty($GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'The kernel terminated before the end, not on shutdown.');
+    }
+
+    #[Test]
+    public function aRedirectAfterPostCarriesItsLocation(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things'], 'POST', ['name' => "O'Brien", '_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(['store'], ThingsController::$ran);
+        self::assertSame(303, $this->emitter()->status);
+        self::assertSame(['/wp-admin/admin.php?page=admin-fixture-things&saved=O%27Brien'], $this->emitter()->headers['Location'] ?? null);
+    }
+
+    #[Test]
+    public function aRedirectOnAPlainAdminGetKeepsItsLocation(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => 'things/legacy']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(['legacy'], ThingsController::$ran);
+        self::assertSame(302, $this->emitter()->status);
+        self::assertSame(['/wp-admin/admin.php?page=admin-fixture-things'], $this->emitter()->headers['Location'] ?? null);
+    }
+
+    #[Test]
+    public function anInertiaRequestIsEmittedOnAdminInitAndEndsTheRequest(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things'], 'GET', [], ['HTTP_X_INERTIA' => 'true']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(['index'], ThingsController::$ran);
+        self::assertSame('<p>things</p>', $this->emitter()->body);
+    }
+
+    #[Test]
+    public function anInvalidMethodOverrideAnswers400AndNeverReachesTheFallback(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/nowhere'], 'POST', [], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'NOT A METHOD']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(400, $this->emitter()->status);
+        self::assertSame([], ThingsController::$ran);
+    }
+}

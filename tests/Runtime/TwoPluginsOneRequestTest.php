@@ -13,16 +13,13 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Http\HttpKernelFactory;
-use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
 use Middag\Framework\Persistence\Model;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
-use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
-use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Fixture\Acme\Greeter as AcmeGreeter;
@@ -37,6 +34,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 
@@ -140,17 +138,18 @@ final class TwoPluginsOneRequestTest extends TestCase
         $other = OtherKernel::get(WpKernel::class)->component();
 
         // The admin menu slug is the component name and the submenu slug
-        // `<component>-<suffix>`; each registrar dispatches through its own
-        // product's kernel.
-        $registrar = static fn (string $kernel, HostComponentContextInterface $component): AdminRouteRegistrar => new AdminRouteRegistrar(
-            $component,
-            new WpRouter(),
-            $kernel::get(HttpKernelFactory::KERNEL_ID),
-            new PhpSapiEmitter(),
-            static function (): void {},
-        );
-        self::assertSame('acme', $registrar(AcmeKernel::class, $acme)->menuSlug());
-        self::assertSame('other-settings', $registrar(OtherKernel::class, $other)->submenuSlug('settings'));
+        // `<component>-<suffix>`; each product's registrar, registered by the
+        // library, dispatches through its own product's kernel.
+        $acmeAdmin = AcmeKernel::get(AdminRouteRegistrar::class);
+        $otherAdmin = OtherKernel::get(AdminRouteRegistrar::class);
+        self::assertInstanceOf(AdminRouteRegistrar::class, $acmeAdmin);
+        self::assertInstanceOf(AdminRouteRegistrar::class, $otherAdmin);
+        self::assertSame('acme', $acmeAdmin->menuSlug());
+        self::assertSame('other-settings', $otherAdmin->submenuSlug('settings'));
+
+        $kernelOf = static fn (AdminRouteRegistrar $registrar): mixed => (new ReflectionProperty(AdminRouteRegistrar::class, 'kernel'))->getValue($registrar);
+        self::assertSame(AcmeKernel::get(HttpKernelFactory::KERNEL_ID), $kernelOf($acmeAdmin));
+        self::assertSame(OtherKernel::get(HttpKernelFactory::KERNEL_ID), $kernelOf($otherAdmin));
         self::assertNotSame(AcmeKernel::get(HttpKernelFactory::KERNEL_ID), OtherKernel::get(HttpKernelFactory::KERNEL_ID));
 
         self::assertSame('acme_route', (new PublicRouteRegistrar($acme))->queryVar());
