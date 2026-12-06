@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Filesystem;
+
+use Closure;
+use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\WordPress\Filesystem\WpPrivateFilesystem;
+use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
+use Middag\WordPress\Runtime\WpPrivateDirectory;
+use Middag\WordPress\Runtime\WpProductOptions;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+
+/**
+ * The protected store (WP-006 row 8): the controls b and d of the container
+ * dump (WP-011) applied to the product's files.
+ *
+ * @internal
+ */
+#[CoversClass(WpPrivateFilesystem::class)]
+#[CoversClass(WpPrivateDirectory::class)]
+final class WpPrivateFilesystemTest extends PrivateStoreTestCase
+{
+    #[Test]
+    public function denyFilesAndModesAreWritten(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+
+        $store->write('reports/2026/summary.txt', 'secret');
+
+        $directory = $this->root . '/store';
+        self::assertSame("<?php\n", file_get_contents($directory . '/index.php'));
+        self::assertStringContainsString('Require all denied', (string) file_get_contents($directory . '/.htaccess'));
+        self::assertStringContainsString('Deny from all', (string) file_get_contents($directory . '/.htaccess'));
+        self::assertStringContainsString('<add accessType="Deny" users="*" />', (string) file_get_contents($directory . '/web.config'));
+
+        clearstatcache();
+        self::assertSame(0o750, fileperms($directory) & 0o777);
+        self::assertSame(0o750, fileperms($directory . '/reports') & 0o777);
+        self::assertSame(0o750, fileperms($directory . '/reports/2026') & 0o777);
+        self::assertSame(0o640, fileperms($directory . '/reports/2026/summary.txt') & 0o777);
+
+        foreach (WpPrivateDirectory::DENY_FILES as $name) {
+            self::assertSame(0o640, fileperms($directory . '/' . $name) & 0o777, $name);
+        }
+
+        self::assertSame('secret', $store->read('reports/2026/summary.txt'));
+        self::assertSame([], glob($directory . '/reports/2026/.wp-store-*') ?: [], 'No temporary file is left.');
+    }
+
+    #[Test]
+    public function anExistingDenyFileIsKept(): void
+    {
+        mkdir($this->root . '/store', 0o750);
+        file_put_contents($this->root . '/store/.htaccess', "# site rule\nRequire all denied\n");
+
+        (new WpPrivateFilesystem('acme', $this->root . '/store'))->write('a.txt', 'x');
+
+        self::assertSame("# site rule\nRequire all denied\n", file_get_contents($this->root . '/store/.htaccess'));
+        self::assertFileExists($this->root . '/store/web.config');
+    }
+
+    #[Test]
+    public function aSymlinkIsRefused(): void
+    {
+        $outside = $this->root . '/outside';
+        mkdir($outside, 0o750);
+        file_put_contents($outside . '/target.txt', 'outside');
+
+        // The store directory itself is a link.
+        symlink($outside, $this->root . '/linked-store');
+        $this->assertRefused(fn () => (new WpPrivateFilesystem('acme', $this->root . '/linked-store'))->write('a.txt', 'x'));
+        self::assertFileDoesNotExist($outside . '/a.txt');
+
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('real.txt', 'real');
+
+        // A file of the store is a link to a file outside it.
+        symlink($outside . '/target.txt', $this->root . '/store/link.txt');
+        $this->assertRefused(static fn (): string => $store->read('link.txt'));
+        $this->assertRefused(static fn () => $store->write('link.txt', 'overwritten'));
+        $this->assertRefused(static fn () => $store->delete('link.txt'));
+        self::assertFalse($store->exists('link.txt'));
+        self::assertSame('outside', file_get_contents($outside . '/target.txt'));
+        self::assertTrue(is_link($this->root . '/store/link.txt'));
+
+        // A directory of the store is a link to a directory outside it.
+        symlink($outside, $this->root . '/store/sub');
+        $this->assertRefused(static fn () => $store->write('sub/new.txt', 'x'));
+        $this->assertRefused(static fn (): string => $store->read('sub/target.txt'));
+        $this->assertRefused(static fn () => $store->delete('sub/target.txt'));
+        self::assertFileDoesNotExist($outside . '/new.txt');
+        self::assertFileExists($outside . '/target.txt');
+
+        // A deny file replaced by a link refuses the whole store.
+        unlink($this->root . '/store/web.config');
+        symlink($outside . '/target.txt', $this->root . '/store/web.config');
+        $this->assertRefused(static fn () => $store->write('other.txt', 'x'));
+    }
+
+    #[Test]
+    public function aDirectoryOpenToOthersOrWritableByTheGroupIsRefused(): void
+    {
+        foreach ([0o755, 0o770, 0o757] as $mode) {
+            $directory = $this->root . '/store-' . decoct($mode);
+            mkdir($directory);
+            chmod($directory, $mode);
+
+            $this->assertRefused(static fn () => (new WpPrivateFilesystem('acme', $directory))->write('a.txt', 'x'), decoct($mode));
+            self::assertFileDoesNotExist($directory . '/a.txt');
+        }
+
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('sub/a.txt', 'x');
+        chmod($this->root . '/store/sub', 0o755);
+        $this->assertRefused(static fn (): string => $store->read('sub/a.txt'), 'sub-directory 0755');
+
+        chmod($this->root . '/store/sub', 0o750);
+        chmod($this->root . '/store/sub/a.txt', 0o666);
+        $this->assertRefused(static fn (): string => $store->read('sub/a.txt'), 'file 0666');
+    }
+
+    #[Test]
+    public function aDirectoryOrFileOfAnotherUserIsRefused(): void
+    {
+        $store = $this->root . '/store';
+        $probe = new WpDumpDirectoryProbe(static fn (): int => 1000, static fn (string $path): int => $path === realpath($store) ? 2000 : 1000, static fn (): array => []);
+
+        $this->assertRefused(static fn () => WpPrivateFilesystem::withProbe('acme', $store, null, $probe)->write('a.txt', 'x'));
+
+        (new WpPrivateFilesystem('acme', $store))->write('a.txt', 'x');
+        $file = (string) realpath($store . '/a.txt');
+        $fileProbe = new WpDumpDirectoryProbe(static fn (): int => 1000, static fn (string $path): int => $path === $file ? 2000 : 1000, static fn (): array => []);
+
+        $this->assertRefused(static fn (): string => WpPrivateFilesystem::withProbe('acme', $store, null, $fileProbe)->read('a.txt'));
+    }
+
+    #[Test]
+    public function neverInThePluginOrATemporaryDirectory(): void
+    {
+        $plugin = $this->root . '/plugins/acme';
+        mkdir($plugin, 0o750, true);
+
+        $this->assertRefused(static fn () => (new WpPrivateFilesystem('acme', $plugin . '/store', $plugin))->write('a.txt', 'x'), 'plugin directory');
+        self::assertDirectoryDoesNotExist($plugin . '/store');
+
+        $temporary = $this->root . '/tmp';
+        mkdir($temporary, 0o750);
+        $probe = new WpDumpDirectoryProbe(null, null, static fn (): array => [$temporary]);
+        $this->assertRefused(static fn () => WpPrivateFilesystem::withProbe('acme', $temporary . '/store', null, $probe)->write('a.txt', 'x'), 'temporary directory');
+        self::assertDirectoryDoesNotExist($temporary . '/store');
+
+        $this->assertRefused(fn () => (new WpPrivateFilesystem('acme', $this->root . '/a/../store'))->write('a.txt', 'x'), 'a .. segment');
+        self::assertDirectoryDoesNotExist($this->root . '/a');
+    }
+
+    #[Test]
+    public function theDefaultIsUnderUploadsAndTheOptionOverridesIt(): void
+    {
+        $uploads = $this->root . '/uploads';
+        mkdir($uploads, 0o750);
+        $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $uploads, 'baseurl' => 'http://example.test/wp-content/uploads', 'error' => false];
+
+        self::assertSame($uploads . '/middaglib-private/acme', WpPrivateFilesystem::defaultDirectory('acme'));
+
+        (new WpPrivateFilesystem('acme'))->write('a.txt', 'default');
+        self::assertSame('default', file_get_contents($uploads . '/middaglib-private/acme/a.txt'));
+
+        $override = $this->root . '/elsewhere';
+        $options = new WpProductOptions('/srv/plugins/acme/acme.php', 'acme', 'acme_', privateDirectory: $override);
+        (new WpPrivateFilesystem('acme', $options->privateDirectory))->write('a.txt', 'override');
+        self::assertSame('override', file_get_contents($override . '/a.txt'));
+
+        $GLOBALS['__wp_test_upload_dir'] = ['basedir' => '', 'error' => 'no uploads'];
+        self::assertNull(WpPrivateFilesystem::defaultDirectory('acme'));
+        $this->assertRefused(static fn () => (new WpPrivateFilesystem('acme'))->write('a.txt', 'x'), 'no uploads directory');
+    }
+
+    #[Test]
+    public function aPathThatCouldLiftTheDenyFilesIsRefused(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('sub/kept.txt', 'kept');
+
+        foreach (['.htaccess', 'sub/.htaccess', '.user.ini', 'sub/.hidden/a.txt', 'web.config', 'sub/WEB.CONFIG', 'index.php', 'sub/Index.php', '../a.txt', 'a/../../b.txt', "a\0.txt", '', '/'] as $path) {
+            $this->assertRefused(static fn () => $store->write($path, 'Require all granted'), $path);
+        }
+
+        self::assertStringContainsString('Require all denied', (string) file_get_contents($this->root . '/store/.htaccess'));
+        self::assertFileDoesNotExist($this->root . '/store/sub/.htaccess');
+        self::assertFileDoesNotExist($this->root . '/a.txt');
+    }
+
+    private function assertRefused(Closure $call, string $label = ''): void
+    {
+        try {
+            $call();
+        } catch (MiddagInfrastructureException) {
+            $this->addToAssertionCount(1);
+
+            return;
+        }
+
+        self::fail('Not refused: ' . $label);
+    }
+}

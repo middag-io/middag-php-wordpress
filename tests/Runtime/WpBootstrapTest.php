@@ -42,7 +42,7 @@ use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
-use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
@@ -235,7 +235,7 @@ final class WpBootstrapTest extends TestCase
             ConnectionAdapterInterface::class => WpdbConnectionAdapter::class,
             SqlDialectInterface::class => WpdbSqlDialect::class,
             VersionTrackerInterface::class => VersionTracker::class,
-            FilesystemInterface::class => WpUploadsFilesystem::class,
+            FilesystemInterface::class => WpPrivateFilesystem::class,
             CacheBindings::SERVICE_ID => WpObjectCacheAdapter::class,
             HostSessionStorage::class => WpSessionStorage::class,
         ];
@@ -251,7 +251,7 @@ final class WpBootstrapTest extends TestCase
     {
         self::assertSame(['acme/'], $this->builder->getDefinition(HostEventBridgeInterface::class)->getArguments());
         self::assertSame(['acme_schema_version'], $this->builder->getDefinition(VersionTrackerInterface::class)->getArguments());
-        self::assertSame(['acme'], $this->builder->getDefinition(FilesystemInterface::class)->getArguments());
+        self::assertSame(['acme', null, '/var/www/wp-content/plugins/acme'], $this->builder->getDefinition(FilesystemInterface::class)->getArguments());
         self::assertSame(['acme'], $this->builder->getDefinition(CacheBindings::SERVICE_ID)->getArguments());
     }
 

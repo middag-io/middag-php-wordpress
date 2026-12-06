@@ -685,9 +685,7 @@ abstract class WpKernel implements HostKernelInterface
             return $options->containerDirectory;
         }
 
-        $slug = (string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower(basename(\dirname($options->pluginFile))));
-
-        return WpContainerCache::defaultDirectory(ltrim($slug, '-_') === '' ? 'plugin' : ltrim($slug, '-_'));
+        return WpContainerCache::defaultDirectory(WpPrivateDirectory::pluginSlug($options->pluginFile));
     }
 
     private function vendorDirectory(WpProductOptions $options): string

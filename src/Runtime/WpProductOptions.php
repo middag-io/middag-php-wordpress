@@ -52,6 +52,7 @@ final readonly class WpProductOptions
      * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
+     * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug> when null
      *
      * @throws InvalidArgumentException when a value does not match its pattern
      */
@@ -68,6 +69,7 @@ final readonly class WpProductOptions
         public ?string $vendorDirectory = null,
         public ?string $containerDirectory = null,
         public string $flashBag = FlashBag::class,
+        public ?string $privateDirectory = null,
     ) {
         if ($pluginFile === '' || !str_ends_with($pluginFile, '.php')) {
             throw new InvalidArgumentException('The plugin file must be the path of the plugin main PHP file.');
@@ -104,7 +106,7 @@ final readonly class WpProductOptions
             throw new InvalidArgumentException(sprintf('The flash bag is %s or %s, "%s" given.', FlashBag::class, AutoExpireFlashBag::class, WpSqlIdentifier::excerpt($flashBag)));
         }
 
-        foreach (['vendorDirectory' => $vendorDirectory, 'containerDirectory' => $containerDirectory] as $name => $directory) {
+        foreach (['vendorDirectory' => $vendorDirectory, 'containerDirectory' => $containerDirectory, 'privateDirectory' => $privateDirectory] as $name => $directory) {
             if ($directory === '') {
                 throw new InvalidArgumentException(sprintf('The %s must be null or a path, an empty string given.', $name));
             }

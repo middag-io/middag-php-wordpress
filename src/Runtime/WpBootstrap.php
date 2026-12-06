@@ -52,7 +52,7 @@ use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
-use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
@@ -226,8 +226,11 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([$this->component->componentName() . '/']);
         $builder->register(VersionTrackerInterface::class, VersionTracker::class)
             ->setArguments([$this->options->versionOption()]);
-        $builder->register(FilesystemInterface::class, WpUploadsFilesystem::class)
-            ->setArguments([$this->component->componentName()]);
+        // The protected store (WP-006 row 8): a private directory with the
+        // controls of the container dump, under uploads unless the product
+        // passes its own directory.
+        $builder->register(FilesystemInterface::class, WpPrivateFilesystem::class)
+            ->setArguments([WpPrivateDirectory::pluginSlug($this->options->pluginFile), $this->options->privateDirectory, \dirname($this->options->pluginFile)]);
         $builder->register(CacheBindings::SERVICE_ID, WpObjectCacheAdapter::class)
             ->setArguments([$this->options->cacheGroup]);
 

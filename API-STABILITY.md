@@ -1086,7 +1086,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Filesystem
 
-- `Middag\WordPress\Filesystem\WpUploadsFilesystem`
+- `Middag\WordPress\Filesystem\WpPrivateFilesystem`
 
 ### Http
 
