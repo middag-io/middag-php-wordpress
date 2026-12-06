@@ -1129,7 +1129,7 @@ proxy it is given. `http_request_host_is_external` is the one switch, as
 for any WordPress request; WordPress core uses it to allow the site's own
 host and the `allowed_redirect_hosts`. A host it allows skips the address
 check. The link-local ranges and the known cloud metadata and host-agent
-addresses stay refused for every host, allowed or not: `169.254.0.0/16` and `fe80::/10`; `fd00:ec2::254` and `fd00:ec2::23` (AWS over IPv6); `100.100.100.200` (Alibaba Cloud); `192.0.0.192` and `fd00:c1::a9fe:a9fe` (Oracle Cloud); `168.63.129.16` (Azure's WireServer, outside every private range); each IPv4 one also in its IPv4-mapped, IPv4-compatible and NAT64 forms. An
+addresses stay refused for every host, allowed or not: `169.254.0.0/16` and `fe80::/10`; `fd00:ec2::254` and `fd00:ec2::23` (AWS over IPv6); `100.100.100.200` (Alibaba Cloud); `192.0.0.192` and `fd00:c1::a9fe:a9fe` (Oracle Cloud); `fd20:ce::254` (GCP over IPv6); `fd00:42::42` (Scaleway over IPv6); `168.63.129.16` (Azure's WireServer, outside every private range); each IPv4 one also in its IPv4-mapped, IPv4-compatible and NAT64 forms. An
 address with a zone id (`fe80::1%eth0`) is judged without it, and one that
 cannot be parsed is refused. A cloud whose metadata service has another
 address is not covered: block it at the proxy or the network. No option,
