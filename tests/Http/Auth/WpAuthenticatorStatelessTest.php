@@ -132,15 +132,16 @@ final class WpAuthenticatorStatelessTest extends TestCase
         $rest = new ConfigurableRestRequest();
 
         // The permission callback and the kernel's listener decide on the
-        // request the REST kernel converts; a REST sub-request is converted
-        // by the same factory.
+        // request the REST kernel converts; a REST sub-request
+        // (rest_do_request() inside a route) is its own WP_REST_Request,
+        // converted by the same factory.
         $callback = $factory->fromRestRequest($rest);
         $listener = $factory->fromRestRequest($rest);
-        $sub = $factory->forRoute($callback, '/acme/v1/x');
+        $sub = $factory->fromRestRequest(new ConfigurableRestRequest());
 
         self::assertTrue($authenticator->isStateless($callback));
         self::assertTrue($authenticator->isStateless($listener));
-        self::assertFalse($authenticator->isStateless($sub), 'A request re-targeted from a factory request is a new object the factory did not adopt.');
+        self::assertTrue($authenticator->isStateless($sub));
     }
 
     #[Test]
