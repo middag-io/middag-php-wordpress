@@ -1169,7 +1169,6 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Support\AdminSupport`
 - `Middag\WordPress\Support\CacheSupport`
-- `Middag\WordPress\Support\CacheSupportPsr16`
 - `Middag\WordPress\Support\MetaSupport`
 - `Middag\WordPress\Support\OptionSupport`
 - `Middag\WordPress\Support\PostTypeSupport`
