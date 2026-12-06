@@ -12,12 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Controller;
 
-use Middag\WordPress\Http\Auth\WpSessionAuthenticator;
 use Middag\WordPress\Http\Controller\AbstractWpRestController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WP_REST_Request;
+use ReflectionClass;
+use ReflectionMethod;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * WP-04 inbound-boundary coverage: {@see AbstractWpRestController}'s sanitized
@@ -27,37 +28,35 @@ use WP_REST_Request;
  * @internal
  */
 #[CoversClass(AbstractWpRestController::class)]
-final class AbstractWpRestControllerSanitizeTest extends TestCase
+final class AbstractWpRestControllerTest extends TestCase
 {
     private object $controller;
 
     protected function setUp(): void
     {
         // Concrete subclass exposing the protected sanitize helpers under test.
-        $this->controller = new class(new WpSessionAuthenticator()) extends AbstractWpRestController {
-            public function registerRoutes(string $namespace): void {}
-
-            public function text(WP_REST_Request $r, string $k, string $d = ''): string
+        $this->controller = new class extends AbstractWpRestController {
+            public function text(Request $r, string $k, string $d = ''): string
             {
                 return $this->sanitizedText($r, $k, $d);
             }
 
-            public function key(WP_REST_Request $r, string $k, string $d = ''): string
+            public function key(Request $r, string $k, string $d = ''): string
             {
                 return $this->sanitizedKey($r, $k, $d);
             }
 
-            public function email(WP_REST_Request $r, string $k, string $d = ''): string
+            public function email(Request $r, string $k, string $d = ''): string
             {
                 return $this->sanitizedEmail($r, $k, $d);
             }
 
-            public function textarea(WP_REST_Request $r, string $k, string $d = ''): string
+            public function textarea(Request $r, string $k, string $d = ''): string
             {
                 return $this->sanitizedTextarea($r, $k, $d);
             }
 
-            public function html(WP_REST_Request $r, string $k, string $d = ''): string
+            public function html(Request $r, string $k, string $d = ''): string
             {
                 return $this->sanitizedHtml($r, $k, $d);
             }
@@ -67,8 +66,7 @@ final class AbstractWpRestControllerSanitizeTest extends TestCase
     #[Test]
     public function sanitizedTextStripsMarkupFromInboundScalar(): void
     {
-        $request = new WP_REST_Request();
-        $request->set_param('name', '<script>steal()</script>Ada');
+        $request = $this->post(['name' => '<script>steal()</script>Ada']);
 
         $clean = $this->controller->text($request, 'name');
 
@@ -79,8 +77,7 @@ final class AbstractWpRestControllerSanitizeTest extends TestCase
     #[Test]
     public function sanitizedKeyNormalizesAnInboundSlug(): void
     {
-        $request = new WP_REST_Request();
-        $request->set_param('slug', 'My Post!!');
+        $request = $this->post(['slug' => 'My Post!!']);
 
         self::assertSame('mypost', $this->controller->key($request, 'slug'));
     }
@@ -88,20 +85,17 @@ final class AbstractWpRestControllerSanitizeTest extends TestCase
     #[Test]
     public function sanitizedEmailReturnsCleanAddressOrDefault(): void
     {
-        $valid = new WP_REST_Request();
-        $valid->set_param('email', 'user@example.com');
+        $valid = $this->post(['email' => 'user@example.com']);
         self::assertSame('user@example.com', $this->controller->email($valid, 'email'));
 
-        $invalid = new WP_REST_Request();
-        $invalid->set_param('email', 'nope');
+        $invalid = $this->post(['email' => 'nope']);
         self::assertSame('fallback@x.test', $this->controller->email($invalid, 'email', 'fallback@x.test'));
     }
 
     #[Test]
     public function sanitizedTextareaPreservesNewlinesWhileStrippingTags(): void
     {
-        $request = new WP_REST_Request();
-        $request->set_param('body', "para one<script>x</script>\npara two");
+        $request = $this->post(['body' => "para one<script>x</script>\npara two"]);
 
         $clean = $this->controller->textarea($request, 'body');
 
@@ -112,8 +106,7 @@ final class AbstractWpRestControllerSanitizeTest extends TestCase
     #[Test]
     public function sanitizedHtmlFiltersAgainstThePostAllowlist(): void
     {
-        $request = new WP_REST_Request();
-        $request->set_param('content', '<strong>ok</strong><script>bad</script>');
+        $request = $this->post(['content' => '<strong>ok</strong><script>bad</script>']);
 
         $clean = $this->controller->html($request, 'content');
 
@@ -124,7 +117,7 @@ final class AbstractWpRestControllerSanitizeTest extends TestCase
     #[Test]
     public function missingScalarReturnsTheProvidedDefault(): void
     {
-        $request = new WP_REST_Request();
+        $request = $this->post([]);
 
         self::assertSame('def', $this->controller->text($request, 'absent', 'def'));
         self::assertSame('', $this->controller->key($request, 'absent'));
@@ -133,9 +126,42 @@ final class AbstractWpRestControllerSanitizeTest extends TestCase
     #[Test]
     public function nonStringParamReturnsTheDefaultWithoutSanitizing(): void
     {
-        $request = new WP_REST_Request();
-        $request->set_param('n', ['array', 'value']);
+        $request = $this->post(['n' => ['array', 'value']]);
 
         self::assertSame('fallback', $this->controller->text($request, 'n', 'fallback'));
+    }
+
+    #[Test]
+    public function aQueryKeyIsNotReadAsAPayloadField(): void
+    {
+        $request = Request::create('/wp-json/acme/v1/x?name=query', 'POST', ['name' => 'body']);
+
+        self::assertSame('body', $this->controller->text($request, 'name'));
+        self::assertSame('def', $this->controller->text(Request::create('/wp-json/acme/v1/x?name=query', 'POST'), 'name', 'def'));
+    }
+
+    #[Test]
+    public function hasNoPermissionMembers(): void
+    {
+        $class = new ReflectionClass(AbstractWpRestController::class);
+
+        self::assertNull($class->getConstructor());
+        self::assertSame([], $class->getInterfaceNames());
+
+        foreach (['permissionCheck', 'adminPermissionCheck', 'publicPermissionCheck', 'route', 'getUser', 'registerRoutes'] as $member) {
+            self::assertFalse($class->hasMethod($member), $member);
+        }
+
+        foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            self::fail(sprintf('The REST base declares the public method %s().', $method->getName()));
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private function post(array $body): Request
+    {
+        return Request::create('/wp-json/acme/v1/x', 'POST', $body);
     }
 }

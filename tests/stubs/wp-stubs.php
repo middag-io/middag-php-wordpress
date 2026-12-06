@@ -101,6 +101,13 @@ if (!class_exists('WP_REST_Request')) {
     }
 }
 
+if (!class_exists('WP_REST_Server')) {
+    class WP_REST_Server
+    {
+        public const string ALLMETHODS = 'GET, POST, PUT, PATCH, DELETE';
+    }
+}
+
 // Stubbed register_rest_route() — records registrations in $__wp_test_rest_routes.
 if (!function_exists('register_rest_route')) {
     function register_rest_route(string $route_namespace, string $route, array $args = []): bool

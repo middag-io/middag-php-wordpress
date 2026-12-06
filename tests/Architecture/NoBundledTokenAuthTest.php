@@ -23,10 +23,10 @@ use RecursiveIteratorIterator;
 /**
  * Architecture guard: the library must not bundle application-token / JWT
  * authentication. That flow (issue/verify/refresh access + refresh tokens,
- * org/roles/scopes claims) is consumer code, composed behind the
- * RequestAuthenticatorInterface seam; it must never regress back into this
- * Apache-2.0 library. Host request-auth resolution stays behind that seam; the
- * JWT engine does not.
+ * org/roles/scopes claims) is consumer code: a token plugin authenticates
+ * through WordPress's `determine_current_user`, and the product's
+ * `bearerTokenCheck` tells the authenticator it did (WP-008, rule 7). It must
+ * never regress back into this Apache-2.0 library.
  *
  * The guard is a source scan for the `Firebase\JWT` dependency (the token codec)
  * — the concrete tell of bundled token auth.
@@ -46,7 +46,7 @@ final class NoBundledTokenAuthTest extends TestCase
             'Firebase\JWT',
             $contents,
             sprintf(
-                '%s references Firebase\JWT — app-token/JWT logic is consumer code behind RequestAuthenticatorInterface, never in this OSS library.',
+                '%s references Firebase\JWT — app-token/JWT logic is consumer code behind determine_current_user, never in this OSS library.',
                 basename($path),
             ),
         );

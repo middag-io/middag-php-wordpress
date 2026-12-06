@@ -25,6 +25,7 @@ use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use ReflectionMethod;
@@ -157,6 +158,7 @@ final readonly class WpAccessCheck
 
         self::verifyListener($container);
         self::verifyAdminEntry($container);
+        self::verifyRestEntry($container);
     }
 
     /**
@@ -181,6 +183,29 @@ final readonly class WpAccessCheck
 
             if (!$value instanceof Reference || $id !== (string) $value) {
                 throw new LogicException(sprintf('The admin entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', AdminRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+            }
+        }
+    }
+
+    /**
+     * The REST entry is built by the library on `http_kernel` and the access
+     * gate, as the admin entry is (WP-008, rule 16): its permission callback
+     * decides with the checked gate and its callback dispatches through the
+     * kernel the access listener guards.
+     */
+    private static function verifyRestEntry(ContainerBuilder $container): void
+    {
+        $kernel = self::publicDefinition($container, WpRestKernel::class, 'REST entry');
+
+        if (WpRestKernel::class !== self::classOf($container, $kernel) || null !== $kernel->getConfigurator()) {
+            throw new LogicException(sprintf('The REST entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', WpRestKernel::class, WpRestKernel::class));
+        }
+
+        foreach (['$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID] as $argument => $id) {
+            $value = self::argument(WpRestKernel::class, $kernel, $argument);
+
+            if (!$value instanceof Reference || $id !== (string) $value) {
+                throw new LogicException(sprintf('The REST entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', WpRestKernel::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }

@@ -59,4 +59,26 @@ final class NoSecondGateTest extends TestCase
         self::assertSame([], $found);
         self::assertStringContainsString('->gate->decide(', (string) file_get_contents(\dirname(__DIR__, 2) . '/src/Admin/AdminRouteRegistrar.php'));
     }
+
+    /**
+     * WP-001 and WP-008 rules 16 to 19: the REST entry, its registrars and
+     * the controller bases carry no login, capability or nonce step; the REST
+     * entry asks the gate.
+     */
+    #[Test]
+    public function theControllerBasesHaveNoAccessCode(): void
+    {
+        $found = [];
+
+        foreach (['Http/WpRestKernel.php', 'Http/Routing/RestRouteRegistrar.php', 'Http/Routing/RestRouteAttributeRegistrar.php', 'Http/Controller/AbstractWpRestController.php', 'Http/Controller/AbstractWpController.php'] as $file) {
+            foreach (PhpToken::tokenize((string) file_get_contents(\dirname(__DIR__, 2) . '/src/' . $file)) as $token) {
+                if ($token->is([\T_STRING, \T_NAME_QUALIFIED, \T_NAME_FULLY_QUALIFIED]) && \in_array(ltrim(substr((string) strrchr('\\' . $token->text, '\\'), 1), '\\'), [...self::FORBIDDEN, 'is_user_logged_in', 'get_current_user_id', 'wp_get_current_user'], true)) {
+                    $found[] = $file . ':' . $token->text . ':' . $token->line;
+                }
+            }
+        }
+
+        self::assertSame([], $found);
+        self::assertStringContainsString('->gate->decide(', (string) file_get_contents(\dirname(__DIR__, 2) . '/src/Http/WpRestKernel.php'));
+    }
 }

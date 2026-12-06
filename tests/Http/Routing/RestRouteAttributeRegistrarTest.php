@@ -12,21 +12,24 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Routing;
 
-use Middag\Framework\Http\Attribute\Middleware;
-use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
-use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
-use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
+use LogicException;
+use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
-use Middag\WordPress\Tests\Http\RestKernelFixture;
+use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Tests\Http\RestKernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Routing\Attribute\Route;
+use WP_REST_Server;
 
 /**
+ * WP-008, rule 19: `#[Route]` routes register through the REST kernel; a
+ * route without methods takes every method, and a field WordPress cannot
+ * honour fails the registration.
+ *
  * @internal
  */
 #[CoversClass(RestRouteAttributeRegistrar::class)]
@@ -34,133 +37,191 @@ final class RestRouteAttributeRegistrarTest extends TestCase
 {
     protected function setUp(): void
     {
-        parent::setUp();
         $GLOBALS['__wp_test_rest_routes'] = [];
     }
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_rest_routes']);
-        parent::tearDown();
+        unset($GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_filters']);
     }
 
     #[Test]
-    public function getNamespaceDerivesFromComponentName(): void
+    public function routesRegisterThroughTheKernelWithTheirWordPressPath(): void
     {
-        self::assertSame('acme/v1', $this->registrar()->getNamespace());
-    }
-
-    #[Test]
-    public function buildRoutesTranslatesAttributesToWordPressSpecs(): void
-    {
-        $registrar = $this->registrar();
-        $registrar->addController(AttributeRoutedTestController::class);
-
-        $specs = $registrar->buildRoutes();
-
-        self::assertCount(2, $specs);
-
-        $byPath = [];
-        foreach ($specs as $spec) {
-            $byPath[$spec['path']] = $spec;
-        }
-
-        self::assertArrayHasKey('/things', $byPath);
-        self::assertSame(['GET'], $byPath['/things']['methods']);
-        self::assertSame(AttributeRoutedTestController::class, $byPath['/things']['controller']);
-        self::assertSame('index', $byPath['/things']['action']);
-
-        self::assertArrayHasKey('/things/(?P<id>\d+)', $byPath);
-        self::assertSame(['POST'], $byPath['/things/(?P<id>\d+)']['methods']);
-        self::assertSame('update', $byPath['/things/(?P<id>\d+)']['action']);
-    }
-
-    #[Test]
-    public function registerRegistersEveryRouteWithTheDerivedNamespace(): void
-    {
-        $registrar = $this->registrar();
-        $registrar->addController(AttributeRoutedTestController::class);
+        $registrar = $this->registrar(AttributeItemsController::class);
+        $registrar->addController(AttributeItemsController::class);
 
         $registrar->register();
 
         $routes = $GLOBALS['__wp_test_rest_routes'];
-        self::assertCount(2, $routes);
-
-        foreach ($routes as $route) {
-            self::assertSame('acme/v1', $route['namespace']);
-            self::assertArrayHasKey('methods', $route['args']);
-            self::assertIsCallable($route['args']['callback']);
-            self::assertIsCallable($route['args']['permission_callback']);
-        }
+        self::assertSame('acme/v1', $routes[0]['namespace']);
+        self::assertSame('/items/(?P<id>\d+)', $routes[0]['route']);
+        self::assertSame(['GET'], $routes[0]['args']['methods']);
+        self::assertArrayHasKey('permission_callback', $routes[0]['args']);
     }
 
     #[Test]
-    public function buildRoutesAcceptsAControllerThatDeclaresMiddleware(): void
+    public function aRouteWithoutMethodsTakesEveryMethod(): void
     {
-        // The kernel now runs the #[Middleware] chain, so the registrar no longer
-        // refuses a scope-guarded controller — it builds the spec like any other.
-        $registrar = $this->registrar();
-        $registrar->addController(MiddlewareDeclaringTestController::class);
+        $registrar = $this->registrar(AttributeItemsController::class);
+        $registrar->addController(AttributeItemsController::class);
 
-        $specs = $registrar->buildRoutes();
+        $registrar->register();
 
-        self::assertCount(1, $specs);
-        self::assertSame('/guarded', $specs[0]['path']);
-        self::assertSame(MiddlewareDeclaringTestController::class, $specs[0]['controller']);
-        self::assertSame('index', $specs[0]['action']);
+        $any = array_values(array_filter($GLOBALS['__wp_test_rest_routes'], static fn (array $route): bool => $route['route'] === '/items'));
+        self::assertCount(1, $any);
+        self::assertSame(WP_REST_Server::ALLMETHODS, $any[0]['args']['methods']);
     }
 
-    private function registrar(): RestRouteAttributeRegistrar
+    #[Test]
+    #[DataProvider('unsupportedFields')]
+    public function anUnsupportedFieldFailsTheRegistration(string $controller, string $field): void
     {
-        $context = $this->createStub(HostComponentContextInterface::class);
-        $context->method('componentName')->willReturn('acme');
+        $registrar = $this->registrar($controller);
+        $registrar->addController($controller);
 
-        $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
+        try {
+            $registrar->register();
+            self::fail(sprintf('The field "%s" was registered.', $field));
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString($controller . '::store()', $logicException->getMessage());
+            self::assertStringContainsString('#[Route(' . $field . ':', $logicException->getMessage());
+        }
 
-        // The controller locator holds every routed controller.
-        $controllers = $this->createStub(ContainerInterface::class);
-        $controllers->method('has')->willReturn(true);
+        self::assertSame([], $GLOBALS['__wp_test_rest_routes']);
+    }
 
-        return new RestRouteAttributeRegistrar($kernel, $context, $controllers);
+    /**
+     * @return iterable<string, array{class-string, string}>
+     */
+    public static function unsupportedFields(): iterable
+    {
+        yield 'host' => [HostRouteController::class, 'host'];
+
+        yield 'schemes' => [SchemesRouteController::class, 'schemes'];
+
+        yield 'condition' => [ConditionRouteController::class, 'condition'];
+
+        yield 'options' => [OptionsRouteController::class, 'options'];
+
+        yield 'locale' => [LocaleRouteController::class, 'locale'];
+
+        yield 'format' => [FormatRouteController::class, 'format'];
+
+        yield 'stateless' => [StatelessRouteController::class, 'stateless'];
+
+        yield 'alias' => [AliasRouteController::class, 'alias'];
+
+        yield 'class-level host' => [ClassHostRouteController::class, 'host'];
+    }
+
+    #[Test]
+    public function aControllerOutsideTheTaggedLocatorIsRefused(): void
+    {
+        $registrar = new RestRouteAttributeRegistrar(RestKernelHarness::kernel(), new WpComponentContext('acme', '1.0.0'), new ServiceLocator([]));
+        $registrar->addController(AttributeItemsController::class);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('middag.rest_controller');
+
+        $registrar->register();
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function registrar(string $controller): RestRouteAttributeRegistrar
+    {
+        return new RestRouteAttributeRegistrar(
+            RestKernelHarness::kernel(),
+            new WpComponentContext('acme', '1.0.0'),
+            new ServiceLocator([$controller => static fn (): object => new $controller()]),
+        );
     }
 }
 
 /**
- * Controller double with #[Route] attributes for the happy-path scan.
- *
  * @internal
  */
-final class AttributeRoutedTestController
+#[Auth(capabilities: ['items.view'])]
+final class AttributeItemsController
 {
-    #[Route('/things', methods: ['GET'])]
-    public function index(): void {}
+    #[Route('/items/{id}', requirements: ['id' => '\d+'], methods: ['GET'])]
+    public function show(): void {}
 
-    #[Route('/things/{id}', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function update(): void {}
+    #[Route('/items')]
+    public function any(): void {}
 }
 
-/**
- * Controller double declaring #[Middleware]: the registrar builds it like any
- * other route now that the kernel runs the chain at dispatch.
- *
- * @internal
- */
-final class MiddlewareDeclaringTestController
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class HostRouteController
 {
-    #[Route('/guarded', methods: ['GET'])]
-    #[Middleware(ScopeTestMiddleware::class)]
-    public function index(): void {}
+    #[Route('/x', host: 'api.example.test', methods: ['POST'])]
+    public function store(): void {}
 }
 
-final class ScopeTestMiddleware implements RouteMiddlewareInterface
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class SchemesRouteController
 {
-    public function before(Request $request): ?Response
-    {
-        return null;
-    }
+    #[Route('/x', methods: ['POST'], schemes: ['https'])]
+    public function store(): void {}
+}
 
-    public function after(Request $request, Response $response): Response
-    {
-        return $response;
-    }
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class ConditionRouteController
+{
+    #[Route('/x', methods: ['POST'], condition: 'true')]
+    public function store(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class OptionsRouteController
+{
+    #[Route('/x', options: ['compiler_class' => 'x'], methods: ['POST'])]
+    public function store(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class LocaleRouteController
+{
+    #[Route('/x', methods: ['POST'], locale: 'pt_BR')]
+    public function store(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class FormatRouteController
+{
+    #[Route('/x', methods: ['POST'], format: 'json')]
+    public function store(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class StatelessRouteController
+{
+    #[Route('/x', methods: ['POST'], stateless: true)]
+    public function store(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+final class AliasRouteController
+{
+    #[Route('/x', name: 'x', methods: ['POST'], alias: ['y'])]
+    public function store(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['items.edit'])]
+#[Route('/prefix', host: 'api.example.test')]
+final class ClassHostRouteController
+{
+    #[Route('/x', methods: ['POST'])]
+    public function store(): void {}
 }

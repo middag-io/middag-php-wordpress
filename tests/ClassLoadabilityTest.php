@@ -30,8 +30,6 @@ use Middag\WordPress\Exception\HookRegistrationException;
 use Middag\WordPress\Exception\SettingsRenderException;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
-use Middag\WordPress\Http\Auth\WpSessionAuthenticator;
-use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Controller\AbstractWpRestController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
@@ -88,8 +86,6 @@ final class ClassLoadabilityTest extends TestCase
             'WpProductOptions' => [WpProductOptions::class],
             'EmailTemplateBuilder' => [EmailTemplateBuilder::class],
             'WpMailTransport' => [WpMailTransport::class],
-            'RequestAuthenticatorInterface' => [RequestAuthenticatorInterface::class],
-            'WpSessionAuthenticator' => [WpSessionAuthenticator::class],
             'AbstractWpRestController' => [AbstractWpRestController::class],
             'WpBootstrap' => [WpBootstrap::class],
             'WpUserContext' => [WpUserContext::class],

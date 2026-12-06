@@ -26,6 +26,7 @@ use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
+use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
@@ -54,14 +55,16 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
-use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
+use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -98,7 +101,7 @@ use wpdb;
  */
 final readonly class WpBootstrap implements BootstrapInterface
 {
-    /** The tag of the classic REST controllers, read by `RestRouteRegistrar` through its locator. */
+    /** The tag of the REST controllers, read by both REST registrars through their locator and by the access compile check. */
     public const string REST_CONTROLLER_TAG = 'middag.rest_controller';
 
     /** The tag of the capability definitions, read through a locator; a definition outside it is unknown and denied. */
@@ -123,6 +126,9 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpModules::class,
         LibraryVersionGuard::class,
         PublicRouteRegistrar::class,
+        RestRouteAttributeRegistrar::class,
+        RestRouteRegistrar::class,
+        WpRestKernel::class,
         WpRouter::class,
     ];
 
@@ -259,6 +265,12 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(RouteCollection::class, RouteCollection::class)
             ->setFactory([new Reference(WpRouter::class), 'getRoutes']);
 
+        // One request factory: every request it builds from the physical
+        // request is adopted by the authenticator, the one object that says
+        // which request is stateless (WP-008, rule 7).
+        $builder->register(WpRequestFactory::class, WpRequestFactory::class)
+            ->setArguments([false, new Reference(WpAuthenticator::class)]);
+
         // The admin entry (WP-007, WP-008 rule 23): registered here, never
         // autowired, so its matcher is the kernel's URL matcher, its kernel
         // the reference to `http_kernel` and its gate the kernel's access
@@ -275,9 +287,28 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(ExceptionRendererInterface::class),
                 new Definition(PhpSapiEmitter::class),
                 new Reference(AdminPageFallbackInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-                new Definition(WpRequestFactory::class),
+                new Reference(WpRequestFactory::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+
+        // The REST entry (WP-007 rule 9, WP-008 rules 16 to 19): the only
+        // writer of register_rest_route(), on the kernel's `http_kernel` and
+        // access gate, which WpAccessCheck verifies after the compile. Both
+        // registrars register through it.
+        $builder->register(WpRestKernel::class, WpRestKernel::class)
+            ->setArguments([
+                new Reference(HttpKernelFactory::KERNEL_ID),
+                new Reference(HttpKernelFactory::ACCESS_GATE_ID),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+                new Reference(WpRequestFactory::class),
+                new Reference(CapabilityCheckerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+        $builder->register(RestRouteRegistrar::class, RestRouteRegistrar::class)->setAutowired(true)
+            ->setArgument('$context', new Reference(HostComponentContextInterface::class));
+        $builder->register(RestRouteAttributeRegistrar::class, RestRouteAttributeRegistrar::class)->setAutowired(true)
+            ->setArgument('$context', new Reference(HostComponentContextInterface::class));
 
         // The front routing surface: the product adds its routes and calls
         // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.
@@ -294,8 +325,11 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
 
         // Lookups by id go through locators built from these tags.
-        $builder->registerForAutoconfiguration(RestControllerInterface::class)->addTag(self::REST_CONTROLLER_TAG);
-        $builder->registerForAutoconfiguration(RestRouteMiddlewareInterface::class)->addTag(self::ROUTE_MIDDLEWARE_TAG);
+        // A REST controller is a controller of the kernel too: the framework's
+        // controller locator and access check read it.
+        $builder->registerForAutoconfiguration(RestControllerInterface::class)
+            ->addTag(self::REST_CONTROLLER_TAG)
+            ->addTag(ControllerLocatorPass::TAG);
         $builder->registerForAutoconfiguration(CapabilityDefinitionInterface::class)->addTag(self::CAPABILITY_DEFINITION_TAG);
 
         foreach (self::HOST_ENTRIES as $id) {

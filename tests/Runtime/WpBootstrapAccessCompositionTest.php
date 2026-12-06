@@ -28,6 +28,7 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
@@ -613,6 +614,28 @@ final class WpBootstrapAccessCompositionTest extends TestCase
                 $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.kernel'));
             }),
             sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
+        );
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotPointTheRestEntryAtAnotherKernelOrGate(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
+                $container->getDefinition(WpRestKernel::class)->replaceArgument(0, new Reference('product.kernel'));
+            }),
+            sprintf('The REST entry "%s" must take the reference "%s" as its $kernel argument', WpRestKernel::class, HttpKernelFactory::KERNEL_ID),
+        );
+
+        WpKernel::resetAll();
+
+        $this->assertTheBootFails(
+            static function (ContainerBuilder $builder): void {
+                $builder->register('product.gate', AccessGate::class)->setArguments([null, null, AccessDefault::Public]);
+                $builder->getDefinition(WpRestKernel::class)->replaceArgument(1, new Reference('product.gate'));
+            },
+            sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
         );
     }
 
