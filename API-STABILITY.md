@@ -407,6 +407,17 @@ What a product built on this adapter does when it moves to the kernel:
   `SET NAMES`, which neither this check nor the escape of a bound value can
   see. Under a multi-connection drop-in the check reads the handle last
   used, so every handle must be opened with a safe charset;
+- expect `WpdbConnectionAdapter::execute()`, `fetch()`, `fetchAll()` and
+  `cursor()` to refuse, with `WordPressDatabaseException` and before `$wpdb`
+  is called, SQL with or without parameters that changes the connection
+  charset in a statement-level `SET`: `SET NAMES`, `SET CHARACTER SET`,
+  `SET CHARSET`, or an assignment to `character_set_client`,
+  `character_set_connection`, `character_set_results` or
+  `collation_connection` in any scope, alone or in a list. Such SQL was sent
+  and left mysqli escaping bound values for the old charset. Change the
+  charset with `$wpdb->set_charset()` or `DB_CHARSET` instead. An `UPDATE`
+  whose `SET` clause writes a column named `names` or `character_set_client`,
+  and a read such as `SELECT @@character_set_client`, are sent as before;
 
 ## Lifecycle
 
@@ -572,6 +583,20 @@ guarded claim (`UPDATE ... WHERE ... IS NULL`) and `updateOrInsert()` work in
 both modes; code that reads an `UPDATE` count of 0 as "the row already held
 these values" does not, on such a site. The tests are
 `WpdbConnectionDialectConformanceTest` and `WpdbAffectedRowsIntegrationTest`.
+
+SQL given to `execute()`, `fetch()`, `fetchAll()` and `cursor()` (and so
+`find()` and `findAll()`), with or without parameters, is refused with
+`WordPressDatabaseException` before `$wpdb` is called when it holds, outside
+its literals and comments, `SET STATEMENT` or a statement-level `SET` that
+changes the connection charset (`SET NAMES`, `SET CHARACTER SET`,
+`SET CHARSET`, or `character_set_client`, `character_set_connection`,
+`character_set_results` or `collation_connection` assigned in any scope).
+Both change how the server reads the next bound value without telling
+mysqli, which escapes it. The charset is changed with `$wpdb->set_charset()`
+or `DB_CHARSET`, which go through `mysqli_set_charset()`. A raw
+`$wpdb->query()` outside the adapter, a `PREPARE` of such text and a stored
+routine are host limits the adapter cannot see. The tests are
+`WpdbSetStatementTest` and `WpdbCharsetChangeTest`.
 
 ## Shortcode output
 
