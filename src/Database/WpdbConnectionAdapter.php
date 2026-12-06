@@ -129,9 +129,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `DROP`, the affected rows only for a statement that starts with
      * `INSERT`, `REPLACE`, `UPDATE` or `DELETE`, and the number of rows read
      * for anything else, a DML statement that starts with a comment included.
-     * So the count is read from the mysqli connection itself
-     * (`mysqli_affected_rows()`, which wpdb reads for its own DML branch)
-     * when `$wpdb` holds one, and `true` is 0 when it does not.
+     * `true` is 0, whatever the server counted: a copying `ALTER TABLE` and
+     * `CREATE TABLE ... SELECT` report the rows they copied, and the contract
+     * names 0 for DDL. Any other count is read from the mysqli connection
+     * itself (`mysqli_affected_rows()`, which wpdb reads for its own DML
+     * branch) when `$wpdb` holds one, and is the value `query()` returned
+     * when it does not.
      *
      * MySQL and MariaDB report changed rows, not matched rows: an `UPDATE`
      * that writes the values a row already holds affects 0 rows. A site that
@@ -148,6 +151,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
         }
 
+        if ($result === true) {
+            return 0;
+        }
+
         $connection = $this->mysqli();
 
         if ($connection instanceof mysqli) {
@@ -158,7 +165,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             }
         }
 
-        return $result === true ? 0 : $result;
+        return $result;
     }
 
     public function fetch(string $sql, array $params = []): ?array

@@ -87,6 +87,26 @@ final class WpdbAffectedRowsIntegrationTest extends TestCase
     }
 
     /**
+     * The server counts the rows a copying ALTER TABLE or a CREATE TABLE ...
+     * SELECT copied; the contract names 0 for DDL, and wpdb::query() answers
+     * true for both.
+     */
+    #[Test]
+    public function aDdlStatementThatCopiesRowsReturnsZero(): void
+    {
+        $copy = $this->table . '_copy';
+
+        try {
+            self::assertSame(0, $this->adapter->execute(sprintf('ALTER TABLE %s MODIFY name VARCHAR(64) NOT NULL, ALGORITHM=COPY', $this->table)));
+            self::assertSame(3, mysqli_affected_rows($this->wpdb->dbh), 'The server counted the copied rows.');
+            self::assertSame(0, $this->adapter->execute(sprintf('CREATE TABLE %s SELECT * FROM %s', $copy, $this->table)));
+            self::assertSame(3, mysqli_affected_rows($this->wpdb->dbh), 'The server counted the copied rows.');
+        } finally {
+            $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $copy));
+        }
+    }
+
+    /**
      * A site whose wp-config.php sets MYSQL_CLIENT_FLAGS with
      * MYSQLI_CLIENT_FOUND_ROWS opens the wpdb connection in found-rows mode:
      * an UPDATE then reports the rows it matched, an unchanged row included.
