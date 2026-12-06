@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Settings;
 
+use Middag\WordPress\Security\WpCallbackGate;
+use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Settings\Enum\FieldType;
 use Middag\WordPress\Settings\Field;
 use Middag\WordPress\Settings\Section;
@@ -22,13 +24,20 @@ use Middag\WordPress\Tests\Http\RecordingEmitter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 
 /**
+ * The Settings API wiring of a page. Its access, which runs the gate, is
+ * proven in {@see SettingsPageRegistrarAccessTest}; these tests never open
+ * the page.
+ *
  * @internal
  */
 #[CoversClass(SettingsPageRegistrar::class)]
 final class SettingsPageRegistrarTest extends TestCase
 {
+    private const array CAPABILITIES = ['settings.manage' => 'acme_manage_settings'];
+
     private SettingsRegistrar $settings;
 
     private SettingsPageRegistrar $registrar;
@@ -36,7 +45,7 @@ final class SettingsPageRegistrarTest extends TestCase
     protected function setUp(): void
     {
         $this->settings = new SettingsRegistrar();
-        $this->registrar = new SettingsPageRegistrar($this->settings);
+        $this->registrar = new SettingsPageRegistrar($this->map(), $this->gate(), $this->settings);
         $GLOBALS['__wp_test_settings'] = [];
         $GLOBALS['__wp_test_settings_sections'] = [];
         $GLOBALS['__wp_test_settings_fields'] = [];
@@ -58,13 +67,13 @@ final class SettingsPageRegistrarTest extends TestCase
     #[Test]
     public function constructsWithoutTheInternalSettingsRegistrar(): void
     {
-        $registrar = new SettingsPageRegistrar();
+        $registrar = new SettingsPageRegistrar($this->map(), $this->gate());
 
         $registrar->register('acme', 'acme_group', [
             new Tab('general', 'General', [
                 new Section('acme_core', 'Core', [new Field('acme_name', 'Name')]),
             ]),
-        ]);
+        ], 'settings.manage');
 
         self::assertArrayHasKey('acme_name', $GLOBALS['__wp_test_settings']);
     }
@@ -84,7 +93,7 @@ final class SettingsPageRegistrarTest extends TestCase
                     new Field('acme_limit', 'Limit', FieldType::Number),
                 ]),
             ]),
-        ]);
+        ], 'settings.manage');
 
         self::assertCount(3, $this->settings->all());
 
@@ -106,7 +115,7 @@ final class SettingsPageRegistrarTest extends TestCase
                     new Field('acme_flag', 'Flag', FieldType::Checkbox),
                 ]),
             ]),
-        ]);
+        ], 'settings.manage');
 
         $sanitizer = $this->settings->all()[0]->sanitizer;
 
@@ -132,7 +141,7 @@ final class SettingsPageRegistrarTest extends TestCase
                     new Field('acme_name', 'Name'),
                 ], description: 'Core settings for Acme.'),
             ]),
-        ]);
+        ], 'settings.manage');
 
         $callback = $GLOBALS['__wp_test_settings_sections']['acme_core']['callback'];
 
@@ -154,7 +163,7 @@ final class SettingsPageRegistrarTest extends TestCase
                     new Field('acme_name', 'Name'),
                 ]),
             ]),
-        ]);
+        ], 'settings.manage');
 
         // add_settings_field() only RECORDS the callback in the stub (mirrors
         // WordPress, which stores it for do_settings_fields() to invoke later at
@@ -175,7 +184,7 @@ final class SettingsPageRegistrarTest extends TestCase
         // Proves the injected emitter is honoured (not just the default PhpSapiEmitter):
         // the section-description markup lands in the recorder, not on the output buffer.
         $emitter = new RecordingEmitter();
-        $registrar = new SettingsPageRegistrar($this->settings, emitter: $emitter);
+        $registrar = new SettingsPageRegistrar($this->map(), $this->gate(), $this->settings, emitter: $emitter);
 
         $registrar->register('acme', 'acme_group', [
             new Tab('general', 'General', [
@@ -183,11 +192,24 @@ final class SettingsPageRegistrarTest extends TestCase
                     new Field('acme_name', 'Name'),
                 ], description: 'Core settings for Acme.'),
             ]),
-        ]);
+        ], 'settings.manage');
 
         $callback = $GLOBALS['__wp_test_settings_sections']['acme_core']['callback'];
         $callback();
 
         self::assertSame('<p>Core settings for Acme.</p>', $emitter->body);
+    }
+
+    private function map(): WpCapabilityMap
+    {
+        return new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES));
+    }
+
+    /**
+     * A gate that is never asked: these tests register and never open the page.
+     */
+    private function gate(): WpCallbackGate
+    {
+        return (new ReflectionClass(WpCallbackGate::class))->newInstanceWithoutConstructor();
     }
 }
