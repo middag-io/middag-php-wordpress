@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 
 /**
@@ -21,7 +22,7 @@ use Middag\Framework\Kernel\Contract\HookRegisterInterface;
  */
 final class StrayHooks implements HookRegisterInterface
 {
-    public static function register(): void
+    public function register(HookManagerInterface $hooks): void
     {
         BootRecorder::$events[] = 'stray-hooks';
     }

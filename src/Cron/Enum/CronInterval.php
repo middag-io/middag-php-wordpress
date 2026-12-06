@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Cron\Enum;
 
-use Middag\Framework\Translation\Contract\TranslatorInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Closed catalog of custom WP-Cron recurrences the adapter offers.
@@ -65,7 +65,7 @@ enum CronInterval: string
      */
     public function label(TranslatorInterface $translator): string
     {
-        return $translator->get(match ($this) {
+        return $translator->trans(match ($this) {
             self::EveryMinute => 'Every minute',
             self::FiveMinutes => 'Every 5 minutes',
             self::FifteenMinutes => 'Every 15 minutes',

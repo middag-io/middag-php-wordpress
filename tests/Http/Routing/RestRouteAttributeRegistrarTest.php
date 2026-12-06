@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Routing;
 
 use Middag\Framework\Http\Attribute\Middleware;
+use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Contract\RequestAuthenticatorInterface;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
@@ -21,6 +22,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
@@ -114,7 +117,11 @@ final class RestRouteAttributeRegistrarTest extends TestCase
 
         $kernel = RestKernelFixture::kernel($this->createStub(RequestAuthenticatorInterface::class));
 
-        return new RestRouteAttributeRegistrar($kernel, $context, $this->createStub(ContainerInterface::class));
+        // The controller locator holds every routed controller.
+        $controllers = $this->createStub(ContainerInterface::class);
+        $controllers->method('has')->willReturn(true);
+
+        return new RestRouteAttributeRegistrar($kernel, $context, $controllers);
     }
 }
 
@@ -141,6 +148,19 @@ final class AttributeRoutedTestController
 final class MiddlewareDeclaringTestController
 {
     #[Route('/guarded', methods: ['GET'])]
-    #[Middleware('SomeScopeMiddleware')]
+    #[Middleware(ScopeTestMiddleware::class)]
     public function index(): void {}
+}
+
+final class ScopeTestMiddleware implements RouteMiddlewareInterface
+{
+    public function before(Request $request): ?Response
+    {
+        return null;
+    }
+
+    public function after(Request $request, Response $response): Response
+    {
+        return $response;
+    }
 }

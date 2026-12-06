@@ -104,6 +104,15 @@ final readonly class WpProductOptions
     }
 
     /**
+     * The product's own vendor directory: the configured one, or the plugin
+     * directory's `vendor/`.
+     */
+    public function vendorPath(): string
+    {
+        return $this->vendorDirectory ?? \dirname($this->pluginFile) . '/vendor';
+    }
+
+    /**
      * Name of the option that holds the product's schema version.
      */
     public function versionOption(): string

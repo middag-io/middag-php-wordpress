@@ -19,7 +19,9 @@ use Middag\WordPress\Support\UserSupport;
  * WordPress user context resolver.
  *
  * Resolves the current user ID via {@see UserSupport::currentUserId()}.
- * Returns null when no user is authenticated (e.g. WP-CLI, cron).
+ * Returns null when no user is authenticated (e.g. WP-CLI, cron). The return
+ * type is the narrowing the port allows (`?int`): a WordPress user id is always an
+ * integer, so a `string` arm would be unreachable.
  *
  * Public surface: the consumer's composition root registers this concrete for
  * the framework `UserContextResolverInterface` — this adapter ships no container

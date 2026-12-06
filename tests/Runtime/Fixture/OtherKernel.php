@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\WordPress\Runtime\WpProductOptions;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -43,9 +44,14 @@ final class OtherKernel extends FixtureProductKernel
         return OtherModel::class;
     }
 
+    protected static function moduleDirectories(): array
+    {
+        return [[__DIR__ . '/modules/other', 'Middag\WordPress\Tests\Fixture\Other\\']];
+    }
+
     protected static function hostEntries(): array
     {
-        return [AcmeKernel::MARKER];
+        return [AcmeKernel::MARKER, HostEventBridgeInterface::class];
     }
 
     protected static function services(ContainerBuilder $builder): void

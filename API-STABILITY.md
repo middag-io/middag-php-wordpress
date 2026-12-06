@@ -94,8 +94,10 @@ runs the product's static `onActivate()`. `uninstall()` runs the library's
 container-free cleanup, then the product's static `onUninstall()`. Neither hook
 reads the container.
 
-The adapter's process state is a closed list of static properties of
-`WpKernel`, each keyed by the product kernel class and cleared by
+The adapter's process state is a closed list of three static properties of
+`WpKernel` (the instance map, the serving-product record and the once-per-process
+shutdown-guard flag), each keyed by the product kernel class where it holds
+product state, and cleared by
 `WpKernel::resetAll()` (tests only); no other class of `src/` declares a static
 property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
 Two product kernels in one process never read each other's instance or
@@ -112,6 +114,17 @@ throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
 rows are `[root, namespace]`, with the optional keys `exclude` and
 `sourceDirectory` handed to the framework's `ServiceDiscovery`.
 
+`Kernel::handle()` is the product's entry for the current WordPress action.
+On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
+registrar is a library host entry, so `Kernel::get(PublicRouteRegistrar::class)`
+reads it to add routes and call `register()` on `init`. `register()` adds the
+rewrite rules and the query variable and hooks nothing on `template_redirect`:
+`handle()` is the only front dispatcher, so a matched route runs once. The admin early entry
+is not wired in this release: on `admin_init`, `handle()` throws
+`LogicException` with the message "admin entry wiring lands in a later
+release", so do not hook it there yet. On any other action it throws
+`LogicException`.
+
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
 `middag.route_middleware_locator`, classic REST controllers from the services
@@ -121,13 +134,45 @@ never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
 exists, and a container parameter outside the closed list of
 `WpDumpParametersPass` fails the compile.
 
+### Container dump
+
+The cold build dumps the compiled container through `Runtime\WpContainerCache`
+(`@api`) into `<uploads basedir>/middaglib-cache/<plugin-slug>/container`, or into
+the directory the product passes as `WpProductOptions::$containerDirectory`
+(set it from a constant, above the document root where one exists). The dump
+is never written inside a plugins directory and never falls back to the system
+temporary directory. Without a usable directory, or when the product's
+`vendor/composer/installed.php` cannot be read, the kernel compiles in memory
+on every request, logs one `warning` and shows administrators a notice naming
+the setting.
+
+The file name and the dumped class carry a key: an HMAC under the site's
+`wp_salt('auth')` over the component name, the plugin version, the framework
+environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
+and the library fingerprint. Each file starts with
+`defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
+symbolic link or a directory writable by others is refused. The directory holds
+an `index.php`, an `.htaccess` and a `web.config` that deny every request.
+Nginx reads neither, so add this rule to the site's `server` block:
+
+```nginx
+location ~* /wp-content/uploads/middaglib-cache/ {
+    deny all;
+    return 403;
+}
+```
+
+`deactivate()` removes the dump files and `uninstall()` the directory; a site
+owner can delete the directory at any time.
+
 ### Facades, swap and the Model slot
 
 The library ships no facade base and no concrete facade. A product declares
 `facadeBase()` (an abstract facade with its own `facadeSlot()`), `hookFacade()`
 (a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
 that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
-at the cold build and returns each once, the hook facade included. The boot
+at the cold build and returns each once, keyed by its short name, the hook
+facade included; two facades with one short name are refused. The boot
 binds the product's facade slot to its container and sets its Model slot (a lazy
 connection from the container, the container as cast resolver, the event
 dispatcher); a slot another container holds is replaced with the framework's
@@ -143,11 +188,69 @@ has the signature of Symfony's dispatcher and wraps nothing.
 A class that adds WordPress actions and filters implements the framework's
 `Middag\Framework\Kernel\Contract\HookRegisterInterface`. Discovery makes it a
 service, autoconfiguration tags it `middag.hook_register`, and boot step 6
-calls its static `register()`. The adapter's former hook registrar and hook
+calls its `register(HookManagerInterface $hooks)` with the product's hook manager. The adapter's former hook registrar and hook
 interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
 the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
 `apply_filters()`; a product calls those functions in its own hook classes or
 uses `on()` in `wire()`.
+
+### Host events
+
+`Bus\WpHostEventBridge` is `@api` and sends the framework's host events as
+native WordPress actions, so a theme or a satellite plugin hears them with
+`add_action()`. It differs from the Moodle bridge in five ways, on purpose:
+
+- `dispatch()` runs `do_action()` and `listen()` adds an action; there is no
+  in-memory manager;
+- the payload is spread by position and its keys are dropped, because
+  `do_action()` has no named arguments;
+- every listener receives the whole payload;
+- an action cannot stop propagation or answer the dispatcher;
+- the hook prefix is the component's own (`<component>/`), so two plugins in
+  one request have two hook namespaces and never hear each other.
+
+`Bus\WpUserContext` returns `?int`: the narrowing the port allows, because a
+WordPress user id is always an integer.
+
+### One copy of each library per site
+
+The adapter checks the libraries a site loads; it does not isolate them. Two
+plugins that carry their own copy of a `middag-io` library, or of
+`symfony/dependency-injection`, run in one PHP process and share its class
+table: the first copy loaded serves both. The version guard compares each
+product's own `vendor/` at boot step 2 and reports a different version of a
+`middag-io` package, or a different minor of a `symfony/*` package, to
+administrators through `Runtime\WpLibraryVersionNotice` (`@internal`). A patch
+difference is not reported, and a fork with the same version is not compared.
+What stays with the product, with no copy shared: the kernel instance, the
+container, the facade and Model slots, the swaps, the host events, the dumped
+class, the REST namespace, the menu slugs and the query variable. What the
+process shares: the library classes themselves, and the `wp_rest` nonce.
+
+### Consumer impact
+
+What a product built on this adapter does when it moves to the kernel:
+
+- declare `final class Kernel extends WpKernel` with its `WpProductOptions`, the
+  facade, hook facade and Model bases, the messenger options, the module
+  directories and `wire()`; call `Kernel::init` on `plugins_loaded`,
+  `Kernel::activate` and `Kernel::deactivate` as the lifecycle hooks and
+  `Kernel::uninstall()` in `uninstall.php`; move container-free activation and
+  uninstall steps to the static `onActivate()` and `onUninstall()`; register the
+  Composer autoloader in the main file;
+- declare a product facade, hook facade and Model base, with `OwnsModelSlot` on
+  the Model base, and let every model extend it;
+- pass the capability map in `WpProductOptions`, mapping each domain capability
+  to the plugin's own WordPress capability;
+- move hook classes to `HookRegisterInterface`, delete the hook registrar, and
+  read services in callbacks through the facade or `Kernel::get()`;
+- list every id a WordPress callback reads by id in `hostEntries()`, and replace
+  every `has()` lookup with injection or a locator;
+- never call an Inertia class at boot, in a callback or in a task;
+- set the container directory constant above the document root where the host
+  allows it, or add the documented nginx rule;
+- keep every `middag-io` library at the version, and every Symfony package at
+  the minor, of the other products on the site.
 
 ## Lifecycle
 
@@ -237,7 +340,7 @@ declared in `middag-io/framework`. Depend on the **framework**
 | `ConfigResolverInterface` | `Middag\WordPress\Config\WpConfigResolver` | `@api` |
 | `UserContextResolverInterface` | `Middag\WordPress\Bus\WpUserContext` | `@api` |
 | `ConditionCompilerInterface` | `Middag\WordPress\Persistence\Query\WpdbConditionCompiler` | `@api` |
-| `TranslatorInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
+| Symfony `TranslatorInterface` and `TranslationProbeInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
 | `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
 
@@ -292,7 +395,10 @@ untrusted input. `WpdbConnectionAdapter` refuses, with
 `InvalidArgumentException` and before any query, a table or column identifier
 that does not match `[A-Za-z_][A-Za-z0-9_]*` (for `insert()`, `update()`,
 `delete()`, `find()` and `findAll()`). It never escapes a bad name into a
-query. `delete()` with empty conditions is refused with
+query. A checked name is quoted: through `WpdbSqlDialect::quoteIdentifier()`
+in the SQL `find()` and `findAll()` write, and by `$wpdb` itself in
+`insert()`, `update()` and `delete()`. `WpdbSqlDialect::upsertClause()` refuses
+a column that is not a bare name in either list and quotes each one. `delete()` with empty conditions is refused with
 `Middag\Framework\Exception\MiddagPersistenceException`. The tests are
 `WpdbIdentifierValidationTest` and `WpdbDeleteRefusesEmptyConditionsTest`.
 
@@ -407,6 +513,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Http
 
+- `Middag\WordPress\Http\Auth\WpAuthenticator`
 - `Middag\WordPress\Http\Auth\WpSessionAuthenticator`
 - `Middag\WordPress\Http\Client\HttpClient`
 - `Middag\WordPress\Http\Client\HttpResponse`
@@ -423,8 +530,6 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar`
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
 - `Middag\WordPress\Http\Routing\WpRouter`
-- `Middag\WordPress\Http\Security\CsrfGuard`
-- `Middag\WordPress\Http\WpHttpKernel`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
 - `Middag\WordPress\Http\WpSurface`
@@ -435,9 +540,8 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Mail
 
-- `Middag\WordPress\Mail\EmailSender`
-- `Middag\WordPress\Mail\EmailTemplate`
-- `Middag\WordPress\Mail\WpMailer`
+- `Middag\WordPress\Mail\EmailTemplateBuilder`
+- `Middag\WordPress\Mail\WpMailTransport`
 
 ### Persistence
 
@@ -455,6 +559,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
+- `Middag\WordPress\Runtime\WpContainerCache`
 - `Middag\WordPress\Runtime\WpDebug`
 - `Middag\WordPress\Runtime\WpFacadeLoader` (`@experimental`)
 - `Middag\WordPress\Runtime\WpKernel` (`@experimental`)
@@ -462,12 +567,13 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Security
 
-- `Middag\WordPress\Security\Attribute\Nonce`
 - `Middag\WordPress\Security\CapabilityRegistrar`
 - `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
+- `Middag\WordPress\Security\WpCapabilityChecker`
 - `Middag\WordPress\Security\WpCapabilityMap`
+- `Middag\WordPress\Security\WpNonceVerifier`
 
 ### Settings
 

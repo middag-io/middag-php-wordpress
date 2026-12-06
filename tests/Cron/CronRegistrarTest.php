@@ -36,6 +36,7 @@ final class CronRegistrarTest extends TestCase
         $GLOBALS['__wp_test_actions'] = [];
         $GLOBALS['__wp_test_filters'] = [];
         $GLOBALS['__wp_test_translations'] = [];
+        $GLOBALS['__wp_test_did_action']['init'] = 1;
     }
 
     protected function tearDown(): void
@@ -242,7 +243,7 @@ final class CronRegistrarTest extends TestCase
     {
         // A loaded translation for the lib's default domain is honoured — proof
         // the label is not a hardcoded English literal.
-        $GLOBALS['__wp_test_translations']['middaglib']['Every hour'] = 'A cada hora';
+        $GLOBALS['__wp_test_translations']['acme']['Every hour'] = 'A cada hora';
 
         $schedules = $this->makeRegistrar()->registerIntervals([]);
 
@@ -266,7 +267,7 @@ final class CronRegistrarTest extends TestCase
     {
         return new CronRegistrar(
             new WpComponentContext($component, '5.0.0'),
-            new WpTranslator(),
+            new WpTranslator(new WpComponentContext('acme', '5.0.0')),
         );
     }
 }

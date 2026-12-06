@@ -12,159 +12,90 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Controller;
 
+use LogicException;
 use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Tests\Http\RecordingEmitter;
-use Middag\WordPress\Tests\Http\TerminateSignal;
+use Middag\WordPress\Tests\Http\Inertia\InertiaHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
-use RuntimeException;
-use WpDieSignal;
+use ReflectionClass;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Page-controller base wiring (wordpress#39): render() delegates to the
- * container-bound InertiaAdapter, and the auth gate maps onto WordPress's own
- * login/capability functions (including the meta-capability object id).
+ * The page-controller base (WP-001): render() returns the response the
+ * subscribed InertiaAdapter builds, and the base carries no access member.
  *
  * @internal
  */
 #[CoversClass(AbstractWpController::class)]
 final class AbstractWpControllerTest extends TestCase
 {
-    /** @var array<string, mixed> */
-    private array $serverBackup;
-
-    protected function setUp(): void
-    {
-        $this->serverBackup = $_SERVER;
-        $GLOBALS['__wp_test_caps'] = [];
-        $GLOBALS['__wp_test_cap_calls'] = [];
-        unset($GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_auth_redirected']);
-    }
-
-    protected function tearDown(): void
-    {
-        $_SERVER = $this->serverBackup;
-        unset(
-            $GLOBALS['__wp_test_caps'],
-            $GLOBALS['__wp_test_cap_calls'],
-            $GLOBALS['__wp_test_logged_in'],
-            $GLOBALS['__wp_test_auth_redirected'],
-        );
-    }
+    use InertiaHarness;
 
     #[Test]
-    public function renderDelegatesToTheContainerBoundInertiaAdapter(): void
+    public function renderReturnsAResponse(): void
     {
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
-        $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=middag';
-        $emitter = new RecordingEmitter();
-        $adapter = new InertiaAdapter(new WpComponentContext('middag', '5.0.0'), $emitter);
+        $adapter = $this->serve(new WpComponentContext('middag', '5.0.0'), ['X-Inertia' => 'true']);
 
         $controller = $this->controller();
         $controller->setContainer($this->containerWith($adapter));
 
-        try {
-            $controller->show('Dashboard', ['greeting' => 'hi']);
-            self::fail('render() must terminate on an Inertia request');
-        } catch (TerminateSignal) {
-            // expected — the production exit stand-in
-        }
+        ob_start();
+        $response = $controller->show('Dashboard', ['greeting' => 'hi']);
+        self::assertSame('', ob_get_clean(), 'nothing is emitted');
 
-        $page = json_decode($emitter->body, true);
+        $page = self::page($response);
         self::assertSame('Dashboard', $page['component']);
         self::assertSame('hi', $page['props']['greeting']);
     }
 
     #[Test]
-    public function renderThrowsWhenNoInertiaAdapterIsBound(): void
+    public function getSubscribedServicesAddsTheInertiaAdapter(): void
+    {
+        self::assertSame('?' . InertiaAdapter::class, AbstractWpController::getSubscribedServices()[InertiaAdapter::class] ?? null);
+    }
+
+    #[Test]
+    public function renderThrowsWhenNoInertiaAdapterIsSubscribed(): void
     {
         $controller = $this->controller();
         $controller->setContainer($this->emptyContainer());
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(InertiaAdapter::class);
         $controller->show('Dashboard');
     }
 
     #[Test]
-    public function requireLoginRedirectsAnAnonymousVisitor(): void
+    public function hasNoAccessMember(): void
     {
-        $GLOBALS['__wp_test_logged_in'] = false;
+        $reflection = new ReflectionClass(AbstractWpController::class);
 
-        $this->controller()->setRequireLogin();
+        foreach ($reflection->getInterfaceNames() as $interface) {
+            self::assertStringNotContainsString('CapabilityRequirementAware', $interface);
+        }
 
-        self::assertTrue($GLOBALS['__wp_test_auth_redirected'] ?? false, 'auth_redirect() should fire');
-    }
+        foreach (['setRequireLogin', 'setRequireCapabilities', 'setRequireCapabilityRequirements', 'beginRouteAuthorization', 'completeRouteAuthorization'] as $member) {
+            self::assertFalse($reflection->hasMethod($member), $member);
+        }
 
-    #[Test]
-    public function requireLoginPassesForALoggedInUser(): void
-    {
-        $GLOBALS['__wp_test_logged_in'] = true;
-
-        $this->controller()->setRequireLogin();
-
-        self::assertArrayNotHasKey('__wp_test_auth_redirected', $GLOBALS, 'no redirect for a logged-in user');
-    }
-
-    #[Test]
-    public function capabilitiesPassWhenTheUserHoldsThemAll(): void
-    {
-        $GLOBALS['__wp_test_caps'] = ['manage_options' => true, 'edit_pages' => true];
-
-        $this->controller()->setRequireCapabilities(['manage_options', 'edit_pages']);
-
-        $this->expectNotToPerformAssertions();
-    }
-
-    #[Test]
-    public function missingCapabilityHaltsWithA403(): void
-    {
-        $GLOBALS['__wp_test_caps'] = ['manage_options' => false];
-
-        try {
-            $this->controller()->setRequireCapabilities(['manage_options']);
-            self::fail('a missing capability must halt');
-        } catch (WpDieSignal $wpDieSignal) {
-            self::assertSame(403, $wpDieSignal->wpArgs['response'] ?? null);
+        foreach ($reflection->getMethods() as $method) {
+            if ($method->getDeclaringClass()->getName() === AbstractWpController::class) {
+                self::assertDoesNotMatchRegularExpression('/require|capabilit|login|nonce|deny/i', $method->getName());
+            }
         }
     }
 
-    #[Test]
-    public function instanceIdIsForwardedAsTheMetaCapabilityObjectId(): void
-    {
-        $GLOBALS['__wp_test_caps'] = ['edit_post' => true];
-
-        $this->controller()->setRequireCapabilities(['edit_post'], 'system', 123);
-
-        $lastCall = end($GLOBALS['__wp_test_cap_calls']);
-        self::assertSame('edit_post', $lastCall['capability']);
-        self::assertSame([123], $lastCall['args'], 'the instance id is passed as the meta-cap object id');
-    }
-
-    #[Test]
-    public function globalCapabilityCheckForwardsNoObjectId(): void
-    {
-        $GLOBALS['__wp_test_caps'] = ['manage_options' => true];
-
-        $this->controller()->setRequireCapabilities(['manage_options']);
-
-        $lastCall = end($GLOBALS['__wp_test_cap_calls']);
-        self::assertSame([], $lastCall['args'], 'a global cap check passes no object id');
-    }
-
-    /**
-     * A concrete controller exposing the protected render() for the test.
-     */
     private function controller(): AbstractWpController
     {
         return new class extends AbstractWpController {
             /** @param array<string, mixed> $props */
-            public function show(string $component, array $props = []): void
+            public function show(string $component, array $props = []): Response
             {
-                $this->render($component, $props);
+                return $this->render($component, $props);
             }
         };
     }

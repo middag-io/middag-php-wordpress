@@ -92,4 +92,30 @@ final class WpHostEventBridgeTest extends TestCase
 
         self::assertSame('acme/thing.happened', $GLOBALS['__wp_test_dispatched'][0]['hook']);
     }
+
+    #[Test]
+    public function listenersOfTwoComponentsDoNotCross(): void
+    {
+        $acme = new WpHostEventBridge('acme/');
+        $other = new WpHostEventBridge('other/');
+        $heardByAcme = [];
+        $heardByOther = [];
+
+        $acme->listen('quote.created', static function (mixed ...$args) use (&$heardByAcme): void {
+            $heardByAcme[] = $args;
+        });
+        $other->listen('quote.created', static function (mixed ...$args) use (&$heardByOther): void {
+            $heardByOther[] = $args;
+        });
+
+        $acme->dispatch('quote.created', ['one']);
+
+        self::assertSame([['one']], $heardByAcme);
+        self::assertSame([], $heardByOther);
+
+        $other->dispatch('quote.created', ['two']);
+
+        self::assertSame([['one']], $heardByAcme);
+        self::assertSame([['two']], $heardByOther);
+    }
 }

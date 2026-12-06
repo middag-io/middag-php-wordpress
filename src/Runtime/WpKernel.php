@@ -29,9 +29,10 @@ use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Kernel\Version\LibraryVersionGuard;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -39,6 +40,8 @@ use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Throwable;
 
 /**
@@ -70,11 +73,9 @@ abstract class WpKernel implements HostKernelInterface
 
     private bool $slotsBound = false;
 
-    /** @var list<array{string, Closure, int}> hooks added by on(), removed when the boot fails */
-    private array $wiredHooks = [];
+    private ?WpProductOptions $options = null;
 
-    /** @var list<string> shortcode tags added by shortcode(), removed when the boot fails */
-    private array $wiredShortcodes = [];
+    private ?WpHookSnapshot $snapshot = null;
 
     final protected function __construct() {}
 
@@ -103,16 +104,20 @@ abstract class WpKernel implements HostKernelInterface
             $kernel->boot();
             self::$kernels[$class] = $kernel;
         } catch (Throwable $throwable) {
-            $kernel->unwire();
-            self::$kernels[$class] = KernelBootException::failed($class, $throwable);
+            self::$kernels[$class] = $kernel->fail($throwable);
         }
     }
 
     /**
-     * Run the product's entry for the current WordPress action: the admin
-     * early entry on `admin_init`, the front entry on `template_redirect`.
+     * Run the product's entry for the current WordPress action: the front
+     * entry ({@see PublicRouteRegistrar::dispatch()}) on `template_redirect`.
      *
-     * @throws LogicException      on any other action
+     * The admin early entry on `admin_init` is not wired yet: its registrar
+     * needs a product-supplied fallback that has no binding today, so the
+     * call throws a `LogicException` saying so instead of an unknown-service
+     * error. Do not hook `handle()` on `admin_init` in this release (WP-011).
+     *
+     * @throws LogicException      on `admin_init` (not wired yet) and on any other action
      * @throws KernelBootException before a boot or after a failed one
      */
     final public static function handle(): void
@@ -120,7 +125,11 @@ abstract class WpKernel implements HostKernelInterface
         $action = HookSupport::currentAction();
 
         match ($action) {
-            self::ADMIN_ENTRY_ACTION => self::service(AdminRouteRegistrar::class)->handleInertiaRequest(),
+            self::ADMIN_ENTRY_ACTION => throw new LogicException(sprintf(
+                '%s::handle() on "%s": admin entry wiring lands in a later release.',
+                self::productClass(),
+                self::ADMIN_ENTRY_ACTION,
+            )),
             self::FRONT_ENTRY_ACTION => self::service(PublicRouteRegistrar::class)->dispatch(),
             default => throw new LogicException(sprintf(
                 '%s::handle() runs on "%s" or "%s", not on "%s".',
@@ -219,25 +228,29 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Deactivation. It reads no container: it deletes the rewrite fingerprint
-     * and the `rewrite_rules` option, so WordPress rebuilds its rules without
-     * the product's on the next request.
+     * Deactivation. It reads no container: it clears the container dump,
+     * deletes the rewrite fingerprint and the `rewrite_rules` option, so
+     * WordPress rebuilds its rules without the product's on the next request.
      */
     final public static function deactivate(): void
     {
         $options = self::productOptions();
+
+        self::lifecycleCache($options)?->clear();
 
         delete_option(self::rewriteFingerprintOption($options));
         delete_option('rewrite_rules');
     }
 
     /**
-     * Uninstall. It runs the cleanup that needs no container, then the
-     * product's {@see onUninstall()}.
+     * Uninstall. It runs the cleanup that needs no container (the dump
+     * directory included), then the product's {@see onUninstall()}.
      */
     final public static function uninstall(): void
     {
         $options = self::productOptions();
+
+        self::lifecycleCache($options)?->remove();
 
         delete_option(self::rewriteFingerprintOption($options));
 
@@ -350,13 +363,11 @@ abstract class WpKernel implements HostKernelInterface
     final protected function on(string $hook, Closure $callback, int $priority = 10, int $acceptedArgs = 1): void
     {
         HookSupport::addAction($hook, $callback, $priority, $acceptedArgs);
-        $this->wiredHooks[] = [$hook, $callback, $priority];
     }
 
     final protected function shortcode(string $tag, Closure $callback): void
     {
         ShortcodeSupport::add($tag, $callback);
-        $this->wiredShortcodes[] = $tag;
     }
 
     // ------------------------------------------------------------------
@@ -372,10 +383,15 @@ abstract class WpKernel implements HostKernelInterface
         // 1. The environment hint, raw, before any build.
         Environment::reportHostHint(WpEnvironment::hint());
 
-        // 2. The library version guard runs here, before the container (WP-011,
-        //    "Library versions across products").
-
         $options = self::productOptions();
+        $this->options = $options;
+
+        // 2. The library version guard, before the container (WP-011,
+        //    "Library versions across products"): the notice hook is added now,
+        //    so a failed boot still shows it. The guard never throws.
+        $notice = new WpLibraryVersionNotice($options->componentName, $this->vendorDirectory($options));
+        $notice->register();
+        $notice->reconcile((new LibraryVersionGuard(new ErrorLogFallbackLogger(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
         // 3. Schema upgrade, before any hook is added.
         self::upgradeSchema($options);
@@ -387,10 +403,25 @@ abstract class WpKernel implements HostKernelInterface
             \dirname($options->pluginFile),
         );
 
-        $container = $this->build($this->component, $options);
+        $debug = WpDebug::fromConstants()->enabled;
+        $cache = $this->containerCache($this->component, $options, $debug);
+        $container = $cache instanceof WpContainerCache ? $cache->load() : null;
+
+        if (!$container instanceof SymfonyContainerInterface) {
+            $container = $this->build($this->component, $options, $cache instanceof WpContainerCache && $debug);
+
+            if ($cache instanceof WpContainerCache) {
+                $this->dump($container, $cache, $debug);
+            }
+        }
+
         $container->set(self::class, $this);
 
         $this->container = $container;
+
+        // The hook snapshot, before anything the boot registers (WP-011,
+        // "Hook snapshot"): a failure from here on takes those hooks back.
+        $this->snapshot = WpHookSnapshot::take();
 
         // 5. The product's facade slot and Model slot, each its own.
         $this->bindSlots($container);
@@ -408,14 +439,20 @@ abstract class WpKernel implements HostKernelInterface
 
         // 8. Entries.
         $this->wire();
+
+        // A product without a dump says so once, after a good boot.
+        if (!$cache instanceof WpContainerCache) {
+            $this->warnInMemory($options);
+        }
     }
 
     /**
      * The cold build, in the documented order (WP-011, "Build order").
      */
-    private function build(WpComponentContext $component, WpProductOptions $options): ContainerBuilder
+    private function build(WpComponentContext $component, WpProductOptions $options, bool $trackResources): ContainerBuilder
     {
         $builder = new ContainerBuilder();
+        $builder->setResourceTracking($trackResources);
 
         // 1. The kernel is the only synthetic id.
         $builder->register(self::class)
@@ -449,7 +486,7 @@ abstract class WpKernel implements HostKernelInterface
         static::services($builder);
 
         // 7. The framework defaults, each guarded so a binding above wins.
-        array_push($facades, ...FrameworkDefaults::register($builder));
+        array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
 
         // 8. The product's host entries.
         foreach (static::hostEntries() as $id) {
@@ -461,11 +498,106 @@ abstract class WpKernel implements HostKernelInterface
 
         // 10. The framework passes and the event dispatcher, last before the compile.
         KernelPasses::register($builder, $facades);
+        WpAccessCheck::publish($builder);
 
         // 11. Compile; the dump follows (WP-011, "Compiled container and its dump").
         $builder->compile();
 
+        // 12. The access check reads the compiled container, after every
+        //     compiler pass: no product pass can rewrite the gate after it.
+        WpAccessCheck::verify($builder);
+
         return $builder;
+    }
+
+    /**
+     * The dump of this product, or null when it compiles in memory: no
+     * usable directory, or a library fingerprint that cannot be computed.
+     */
+    private function containerCache(WpComponentContext $component, WpProductOptions $options, bool $debug): ?WpContainerCache
+    {
+        $fingerprint = WpLibraryFingerprint::of($this->vendorDirectory($options));
+        $basePath = realpath(\dirname($options->pluginFile));
+
+        if ($fingerprint === null || $basePath === false) {
+            return null;
+        }
+
+        $cache = new WpContainerCache(
+            $component,
+            self::containerDirectory($options),
+            WpContainerCache::keyFor($component->componentName(), $component->assetVersion(), Environment::getEnvironment(), $debug, $basePath, $fingerprint),
+            $debug,
+        );
+
+        return $cache->ensureDirectory() ? $cache : null;
+    }
+
+    /**
+     * Dump the compiled container, then prune the other keys. A dump that
+     * fails leaves the compiled container serving this request.
+     */
+    private function dump(ContainerBuilder $builder, WpContainerCache $cache, bool $debug): void
+    {
+        try {
+            $code = (new PhpDumper($builder))->dump(['class' => $cache->className(), 'debug' => $debug]);
+            $cache->write(\is_string($code) ? $code : '', $builder->getResources());
+            $cache->prune();
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->warning('The product {product} could not dump its container and compiles it on every request: {exception}', [
+                'product' => static::class,
+                'exception' => $throwable::class,
+            ]);
+        }
+    }
+
+    /**
+     * One `warning` per process (the boot runs once) and, without a
+     * directory, the administrator notice that names the setting.
+     */
+    private function warnInMemory(WpProductOptions $options): void
+    {
+        (new ErrorLogFallbackLogger())->warning('The product {product} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
+            'product' => static::class,
+        ]);
+
+        (new WpContainerCacheNotice($options->componentName))->register();
+    }
+
+    /**
+     * The dump for clear() and remove(): the key does not matter, both act on
+     * every dump file of the directory.
+     */
+    private static function lifecycleCache(WpProductOptions $options): ?WpContainerCache
+    {
+        $directory = self::containerDirectory($options);
+
+        if ($directory === null) {
+            return null;
+        }
+
+        return new WpContainerCache(
+            new WpComponentContext($options->componentName, '0', \dirname($options->pluginFile)),
+            $directory,
+            str_repeat('0', 16),
+            false,
+        );
+    }
+
+    private static function containerDirectory(WpProductOptions $options): ?string
+    {
+        if ($options->containerDirectory !== null) {
+            return $options->containerDirectory;
+        }
+
+        $slug = (string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower(basename(\dirname($options->pluginFile))));
+
+        return WpContainerCache::defaultDirectory(ltrim($slug, '-_') === '' ? 'plugin' : ltrim($slug, '-_'));
+    }
+
+    private function vendorDirectory(WpProductOptions $options): string
+    {
+        return $options->vendorPath();
     }
 
     /**
@@ -478,8 +610,8 @@ abstract class WpKernel implements HostKernelInterface
         $facadeBase = static::facadeBase();
         $modelBase = static::modelBase();
 
-        $facadeBase::setFacadeContainer($container);
         $this->slotsBound = true;
+        $facadeBase::setFacadeContainer($container);
 
         $modelBase::setConnectionResolver(new WpModelConnectionResolver(static function () use ($container): ConnectionAdapterInterface {
             $connection = $container->get(ConnectionAdapterInterface::class);
@@ -523,22 +655,33 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Remove every hook and shortcode {@see wire()} added.
+     * The failed-boot boundary (WP-011, "Failure"). It removes every hook and
+     * shortcode added since the snapshot by the product's or the library's
+     * files, unbinds the slots, writes one `critical` line without the
+     * container and registers the admin notice. The returned failure is
+     * remembered, so no later call boots again in the process.
      */
-    private function unwire(): void
+    private function fail(Throwable $cause): KernelBootException
     {
-        foreach ($this->wiredHooks as [$hook, $callback, $priority]) {
-            HookSupport::removeAction($hook, $callback, $priority);
+        $failure = KernelBootException::failed(static::class, $cause);
+
+        if ($this->snapshot instanceof WpHookSnapshot && $this->options instanceof WpProductOptions) {
+            $this->snapshot->revert([\dirname($this->options->pluginFile), WpHookSnapshot::libraryDirectory()]);
         }
 
-        foreach ($this->wiredShortcodes as $tag) {
-            ShortcodeSupport::remove($tag);
-        }
-
-        $this->wiredHooks = [];
-        $this->wiredShortcodes = [];
         $this->unbindSlots();
+        $this->snapshot = null;
         $this->container = null;
+
+        (new ErrorLogFallbackLogger())->critical('The product {product} failed to boot and is inactive: {exception}: {message}', [
+            'product' => static::class,
+            'exception' => $cause::class,
+            'message' => $cause->getMessage(),
+        ]);
+
+        (new WpBootFailureNotice($this->options->componentName ?? static::class))->register();
+
+        return $failure;
     }
 
     /**

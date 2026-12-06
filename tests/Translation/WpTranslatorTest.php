@@ -12,128 +12,68 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Translation;
 
+use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
+ * The unit test of the translator (WP-012, items 29 to 36): `trans()` and
+ * `has()` over the product's text domain.
+ *
  * @internal
  */
 #[CoversClass(WpTranslator::class)]
 final class WpTranslatorTest extends TestCase
 {
-    protected function setUp(): void
-    {
-        $GLOBALS['__wp_test_translations'] = [];
-    }
+    use TranslatorStubState;
 
-    protected function tearDown(): void
+    #[Test]
+    public function transTranslatesAKnownIdThroughTheTextDomain(): void
     {
-        unset($GLOBALS['__wp_test_translations']);
+        $GLOBALS['__wp_test_translations']['acme']['greeting'] = 'Olá';
+
+        self::assertSame('Olá', $this->translator()->trans('greeting'));
     }
 
     #[Test]
-    public function getTranslatesThroughTheDefaultDomain(): void
+    public function anExplicitTextDomainReplacesTheComponentName(): void
     {
-        $GLOBALS['__wp_test_translations']['middaglib']['greeting'] = 'Olá';
+        $GLOBALS['__wp_test_translations']['acme-text']['greeting'] = 'Oi';
+        $GLOBALS['__wp_test_translations']['acme']['greeting'] = 'Olá';
 
-        self::assertSame('Olá', (new WpTranslator())->get('greeting'));
+        self::assertSame('Oi', (new WpTranslator(new WpComponentContext('acme', '1.0.0'), 'acme-text'))->trans('greeting'));
     }
 
     #[Test]
-    public function componentMapsToTheTextDomain(): void
+    public function anUnknownIdRoundTripsFormatted(): void
     {
-        $GLOBALS['__wp_test_translations']['myplugin']['greeting'] = 'Oi';
-        $GLOBALS['__wp_test_translations']['middaglib']['greeting'] = 'Olá';
-
-        self::assertSame('Oi', (new WpTranslator())->get('greeting', 'myplugin'));
+        self::assertSame('plain message', $this->translator()->trans('plain message'));
+        self::assertSame('Hi Ada', $this->translator()->trans('Hi %name%', ['%name%' => 'Ada']));
     }
 
     #[Test]
-    public function theDefaultDomainIsConfigurable(): void
+    public function hasAnswersFromTheCatalogue(): void
     {
-        $GLOBALS['__wp_test_translations']['acme']['greeting'] = 'Oi';
-        $GLOBALS['__wp_test_translations']['middaglib']['greeting'] = 'Olá';
+        $GLOBALS['__wp_test_translations']['acme']['greeting'] = 'Olá';
 
-        self::assertSame('Oi', (new WpTranslator('acme'))->get('greeting'));
+        self::assertTrue($this->translator()->has('greeting'));
+        self::assertFalse($this->translator()->has('missing'));
+        self::assertFalse($this->translator()->has('greeting', 'another-plugin'));
     }
 
     #[Test]
-    public function untranslatedKeysRoundTripUnchanged(): void
+    public function knownPluralIdsGoThroughNGettext(): void
     {
-        self::assertSame('plain message', (new WpTranslator())->get('plain message'));
+        $GLOBALS['__wp_test_translations']['acme']['%count% item|%count% items'] = ['%count% item', '%count% itens'];
+
+        self::assertSame('1 item', $this->translator()->trans('%count% item|%count% items', ['%count%' => 1]));
+        self::assertSame('2 itens', $this->translator()->trans('%count% item|%count% items', ['%count%' => 2]));
     }
 
-    #[Test]
-    public function countPicksThePluralFormOfAPipeMessage(): void
+    private function translator(): WpTranslator
     {
-        $translator = new WpTranslator();
-
-        self::assertSame('2 items', $translator->get('%count% item|%count% items', '', ['%count%' => 2]));
-        self::assertSame('1 item', $translator->get('%count% item|%count% items', '', ['%count%' => 1]));
-    }
-
-    #[Test]
-    public function bareCountParamAlsoDrivesPluralisation(): void
-    {
-        self::assertSame('3 items', (new WpTranslator())->get('%count% item|%count% items', '', ['count' => 3]));
-    }
-
-    #[Test]
-    public function pluralFormsCanBeTranslatedPerDomain(): void
-    {
-        $GLOBALS['__wp_test_translations']['middaglib']['%count% item|%count% items'] = ['%count% item', '%count% itens'];
-
-        self::assertSame('5 itens', (new WpTranslator())->get('%count% item|%count% items', '', ['%count%' => 5]));
-    }
-
-    #[Test]
-    public function namedParamsAreInterpolated(): void
-    {
-        $message = (new WpTranslator())->get('Hello %name%, you have %count% tasks', '', [
-            'name' => 'Ana',
-            '%count%' => 4,
-        ]);
-
-        self::assertSame('Hello Ana, you have 4 tasks', $message);
-    }
-
-    #[Test]
-    public function nonScalarParamsInterpolateAsEmptyStringsUnlessStringable(): void
-    {
-        $stringable = new class {
-            public function __toString(): string
-            {
-                return 'S';
-            }
-        };
-
-        $translator = new WpTranslator();
-
-        self::assertSame('v=S', $translator->get('v=%obj%', '', ['obj' => $stringable]));
-        self::assertSame('v=', $translator->get('v=%obj%', '', ['obj' => ['not', 'stringable']]));
-    }
-
-    #[Test]
-    public function hasIsFalseForAKeyWithoutTranslation(): void
-    {
-        $translator = new WpTranslator();
-
-        self::assertFalse($translator->has('anything'));
-        self::assertFalse($translator->has(''));
-    }
-
-    #[Test]
-    public function hasIsTrueForATranslatedKeyInTheResolvedDomain(): void
-    {
-        $GLOBALS['__wp_test_translations']['middaglib']['greeting'] = 'Olá';
-        $GLOBALS['__wp_test_translations']['acme']['farewell'] = 'Tchau';
-
-        $translator = new WpTranslator();
-
-        self::assertTrue($translator->has('greeting'));
-        self::assertFalse($translator->has('farewell'));
-        self::assertTrue($translator->has('farewell', 'acme'));
+        return new WpTranslator(new WpComponentContext('acme', '1.0.0'));
     }
 }

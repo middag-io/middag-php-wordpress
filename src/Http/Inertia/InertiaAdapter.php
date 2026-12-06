@@ -12,105 +12,73 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Inertia;
 
+use LogicException;
 use Middag\Framework\Http\Inertia\InertiaFactory;
-use Middag\Framework\Http\Inertia\InertiaResponse;
-use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
-use Middag\WordPress\Http\PhpSapiEmitter;
-use Middag\WordPress\Http\Security\CsrfGuard;
 use Middag\WordPress\Support\AssetSupport;
-use Middag\WordPress\Support\EscapeSupport;
-use Middag\WordPress\Support\SecuritySupport;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Per-component Inertia adapter for the WordPress admin SPA pipeline.
+ * Builds Inertia responses for the product's pages (WP-001, WP-011).
  *
- * Thin WordPress plumbing over the framework's Inertia v3 wire: the whole
- * protocol — closure/`optional()`/`defer()`/`merge()` prop resolution, partial
- * reloads (`only`/`except`), deferred/merge/match metadata, asset-version skew
- * (409 + `X-Inertia-Location`), `X-Inertia-Reset` and entity normalization — is
- * delegated to {@see InertiaResponse} through
- * {@see InertiaFactory::render()}. This adapter contributes only the parts that
- * are genuinely WordPress: the CSRF nonce shared as `csrf_token`, the
- * component-namespaced mount node (`{component}-app`), the wp-admin HTML shell,
- * the per-component asset version, the SPA asset enqueue, and the XHR detection
- * helper the admin router intercepts on.
+ * The protocol (prop resolution, partial reloads, deferred and merge props,
+ * asset-version skew) is the framework's {@see InertiaFactory}. The Inertia
+ * state it reads is written by one writer only, the framework's
+ * {@see InertiaRequestListener}, on the main request the product's kernel
+ * serves, with the product's configuration ({@see WpInertiaConfiguration}).
+ * This class builds responses and never emits, exits or redirects; it refuses
+ * a request the listener did not record (a sub-request, another product's
+ * request), so a guest product never renders into another product's page.
  *
- * Instance-scoped: each host plugin builds one adapter from its own
- * {@see HostComponentContextInterface} (resolved through the plugin's own DI
- * container), so two plugins living in the same request never share shared-props,
- * mount id, CSRF nonce action, or asset version. The framework wire it delegates
- * to is configured (version + HTML bootstrap) per render(), which is safe because
- * wp-admin serves exactly one component per request — the framework statics are
- * the documented adapter boot seam.
- *
- * Request/response boundaries follow the CsrfGuard split: the framework wire
- * reads the request superglobals at its own boundary, while every response
- * side-effect (status, headers, body, redirect, termination) goes through the
- * injected {@see ResponseEmitterInterface}. This keeps the JSON/redirect/exit
- * paths that used to be untestable inline `header`/`echo`/`exit` assertable.
+ * Shared props are `SharedPropsProviderInterface` services of the product
+ * (tag `middag.inertia.shared_props`); the CSRF token reaches the page as the
+ * framework's `csrfToken` prop (WP-004, rule 12).
  *
  * @api
  */
-final class InertiaAdapter
+final readonly class InertiaAdapter
 {
-    /** @var array<string, mixed> */
-    private array $sharedProps = [];
-
     public function __construct(
-        private readonly HostComponentContextInterface $context,
-        private readonly ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        private HostComponentContextInterface $context,
+        private RequestStack $requests,
+        private InertiaRequestListener $listener,
     ) {}
 
-    public function share(string $key, mixed $value): void
+    /**
+     * The page response of `$component`: the HTML shell on a first visit, the
+     * JSON page on an Inertia visit.
+     *
+     * @param array<string, mixed> $props
+     *
+     * @throws LogicException for a request the Inertia listener did not record
+     */
+    public function render(string $component, array $props = []): Response
     {
-        $this->sharedProps[$key] = $value;
+        return InertiaFactory::render($component, $props, $this->recordedRequest())->toResponse();
     }
 
     /**
-     * Render an Inertia page for this component, emitting the response through the
-     * injected emitter.
-     *
-     * Builds the props (shared + local + auto `csrf_token`) and hands them to the
-     * framework wire, which decides between the JSON (Inertia XHR) and HTML shell
-     * (first visit) branches and applies every v3 rule. The Inertia XHR branch
-     * pre-empts the wp-admin HTML shell and therefore terminates; a full visit
-     * writes the mount node and returns so WordPress finishes the admin page.
-     *
-     * @param array<string, mixed> $props
+     * An external visit: 409 with `X-Inertia-Location` on an Inertia visit, a
+     * 302 redirect otherwise.
      */
-    public function render(string $component, array $props = []): void
+    public function location(string $url): Response
     {
-        $this->configureFrameworkWire();
+        $request = $this->requests->getCurrentRequest();
 
-        $response = InertiaFactory::render($component, $this->resolveProps($props))->toResponse();
-
-        $this->emit($response);
-
-        if (self::isInertiaRequest($_SERVER)) {
-            $this->emitter->terminate();
-        }
-    }
-
-    public function location(string $url): never
-    {
-        $server = $_SERVER;
-
-        if (self::isInertiaRequest($server)) {
-            $this->emitter->header('X-Inertia-Location', $url);
-            $this->emitter->status(409);
-            $this->emitter->terminate();
+        if ($request instanceof Request && $request->headers->get('X-Inertia') === 'true') {
+            return new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $url]);
         }
 
-        $this->emitter->redirect($url);
-        $this->emitter->terminate();
+        return new RedirectResponse($url);
     }
 
     /**
      * Whether the current request is an Inertia XHR. Pure: takes the server
-     * array (read once at the boundary) instead of touching `$_SERVER` directly.
+     * array read once at the boundary.
      *
      * @param array<string, mixed> $server
      */
@@ -120,14 +88,11 @@ final class InertiaAdapter
     }
 
     /**
-     * Register + enqueue the SPA bundle (and optional stylesheet) for this host
-     * component, cache-busted by the component's asset version.
+     * Register and enqueue the SPA bundle (and optional stylesheet) for this
+     * component, cache-busted by the component's asset version. Call it from
+     * the host's `admin_enqueue_scripts` or `wp_enqueue_scripts` hook.
      *
-     * Host-neutral by design: the host plugin supplies the asset URLs — only it
-     * knows its own {@see plugins_url()} — while the adapter contributes the
-     * WordPress enqueue wiring and the version. This is deliberately independent
-     * of {@see render()} (which emits only the mount node); call it from the
-     * host's `admin_enqueue_scripts` / `wp_enqueue_scripts` hook.
+     * @param list<string> $scriptDeps
      */
     public function enqueueAssets(
         string $handle,
@@ -135,7 +100,7 @@ final class InertiaAdapter
         ?string $styleSrc = null,
         array $scriptDeps = [],
     ): void {
-        $version = $this->getVersion();
+        $version = $this->context->assetVersion();
 
         AssetSupport::enqueueScript($handle, $scriptSrc, $scriptDeps, $version, true);
 
@@ -145,111 +110,25 @@ final class InertiaAdapter
     }
 
     /**
-     * The DOM id the SPA mounts on, namespaced by the host component so two
-     * plugins never collide on one `#app` node. The frontend entry must mount on
-     * exactly this id.
+     * The DOM id the SPA mounts on, namespaced by the component so two plugins
+     * never collide on one node.
      */
     public function mountId(): string
     {
-        return $this->context->componentName() . '-app';
+        return WpInertiaConfiguration::mountIdOf($this->context);
     }
 
-    /**
-     * The WordPress nonce action this component's admin SPA uses for CSRF,
-     * derived from the component so each plugin owns an isolated nonce.
-     */
-    public function nonceAction(): string
+    private function recordedRequest(): Request
     {
-        return CsrfGuard::nonceAction($this->context->componentName());
-    }
+        $request = $this->requests->getCurrentRequest();
 
-    /**
-     * Point the framework's Inertia wire at THIS component before delegating:
-     * its own asset version (each plugin cache-busts independently) and a
-     * wp-admin HTML bootstrap that mounts the SPA on the component-namespaced
-     * node with the page payload in `data-page`.
-     *
-     * Set per render because wp-admin serves one component per request, so there
-     * is never a second component's render in flight to clobber; the framework's
-     * static version manager and HTML bootstrap are the documented adapter boot
-     * seam for exactly this.
-     */
-    private function configureFrameworkWire(): void
-    {
-        InertiaVersionManager::setVersion($this->getVersion());
-
-        InertiaFactory::setHtmlBootstrap(
-            fn (array $page, string $json, string $attr): Response => new Response($this->htmlShell($json)),
-        );
-    }
-
-    /**
-     * Build the props handed to the framework wire: shared props overlaid by the
-     * per-render local props, plus the auto-shared WP nonce.
-     *
-     * The nonce is exposed as `csrf_token` so the SPA can echo it back via the
-     * `X-WP-Nonce` header that CsrfGuard verifies on mutating requests; an
-     * explicit share/prop of the same key wins. Everything else (closures,
-     * `optional()`/`defer()`/`merge()` wrappers, and any `contract` envelope) is
-     * forwarded verbatim — resolution, partial-reload filtering and normalization
-     * are the framework wire's responsibility, and a legacy contract is passed
-     * through unchanged so the frontend rejects it rather than being silently
-     * rewritten here.
-     *
-     * @param array<string, mixed> $props
-     *
-     * @return array<string, mixed>
-     */
-    private function resolveProps(array $props): array
-    {
-        $merged = array_merge($this->sharedProps, $props);
-
-        if (!array_key_exists('csrf_token', $merged)) {
-            $merged['csrf_token'] = SecuritySupport::createNonce($this->nonceAction());
+        if (!$request instanceof Request || !$this->listener->isRecorded($request)) {
+            throw new LogicException(sprintf(
+                'The product "%s" renders an Inertia page only for the main request its kernel serves; this request is a sub-request or another product\'s.',
+                $this->context->componentName(),
+            ));
         }
 
-        return $merged;
-    }
-
-    /**
-     * The wp-admin mount node the framework's HTML branch writes on a first
-     * visit: the component-namespaced div carrying the page payload in
-     * `data-page`.
-     *
-     * Escapes exactly once at this output boundary, through the Escape seam. The
-     * JSON is the framework's page payload — it is NOT pre-escaped, so this
-     * attr() call is the single (and only) HTML-attribute escaping layer over the
-     * data-page value. Do not add another.
-     */
-    private function htmlShell(string $json): string
-    {
-        return '<div id="' . EscapeSupport::attr($this->mountId()) . '" data-page="' . EscapeSupport::attr($json) . '"></div>';
-    }
-
-    /**
-     * Emit a framework HttpFoundation response through the WordPress emitter seam
-     * (status, headers preserving their original case, body). Headers keep their
-     * case so an Inertia client reads `X-Inertia`, `Vary`, etc. exactly.
-     */
-    private function emit(Response $response): void
-    {
-        $this->emitter->status($response->getStatusCode());
-
-        foreach ($response->headers->allPreserveCase() as $name => $values) {
-            foreach ($values as $value) {
-                $this->emitter->header($name, (string) $value);
-            }
-        }
-
-        $body = $response->getContent();
-
-        if ($body !== false && $body !== '') {
-            $this->emitter->write($body);
-        }
-    }
-
-    private function getVersion(): string
-    {
-        return $this->context->assetVersion();
+        return $request;
     }
 }

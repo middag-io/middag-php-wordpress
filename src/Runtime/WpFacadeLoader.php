@@ -15,6 +15,7 @@ namespace Middag\WordPress\Runtime;
 use LogicException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\HookFacade;
 
 /**
@@ -22,8 +23,12 @@ use Middag\Framework\Kernel\Facade\HookFacade;
  *
  * The base kernel hands it the product's facade base, its hook facade and the
  * facades discovery and the framework defaults found. {@see getDefinitions()}
- * checks each class and returns the list that reaches `KernelPasses::register()`
- * with every class once, the hook facade included. The library ships no facade
+ * checks each class, reads its slot with `AbstractFacade::slotOf()` and refuses
+ * a class on the default slot (`HookFacade` without a subclass included), then
+ * returns every class once, keyed by its short name, the hook facade included;
+ * the kernel hands the values to `KernelPasses::register()`. Two distinct
+ * classes with one short name are refused: the map could keep only one of
+ * them, and the other facade would never be swappable. The library ships no facade
  * base and no concrete facade: a library base would put every product in one
  * slot.
  *
@@ -47,7 +52,7 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
     /**
      * Run the check; the result is {@see getDefinitions()}.
      *
-     * @throws LogicException when a class is not a facade
+     * @throws LogicException when a class is not a facade or resolves through the default facade slot
      */
     public function load(): void
     {
@@ -55,11 +60,11 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
     }
 
     /**
-     * Check every facade class and return each once, the hook facade last.
+     * Check every facade class and return each once, by short name, the hook facade last.
      *
-     * @return list<class-string<FacadeInterface>>
+     * @return array<string, class-string<FacadeInterface>>
      *
-     * @throws LogicException when a class is not a facade
+     * @throws LogicException when a class is not a facade, resolves through the default facade slot, or shares its short name with another facade
      */
     public function getDefinitions(): array
     {
@@ -76,9 +81,40 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
                 ));
             }
 
-            $classes[$facade] = $facade;
+            if (!is_subclass_of($facade, AbstractFacade::class) || AbstractFacade::slotOf($facade) === AbstractFacade::class) {
+                throw new LogicException(sprintf(
+                    'The facade "%s" of %s resolves through the default facade slot; a product facade extends the facade base "%s", which declares the product\'s own slot.',
+                    $facade,
+                    $this->productKernel,
+                    $this->facadeBase,
+                ));
+            }
+
+            $shortName = $this->shortName($facade);
+
+            if (isset($classes[$shortName]) && $classes[$shortName] !== $facade) {
+                throw new LogicException(sprintf(
+                    'The facades "%s" and "%s" of %s share the short name "%s"; rename one, since the facade definitions are keyed by short name.',
+                    $classes[$shortName],
+                    $facade,
+                    $this->productKernel,
+                    $shortName,
+                ));
+            }
+
+            $classes[$shortName] = $facade;
         }
 
-        return array_values($classes);
+        return $classes;
+    }
+
+    /**
+     * The class name without its namespace.
+     */
+    private function shortName(string $class): string
+    {
+        $separator = strrpos($class, '\\');
+
+        return $separator === false ? $class : substr($class, $separator + 1);
     }
 }

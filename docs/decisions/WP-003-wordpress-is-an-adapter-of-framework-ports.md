@@ -80,7 +80,7 @@ The package implements framework ports, and where a Symfony contract is the port
 | `WpBootstrap` implements `BootstrapInterface`, has no static member, and every binding it makes is private | `tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember`, `tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault` (WP-011) | coded |
 | The baseline bootstrap binds the framework ports to WordPress implementations and a fresh builder compiles with the framework passes | `tests/Runtime/WpBootstrapTest::bindsEveryPort`, `tests/Runtime/WpBootstrapConformanceTest` (WP-011) | coded |
 | Host events are native WordPress actions | `tests/Bus/WpHostEventBridgeTest::dispatchBroadcastsANativePrefixedAction` | coded |
-| Two plugins in one request have two hook namespaces for host events | `tests/Bus/WpHostEventBridgeTest::listenersOfTwoComponentsDoNotCross` | planned |
+| Two plugins in one request have two hook namespaces for host events | `tests/Bus/WpHostEventBridgeTest::listenersOfTwoComponentsDoNotCross` | coded |
 | Two plugins in one request resolve their own container, slots, nonces and text domain | `tests/Runtime/TwoPluginsOneRequestTest::eachPluginResolvesItsOwnContainer` (WP-011) | planned |
 
 ## Consumer impact
