@@ -444,7 +444,9 @@ final class PublicRouteRegistrar
      * the stored `rewrite_rules`. WordPress defers a flush before
      * `wp_loaded` to that action, so every plugin's rules are in it. With no
      * stored rules (plain permalinks, or rules WordPress will rebuild) only a
-     * changed fingerprint flushes.
+     * changed fingerprint flushes. A repair that leaves the stored rules
+     * without the product's records their hash, and the same stored rules
+     * are not repaired again.
      */
     private function flushWhenStale(): void
     {
@@ -456,21 +458,46 @@ final class PublicRouteRegistrar
 
         $fingerprint = hash('sha256', (string) json_encode([$this->queryVar, $rules]));
         $stored = get_option('rewrite_rules');
-        $missing = false;
+        $recorded = get_option($this->fingerprintOption);
+        $current = \is_string($recorded) && ($recorded === $fingerprint || str_starts_with($recorded, $fingerprint . ':'));
 
-        if (\is_array($stored) && $stored !== []) {
-            foreach ($this->rules as $regex) {
-                if (!\array_key_exists($regex, $stored)) {
-                    $missing = true;
-                }
-            }
+        if ($current && !$this->missing($stored)) {
+            return;
         }
 
-        if (!$missing && get_option($this->fingerprintOption) === $fingerprint) {
+        // A repair that left the rules without the product's (a
+        // `rewrite_rules_array` filter strips them) is not repeated until
+        // the stored rules change.
+        if ($current && $recorded === $fingerprint . ':' . $this->hashOf($stored)) {
             return;
         }
 
         RewriteSupport::flush(false);
-        update_option($this->fingerprintOption, $fingerprint, true);
+        $after = get_option('rewrite_rules');
+        update_option($this->fingerprintOption, $this->missing($after) ? $fingerprint . ':' . $this->hashOf($after) : $fingerprint, true);
+    }
+
+    /**
+     * Whether stored rules lack a rule of the product; no stored rules is
+     * not a lack, since WordPress rebuilds them with every rule.
+     */
+    private function missing(mixed $stored): bool
+    {
+        if (!\is_array($stored) || $stored === []) {
+            return false;
+        }
+
+        foreach ($this->rules as $regex) {
+            if (!\array_key_exists($regex, $stored)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hashOf(mixed $stored): string
+    {
+        return hash('sha256', serialize($stored));
     }
 }

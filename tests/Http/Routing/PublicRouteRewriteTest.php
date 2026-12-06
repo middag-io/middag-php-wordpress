@@ -90,6 +90,38 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
     }
 
     #[Test]
+    public function aRuleAFilterKeepsOutFlushesOncePerStoredRules(): void
+    {
+        $this->boot();
+        $GLOBALS['__wp_test_flush_rewrite'] = [];
+
+        // A `rewrite_rules_array` filter of another plugin strips the rule:
+        // the flush stores the rules without it again.
+        $GLOBALS['__wp_test_options']['rewrite_rules'] = ['^sample-page/?$' => 'index.php?pagename=sample-page'];
+
+        for ($request = 0; $request < 3; ++$request) {
+            $this->resetProduct();
+            $this->boot();
+        }
+
+        self::assertSame([false], $GLOBALS['__wp_test_flush_rewrite'], 'A repair that changed nothing is not repeated on every request.');
+
+        // Other stored rules, still without the product's: one more repair.
+        $GLOBALS['__wp_test_options']['rewrite_rules'] = ['^about/?$' => 'index.php?pagename=about'];
+        $this->resetProduct();
+        $this->boot();
+        self::assertSame([false, false], $GLOBALS['__wp_test_flush_rewrite']);
+
+        // The rules are back: the plain fingerprint again, and no flush.
+        $this->storeTheProductRules();
+        $this->resetProduct();
+        $this->boot();
+        $this->resetProduct();
+        $this->boot();
+        self::assertSame([false, false], $GLOBALS['__wp_test_flush_rewrite']);
+    }
+
+    #[Test]
     public function deactivationRemovesTheRules(): void
     {
         $this->boot();
