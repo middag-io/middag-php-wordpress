@@ -15,6 +15,7 @@ namespace Middag\WordPress\Http\Routing;
 use Closure;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\RewriteSupport;
 use Middag\WordPress\Support\SanitizeSupport;
@@ -27,9 +28,11 @@ use Middag\WordPress\Support\SanitizeSupport;
  * All routes for one component funnel through a single per-component query var
  * (`{component}_route`, derived from componentName() — no brand literal), so two
  * plugins never collide on a shared `query_vars` slot. On register() it adds one
- * rewrite rule per route, registers the query var, and hooks `template_redirect`
- * to dispatch. Rewrite flushing is expensive and is driven from the plugin
- * lifecycle, not from register():
+ * rewrite rule per route and registers the query var; it adds no
+ * `template_redirect` hook. The product kernel's `handle()` on
+ * `template_redirect` is the only front dispatcher and calls dispatch()
+ * ({@see WpKernel::handle()}). Rewrite flushing is
+ * expensive and is driven from the plugin lifecycle, not from register():
  *
  *     // composition root
  *     $lifecycle->onActivate(function () use ($public): void {
@@ -81,7 +84,8 @@ final class PublicRouteRegistrar
 
     /**
      * Wire the front-end routing on a normal request (call from `init`): expose
-     * the query var, add a rewrite rule per route, and hook the dispatcher.
+     * the query var and add a rewrite rule per route. It hooks no dispatcher:
+     * the product kernel's `handle()` on `template_redirect` dispatches.
      */
     public function register(): void
     {
@@ -90,8 +94,6 @@ final class PublicRouteRegistrar
         foreach ($this->routes as $name => $route) {
             RewriteSupport::addRule($route['regex'], 'index.php?' . $this->queryVar . '=' . $name, 'top');
         }
-
-        HookSupport::addAction('template_redirect', [$this, 'dispatch']);
     }
 
     /**
@@ -109,9 +111,10 @@ final class PublicRouteRegistrar
     }
 
     /**
-     * `template_redirect` action callback: invoke the matched route handler, or
-     * do nothing (letting WordPress render the normal template) when no route
-     * matched this request.
+     * The front entry, called by the product kernel's `handle()` on
+     * `template_redirect`: invoke the matched route handler, or do nothing
+     * (letting WordPress render the normal template) when no route matched
+     * this request.
      */
     public function dispatch(): void
     {

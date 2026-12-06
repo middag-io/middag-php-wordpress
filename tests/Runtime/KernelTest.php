@@ -96,6 +96,35 @@ final class KernelTest extends TestCase
     }
 
     #[Test]
+    public function theDocumentedFrontWiringRunsAMatchedRouteOnce(): void
+    {
+        AcmeKernel::init();
+
+        $public = AcmeKernel::get(PublicRouteRegistrar::class);
+        self::assertInstanceOf(PublicRouteRegistrar::class, $public);
+
+        $runs = 0;
+        $public->addRoute('orders', '^orders/?$', static function () use (&$runs): void {
+            ++$runs;
+        });
+
+        // The entry hooks of the documented wire(): register() on init, handle() on template_redirect.
+        add_action('init', static fn () => AcmeKernel::get(PublicRouteRegistrar::class)->register(), 5);
+        add_action('template_redirect', static fn () => AcmeKernel::handle());
+
+        $GLOBALS['__wp_test_current_action'] = 'init';
+        do_action('init');
+
+        self::assertCount(1, $GLOBALS['__wp_test_actions']['template_redirect'], 'register() adds no template_redirect hook.');
+
+        $GLOBALS['__wp_test_query_vars'] = [$public->queryVar() => 'orders'];
+        $GLOBALS['__wp_test_current_action'] = 'template_redirect';
+        do_action('template_redirect');
+
+        self::assertSame(1, $runs, 'The matched front route runs once.');
+    }
+
+    #[Test]
     public function handleFollowsTheCurrentAction(): void
     {
         AcmeKernel::init();

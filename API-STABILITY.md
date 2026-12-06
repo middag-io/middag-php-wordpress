@@ -117,7 +117,9 @@ rows are `[root, namespace]`, with the optional keys `exclude` and
 `Kernel::handle()` is the product's entry for the current WordPress action.
 On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
 registrar is a library host entry, so `Kernel::get(PublicRouteRegistrar::class)`
-reads it to add routes and call `register()` on `init`. The admin early entry
+reads it to add routes and call `register()` on `init`. `register()` adds the
+rewrite rules and the query variable and hooks nothing on `template_redirect`:
+`handle()` is the only front dispatcher, so a matched route runs once. The admin early entry
 is not wired in this release: on `admin_init`, `handle()` throws
 `LogicException` with the message "admin entry wiring lands in a later
 release", so do not hook it there yet. On any other action it throws
