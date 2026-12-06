@@ -15,10 +15,12 @@ namespace Middag\WordPress\Tests\Integration\Database;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
+use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Throwable;
 use wpdb;
 
 /**
@@ -135,6 +137,45 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
         self::assertSame($failure, $returned);
         self::assertSame(0, $this->rowCount());
+    }
+
+    #[Test]
+    public function aTransactionEndedByTheServerIsNeverReportedAsCommitted(): void
+    {
+        // DDL commits implicitly, as a deadlock rolls back: the savepoint is
+        // gone, so the nested rollback fails and the outer boundary cannot
+        // catch that failure and report a commit.
+        $manager = new WpTransactionManager($this->connection);
+        $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
+        $inner = null;
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $manager->executeAtomic(function () use ($manager, $ddl, &$inner): void {
+                $this->connection->insert('items', ['label' => 'outer']);
+
+                try {
+                    $manager->executeAtomic(function () use ($ddl): never {
+                        $this->wpdb->query("CREATE TABLE {$ddl} (id INT)");
+                        $this->connection->insert('items', ['label' => 'nested']);
+
+                        throw new RuntimeException('nested');
+                    });
+                } catch (Throwable $throwable) {
+                    $inner = $throwable;
+                }
+            });
+            self::fail('The outer boundary reported a commit the server never made.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        } finally {
+            $this->wpdb->query("DROP TABLE IF EXISTS {$ddl}");
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $inner);
+        self::assertSame('nested', $inner->getPrevious()?->getMessage());
+        self::assertSame(0, $this->connection->transactionDepth());
     }
 
     #[Test]

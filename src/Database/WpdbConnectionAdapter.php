@@ -97,7 +97,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private SqlDialectInterface $dialect;
 
     /**
-     * Nesting depth of the open transaction, shared by every call on this adapter.
+     * Nesting depth of the open transaction, and whether the server ended it,
+     * shared by every call on this adapter.
      */
     private stdClass $transactionState;
 
@@ -109,6 +110,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $this->dialect = $dialect ?? new WpdbSqlDialect($tables);
         $this->transactionState = new stdClass();
         $this->transactionState->depth = 0;
+        $this->transactionState->ended = false;
     }
 
     public function supports(Capability $feature): bool
@@ -242,29 +244,52 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * failure rolls back its own work and is rethrown, and an outer
      * transaction is not doomed by it. A write to a table whose engine has no
      * transactions (MyISAM, on old installs) is not undone by the rollback.
+     * A deadlock, a lock wait timeout or a DDL statement ends the whole
+     * transaction on the server: the savepoint is then gone, so its rollback
+     * or release throws a {@see WordPressDatabaseException}, no nested call
+     * opens, and the outermost call rolls back and throws instead of
+     * committing. A write in the outer work after such a failure is caught
+     * runs outside any transaction.
      */
     public function transaction(callable $work): mixed
     {
         // The outermost call owns the real transaction; a nested call runs in a
         // SAVEPOINT, so its failure rolls back only its own work.
-        $depth = $this->transactionState->depth;
+        $state = $this->transactionState;
+        $depth = $state->depth;
         $savepoint = 'wp_adapter_sp_' . $depth;
 
-        $this->wpdb->query($depth === 0 ? 'START TRANSACTION' : 'SAVEPOINT ' . $savepoint);
-        ++$this->transactionState->depth;
+        if ($depth > 0 && $state->ended) {
+            throw new WordPressDatabaseException('The transaction was ended by the server; no boundary opens in it.');
+        }
+
+        $this->control($depth === 0 ? 'START TRANSACTION' : 'SAVEPOINT ' . $savepoint);
+        if ($depth === 0) {
+            $state->ended = false;
+        }
+
+        ++$state->depth;
 
         try {
             $result = $work($this);
-            --$this->transactionState->depth;
-            $this->wpdb->query($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint);
-
-            return $result;
         } catch (Throwable $throwable) {
-            $this->transactionState->depth = $depth;
-            $this->wpdb->query($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint);
+            $state->depth = $depth;
+            $this->control($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint, $throwable);
 
             throw $throwable;
         }
+
+        $state->depth = $depth;
+
+        if ($depth === 0 && $state->ended) {
+            $this->control('ROLLBACK');
+
+            throw new WordPressDatabaseException('The transaction was ended by the server inside a nested boundary; it was rolled back, not committed.');
+        }
+
+        $this->control($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint);
+
+        return $result;
     }
 
     public function insert(string $table, array $record): int
@@ -913,6 +938,22 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt((string) $column)));
             }
         }
+    }
+
+    /**
+     * Runs a transaction control statement. Inside an open transaction a
+     * failure means the server ended it, which marks it so the outermost
+     * call cannot commit.
+     */
+    private function control(string $sql, ?Throwable $previous = null): void
+    {
+        if ($this->wpdb->query($sql) !== false) {
+            return;
+        }
+
+        $this->transactionState->ended = $this->transactionState->depth > 0;
+
+        throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
     }
 
     private function assertNoError(): void

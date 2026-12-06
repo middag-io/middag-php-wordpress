@@ -30,6 +30,9 @@ use Throwable;
  * transaction is not doomed, so it may catch the failure and commit. A
  * failure of the outer boundary rolls back everything, the work of a nested
  * boundary that succeeded included.
+ * When the server ends the transaction (deadlock, lock wait timeout, DDL),
+ * the outer boundary throws instead of committing
+ * ({@see WpdbConnectionAdapter::transaction()}).
  *
  * Atomicity holds only for tables whose engine has transactions (InnoDB). A
  * write to a MyISAM table, as on old installs, is not undone by a rollback,

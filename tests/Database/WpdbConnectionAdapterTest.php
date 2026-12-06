@@ -485,6 +485,55 @@ final class WpdbConnectionAdapterTest extends TestCase
     }
 
     #[Test]
+    public function aTransactionEndedByTheServerFailsTheNestedAndTheOuterBoundary(): void
+    {
+        // A deadlock or a DDL statement ends the transaction: the savepoint
+        // is gone, so its rollback fails and the outer one cannot commit.
+        $ended = new class extends wpdb {
+            public function query(string $query): bool|int
+            {
+                parent::query($query);
+                $this->last_error = str_starts_with($query, 'ROLLBACK TO') ? 'SAVEPOINT wp_adapter_sp_1 does not exist' : '';
+
+                return $this->last_error === '' ? 1 : false;
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($ended, new WpTableNames($ended, ''));
+        $inner = null;
+
+        try {
+            $adapter->transaction(static function (WpdbConnectionAdapter $connection) use (&$inner): void {
+                try {
+                    $connection->transaction(static function (): never {
+                        throw new RuntimeException('deadlock');
+                    });
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    $inner = $wordPressDatabaseException;
+                }
+
+                try {
+                    $connection->transaction(static fn (): null => null);
+                    self::fail('A nested boundary opened in a transaction the server ended.');
+                } catch (WordPressDatabaseException) {
+                    // No SAVEPOINT is sent: it would run outside any transaction.
+                }
+            });
+            self::fail('The outer boundary committed a transaction the server ended.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $inner);
+        self::assertStringContainsString('does not exist', $inner->getMessage());
+        self::assertSame('deadlock', $inner->getPrevious()?->getMessage());
+        self::assertSame(0, $adapter->transactionDepth());
+        self::assertSame(
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK']],
+            array_column($ended->calls, 'args'),
+        );
+    }
+
+    #[Test]
     public function fetchRewritesPositionalParamsAndReturnsTheRow(): void
     {
         $this->wpdb->mock_row = ['id' => '5', 'title' => 'hello'];
