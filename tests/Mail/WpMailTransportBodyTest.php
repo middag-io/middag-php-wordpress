@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
 use stdClass;
 
 /**
- * WP-012, item 7.
+ * WP-012 rule 7.
  *
  * @internal
  */

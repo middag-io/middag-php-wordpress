@@ -19,7 +19,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * WP-012, item 12: the old mail classes are gone, with no alias.
+ * WP-012 rule 12: the old mail classes are gone, with no alias.
  *
  * @internal
  */

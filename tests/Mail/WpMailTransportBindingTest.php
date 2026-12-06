@@ -28,7 +28,7 @@ use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
 /**
- * WP-012, item 4.
+ * WP-012 rule 4.
  *
  * @internal
  */

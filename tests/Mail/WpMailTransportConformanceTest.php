@@ -18,7 +18,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
 /**
- * WP-012, item 13: the framework's mail transport kit.
+ * WP-012 rule 13: the framework's mail transport kit.
  *
  * @internal
  */

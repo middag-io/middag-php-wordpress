@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Exception\TransportException;
 
 /**
- * WP-012, item 10.
+ * WP-012 rule 10.
  *
  * @internal
  */

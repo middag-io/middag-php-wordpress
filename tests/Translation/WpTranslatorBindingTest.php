@@ -29,7 +29,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * WP-012, item 29.
+ * WP-012 rule 29.
  *
  * @internal
  */

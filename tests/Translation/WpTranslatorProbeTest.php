@@ -22,7 +22,7 @@ use Translations;
 use WP_Translations;
 
 /**
- * WP-012, item 31.
+ * WP-012 rule 31.
  *
  * @internal
  */

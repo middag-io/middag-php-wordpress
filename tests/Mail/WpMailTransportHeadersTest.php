@@ -23,7 +23,7 @@ use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 
 /**
- * WP-012, item 8.
+ * WP-012 rule 8.
  *
  * @internal
  */

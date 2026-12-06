@@ -149,12 +149,12 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
 
         // The translator reads only the product's text domain; the framework
-        // hands it to the Validator and to the violation key map (WP-012, item 36).
+        // hands it to the Validator and to the violation key map (WP-012 rule 36).
         $builder->register(TranslatorInterface::class, WpTranslator::class)
             ->setArguments([new Reference(HostComponentContextInterface::class), $this->options->textDomain]);
         $builder->setAlias(TranslationProbeInterface::class, TranslatorInterface::class);
 
-        // Mail: the framework binds Symfony's Mailer over this transport (WP-012, item 4).
+        // Mail: the framework binds Symfony's Mailer over this transport (WP-012 rule 4).
         $builder->register(TransportInterface::class, WpMailTransport::class)
             ->setArguments([
                 new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),

@@ -20,7 +20,7 @@ use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mime\Part\DataPart;
 
 /**
- * WP-012, item 6.
+ * WP-012 rule 6.
  *
  * @internal
  */

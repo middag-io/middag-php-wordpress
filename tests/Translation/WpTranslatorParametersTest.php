@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
 use Stringable;
 
 /**
- * WP-012, item 32: placeholders and plural.
+ * WP-012 rule 32: placeholders and plural.
  *
  * @internal
  */

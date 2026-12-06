@@ -19,7 +19,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * WP-012, item 32: unknown ids are formatted without WordPress, known ids go
+ * WP-012 rule 32: unknown ids are formatted without WordPress, known ids go
  * through gettext.
  *
  * @internal

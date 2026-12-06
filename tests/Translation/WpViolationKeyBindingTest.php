@@ -32,7 +32,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * WP-012, item 36: the Validator and the violation keys use the product's
+ * WP-012 rule 36: the Validator and the violation keys use the product's
  * translator.
  *
  * @internal

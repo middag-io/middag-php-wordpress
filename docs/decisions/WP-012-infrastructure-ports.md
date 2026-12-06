@@ -96,7 +96,7 @@ WordPress facts that shape the adapters:
     - `cafile` is `ABSPATH . WPINC . '/certificates/ca-bundle.crt'`, so a host with a stale system bundle works.
     - `verify_peer` and `verify_host` come from `apply_filters('https_ssl_verify', true, '')`: `false` turns both off, a string is used as the `cafile`. The filter is applied once, when the client is built, with an empty URL; a site that needs a per-host answer passes `verify_peer` or `verify_host` on the request.
     - `timeout` and `max_redirects` default to WordPress's own 5 seconds and 5 hops. `max_duration` is not set.
-    - With a proxy (item 19), `proxy` is `http://[user:pass@]WP_PROXY_HOST:WP_PROXY_PORT` and `no_proxy` is `WP_PROXY_BYPASS_HOSTS` with a leading `*.` written as `.`, plus `localhost` and the `siteurl` host.
+    - With a proxy (rule 19), `proxy` is `http://[user:pass@]WP_PROXY_HOST:WP_PROXY_PORT` and `no_proxy` is `WP_PROXY_BYPASS_HOSTS` with a leading `*.` written as `.`, plus `localhost` and the `siteurl` host.
     - Mutual TLS uses Symfony's own options on the request or in the options array: `local_cert`, `local_pk` and `passphrase`. A cURL handle is never touched.
 16. `Middag\WordPress\Http\Client\WpDestinationGuard` (`final`, `@internal`, bound by `WpBootstrap::configure()`) implements `Middag\Framework\Http\Client\DestinationGuardInterface`:
 

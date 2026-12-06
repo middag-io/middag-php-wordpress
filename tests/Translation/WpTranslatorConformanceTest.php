@@ -19,7 +19,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * WP-012, item 37: the framework's translator kit.
+ * WP-012 rule 37: the framework's translator kit.
  *
  * @internal
  */

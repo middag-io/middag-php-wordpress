@@ -21,7 +21,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * WP-012, item 11.
+ * WP-012 rule 11.
  *
  * @internal
  */

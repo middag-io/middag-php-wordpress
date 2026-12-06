@@ -19,7 +19,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * WP-012, item 34.
+ * WP-012 rule 34.
  *
  * @internal
  */
