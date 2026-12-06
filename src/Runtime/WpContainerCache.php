@@ -23,15 +23,18 @@ use Symfony\Component\Config\Resource\ResourceInterface;
  * The dump of a product's compiled container (WP-011, "Compiled container and
  * its dump").
  *
- * One file per key, named and classed after the component and the key, in a
+ * One file per key, named and classed after the component and the key
+ * (`MiddagWpContainer_<component>_<tag>_<key>`, the tag a hash of the
+ * component name, so each product prunes and clears only its own files), in a
  * directory that is never the plugin's nor the system temporary one. Five
  * controls hold: the file starts with the `ABSPATH` guard; the directory holds
  * three deny files (`index.php`, `.htaccess`, `web.config`) and the nginx rule
  * is documented; the dump holds no secret (`WpDumpParametersPass`);
  * directories are `0750`, files `0640`, and a directory is refused when it
  * is a symbolic link, writable by others, under an ancestor others can write
- * without the sticky bit, under a system temporary directory, or owned by
- * another user than the PHP process; the key is an HMAC under the site's
+ * without the sticky bit or another user than the PHP process and root owns,
+ * under a system temporary directory, owned by another user than the PHP
+ * process, or configured with a `..` segment; the key is an HMAC under the site's
  * `wp_salt('auth')`. The place rules hold for the configured path and for
  * the path it resolves to, and the dump is read and written through the
  * resolved path that was checked, so a symbolic link in the configured path
@@ -103,7 +106,7 @@ final readonly class WpContainerCache
 
         $this->probe = $probe ?? new WpDumpDirectoryProbe();
 
-        $this->className = self::CLASS_PREFIX . $this->componentPart($component->componentName()) . '_' . $key;
+        $this->className = $this->componentPrefix() . $key;
     }
 
     /**
@@ -249,7 +252,9 @@ final readonly class WpContainerCache
     /**
      * Create the directory (`0750`) and its three deny files (`0640`). False
      * when there is no directory, or it is a symbolic link, writable by
-     * others, under an ancestor others can write without the sticky bit,
+     * others, configured with a `..` segment, under an ancestor others can
+     * write without the sticky bit or another user than the PHP process and
+     * root owns,
      * inside a plugins directory or a system temporary directory, owned by
      * another user than the PHP process, or cannot be created. The default
      * directory and the product's override are held to the same rules, on
@@ -261,33 +266,36 @@ final readonly class WpContainerCache
     }
 
     /**
-     * Remove the dump files of every other key of this component.
+     * Remove the dump files of every other key of this component. The dumps
+     * of another product in the same directory stay.
      */
     public function prune(): void
     {
         $own = $this->className . '.php';
 
-        foreach ($this->dumpFiles(self::CLASS_PREFIX . $this->componentPart($this->component->componentName()) . '_') as $file) {
+        foreach ($this->componentFiles() as $file) {
             $name = basename($file);
 
-            if (!str_starts_with($name, $own)) {
+            if ($name !== $own && !str_starts_with($name, $own . '.')) {
                 @unlink($file);
             }
         }
     }
 
     /**
-     * Remove every dump file; the directory and its deny files stay.
+     * Remove every dump file of this component; the directory, its deny
+     * files and the dumps of another product in it stay.
      */
     public function clear(): void
     {
-        foreach ($this->dumpFiles(self::CLASS_PREFIX) as $file) {
+        foreach ($this->componentFiles() as $file) {
             @unlink($file);
         }
     }
 
     /**
-     * Remove the directory with everything the library wrote in it.
+     * Remove the dumps of this component and, when no other product's dump
+     * remains, the directory and its deny files.
      */
     public function remove(): void
     {
@@ -296,6 +304,10 @@ final readonly class WpContainerCache
         }
 
         $this->clear();
+
+        if ($this->dumpFiles() !== []) {
+            return;
+        }
 
         foreach (['index.php', '.htaccess', 'web.config'] as $name) {
             $file = rtrim($this->directory, '/') . '/' . $name;
@@ -314,7 +326,7 @@ final readonly class WpContainerCache
      */
     private function preparedDirectory(): ?string
     {
-        if ($this->directory === null || $this->directory === '') {
+        if ($this->directory === null || $this->directory === '' || $this->hasParentSegment($this->directory)) {
             return null;
         }
 
@@ -329,7 +341,7 @@ final readonly class WpContainerCache
         $refused = [...$roots, ...$this->probe->temporaryDirectories()];
 
         foreach ([$this->absolute($directory), $this->nearestReal($directory)] as $place) {
-            if (self::isUnder($place, $refused) || $this->underOpenAncestor($place)) {
+            if (self::isUnder($place, $refused) || $this->underUnsafeAncestor($place)) {
                 return null;
             }
         }
@@ -384,7 +396,7 @@ final readonly class WpContainerCache
     {
         $directory = $this->directory === null ? '' : rtrim($this->directory, '/');
 
-        if ($directory === '' || is_link($directory) || !is_dir($directory)) {
+        if ($directory === '' || $this->hasParentSegment($directory) || is_link($directory) || !is_dir($directory)) {
             return null;
         }
 
@@ -403,7 +415,7 @@ final readonly class WpContainerCache
         $temporary = $this->probe->temporaryDirectories();
 
         foreach ([$this->absolute($directory), $real] as $place) {
-            if (self::isUnder($place, $temporary) || $this->underOpenAncestor($place)) {
+            if (self::isUnder($place, $temporary) || $this->underUnsafeAncestor($place)) {
                 return null;
             }
         }
@@ -434,18 +446,28 @@ final readonly class WpContainerCache
     }
 
     /**
-     * Whether an ancestor of the path is writable by others without the
-     * sticky bit: another local user could rename the directory away and put
-     * their own in its place.
+     * Whether an ancestor of the path, up to the filesystem root, is writable
+     * by others without the sticky bit, or (when the process user is known)
+     * owned by a user other than the process user and root: either way
+     * another local user could rename the directory away and put their own
+     * in its place. An ancestor that does not exist yet, or whose owner
+     * cannot be read, is not judged by its owner.
      */
-    private function underOpenAncestor(string $path): bool
+    private function underUnsafeAncestor(string $path): bool
     {
         $parent = \dirname($path);
+        $user = $this->probe->processUser();
 
         while (true) {
             $perms = @fileperms($parent);
 
             if ($perms !== false && ($perms & 0o002) !== 0 && ($perms & 0o1000) === 0) {
+                return true;
+            }
+
+            $owner = $user === null ? null : $this->probe->ownerOf($parent);
+
+            if (!in_array($owner, [null, 0, $user], true)) {
                 return true;
             }
 
@@ -460,15 +482,17 @@ final readonly class WpContainerCache
     }
 
     /**
+     * Every dump file of the directory, of any product.
+     *
      * @return list<string>
      */
-    private function dumpFiles(string $prefix): array
+    private function dumpFiles(): array
     {
         if ($this->directory === null || !is_dir($this->directory) || is_link($this->directory)) {
             return [];
         }
 
-        $base = rtrim($this->directory, '/') . '/' . $prefix;
+        $base = rtrim($this->directory, '/') . '/' . self::CLASS_PREFIX;
 
         return array_values(array_filter(
             [...(glob($base . '*.php') ?: []), ...(glob($base . '*.php.meta') ?: []), ...(glob($base . '*.php.meta.json') ?: [])],
@@ -476,9 +500,37 @@ final readonly class WpContainerCache
         ));
     }
 
-    private function componentPart(string $componentName): string
+    /**
+     * The dump files of this component, any key: the whole name is matched,
+     * so a component whose name extends this one's (`shop` and `shop_pro`)
+     * or maps to the same class-name part (`shop-pro` and `shop_pro`) never
+     * matches. A file named before the tag
+     * (`MiddagWpContainer_<component>_<key>`) matches too, so the first cold
+     * build after an update prunes it.
+     *
+     * @return list<string>
+     */
+    private function componentFiles(): array
     {
-        return (string) preg_replace('/[^A-Za-z0-9_]/', '_', $componentName);
+        $legacy = self::CLASS_PREFIX . $this->componentPart() . '_';
+        $pattern = '/^(?:' . preg_quote($this->componentPrefix(), '/') . '|' . preg_quote($legacy, '/') . ')[0-9a-f]{16}\.php(?:\.meta(?:\.json)?)?$/D';
+
+        return array_values(array_filter($this->dumpFiles(), static fn (string $file): bool => preg_match($pattern, basename($file)) === 1));
+    }
+
+    /**
+     * `MiddagWpContainer_<component>_<tag>_`: the component name as a class
+     * name part, then the first 8 hex characters of its SHA-256, which tell
+     * apart two names with one class name part.
+     */
+    private function componentPrefix(): string
+    {
+        return self::CLASS_PREFIX . $this->componentPart() . '_' . substr(hash('sha256', $this->component->componentName()), 0, 8) . '_';
+    }
+
+    private function componentPart(): string
+    {
+        return (string) preg_replace('/[^A-Za-z0-9_]/', '_', $this->component->componentName());
     }
 
     /**
@@ -516,6 +568,16 @@ final readonly class WpContainerCache
         }
 
         return $path . $rest;
+    }
+
+    /**
+     * Whether the path has a `..` segment: `mkdir()` would create the
+     * directories before it, wherever they are, before any check could
+     * refuse the resolved place.
+     */
+    private function hasParentSegment(string $path): bool
+    {
+        return \in_array('..', preg_split('#[/\\\]#', $path) ?: [], true);
     }
 
     /**

@@ -604,7 +604,7 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The dump for clear() and remove(): the key does not matter, both act on
-     * every dump file of the directory.
+     * every dump file of this product in the directory.
      */
     private static function lifecycleCache(WpProductOptions $options): ?WpContainerCache
     {

@@ -172,7 +172,7 @@ final class WpContainerCacheModesTest extends DumpTestCase
         // A dump already in the directory is not loaded once the owner differs.
         DumpKernel::init();
         self::assertCount(1, $this->dumpFiles());
-        $key = substr(basename($this->dumpFiles()[0], '.php'), \strlen('MiddagWpContainer_dumped_'));
+        $key = substr(basename($this->dumpFiles()[0], '.php'), -16);
         $cache = new WpContainerCache(new WpComponentContext('dumped', '1.0.0', \dirname(DumpKernel::PLUGIN_FILE)), $this->directory, $key, false, $other);
         self::assertNull($cache->load());
 
@@ -180,6 +180,45 @@ final class WpContainerCacheModesTest extends DumpTestCase
             self::assertSame(posix_geteuid(), (new WpDumpDirectoryProbe())->processUser());
             self::assertTrue($this->cache($this->directory)->ensureDirectory(), 'The real process user owns the directory it created.');
         }
+    }
+
+    #[Test]
+    public function aDirectoryUnderAnAncestorAnotherUserOwnsIsRefused(): void
+    {
+        mkdir($this->directory, 0o750, true);
+        $owner = fileowner($this->root);
+        self::assertIsInt($owner);
+        $middle = $this->root;
+
+        // The middle ancestor belongs to another user, who could rename the
+        // directory away; root and the process user are trusted.
+        $foreign = new WpDumpDirectoryProbe(processUser: static fn (): int => $owner, ownerOf: static fn (string $path): int => $path === $middle ? $owner + 1 : $owner);
+        $rooted = new WpDumpDirectoryProbe(processUser: static fn (): int => $owner, ownerOf: static fn (string $path): int => $path === $middle ? 0 : $owner);
+        $unknown = new WpDumpDirectoryProbe(processUser: static fn (): ?int => null, ownerOf: static fn (string $path): int => $path === $middle ? $owner + 1 : $owner);
+
+        self::assertFalse($this->cache($this->directory, $foreign)->ensureDirectory());
+        self::assertTrue($this->cache($this->directory, $rooted)->ensureDirectory());
+        self::assertTrue($this->cache($this->directory, $unknown)->ensureDirectory(), 'Without the posix functions the owner is not checked.');
+
+        // A dump already in the directory is not loaded either.
+        DumpKernel::init();
+        $key = substr(basename($this->dumpFiles()[0], '.php'), -16);
+        $cache = new WpContainerCache(new WpComponentContext('dumped', '1.0.0', \dirname(DumpKernel::PLUGIN_FILE)), $this->directory, $key, false, $foreign);
+        self::assertNull($cache->load());
+    }
+
+    #[Test]
+    public function aParentSegmentInTheConfiguredPathIsRefusedBeforeAnyDirectoryIsCreated(): void
+    {
+        mkdir($this->root, 0o750, true);
+
+        foreach ([$this->root . '/missing/../made', $this->root . '/missing/..', $this->root . '\missing\..\made'] as $path) {
+            self::assertFalse($this->cache($path)->ensureDirectory(), $path);
+        }
+
+        self::assertDirectoryDoesNotExist($this->root . '/missing');
+        self::assertDirectoryDoesNotExist($this->root . '/made');
+        self::assertSame([], glob($this->root . '/*') ?: []);
     }
 
     #[Test]

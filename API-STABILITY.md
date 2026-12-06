@@ -309,6 +309,16 @@ What a product built on this adapter does when it moves to the kernel:
   when it points to a safe place.
   `WpContainerCache::__construct()` takes an optional fifth argument, the
   internal directory probe, which a product never passes;
+- expect the container dump to be refused, too, under an ancestor directory
+  (up to the filesystem root) owned by a user other than the one PHP runs as
+  and root, and for a configured directory with a `..` segment, which is now
+  refused before any directory is created; both compile in memory with the
+  administrator notice. The dump file and class name gain a tag of the
+  component name (`MiddagWpContainer_<component>_<tag>_<key>`), so the first
+  request after the update compiles once and prunes the file of the old name; `prune()`,
+  `clear()` and `remove()` now touch only the product's own dumps, and
+  `remove()` (on `uninstall()`) keeps the directory and its deny files while
+  another product's dump is in it;
 - expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
   container used to build `WpAuthenticator` without it. The kernel now hands
   the product's closure to the authenticator at run time (the dump holds no
