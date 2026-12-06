@@ -45,23 +45,19 @@ final class WpdbCommentPlaceholderTest extends TestCase
 
     /**
      * @param array<int|string, mixed> $params
-     * @param list<mixed>              $args
      */
     #[Test]
     #[DataProvider('commentForms')]
-    public function aPlaceholderInsideACommentIsNotBoundAndOnesAfterItAre(string $sql, array $params, string $template, array $args, string $query): void
+    public function aPlaceholderInsideACommentIsNotBoundAndOnesAfterItAre(string $sql, array $params, string $query): void
     {
         $this->adapter->fetchAll($sql, $params);
 
-        self::assertSame('prepare', $this->wpdb->calls[0]['method']);
-        self::assertSame($template, $this->wpdb->calls[0]['args'][0]);
-        self::assertSame($args, array_slice($this->wpdb->calls[0]['args'], 1));
-        self::assertSame('get_results', $this->wpdb->calls[1]['method']);
-        self::assertSame($query, $this->wpdb->calls[1]['args'][0]);
+        self::assertSame(['get_results'], array_column($this->wpdb->calls, 'method'));
+        self::assertSame([$query], $this->wpdb->sent);
     }
 
     /**
-     * @return iterable<string, array{string, array<int|string, mixed>, string, list<mixed>, string}>
+     * @return iterable<string, array{string, array<int|string, mixed>, string}>
      */
     public static function commentForms(): iterable
     {
@@ -70,39 +66,29 @@ final class WpdbCommentPlaceholderTest extends TestCase
         yield 'block comment, positional' => [
             'SELECT * FROM wp_t WHERE owner = ? /* right? */ AND status = ?',
             ['alice', $payload],
-            'SELECT * FROM wp_t WHERE owner = %s /* right? */ AND status = %s',
-            ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' /* right? */ AND status = '*/ OR 1=1 #'",
         ];
 
         yield 'block comment, named' => [
             'SELECT * FROM wp_t WHERE owner = :o /* :s */ AND status = :s',
             ['o' => 'alice', 's' => $payload],
-            'SELECT * FROM wp_t WHERE owner = %s /* :s */ AND status = %s',
-            ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' /* :s */ AND status = '*/ OR 1=1 #'",
         ];
 
         yield 'unterminated block comment, positional' => [
             'SELECT * FROM wp_t WHERE owner = ? /* ? :s',
             ['alice', $payload],
-            'SELECT * FROM wp_t WHERE owner = %s /* ? :s',
-            ['alice'],
             "SELECT * FROM wp_t WHERE owner = 'alice' /* ? :s",
         ];
 
         yield 'unterminated block comment, named' => [
             'SELECT * FROM wp_t WHERE owner = :o /* :s',
             ['o' => 'alice', 's' => $payload],
-            'SELECT * FROM wp_t WHERE owner = %s /* :s',
-            ['alice'],
             "SELECT * FROM wp_t WHERE owner = 'alice' /* :s",
         ];
 
         yield 'optimizer hint, positional' => [
             'SELECT /*+ MAX_EXECUTION_TIME(1000) ? */ * FROM wp_t WHERE owner = ?',
-            ['alice'],
-            'SELECT /*+ MAX_EXECUTION_TIME(1000) ? */ * FROM wp_t WHERE owner = %s',
             ['alice'],
             "SELECT /*+ MAX_EXECUTION_TIME(1000) ? */ * FROM wp_t WHERE owner = 'alice'",
         ];
@@ -110,23 +96,17 @@ final class WpdbCommentPlaceholderTest extends TestCase
         yield 'double dash with an apostrophe, positional' => [
             "SELECT * FROM wp_t WHERE owner = ? -- don't\nAND note = 'x?y' AND status = ?",
             ['alice', $payload],
-            "SELECT * FROM wp_t WHERE owner = %s -- don't\nAND note = 'x?y' AND status = %s",
-            ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' -- don't\nAND note = 'x?y' AND status = '*/ OR 1=1 #'",
         ];
 
         yield 'double dash with an apostrophe, named' => [
             "SELECT * FROM wp_t WHERE owner = :o -- don't :s\nAND note = 'x:s' AND status = :s",
             ['o' => 'alice', 's' => $payload],
-            "SELECT * FROM wp_t WHERE owner = %s -- don't :s\nAND note = 'x:s' AND status = %s",
-            ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' -- don't :s\nAND note = 'x:s' AND status = '*/ OR 1=1 #'",
         ];
 
         yield 'double dash then a tab, positional' => [
             "SELECT * FROM wp_t WHERE owner = ? --\t?\nAND status = ?",
-            ['alice', $payload],
-            "SELECT * FROM wp_t WHERE owner = %s --\t?\nAND status = %s",
             ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' --\t?\nAND status = '*/ OR 1=1 #'",
         ];
@@ -134,15 +114,11 @@ final class WpdbCommentPlaceholderTest extends TestCase
         yield 'double dash at the end, positional' => [
             'SELECT * FROM wp_t WHERE owner = ? --',
             ['alice'],
-            'SELECT * FROM wp_t WHERE owner = %s --',
-            ['alice'],
             "SELECT * FROM wp_t WHERE owner = 'alice' --",
         ];
 
         yield 'hash with an apostrophe, positional' => [
             "SELECT * FROM wp_t WHERE owner = ? # it's ?\nAND note = 'x?y' AND status = ?",
-            ['alice', $payload],
-            "SELECT * FROM wp_t WHERE owner = %s # it's ?\nAND note = 'x?y' AND status = %s",
             ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' # it's ?\nAND note = 'x?y' AND status = '*/ OR 1=1 #'",
         ];
@@ -150,23 +126,17 @@ final class WpdbCommentPlaceholderTest extends TestCase
         yield 'hash with an apostrophe, named' => [
             "SELECT * FROM wp_t WHERE owner = :o # it's :s\nAND note = 'x:s' AND status = :s",
             ['o' => 'alice', 's' => $payload],
-            "SELECT * FROM wp_t WHERE owner = %s # it's :s\nAND note = 'x:s' AND status = %s",
-            ['alice', $payload],
             "SELECT * FROM wp_t WHERE owner = 'alice' # it's :s\nAND note = 'x:s' AND status = '*/ OR 1=1 #'",
         ];
 
         yield 'hash at the end, named' => [
             'SELECT * FROM wp_t WHERE owner = :o # :s',
             ['o' => 'alice', 's' => $payload],
-            'SELECT * FROM wp_t WHERE owner = %s # :s',
-            ['alice'],
             "SELECT * FROM wp_t WHERE owner = 'alice' # :s",
         ];
 
-        yield 'a percent in a comment is doubled' => [
+        yield 'a percent in a comment is sent as written' => [
             "SELECT * FROM wp_t /* 50%s */ WHERE owner = ? # %d\n-- %1\$s\n",
-            ['alice'],
-            "SELECT * FROM wp_t /* 50%%s */ WHERE owner = %s # %%d\n-- %%1\$s\n",
             ['alice'],
             "SELECT * FROM wp_t /* 50%s */ WHERE owner = 'alice' # %d\n-- %1\$s\n",
         ];
@@ -174,19 +144,19 @@ final class WpdbCommentPlaceholderTest extends TestCase
 
     /**
      * Two dashes without whitespace after them are two minus signs in MySQL,
-     * so the placeholder after them is still bound.
+     * so the placeholder after them is still bound, and no space is written
+     * between the dashes and the literal: `-- ` would open a comment.
      */
     #[Test]
     public function twoDashesWithoutWhitespaceAreNotAComment(): void
     {
         $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = 5--? AND b = 5--:b', [1]);
 
-        self::assertSame('SELECT * FROM wp_t WHERE a = 5--%d AND b = 5--:b', $this->wpdb->calls[0]['args'][0]);
+        self::assertSame('SELECT * FROM wp_t WHERE a = 5--1 AND b = 5--:b', $this->wpdb->sent[0]);
 
-        $this->wpdb->calls = [];
-        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = 5--:a', ['a' => 1]);
+        $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = 5--:a', ['a' => -1]);
 
-        self::assertSame('SELECT * FROM wp_t WHERE a = 5--%d', $this->wpdb->calls[0]['args'][0]);
+        self::assertSame('SELECT * FROM wp_t WHERE a = 5---1', $this->wpdb->sent[1]);
     }
 
     /**
@@ -197,7 +167,7 @@ final class WpdbCommentPlaceholderTest extends TestCase
     {
         $this->adapter->fetchAll("SELECT * FROM wp_t WHERE a = '/* -- #' AND `b#` = ? AND c = \"--\"", ['x']);
 
-        self::assertSame("SELECT * FROM wp_t WHERE a = '/* -- #' AND `b#` = %s AND c = \"--\"", $this->wpdb->calls[0]['args'][0]);
+        self::assertSame("SELECT * FROM wp_t WHERE a = '/* -- #' AND `b#` = 'x' AND c = \"--\"", $this->wpdb->sent[0]);
     }
 
     /**

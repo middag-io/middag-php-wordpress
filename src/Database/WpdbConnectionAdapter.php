@@ -45,7 +45,9 @@ use wpdb;
  * dialect's `quoteIdentifier()` in the SQL `find()` and `findAll()` write, by
  * `$wpdb` itself in `insert()`, `update()` and `delete()`. `delete()` with
  * empty conditions throws a {@see MiddagPersistenceException}. Raw SQL passed
- * to `execute()`, `fetch()` and `fetchAll()` is sent as written.
+ * to `execute()`, `fetch()` and `fetchAll()` is sent as written, with each
+ * `?` or `:name` placeholder replaced by an escaped SQL literal the adapter
+ * builds itself: `$wpdb->prepare()` is never called on it.
  *
  * Public surface: the consumer's composition root registers it for the framework
  * {@see ConnectionAdapterInterface} and references it when wiring the
@@ -100,7 +102,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function execute(string $sql, array $params = []): int
     {
-        $result = $this->wpdb->query($this->prepare($sql, $params));
+        $result = $this->wpdb->query($this->bind($sql, $params));
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
@@ -112,7 +114,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function fetch(string $sql, array $params = []): ?array
     {
         /** @var null|array<string, mixed> $row */
-        $row = $this->wpdb->get_row($this->prepare($sql, $params), ARRAY_A);
+        $row = $this->wpdb->get_row($this->bind($sql, $params), ARRAY_A);
         $this->assertNoError();
 
         return $row ?? null;
@@ -121,7 +123,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function fetchAll(string $sql, array $params = []): array
     {
         /** @var array<int, array<string, mixed>> $rows */
-        $rows = $this->wpdb->get_results($this->prepare($sql, $params), ARRAY_A);
+        $rows = $this->wpdb->get_results($this->bind($sql, $params), ARRAY_A);
         $this->assertNoError();
 
         return $rows ?: [];
@@ -232,38 +234,36 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Render a $wpdb->prepare()-safe SQL string from positional or named params.
+     * Inline the params into the SQL as ready SQL literals.
      *
      * The SQL is walked once, left to right. A named placeholder (`:name`) is
-     * matched as a whole name (`:id` never matches `:idx`), may repeat, and its
-     * value is appended in the order the placeholders appear. Quoted strings,
-     * backtick identifiers and comments are opaque runs: no placeholder inside
-     * them is replaced. Comments follow the MySQL and MariaDB lexer: `#` and
-     * `-- ` (two dashes then whitespace, a control character or the end) run to
-     * the end of the line, `/* ... *\/` runs to the first `*\/` or, unterminated,
+     * matched as a whole name (`:id` never matches `:idx`), may repeat, and
+     * each occurrence takes the value of that name. Quoted strings, backtick
+     * identifiers and comments are opaque runs: no placeholder inside them is
+     * replaced. Comments follow the MySQL and MariaDB lexer: `#` and `-- `
+     * (two dashes then whitespace, a control character or the end) run to the
+     * end of the line, `/* ... *\/` runs to the first `*\/` or, unterminated,
      * to the end. An executable comment (`/*!`, `/*M!`) is read as SQL by the
      * server, so it is refused when params are given. Positional `?`
      * placeholders take the list in order. Params with no placeholder are
      * ignored; a named placeholder with no param is an error.
      *
-     * `$wpdb->prepare()` reads every `%` of the string it gets as the start of
-     * a placeholder, inside quotes too. So every `%` that is not one of the
-     * placeholders this method writes, in a quoted identifier, a string literal
-     * or bare SQL, is passed doubled: `$wpdb->prepare()` turns `%%` back into
-     * `%`, and an identifier such as `` `a%1$s` `` reaches the database as
-     * written instead of becoming a second, unquoted copy of a parameter. With
-     * no params `$wpdb->prepare()` is not called and the SQL is returned as
-     * given, so the database sees the same text either way.
-     *
-     * `$wpdb->prepare()` also strips the quotes around `'%s'` and `"%s"`
-     * before it quotes the value itself. A placeholder written right between
-     * two literals (`'a'?'b'`) would read as `'%s'` there and its value would
-     * reach the database as bare SQL, so a placeholder is never written next
-     * to a quote: see {@see apartFromQuotes()}.
+     * Each placeholder is replaced by the literal {@see literal()} builds and
+     * nothing else of the SQL is rewritten: a `%` in it reaches the database
+     * as written. `$wpdb->prepare()` is never called, because it reads its own
+     * printf format back out of the whole string, quotes included, and every
+     * translation of `?` and `:name` into that format left a way for a value
+     * to reach the database as bare SQL. A literal written next to a quote, a
+     * word character or another literal gets a space on that side, so it never
+     * merges with the token beside it (`'a'?'b'` becomes `'a' 'v' 'b'`, which
+     * MySQL and MariaDB read as one concatenated string). Without params the
+     * SQL is returned as given.
      *
      * @param array<int|string, mixed> $params
+     *
+     * @throws WordPressDatabaseException on a missing named param, an executable comment or a value with no SQL literal
      */
-    private function prepare(string $sql, array $params): string
+    private function bind(string $sql, array $params): string
     {
         if ($params === []) {
             return $sql;
@@ -276,7 +276,6 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $isNamed = $this->isAssoc($params);
         $positional = array_values($params);
-        $ordered = [];
         $position = 0;
         $out = '';
         $length = strlen($sql);
@@ -286,7 +285,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $end = in_array($char, ["'", '"', '`'], true) ? $this->quotedEnd($sql, $i, $length) : $this->commentEnd($sql, $i, $length);
 
             if ($end !== null) {
-                $out .= str_replace('%', '%%', substr($sql, $i, $end - $i));
+                $out .= substr($sql, $i, $end - $i);
                 $i = $end - 1;
 
                 continue;
@@ -297,24 +296,66 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                     throw new WordPressDatabaseException(sprintf('No value was given for the named parameter ":%s".', $match[1]));
                 }
 
-                $out .= $this->apartFromQuotes($this->placeholderFor($named[$match[1]]), $out, $sql[$i + strlen($match[0])] ?? '');
-                $ordered[] = $named[$match[1]];
+                $out .= $this->apart($this->literal($named[$match[1]]), $out, $sql[$i + strlen($match[0])] ?? '');
                 $i += strlen($match[0]) - 1;
 
                 continue;
             }
 
             if (!$isNamed && $char === '?' && array_key_exists($position, $positional)) {
-                $out .= $this->apartFromQuotes($this->placeholderFor($positional[$position]), $out, $sql[$i + 1] ?? '');
-                $ordered[] = $positional[$position++];
+                $out .= $this->apart($this->literal($positional[$position++]), $out, $sql[$i + 1] ?? '');
 
                 continue;
             }
 
-            $out .= $char === '%' ? '%%' : $char;
+            $out .= $char;
         }
 
-        return $this->wpdb->prepare($out, ...$ordered);
+        return $out;
+    }
+
+    /**
+     * The SQL literal of one bound value.
+     *
+     * A string is quoted and escaped by `$wpdb->_real_escape()`, which runs
+     * `mysqli_real_escape_string()` with the connection charset and then
+     * swaps every `%` of the value for wpdb's placeholder-escape string. wpdb
+     * turns that string back into `%` in its `query` filter, which every path
+     * of this adapter runs through (`query()`, `get_row()`, `get_results()`),
+     * so the value reaches the database as given. Ints, floats (shortest exact
+     * form, locale-independent), bools (`1`/`0`) and null (`NULL`) are written
+     * bare. Any other type, a non-finite float and a `Stringable` object
+     * included, has no literal and is refused.
+     *
+     * @throws WordPressDatabaseException
+     */
+    private function literal(mixed $value): string
+    {
+        return match (true) {
+            $value === null => 'NULL',
+            is_bool($value) => $value ? '1' : '0',
+            is_int($value) => (string) $value,
+            is_float($value) && is_finite($value) => var_export($value, true),
+            is_string($value) => "'" . $this->wpdb->_real_escape($value) . "'",
+            is_float($value) => throw new WordPressDatabaseException(sprintf('A non-finite float (%s) has no SQL literal and cannot be bound.', var_export($value, true))),
+            default => throw new WordPressDatabaseException(sprintf('A parameter of type %s cannot be bound: only null, bool, int, float and string can.', get_debug_type($value))),
+        };
+    }
+
+    /**
+     * Put a space between a literal and the character on either side of it
+     * when the two would otherwise read as one token: a quote, a word
+     * character, a dot or another placeholder. Never after a `-`: a space
+     * there would turn `--` into a comment opener.
+     */
+    private function apart(string $literal, string $before, string $after): string
+    {
+        return ($this->joins(substr($before, -1)) ? ' ' : '') . $literal . ($this->joins($after) ? ' ' : '');
+    }
+
+    private function joins(string $char): bool
+    {
+        return $char !== '' && !ctype_space($char) && !str_contains('(),;=<>!+-*/%|&^~', $char);
     }
 
     /**
@@ -423,35 +464,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Put a space between a placeholder and a `'` or `"` on either side of it.
-     *
-     * Without it `'a'?'b'` reaches `$wpdb->prepare()` as `'a'%s'b'`, whose
-     * `'%s'` it unquotes, and the value is no longer a literal. MySQL and
-     * MariaDB concatenate adjacent string literals, so `'a' 'v' 'b'` is the
-     * one string the SQL as written asks for.
-     */
-    private function apartFromQuotes(string $placeholder, string $before, string $after): string
-    {
-        $quotes = ["'", '"'];
-
-        return (in_array(substr($before, -1), $quotes, true) ? ' ' : '')
-            . $placeholder
-            . (in_array($after, $quotes, true) ? ' ' : '');
-    }
-
-    private function placeholderFor(mixed $value): string
-    {
-        return match (true) {
-            is_int($value), is_bool($value) => '%d',
-            is_float($value) => '%f',
-            default => '%s',
-        };
-    }
-
-    /**
      * Compile an equality WHERE clause from a column => value map. Each
      * column was checked by {@see assertColumns()} and is quoted through the
-     * dialect, so a reserved word such as `order` is a column too.
+     * dialect, so a reserved word such as `order` is a column too. A null
+     * value compiles to `IS NULL`, as `$wpdb->delete()` writes it, because
+     * `= NULL` matches no row.
      *
      * @param array<string, mixed> $conditions
      *
@@ -467,6 +484,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $params = [];
         $i = 0;
         foreach ($conditions as $column => $value) {
+            if ($value === null) {
+                $fragments[] = $this->dialect->quoteIdentifier($column) . ' IS NULL';
+
+                continue;
+            }
+
             $param = 'w' . $i++;
             $fragments[] = sprintf('%s = :%s', $this->dialect->quoteIdentifier($column), $param);
             $params[$param] = $value;

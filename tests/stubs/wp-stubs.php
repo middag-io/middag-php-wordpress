@@ -225,11 +225,64 @@ if (!class_exists('wpdb')) {
         /** @var array<int, array{method: string, args: array<int, mixed>}> Recorded calls */
         public array $calls = [];
 
+        /** @var list<string> SQL each query method sent to the database, after the `query` filter */
+        public array $sent = [];
+
+        /** Whether placeholder_escape() added remove_placeholder_escape() to the `query` filter, as wpdb does. */
+        private bool $placeholderFilterAdded = false;
+
         private string $charset_collate = 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';
 
         public function get_charset_collate(): string
         {
             return $this->charset_collate;
+        }
+
+        /**
+         * Mirrors `wpdb::_real_escape()`: `mysqli_real_escape_string()`
+         * (backslash before NUL, LF, CR, backslash, quotes and Ctrl-Z) and then
+         * `add_placeholder_escape()`, which swaps every `%` for the
+         * placeholder-escape string.
+         */
+        public function _real_escape(mixed $data): string
+        {
+            if (!is_scalar($data)) {
+                return '';
+            }
+
+            $escaped = strtr((string) $data, [
+                "\0" => '\0',
+                "\n" => '\n',
+                "\r" => '\r',
+                '\\' => '\\\\',
+                "'" => "\\'",
+                '"' => '\"',
+                "\x1a" => '\Z',
+            ]);
+
+            return $this->add_placeholder_escape($escaped);
+        }
+
+        /**
+         * Mirrors `wpdb::placeholder_escape()`: a fixed `{hash}` here (random per
+         * request in WordPress), and it adds remove_placeholder_escape() to the
+         * `query` filter at priority 0.
+         */
+        public function placeholder_escape(): string
+        {
+            $this->placeholderFilterAdded = true;
+
+            return '{' . hash('sha256', 'wpdb-stub-placeholder-escape') . '}';
+        }
+
+        public function add_placeholder_escape(string $query): string
+        {
+            return str_replace('%', $this->placeholder_escape(), $query);
+        }
+
+        public function remove_placeholder_escape(string $query): string
+        {
+            return str_replace($this->placeholder_escape(), '%', $query);
         }
 
         public function esc_like(string $text): string
@@ -311,6 +364,7 @@ if (!class_exists('wpdb')) {
         public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): mixed
         {
             $this->calls[] = ['method' => 'get_row', 'args' => [$query, $output, $y]];
+            $this->send($query);
 
             return $this->mock_row;
         }
@@ -318,6 +372,7 @@ if (!class_exists('wpdb')) {
         public function get_results(?string $query = null, string $output = 'OBJECT'): ?array
         {
             $this->calls[] = ['method' => 'get_results', 'args' => [$query, $output]];
+            $this->send($query);
 
             return $this->mock_results;
         }
@@ -325,6 +380,7 @@ if (!class_exists('wpdb')) {
         public function get_var(?string $query = null, int $x = 0, int $y = 0): ?string
         {
             $this->calls[] = ['method' => 'get_var', 'args' => [$query, $x, $y]];
+            $this->send($query);
 
             return $this->mock_var;
         }
@@ -332,8 +388,27 @@ if (!class_exists('wpdb')) {
         public function query(string $query): bool|int
         {
             $this->calls[] = ['method' => 'query', 'args' => [$query]];
+            $this->send($query);
 
             return 1;
+        }
+
+        /**
+         * Mirrors `wpdb::query()`, which `get_row()`, `get_results()` and
+         * `get_var()` call: the SQL runs through the `query` filter, where
+         * remove_placeholder_escape() (priority 0) restores every `%`.
+         */
+        private function send(?string $query): void
+        {
+            if ($query === null) {
+                return;
+            }
+
+            if ($this->placeholderFilterAdded) {
+                $query = $this->remove_placeholder_escape($query);
+            }
+
+            $this->sent[] = (string) apply_filters('query', $query);
         }
     }
 }

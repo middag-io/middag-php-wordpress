@@ -96,17 +96,12 @@ final class WpdbConnectionAdapterTest extends TestCase
     }
 
     #[Test]
-    public function executeRewritesNamedParamsToWpdbPlaceholders(): void
+    public function executeInlinesNamedParamsAsLiteralsWithoutPrepare(): void
     {
         $this->adapter->execute('UPDATE wp_t SET a = :a WHERE id = :id', ['a' => 'x', 'id' => 7]);
 
-        $prepare = $this->wpdb->calls[0];
-        self::assertSame('prepare', $prepare['method']);
-        self::assertSame('UPDATE wp_t SET a = %s WHERE id = %d', $prepare['args'][0]);
-
-        $query = $this->wpdb->calls[1];
-        self::assertSame('query', $query['method']);
-        self::assertSame("UPDATE wp_t SET a = 'x' WHERE id = 7", $query['args'][0]);
+        self::assertSame(['query'], array_column($this->wpdb->calls, 'method'));
+        self::assertSame(["UPDATE wp_t SET a = 'x' WHERE id = 7"], $this->wpdb->sent);
     }
 
     #[Test]
@@ -134,8 +129,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         // haystack unchanged instead of injecting a placeholder for it.
         $this->adapter->execute('UPDATE wp_t SET a = :a', ['a' => 'x', 'id' => 7]);
 
-        $query = $this->wpdb->calls[1];
-        self::assertSame("UPDATE wp_t SET a = 'x'", $query['args'][0]);
+        self::assertSame(["UPDATE wp_t SET a = 'x'"], $this->wpdb->sent);
     }
 
     #[Test]
@@ -143,9 +137,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->adapter->fetchAll('SELECT * FROM wp_t WHERE b = :b AND a = :a', ['a' => 1, 'b' => 'two']);
 
-        $prepare = $this->wpdb->calls[0];
-        self::assertSame('SELECT * FROM wp_t WHERE b = %s AND a = %d', $prepare['args'][0]);
-        self::assertSame(['two', 1], array_slice($prepare['args'], 1));
+        self::assertSame(["SELECT * FROM wp_t WHERE b = 'two' AND a = 1"], $this->wpdb->sent);
     }
 
     #[Test]
@@ -153,9 +145,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = :idx AND b = :id', ['id' => 1, 'idx' => 2]);
 
-        $prepare = $this->wpdb->calls[0];
-        self::assertSame('SELECT * FROM wp_t WHERE a = %d AND b = %d', $prepare['args'][0]);
-        self::assertSame([2, 1], array_slice($prepare['args'], 1));
+        self::assertSame(['SELECT * FROM wp_t WHERE a = 2 AND b = 1'], $this->wpdb->sent);
     }
 
     #[Test]
@@ -163,9 +153,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->adapter->fetchAll('SELECT * FROM wp_t WHERE a = :v OR b = :v', ['v' => 'x']);
 
-        $prepare = $this->wpdb->calls[0];
-        self::assertSame('SELECT * FROM wp_t WHERE a = %s OR b = %s', $prepare['args'][0]);
-        self::assertSame(['x', 'x'], array_slice($prepare['args'], 1));
+        self::assertSame(["SELECT * FROM wp_t WHERE a = 'x' OR b = 'x'"], $this->wpdb->sent);
     }
 
     #[Test]
@@ -175,9 +163,7 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         $this->adapter->fetchAll(sprintf('SELECT * FROM wp_t WHERE s = :s AND id %s', $in), ['s' => 'x', ...$params]);
 
-        $prepare = $this->wpdb->calls[0];
-        self::assertSame('SELECT * FROM wp_t WHERE s = %s AND id IN (' . implode(',', array_fill(0, 11, '%d')) . ')', $prepare['args'][0]);
-        self::assertSame(['x', ...range(1, 11)], array_slice($prepare['args'], 1));
+        self::assertSame(["SELECT * FROM wp_t WHERE s = 'x' AND id IN (" . implode(',', range(1, 11)) . ')'], $this->wpdb->sent);
     }
 
     #[Test]
@@ -185,7 +171,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->adapter->fetchAll("SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = :b", ['b' => 1]);
 
-        self::assertSame("SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = %d", $this->wpdb->calls[0]['args'][0]);
+        self::assertSame(["SELECT * FROM wp_t WHERE a = '12:30 ?' AND b = 1"], $this->wpdb->sent);
     }
 
     /**
@@ -199,9 +185,8 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         $this->adapter->fetchAll(sprintf($template, $identifier), $params);
 
-        $query = $this->wpdb->calls[1];
-        self::assertSame('get_results', $query['method']);
-        self::assertSame(sprintf("SELECT * FROM wp_t WHERE `%s` = '` OR 1=1 OR `x'", $name), $query['args'][0]);
+        self::assertSame(['get_results'], array_column($this->wpdb->calls, 'method'));
+        self::assertSame([sprintf("SELECT * FROM wp_t WHERE `%s` = '` OR 1=1 OR `x'", $name)], $this->wpdb->sent);
     }
 
     /**
@@ -226,17 +211,13 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->adapter->fetchAll("SELECT * FROM wp_t WHERE a LIKE '50%s%%' AND \"b%d\" = 1 AND id % 2 = :v", ['v' => 'x']);
 
         self::assertSame(
-            "SELECT * FROM wp_t WHERE a LIKE '50%%s%%%%' AND \"b%%d\" = 1 AND id %% 2 = %s",
-            $this->wpdb->calls[0]['args'][0],
-        );
-        self::assertSame(
-            "SELECT * FROM wp_t WHERE a LIKE '50%s%%' AND \"b%d\" = 1 AND id % 2 = 'x'",
-            $this->wpdb->calls[1]['args'][0],
+            ["SELECT * FROM wp_t WHERE a LIKE '50%s%%' AND \"b%d\" = 1 AND id % 2 = 'x'"],
+            $this->wpdb->sent,
         );
     }
 
     #[Test]
-    public function withoutParamsTheSqlIsSentAsGivenAndPrepareIsNotCalled(): void
+    public function withoutParamsTheSqlIsSentAsGiven(): void
     {
         $this->adapter->fetchAll('SELECT * FROM wp_t WHERE `a%1$s` = 1 AND `b%%` = 2');
 
@@ -328,8 +309,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $row = $this->adapter->fetch('SELECT * FROM wp_t WHERE id = ? AND score > ?', [5, 1.5]);
 
         self::assertSame(['id' => '5', 'title' => 'hello'], $row);
-        $prepare = $this->wpdb->calls[0];
-        self::assertSame('SELECT * FROM wp_t WHERE id = %d AND score > %f', $prepare['args'][0]);
+        self::assertSame(['SELECT * FROM wp_t WHERE id = 5 AND score > 1.5'], $this->wpdb->sent);
     }
 
     #[Test]
@@ -492,9 +472,24 @@ final class WpdbConnectionAdapterTest extends TestCase
         $row = $this->adapter->find('wp_t', ['status' => 'publish', 'author' => 3]);
 
         self::assertSame(['id' => '1'], $row);
-        $getRow = $this->wpdb->calls[1];
-        self::assertSame('get_row', $getRow['method']);
-        self::assertSame("SELECT * FROM `wp_t` WHERE `status` = 'publish' AND `author` = 3 LIMIT 1", $getRow['args'][0]);
+        self::assertSame(['get_row'], array_column($this->wpdb->calls, 'method'));
+        self::assertSame(["SELECT * FROM `wp_t` WHERE `status` = 'publish' AND `author` = 3 LIMIT 1"], $this->wpdb->sent);
+    }
+
+    /**
+     * `= NULL` matches no row, so a null condition is written `IS NULL`, as
+     * `$wpdb->delete()` writes it.
+     */
+    #[Test]
+    public function findWritesANullConditionAsIsNull(): void
+    {
+        $this->adapter->find('wp_t', ['parent' => null, 'status' => 'publish']);
+        $this->adapter->findAll('wp_t', ['parent' => null]);
+
+        self::assertSame([
+            "SELECT * FROM `wp_t` WHERE `parent` IS NULL AND `status` = 'publish' LIMIT 1",
+            'SELECT * FROM `wp_t` WHERE `parent` IS NULL',
+        ], $this->wpdb->sent);
     }
 
     #[Test]

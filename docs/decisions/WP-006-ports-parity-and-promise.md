@@ -2,7 +2,7 @@
 title: 'Ports parity and the promise of each port'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [wordpress, adapters, ports, stability]
 deciders: [leadership]
@@ -289,7 +289,7 @@ WordPress 6.9.4 host references (`/wp-includes` unless the path says otherwise):
 | Transients carry their own expiry in the options table | `option.php:1431`, `:1509` | row 15 |
 | Locale switching around a lookup | `l10n.php:30`, `:124`, `:1835`, `:1876`; `l10n.php:726`, `:999`, `:1443` | row 14 |
 | `dbDelta()` creates tables and adds or changes columns and indexes, and never drops a column | `wp-admin/includes/upgrade.php:2907`, `:3208`, `:3235`, `:3312` | row 19 |
-| `$wpdb` runs statements and prepares them | `class-wpdb.php:55`, `:1464`, `:2218` | rows 6, 21 |
+| `$wpdb` runs statements and prepares them; `_real_escape()` escapes a string with the connection charset and hides its `%`, which the `query` filter restores | `class-wpdb.php:55`, `:1271`, `:1458`, `:2214`, `:2230`, `:2413` | rows 6, 21 |
 | Options, the uploads directory and the maintenance drop-in | `option.php:78`, `:847`; `functions.php:2330`, `:2371`; `load.php:437` | rows 3, 4, 8 |
 | The current user and the login URL | `pluggable.php:27`, `:69`, `:1258`; `user.php:726`; `general-template.php:446` | rows 9, 10 |
 | The environment type and the debug switch | `load.php:250`, `:578`; `default-constants.php:92` | rows 26, 31 |
