@@ -177,6 +177,18 @@ final class WpdbCharsetChangeTest extends TestCase
 
         yield 'handler, SQLSTATE and a list' => ["BEGIN NOT ATOMIC DECLARE EXIT HANDLER FOR SQLSTATE VALUE '23000', NOT FOUND, 1062 SET @@character_set_client = gbk; END", []];
 
+        yield 'handler, a one-word condition name in backticks' => ['BEGIN NOT ATOMIC DECLARE c CONDITION FOR 1146; DECLARE CONTINUE HANDLER FOR `c` SET NAMES gbk; SELECT * FROM nope; END', []];
+
+        yield 'handler, a condition name in backticks that is not one word' => ['BEGIN NOT ATOMIC DECLARE `c-x` CONDITION FOR 1146; DECLARE CONTINUE HANDLER FOR `c-x` SET NAMES gbk; SELECT * FROM nope; END', []];
+
+        yield 'handler, a double-quoted condition name (ANSI_QUOTES)' => ['BEGIN NOT ATOMIC DECLARE "c-x" CONDITION FOR 1146; DECLARE CONTINUE HANDLER FOR "c-x" SET NAMES gbk; SELECT * FROM nope; END', []];
+
+        yield 'handler, a quoted name in a list, no space after FOR' => ['BEGIN NOT ATOMIC DECLARE CONTINUE HANDLER FOR`c`, `d e`,SQLWARNING SET character_set_client = gbk; SELECT 1; END', []];
+
+        yield 'handler, quoted name with params' => ['BEGIN NOT ATOMIC DECLARE CONTINUE HANDLER FOR `c-x` SET NAMES gbk; SELECT ?; END', ['x']];
+
+        yield 'handler, SQLSTATE literal after a backslash run' => ["SELECT 'x\\'; BEGIN NOT ATOMIC DECLARE EXIT HANDLER FOR SQLSTATE '23000' SET NAMES gbk; END", []];
+
         yield 'backslash run read by the mode, no params' => ["SELECT 'x\\'; SET NAMES gbk '", []];
 
         yield 'backslash run, comment before SET in the tail' => ["SELECT 'x\\'; /* ' */ SET NAMES gbk", []];
@@ -225,6 +237,8 @@ final class WpdbCharsetChangeTest extends TestCase
         yield 'UPDATE ... SET with CASE' => ['UPDATE t SET a = CASE WHEN b THEN 1 ELSE 2 END, names = 3, charset = 4', []];
 
         yield 'SET of another variable in a block' => ["BEGIN NOT ATOMIC SET sql_mode = ''; UPDATE t SET names = 1; END", []];
+
+        yield 'handler with a quoted condition name and a DML' => ['BEGIN NOT ATOMIC DECLARE CONTINUE HANDLER FOR `c-x` UPDATE t SET names = 1; SELECT 1; END', []];
 
         yield 'SET of another variable' => ["SET sql_mode = ''", []];
 

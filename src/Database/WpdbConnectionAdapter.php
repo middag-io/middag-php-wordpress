@@ -685,7 +685,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * MariaDB `BEGIN NOT ATOMIC`, `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT` or
      * `FOR` block, or a handler) holds one: after `BEGIN`, `ATOMIC`, `THEN`,
      * `ELSE`, `DO`, `LOOP`, `REPEAT` and the condition list of
-     * `HANDLER FOR`. So the `SET` of `UPDATE t SET names = 1` is a clause and
+     * `HANDLER FOR`, whose condition names may be quoted (`` `c-x` ``, or
+     * `"c-x"` under `ANSI_QUOTES`). So the `SET` of `UPDATE t SET names = 1` is a clause and
      * never matches, nor does a column of that clause named like one of the
      * four variables.
      *
@@ -694,11 +695,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private function assertNoCharsetChange(string $words): void
     {
         $gap = self::GAP;
-        // A handler condition: SQLSTATE [VALUE] (its literal is blanked),
-        // NOT FOUND, or one word (SQLWARNING, SQLEXCEPTION, an error code, a
-        // condition name).
-        $condition = '(?:SQLSTATE(?:' . $gap . '+VALUE)?|NOT' . $gap . '+FOUND|[\w$]+)';
-        $boundary = '~\A|;|\b(?:BEGIN|ATOMIC|THEN|ELSE|DO|LOOP|REPEAT)\b|\bHANDLER' . $gap . '+FOR' . $gap . '+' . $condition . '(?:' . $gap . '*,' . $gap . '*' . $condition . ')*~is';
+        // A handler condition: SQLSTATE [VALUE] with its literal (blanked, or
+        // as written after a backslash run), NOT FOUND, a condition name in
+        // backticks or double quotes as the walker kept it, or one word
+        // (SQLWARNING, SQLEXCEPTION, an error code, a condition name) that is
+        // not SET. A quoted name the walker blanked is no text at all, so a
+        // condition may be empty: the SET after it still starts the
+        // handler's statement.
+        $condition = '(?:SQLSTATE(?:' . $gap . '+VALUE)?(?:' . $gap . "*'[^']*')?|NOT" . $gap . '+FOUND|(?:`[^`]*`)+|(?:"[^"]*")+|(?!SET(?![\w$]))[\w$]+)?';
+        $boundary = '~\A|;|\b(?:BEGIN|ATOMIC|THEN|ELSE|DO|LOOP|REPEAT)\b|\bHANDLER' . $gap . '+FOR(?![\w$])' . $gap . '*' . $condition . '(?:' . $gap . '*,' . $gap . '*' . $condition . ')*~is';
 
         preg_match_all($boundary, $words, $boundaries, PREG_OFFSET_CAPTURE);
 
