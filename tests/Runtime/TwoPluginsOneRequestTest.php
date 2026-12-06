@@ -224,7 +224,7 @@ final class TwoPluginsOneRequestTest extends TestCase
         // Each product in its own plugin directory, both dumping into one
         // directory: the cold boots write two dumps and neither prunes the
         // other's, and both warm boots of the next request include their own.
-        $root = \dirname(__DIR__, 2) . '/.cache/middag-two-' . bin2hex(random_bytes(6));
+        $root = DumpTestCase::base() . '/middag-two-' . bin2hex(random_bytes(6));
         $directory = $root . '/container';
         AcmeKernel::$ownPlugin = true;
         OtherKernel::$ownPlugin = true;
