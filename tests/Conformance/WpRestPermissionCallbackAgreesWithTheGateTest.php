@@ -1,0 +1,169 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Conformance;
+
+use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Security\WpNonceVerifier;
+use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
+use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
+use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
+use WP_Error;
+use WP_REST_Response;
+
+/**
+ * WP-008 rules 16 and 18: for every scenario of the kit (caller, method,
+ * token, a stateless credential) the REST permission callback answers the
+ * mapping of rule 16 applied to `AccessGate::decide()` on the request it
+ * converted, and the kernel's access listener, which `handle()` runs on the
+ * same request, refuses with the same status and code or runs the action.
+ *
+ * @internal
+ */
+#[CoversClass(WpRestKernel::class)]
+final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
+{
+    use WpAccessKit;
+
+    /** @var array<string, array{0: int, 1: string}> outcome => status and code */
+    private const array MAPPING = [
+        'LoginRequired' => [401, 'unauthorized'],
+        'CapabilityDenied' => [403, 'forbidden'],
+        'CsrfRejected' => [403, 'csrf_token_mismatch'],
+    ];
+
+    #[Test]
+    public function everyKitScenarioGivesTheSameOutcome(): void
+    {
+        $outcomes = [];
+
+        foreach (['anonymous' => null, 'user' => [], 'granted' => ['known.capability']] as $caller => $keys) {
+            foreach (['act', 'unmapped', 'open'] as $action) {
+                foreach (['GET', 'POST'] as $method) {
+                    foreach ([null, WpNonceVerifier::REST_ACTION, 'access-kit:middag'] as $nonce) {
+                        $scenario = sprintf('%s %s %s %s', $caller, $action, $method, $nonce ?? 'no-token');
+                        $outcomes[$scenario] = $this->agree($scenario, $keys, $action, $method, $nonce);
+                    }
+                }
+            }
+        }
+
+        // Every outcome is reached, so the agreement covers each mapping.
+        self::assertSame(['CapabilityDenied', 'CsrfRejected', 'Granted', 'LoginRequired'], $this->sorted($outcomes));
+        self::assertSame(AccessOutcome::LoginRequired, $outcomes['anonymous act POST no-token']);
+        self::assertSame(AccessOutcome::Granted, $outcomes['anonymous open GET no-token']);
+        self::assertSame(AccessOutcome::CsrfRejected, $outcomes['granted act POST access-kit:middag']);
+        self::assertSame(AccessOutcome::CapabilityDenied, $outcomes['granted unmapped GET no-token']);
+    }
+
+    #[Test]
+    public function aStatelessCredentialGetsTheSameOutcomeFromBoth(): void
+    {
+        // An application password WordPress validated, no login cookie. Until
+        // the host session storage is wired, the framework still asks a
+        // stateless write for a nonce; both deciders agree either way.
+        $GLOBALS['__wp_test_app_password'] = 'b2b1c5c0-0000-4000-8000-000000000001';
+
+        try {
+            self::assertSame(AccessOutcome::Granted, $this->agree('stateless GET', ['known.capability'], 'act', 'GET', null));
+            self::assertSame(AccessOutcome::CsrfRejected, $this->agree('stateless POST', ['known.capability'], 'act', 'POST', null));
+            self::assertSame(AccessOutcome::CapabilityDenied, $this->agree('stateless without the capability', [], 'act', 'GET', null));
+        } finally {
+            unset($GLOBALS['__wp_test_app_password']);
+        }
+    }
+
+    /**
+     * One scenario on a fresh product: the gate's outcome on the converted
+     * request, asserted equal to the permission callback's answer and to the
+     * listener's answer through `handle()`.
+     *
+     * @param null|list<string> $keys null for a caller who is not logged in
+     */
+    private function agree(string $scenario, ?array $keys, string $action, string $method, ?string $nonce): AccessOutcome
+    {
+        $this->tearDown();
+        $this->setUp();
+        KitController::$ran = [];
+
+        if ($keys === null) {
+            $this->actAsAnonymous();
+        } else {
+            $this->actAsUser(7, $keys);
+        }
+
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $_SERVER['REQUEST_URI'] = '/wp-json/access-kit/v1/items';
+        $rest = new ConfigurableRestRequest();
+        $rest->set_method($method);
+        $rest->restHeaders = ['origin' => ['https://example.test']];
+
+        if ($nonce !== null) {
+            $rest->restHeaders['x_wp_nonce'] = [wp_create_nonce($nonce)];
+        }
+
+        $kernel = AccessKitKernel::get(WpRestKernel::class);
+        self::assertInstanceOf(WpRestKernel::class, $kernel);
+        // The reader the REST entry decides with, the kernel's own.
+        $reader = (fn (): AccessRequirementReader => $this->reader)->call($kernel);
+
+        $converted = (fn (): Request => $this->convert($rest))->call($kernel);
+        $outcome = $this->compiledGate()->decide($reader->forAction(KitController::class, $action), $converted);
+        $callback = $kernel->authorize(KitController::class, $action, $rest);
+        $listener = $kernel->handle(KitController::class, $action, $rest);
+
+        if ($outcome === AccessOutcome::Granted) {
+            self::assertTrue($callback, $scenario);
+            self::assertSame(200, $listener->get_status(), $scenario);
+            self::assertSame([$action], KitController::$ran, $scenario);
+
+            return $outcome;
+        }
+
+        [$status, $code] = self::MAPPING[$outcome->name];
+        self::assertInstanceOf(WP_Error::class, $callback, $scenario);
+        self::assertSame(['status' => $status, 'error' => $code], $callback->get_error_data(), $scenario);
+        self::assertSame($code, $callback->get_error_code(), $scenario);
+        self::assertSame($status, $listener->get_status(), $scenario);
+        self::assertSame($code, $this->errorOf($listener), $scenario);
+        self::assertSame([], KitController::$ran, $scenario);
+
+        return $outcome;
+    }
+
+    private function errorOf(WP_REST_Response $response): mixed
+    {
+        $data = $response->get_data();
+
+        return \is_array($data) ? ($data['error'] ?? null) : null;
+    }
+
+    /**
+     * @param array<string, AccessOutcome> $outcomes
+     *
+     * @return list<string>
+     */
+    private function sorted(array $outcomes): array
+    {
+        $names = array_values(array_unique(array_map(static fn (AccessOutcome $outcome): string => $outcome->name, $outcomes)));
+        sort($names);
+
+        return $names;
+    }
+}

@@ -12,7 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Middag\Framework\Http\Auth\CapabilityReference;
+use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\Framework\Http\Security\AccessRequirements;
+use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
@@ -20,15 +26,21 @@ use Middag\Framework\Persistence\Model;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Fixture\Acme\Greeter as AcmeGreeter;
 use Middag\WordPress\Tests\Fixture\Acme\GreeterFacade as AcmeGreeterFacade;
 use Middag\WordPress\Tests\Fixture\Other\Greeter as OtherGreeter;
 use Middag\WordPress\Tests\Fixture\Other\GreeterFacade as OtherGreeterFacade;
+use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
+use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeModel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -37,6 +49,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * WP-011, "Two plugins in one process": two product kernels booted in one
@@ -57,6 +70,8 @@ final class TwoPluginsOneRequestTest extends TestCase
     protected function setUp(): void
     {
         require_once __DIR__ . '/../stubs/wp-schema-stubs.php';
+
+        require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 
         $GLOBALS['__wp_test_actions'] = [];
         $GLOBALS['__wp_test_dispatched'] = [];
@@ -321,5 +336,105 @@ final class TwoPluginsOneRequestTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Facade container not set');
         $probe::getFacadeRoot();
+    }
+
+    #[Test]
+    public function eachProductDecidesWithItsOwnMapAndNonce(): void
+    {
+        $this->bootTheAccessProducts();
+        $kit = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('known.capability'))], AccessSource::Declared);
+        $orders = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('orders.view'))], AccessSource::Declared);
+
+        try {
+            // The user holds the capability of one product only: each gate
+            // reads its own map, and a key of the other product is unknown.
+            $GLOBALS['__wp_test_caps'] = [AccessKitKernel::CAPABILITIES['known.capability'] => true];
+            self::assertSame(AccessOutcome::Granted, $this->gateOf(AccessKitKernel::class)->decide($kit, $this->page('GET')));
+            self::assertSame(AccessOutcome::CapabilityDenied, $this->gateOf(FrontKernel::class)->decide($kit, $this->page('GET')));
+            self::assertSame(AccessOutcome::CapabilityDenied, $this->gateOf(FrontKernel::class)->decide($orders, $this->page('GET')));
+            self::assertSame(AccessOutcome::CapabilityDenied, $this->gateOf(AccessKitKernel::class)->decide($orders, $this->page('GET')));
+
+            // Each page nonce is its own product's: the other refuses it.
+            $GLOBALS['__wp_test_caps'][FrontKernel::CAPABILITIES['orders.view']] = true;
+            $kitNonce = wp_create_nonce(AccessKitKernel::COMPONENT . ':middag');
+            $frontNonce = wp_create_nonce(FrontKernel::COMPONENT . ':middag');
+            self::assertNotSame($kitNonce, $frontNonce);
+            self::assertSame(AccessOutcome::Granted, $this->gateOf(AccessKitKernel::class)->decide($kit, $this->page('POST', $kitNonce)));
+            self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf(FrontKernel::class)->decide($orders, $this->page('POST', $kitNonce)));
+            self::assertSame(AccessOutcome::Granted, $this->gateOf(FrontKernel::class)->decide($orders, $this->page('POST', $frontNonce)));
+            self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf(AccessKitKernel::class)->decide($kit, $this->page('POST', $frontNonce)));
+        } finally {
+            $this->forgetTheAccessProducts();
+        }
+    }
+
+    #[Test]
+    public function aWpRestNonceIsAcceptedByBoth(): void
+    {
+        $this->bootTheAccessProducts();
+        $GLOBALS['__wp_test_caps'] = [AccessKitKernel::CAPABILITIES['known.capability'] => true, FrontKernel::CAPABILITIES['orders.view'] => true];
+
+        try {
+            // wp_rest is the one action WordPress core verifies for a REST
+            // cookie caller: every product accepts it on REST, never on a page.
+            $nonce = wp_create_nonce(WpNonceVerifier::REST_ACTION);
+
+            foreach ([AccessKitKernel::class => 'known.capability', FrontKernel::class => 'orders.view'] as $product => $key) {
+                $requirements = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference($key))], AccessSource::Declared);
+                self::assertSame(AccessOutcome::Granted, $this->gateOf($product)->decide($requirements, $this->rest($nonce)), $product);
+                self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf($product)->decide($requirements, $this->page('POST', $nonce)), $product);
+            }
+        } finally {
+            $this->forgetTheAccessProducts();
+        }
+    }
+
+    private function bootTheAccessProducts(): void
+    {
+        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test'];
+        $GLOBALS['__wp_test_logged_in'] = true;
+        $GLOBALS['__wp_test_user_id'] = 7;
+        AccessKitKernel::init();
+        FrontKernel::init();
+    }
+
+    private function forgetTheAccessProducts(): void
+    {
+        unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_serving_rest'], $_SERVER['HTTP_ORIGIN']);
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = [];
+    }
+
+    /**
+     * @param class-string<WpKernel> $product
+     */
+    private function gateOf(string $product): AccessGate
+    {
+        $gate = $product::get(HttpKernelFactory::ACCESS_GATE_ID);
+        self::assertInstanceOf(AccessGate::class, $gate);
+
+        return $gate;
+    }
+
+    private function page(string $method, ?string $nonce = null): Request
+    {
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $_SERVER['REQUEST_URI'] = '/wp-admin/admin-post.php';
+        $_SERVER['HTTP_ORIGIN'] = 'https://example.test';
+        $_POST = $nonce === null ? [] : ['_wpnonce' => $nonce];
+
+        return (new WpRequestFactory())->fromGlobals(WpSurface::Admin);
+    }
+
+    private function rest(string $nonce): Request
+    {
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $rest = new ConfigurableRestRequest();
+        $rest->set_method('POST');
+        $rest->restHeaders = ['x_wp_nonce' => [$nonce], 'origin' => ['https://example.test']];
+
+        return (new WpRequestFactory())->fromRestRequest($rest);
     }
 }
