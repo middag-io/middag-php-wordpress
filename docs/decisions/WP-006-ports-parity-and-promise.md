@@ -320,7 +320,8 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 1: every framework port has a row with a WordPress end or a stated refusal | tests/Tooling/PortMatrixTest::everyFrameworkPortHasARowWithAWordPressEndOrARefusal | planned |
 | Rule 1: the matrix in `API-STABILITY.md` equals the table of this record | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
 | Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types are `@experimental` and nothing else is | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | planned |
-| Rule 3: the experimental list is exactly the four types | tests/Tooling/ExperimentalListTest::theExperimentalListIsExactlyTheFourTypes | planned |
+| Rule 3: the experimental list is exactly the four types, and every coded one carries the tag | tests/Tooling/ExperimentalListTest::theExperimentalListIsExactlyTheFourTypes | coded |
+| Rule 3: the experimental lists of `API-STABILITY.md` are the `@experimental` types of `src/` | tests/Tooling/ExperimentalListTest::theApiStabilityListsAreTheExperimentalTypesInSrc | coded |
 | Rule 3: every type carries exactly one of the three tags | tests/Tooling/ApiStabilityListTest::everyTypeInSrcCarriesExactlyOneStabilityTag | coded |
 | Rule 3: the `@api` list is the `@api` types of `src/` | tests/Tooling/ApiStabilityListTest::theListedPublicSurfaceIsExactlyTheApiTypesInSrc | coded |
 | Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | planned |
