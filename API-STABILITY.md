@@ -78,7 +78,10 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   wrap.
 - **Parameter names.** Parameter names of `@api` methods are part of the
   contract: callers may pass named arguments, so renaming a parameter is a
-  breaking change.
+  breaking change. The one exception is a parameter its docblock marks as an
+  internal test seam (the last three of `Http\Session\WpSessionStorage`'s
+  constructor): it may change in a MINOR, and a product leaves it at its
+  default.
 
 ## The product kernel and process state
 
@@ -345,17 +348,28 @@ What a product built on this adapter does when it moves to the kernel:
   `clear()` and `remove()` now touch only the product's own dumps, and
   `remove()` (on `uninstall()`) keeps the directory and its deny files while
   another product's dump is in it;
+- expect a REST write by an application password, with no login cookie and
+  no `X-WP-Nonce`, to be accepted: it was refused with 403
+  `csrf_token_mismatch` before, and it now needs no nonce. The same holds for
+  a bearer token the product's `bearerTokenCheck` confirms. The capability
+  and the origin check still apply, and any login cookie of WordPress
+  (`LOGGED_IN_COOKIE`, `AUTH_COOKIE` or `SECURE_AUTH_COOKIE`) sent with it
+  makes the write need the nonce again, as does a physical `GET` or `HEAD`
+  that `?_method=` or `X-HTTP-Method-Override` turns into a write: an API
+  client sends the real method;
 - expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
   container used to build `WpAuthenticator` without it. The kernel now hands
   the product's closure to the authenticator at run time (the dump holds no
   closure), so the authenticator's stateless verdict (WP-008 rule 7) sees it.
-  No request outcome changes yet: the nonce exemption that verdict leads to
-  (WP-004 rule 7) takes effect only once the session storage of WP-013
-  (`WpSessionStorage`) is wired as the verifier's host session storage. Until
-  then a write by an application password or by a `Bearer` token the
-  closure confirms still needs `X-WP-Nonce` like any other write, and
-  without it is refused with 403 `csrf_token_mismatch`, so such a client
-  keeps sending the nonce;
+  With the session storage of WP-013 (`WpSessionStorage`) wired as the
+  verifier's host session storage, that verdict exempts the request from the
+  nonce (WP-004 rule 7): a write by an application password or by a `Bearer`
+  token the closure confirms, with no login cookie, needs no `X-WP-Nonce`.
+  The capability still applies, a `Sec-Fetch-Site`, `Origin` or `Referer`
+  header that names another origin is still refused with 403
+  `csrf_token_mismatch`, and a request that also sends a login cookie stays
+  cookie-based and needs the nonce. A client that keeps sending the nonce
+  keeps working;
 - expect every concrete `AbstractModule` under the `moduleDirectories()` rows
   to run: the kernel now composes it through the framework's `ModuleLoader`
   and calls its `register()` and `boot()` at boot step 6, where it was only a
@@ -478,6 +492,35 @@ What a product built on this adapter does when it moves to the kernel:
   authentication error code outside the closed list of `WpAuthenticator`
   (`WpAuthenticator::NOT_AUTHENTICATED_CODES`) now refuses the REST request
   with a logged 403;
+- read the session through `$request->getSession()` or the injected
+  `Session` (a `HostSession` over `WpSessionStorage`), flash with
+  `AbstractController::flash()` or the `FlashBag`, and empty it with
+  `Session::clear()`: `invalidate()`, `migrate()` and `regenerate()` throw
+  `HostSessionOwnedException`, because WordPress owns the id and rotates it at
+  login and logout;
+- store only JSON values in the session (no object, no resource) and keep it
+  under 64 KiB (8 KiB for an anonymous visitor): a larger or non-JSON record
+  throws `WpSessionPayloadException` at `save()`; keep large data in a table of
+  the product and its key in the session;
+- expect no session in a stateless entry (WP-Cron, Action Scheduler, WP-CLI,
+  an Application Password or confirmed bearer request): a write there throws
+  `HostSessionInactiveException`, and a stateless REST write no longer needs a
+  nonce;
+- expect an anonymous visitor who stores session data to get the HttpOnly,
+  SameSite=Lax cookie `_middaglib_sid_<hash>` (Secure on https), and that data
+  to be dropped, not migrated, at the login; an anonymous session under an
+  external object cache is best-effort;
+- expect the page to share `csrfToken` (the product's nonce), every response
+  that used the session or took a token to leave with
+  `Cache-Control: private, must-revalidate, max-age=0`, and a flash message to
+  be consumed only by a response that shows a page; choose
+  `AutoExpireFlashBag` with `WpProductOptions::$flashBag`;
+- call `Kernel::activate()` and `Kernel::deactivate()` from the plugin's
+  lifecycle hooks, so the daily session sweep is scheduled and cleared; a
+  site that updates in place, or a site of a network activation, gets the
+  sweep at its next boot; `uninstall()` deletes no session row yet, so a
+  product that needs them gone deletes `_middaglib_session_<c>_*` user meta
+  and `middaglib_s<c>_*` transients in its `onUninstall()`;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
@@ -713,6 +756,24 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\WpRestKernelAuthorizeTest::csrfRejectedIs403CsrfTokenMismatch`,
   `Http\Security\WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse`,
   `Security\RestNonceTest::aClientCannotClaimStatelessness`.
+- **A stateless REST write needs no nonce, and nothing else changes.** A write
+  WordPress authenticated with an application password, or with a bearer
+  token the product's `bearerTokenCheck` confirms, that sends no login cookie
+  is accepted without `X-WP-Nonce`; the capability still decides, a browser
+  header that names another origin is refused, and a login cookie, an early
+  user, an anonymous caller or a page stays cookie-based.
+  `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordWriteNeedsNoNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aBearerTheProductConfirmsWritesWithNoNonce`,
+  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aBrowserHeaderNamingAnotherOriginIsStillRefused`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aLoginCookieWithoutANonceIsRefusedWhateverAuthorizationHeaderComesWithIt`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anyLoginCookieOverHttpOrHttpsMakesAnApplicationPasswordWriteNeedTheNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aSafeMethodWordPressOverridesIntoAWriteNeedsTheNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordCountsOnlyWhenWordPressValidatedIt`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aConfirmedBearerIsNeverStatelessWithoutTheCheckOfTheProduct`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anInternalRequestInsideACookieRequestDoesNotBecomeStateless`,
+  `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::aStatelessRequestIsGrantedByBoth`,
+  `Security\RestNonceTest::aStatelessRequestStillNeedsTheCapability`.
 - **A capability the host cannot evaluate answers 403**, never 200 and never
   500 (S12). `Security\WpCapabilityCheckerTest::anUnmappedKeyIsDenied`,
   `Conformance\UnknownCapabilityDeniesTest::anUnmappedKeyAnswers403`,
@@ -781,6 +842,68 @@ who can read a public route: a JSONP request carries no `wp_rest` nonce, so a
 cookie does not log it in and a route that requires login answers 401. A
 product that must not expose a public route to JSONP turns it off with
 `rest_jsonp_enabled`.
+
+## Session and flash guarantees
+
+Each guarantee names the tests that prove it; the tests under
+`tests/Integration/Http/Session/` run on a real WordPress and a real
+database, and the ones that extend `SessionHttpTestCase` go through a
+`php -S` server, so the cookies and headers they read are the ones PHP sent.
+
+- **No PHP session.** `WpSessionStorage` implements the framework's
+  `HostSessionStorage` over user meta (a logged-in user, keyed by the
+  component and the WordPress session token) and a transient (an anonymous
+  visitor, keyed by the component and the id of a signed cookie); nothing in
+  `src/` calls `session_start()` or reads `$_SESSION`. The framework's session
+  kit passes for both kinds of record.
+  `Architecture\NoNativeSessionTest::noSourceFileCallsANativeSessionFunction`,
+  `Integration\Http\Session\WpSessionStorageConformanceTest`,
+  `Integration\Http\Session\WpAnonymousSessionStorageConformanceTest`.
+- **WordPress decides whether a session exists.** No request, the CLI,
+  WP-Cron, an Action Scheduler run, a request the authenticator calls
+  stateless (an Application Password, a confirmed bearer) and a token
+  WordPress does not know have no session: a write there throws
+  `HostSessionInactiveException`, and the CSRF verifier consults its stateless
+  hook only then. No request attribute or header decides.
+  `Integration\Http\Session\WpSessionActiveTest::noRequestAttributeDecides`,
+  `Integration\Http\Session\WpStatelessEntriesTest::anApplicationPasswordRequestTouchesNoSession`,
+  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`.
+- **The anonymous cookie cannot be forged or downgraded.** Its value is an id
+  of 20 random bytes the server issued and an HMAC under `wp_salt('nonce')`
+  with a purpose label, compared with `hash_equals()`; a bad value is ignored
+  and a new id issued. It is `HttpOnly`, `SameSite=Lax`, and `Secure` when
+  `is_ssl()` or the configured home URL is https, whatever the Host or a
+  forwarded header says.
+  `Integration\Http\Session\WpAnonymousCookieTest::theComparisonIsConstantTime`,
+  `Integration\Http\Session\WpAnonymousCookieTest::aForgedHostHeaderNeverLowersSecure`,
+  `Integration\Http\Session\WpAnonymousCookieTest::aBadSignatureIsIgnoredAndANewIdIsIssued`.
+- **A login rotates the session.** `wp_login` and `set_logged_in_cookie`
+  expire the anonymous cookie and `wp_logout` deletes the row of the session
+  that ended; the anonymous data never crosses into the login, so a cookie
+  planted before the login is useless after it.
+  `Integration\Http\Session\WpSessionFixationTest::aPlantedAnonymousIdIsUselessAfterLogin`,
+  `Integration\Http\Session\WpSessionHooksTest::anonymousDataIsNotMigrated`.
+- **The record is bounded JSON.** No PHP serialization is written or read; an
+  object or a resource fails `save()`; a record over 64 KiB (8 KiB for an
+  anonymous one) fails `save()` and writes nothing.
+  `Integration\Http\Session\WpSessionPayloadTest::anObjectIsRefused`,
+  `Integration\Http\Session\WpSessionPayloadTest::aRefusedSaveWritesNothing`.
+- **Flash and validation errors survive the 303.** The Symfony `FlashBag` is
+  the flash, the `flash` prop is a list per level, and a message is consumed
+  by the response that shows a page: two `add('success')` in consecutive
+  posts reach the next page as `{success: [a, b]}`. The Inertia error bag of a
+  failed post is shown once on the next page, logged in and anonymous.
+  `Integration\Http\Session\WpFlashTest::twoAddsInConsecutiveRequestsArriveAsOneList`,
+  `Integration\Http\Session\WpInertiaValidationRedirectTest::theBagIsShownOnce`.
+- **A response that used the session is private**, with exactly one
+  `Cache-Control` leaving PHP; the opt-out header of the framework is honoured,
+  but a response that carries a fresh anonymous session cookie is never public.
+  `Integration\Http\Session\WpSessionCacheControlTest::oneCacheControlHeaderLeavesPhp`,
+  `Integration\Http\Session\WpSessionCacheControlTest::aFreshCookieUnderTheOptOutIsNeverPublic`.
+- **Two plugins never share a session**: each has its own records, cookie,
+  hooks and sweep. `Integration\Runtime\TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix`,
+  `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,
+  `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOneProductIsNotConsumedByTheOther`.
 
 ## Database
 
@@ -939,6 +1062,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Exception\SettingsRenderException`
 - `Middag\WordPress\Exception\WordPressAdapterException`
 - `Middag\WordPress\Exception\WordPressDatabaseException`
+- `Middag\WordPress\Exception\WpSessionPayloadException`
 
 ### Filesystem
 
@@ -962,6 +1086,9 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
 - `Middag\WordPress\Http\Routing\WpRouteAccessReport`
 - `Middag\WordPress\Http\Routing\WpRouter`
+- `Middag\WordPress\Http\Session\WpSessionGarbageCollector`
+- `Middag\WordPress\Http\Session\WpSessionHooks`
+- `Middag\WordPress\Http\Session\WpSessionStorage`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
 - `Middag\WordPress\Http\WpSurface`

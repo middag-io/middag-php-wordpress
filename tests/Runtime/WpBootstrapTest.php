@@ -19,6 +19,8 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
@@ -47,6 +49,8 @@ use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouteAccessReport;
 use Middag\WordPress\Http\Routing\WpRouter;
+use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
@@ -231,11 +235,12 @@ final class WpBootstrapTest extends TestCase
             VersionTrackerInterface::class => VersionTracker::class,
             FilesystemInterface::class => WpUploadsFilesystem::class,
             CacheBindings::SERVICE_ID => WpObjectCacheAdapter::class,
+            HostSessionStorage::class => WpSessionStorage::class,
         ];
 
         foreach ($ports as $id => $class) {
-            self::assertTrue($this->builder->hasDefinition($id), $id . ' is not bound.');
-            self::assertSame($class, $this->builder->getDefinition($id)->getClass(), $id);
+            self::assertTrue($this->builder->has($id), $id . ' is not bound.');
+            self::assertSame($class, $this->builder->findDefinition($id)->getClass(), $id);
         }
     }
 
@@ -268,7 +273,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, WpBearerTokenCheck::class, PublicRouteRegistrar::class, RestRouteAttributeRegistrar::class, RestRouteRegistrar::class, WpRouteAccessReport::class, WpRouter::class, WpRestKernel::class, WpHookRegisters::class, WpModules::class, WpCallbackGate::class], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, WpBearerTokenCheck::class, PublicRouteRegistrar::class, RestRouteAttributeRegistrar::class, RestRouteRegistrar::class, WpRouteAccessReport::class, WpRouter::class, WpSessionHooks::class, WpRestKernel::class, WpHookRegisters::class, WpModules::class, WpCallbackGate::class, HttpKernelFactory::SESSION_ID], $tagged);
     }
 
     #[Test]

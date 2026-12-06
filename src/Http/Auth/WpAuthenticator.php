@@ -239,6 +239,19 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
             }
         }
 
+        // WordPress turns the method of a REST request into the one that
+        // `?_method=` or `X-HTTP-Method-Override` names, whatever the physical
+        // method (class-wp-rest-server.php:390-393). A link of another site
+        // makes the browser send a GET with no `Origin`, and with the Basic
+        // credentials it keeps for the site; overridden to DELETE it would be
+        // a write no origin check sees. A physical safe method with an
+        // override is never stateless, so such a write needs the nonce.
+        $physical = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+        if (\in_array($physical, ['GET', 'HEAD', 'OPTIONS', 'TRACE'], true) && (isset($_GET['_method']) || isset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']))) {
+            return false;
+        }
+
         if (rest_get_authenticated_app_password() !== null) {
             return true;
         }

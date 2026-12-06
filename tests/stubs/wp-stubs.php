@@ -883,6 +883,16 @@ if (!function_exists('wp_unschedule_event')) {
     }
 }
 
+// Stubbed wp_clear_scheduled_hook() — records the hook in global $__wp_test_cleared_hooks.
+if (!function_exists('wp_clear_scheduled_hook')) {
+    function wp_clear_scheduled_hook(string $hook, array $args = [], bool $wp_error = false): false|int
+    {
+        $GLOBALS['__wp_test_cleared_hooks'][] = $hook;
+
+        return 1;
+    }
+}
+
 // Stubbed current_user_can() — reads capability map from global $__wp_test_caps.
 if (!function_exists('current_user_can')) {
     function current_user_can(string $capability, mixed ...$args): bool

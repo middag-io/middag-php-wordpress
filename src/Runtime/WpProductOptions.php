@@ -16,6 +16,8 @@ use Closure;
 use InvalidArgumentException;
 use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Security\WpCapabilityMap;
+use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
+use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 
 /**
  * The product's values, carried to the base kernel, to {@see WpBootstrap} and
@@ -49,6 +51,7 @@ final readonly class WpProductOptions
      * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
      * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
+     * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
      *
      * @throws InvalidArgumentException when a value does not match its pattern
      */
@@ -64,6 +67,7 @@ final readonly class WpProductOptions
         public ?Closure $bearerTokenCheck = null,
         public ?string $vendorDirectory = null,
         public ?string $containerDirectory = null,
+        public string $flashBag = FlashBag::class,
     ) {
         if ($pluginFile === '' || !str_ends_with($pluginFile, '.php')) {
             throw new InvalidArgumentException('The plugin file must be the path of the plugin main PHP file.');
@@ -94,6 +98,10 @@ final readonly class WpProductOptions
 
         if ($failureTable !== null && preg_match(self::IDENTIFIER_PATTERN, $failureTable) !== 1) {
             throw new InvalidArgumentException(sprintf('The failure table must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($failureTable)));
+        }
+
+        if (!\in_array($flashBag, [FlashBag::class, AutoExpireFlashBag::class], true)) {
+            throw new InvalidArgumentException(sprintf('The flash bag is %s or %s, "%s" given.', FlashBag::class, AutoExpireFlashBag::class, WpSqlIdentifier::excerpt($flashBag)));
         }
 
         foreach (['vendorDirectory' => $vendorDirectory, 'containerDirectory' => $containerDirectory] as $name => $directory) {

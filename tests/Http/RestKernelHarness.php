@@ -17,6 +17,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
@@ -25,6 +26,7 @@ use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
@@ -49,6 +51,7 @@ final class RestKernelHarness
     /**
      * @param bool $withAuthenticator false builds the gate without an authenticator (`AccessDefault::Public`)
      * @param bool $withChecker       false builds the kernel and the gate without a capability checker
+     * @param bool $hostSession       true gives the verifier the host session storage, as the bootstrap does (WP-013)
      */
     public static function kernel(
         bool $withAuthenticator = true,
@@ -56,10 +59,16 @@ final class RestKernelHarness
         ?LoggerInterface $logger = null,
         ?WpAuthenticator $authenticator = null,
         ?HttpKernelInterface $http = null,
+        bool $hostSession = false,
     ): WpRestKernel {
         $authenticator ??= new WpAuthenticator();
         $checker = $withChecker ? new WpCapabilityChecker(new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES))) : null;
-        $verifier = new WpNonceVerifier(new WpComponentContext(self::COMPONENT, '1.0.0'), $authenticator);
+        $component = new WpComponentContext(self::COMPONENT, '1.0.0');
+        $verifier = new WpNonceVerifier($component, $authenticator);
+
+        if ($hostSession) {
+            $verifier->useHostSession(new WpSessionStorage($component, new RequestStack(), $authenticator));
+        }
         $gate = new AccessGate(
             $withAuthenticator ? $authenticator : null,
             $checker,

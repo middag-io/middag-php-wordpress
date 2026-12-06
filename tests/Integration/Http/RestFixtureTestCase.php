@@ -85,13 +85,17 @@ abstract class RestFixtureTestCase extends TestCase
     {
         ItemsController::$ran = [];
         ItemsController::$received = null;
+        // Another test that validated a login cookie in this process leaves
+        // WordPress's cookie flag set, and rest_cookie_check_errors() would
+        // then demote the user of a request with no nonce.
+        unset($GLOBALS['wp_rest_auth_cookie']);
         wp_set_current_user(0);
     }
 
     protected function tearDown(): void
     {
         wp_set_current_user(0);
-        unset($GLOBALS['wp_rest_application_password_status']);
+        unset($GLOBALS['wp_rest_application_password_status'], $GLOBALS['wp_rest_auth_cookie']);
     }
 
     protected function as(string $user): void

@@ -12,15 +12,22 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Security;
 
+use Closure;
+use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\WpNonceVerifier;
+use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
+use ReflectionMethod;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 
@@ -116,6 +123,88 @@ final class WpNonceVerifierTest extends TestCase
         // The link of one plugin never carries a nonce another plugin accepts.
         $other = (new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator()))->actionUrl('https://app.example.test/x', 'delete_order');
         self::assertStringNotContainsString(rawurlencode(wp_create_nonce('acme:delete_order')), $other);
+    }
+
+    #[Test]
+    public function aStatelessRequestIsValidThroughTheStatelessHook(): void
+    {
+        $this->statelessGlobals(function (): void {
+            $authenticator = new WpAuthenticator();
+            $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
+            $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
+
+            $factory = new WpRequestFactory(false, $authenticator);
+
+            // An application password WordPress validated, no token sent.
+            self::assertTrue($verifier->isRequestValid($factory->fromRestRequest($this->restPost()), 'middag'));
+
+            // The origin check runs first: another origin is refused.
+            self::assertFalse($verifier->isRequestValid($factory->fromRestRequest($this->restPost('https://evil.example.test')), 'middag'));
+
+            // Without the host session storage the hook is never asked.
+            $unwired = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
+            self::assertFalse($unwired->isRequestValid($factory->fromRestRequest($this->restPost()), 'middag'));
+        });
+    }
+
+    #[Test]
+    public function onlyTheStatelessHookIsAnswered(): void
+    {
+        // isRequestValid() is the framework's final method; the verifier
+        // declares only the hook among the decision steps.
+        $class = new ReflectionClass(WpNonceVerifier::class);
+        self::assertTrue($class->getMethod('isRequestValid')->isFinal());
+        self::assertSame(AbstractCsrfTokenVerifier::class, $class->getMethod('isRequestValid')->getDeclaringClass()->getName());
+        self::assertSame(WpNonceVerifier::class, $class->getMethod('statelessRequestIsValid')->getDeclaringClass()->getName());
+
+        $this->statelessGlobals(function (): void {
+            $authenticator = new WpAuthenticator();
+            $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
+            $hook = new ReflectionMethod(WpNonceVerifier::class, 'statelessRequestIsValid');
+            $factory = new WpRequestFactory(false, $authenticator);
+
+            self::assertTrue($hook->invoke($verifier, $factory->fromRestRequest($this->restPost()), 'middag'));
+            // A request the factory did not build is not stateless: null, never false.
+            self::assertNull($hook->invoke($verifier, Request::create('https://example.test/wp-json/acme/v1/items', 'POST'), 'middag'));
+
+            unset($GLOBALS['__wp_test_app_password']);
+            $cookieBased = new WpAuthenticator();
+            $cookieVerifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $cookieBased);
+            self::assertNull($hook->invoke($cookieVerifier, (new WpRequestFactory(false, $cookieBased))->fromRestRequest($this->restPost()), 'middag'));
+        });
+    }
+
+    /**
+     * Runs `$test` on a REST request WordPress authenticated with an
+     * application password, no login cookie, and restores the globals.
+     */
+    private function statelessGlobals(Closure $test): void
+    {
+        $saved = [$_SERVER, $_COOKIE];
+        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test'];
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $GLOBALS['__wp_test_logged_in'] = true;
+        $GLOBALS['__wp_test_user_id'] = 7;
+        $GLOBALS['__wp_test_app_password'] = 'b2b1c5c0-0000-4000-8000-000000000001';
+        $_COOKIE = [];
+        $_SERVER = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/wp-json/acme/v1/items'];
+
+        try {
+            $test();
+        } finally {
+            [$_SERVER, $_COOKIE] = $saved;
+            unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_app_password']);
+        }
+    }
+
+    private function restPost(?string $origin = null): ConfigurableRestRequest
+    {
+        $request = new ConfigurableRestRequest();
+        $request->set_method('POST');
+        $request->restHeaders = $origin === null ? [] : ['origin' => [$origin]];
+
+        return $request;
     }
 
     private function verifier(): WpNonceVerifier

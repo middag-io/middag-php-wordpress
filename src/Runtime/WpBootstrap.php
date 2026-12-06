@@ -26,6 +26,8 @@ use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
+use Middag\Framework\Http\Session\HostSessionStorage;
+use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -67,6 +69,11 @@ use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouteAccessReport;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\Security\WpXsrfCookieGuard;
+use Middag\WordPress\Http\Session\WpFlashRestoreListener;
+use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
+use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Http\Session\WpSessionResponseListener;
+use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
@@ -80,6 +87,7 @@ use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Translation\WpTranslator;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -139,6 +147,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpRestKernel::class,
         WpRouter::class,
         WpRouteAccessReport::class,
+        WpSessionHooks::class,
     ];
 
     /**
@@ -278,6 +287,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         // removes the one the framework writes, after it, on every response.
         $builder->register(WpXsrfCookieGuard::class, WpXsrfCookieGuard::class)
             ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpXsrfCookieGuard::PRIORITY]);
+
+        $this->configureSession($builder);
 
         // One request factory: the requests of fromGlobals() and
         // fromRestRequest() are adopted by the authenticator, the one object
@@ -429,5 +440,52 @@ final readonly class WpBootstrap implements BootstrapInterface
             'failureTable' => $this->options->failureTable,
             'debug' => WpDebug::fromConstants()->enabled,
         ];
+    }
+
+    /**
+     * The product's session (WP-013): a `HostSession` over its
+     * {@see WpSessionStorage}, with bag keys of the product, the framework's
+     * session listeners (no save listener of the framework: the adapter's
+     * {@see WpSessionResponseListener} writes once, on the outermost
+     * handling), the flash consumed only by a response that shows it
+     * ({@see WpFlashRestoreListener}), the login and logout hooks and the sweep. Binding the host
+     * storage gives the CSRF verifier the storage too, so its stateless hook is
+     * consulted only when WordPress has no session for the request, and makes
+     * the framework share `csrfToken` from the verifier.
+     */
+    private function configureSession(ContainerBuilder $builder): void
+    {
+        $component = $this->options->componentName;
+
+        $builder->register(WpSessionStorage::class, WpSessionStorage::class)
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                new Reference(HttpKernelFactory::REQUEST_STACK_ID),
+                new Reference(WpAuthenticator::class),
+            ]);
+        $builder->setAlias(HostSessionStorage::class, WpSessionStorage::class);
+
+        HttpKernelFactory::registerSession($builder, SessionTarget::Host, [
+            'attributes_key' => WpSessionStorage::bagKey($component, 'attributes'),
+            'flash_key' => WpSessionStorage::bagKey($component, 'flashes'),
+            'flash_bag' => $this->options->flashBag,
+            'host_storage' => WpSessionStorage::class,
+        ]);
+
+        $builder->register(WpSessionResponseListener::class, WpSessionResponseListener::class)
+            ->setArguments([new Reference(WpSessionStorage::class), new Reference(HttpKernelFactory::REQUEST_STACK_ID)])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => 'onKernelResponse', 'priority' => WpSessionResponseListener::PRIORITY]);
+
+        $builder->register(WpFlashRestoreListener::class, WpFlashRestoreListener::class)
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onKernelRequest', 'priority' => WpFlashRestoreListener::READ_PRIORITY])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => 'onKernelResponse', 'priority' => WpFlashRestoreListener::RESTORE_PRIORITY]);
+
+        $builder->register(WpSessionGarbageCollector::class, WpSessionGarbageCollector::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+        $builder->register(WpSessionHooks::class, WpSessionHooks::class)
+            ->setArguments([
+                new ServiceClosureArgument(new Reference(WpSessionStorage::class)),
+                new Reference(WpSessionGarbageCollector::class),
+            ]);
     }
 }

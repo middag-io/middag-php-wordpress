@@ -40,6 +40,9 @@ use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
+use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
@@ -243,7 +246,8 @@ abstract class WpKernel implements HostKernelInterface
      * Activation. It never boots: WordPress includes the plugin file after
      * `plugins_loaded` in the activation request. It brings the schema up to
      * date, deletes the rewrite fingerprint so the next `init` flushes the
-     * product's rules, then runs the product's {@see onActivate()}.
+     * product's rules, schedules the daily session sweep (WP-013), then runs
+     * the product's {@see onActivate()}.
      */
     final public static function activate(): void
     {
@@ -253,19 +257,28 @@ abstract class WpKernel implements HostKernelInterface
 
         delete_option(self::rewriteFingerprintOption($options));
 
+        $sweep = WpSessionGarbageCollector::hookFor($options->componentName);
+
+        if (CronSupport::nextScheduled($sweep) === false) {
+            CronSupport::scheduleEvent(time(), 'daily', $sweep);
+        }
+
         static::onActivate();
     }
 
     /**
      * Deactivation. It reads no container: it clears the container dump,
      * deletes the rewrite fingerprint and the `rewrite_rules` option, so
-     * WordPress rebuilds its rules without the product's on the next request.
+     * WordPress rebuilds its rules without the product's on the next request,
+     * and clears the session sweep's schedule (WP-013).
      */
     final public static function deactivate(): void
     {
         $options = self::productOptions();
 
         self::lifecycleCache($options)?->clear();
+
+        CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
 
         delete_option(self::rewriteFingerprintOption($options));
         delete_option('rewrite_rules');
@@ -494,7 +507,15 @@ abstract class WpKernel implements HostKernelInterface
 
         $hookRegisters->register($modules->hookRegisters());
 
-        // 7. Library hooks (session, messenger) are registered here (WP-010, WP-013).
+        // 7. Library hooks: the session's login and logout rotation and its
+        //    sweep (WP-013); the storage is resolved lazily, so the boot builds none.
+        $sessionHooks = $container->get(WpSessionHooks::class);
+
+        if (!$sessionHooks instanceof WpSessionHooks) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpSessionHooks::class, static::class, WpSessionHooks::class));
+        }
+
+        $sessionHooks->register();
 
         // 8. Entries.
         $this->wire();
