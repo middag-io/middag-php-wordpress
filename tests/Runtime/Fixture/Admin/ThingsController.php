@@ -32,7 +32,8 @@ use Symfony\Component\Routing\Attribute\Route;
  * and routes that probe which page a route belongs to: an open route of the
  * `reports` page, `things` patterns whose parameters reach into the
  * `reports` base (two of them behind a condition on an `X-Probe` header, one
- * listed before an open `reports` route of the same path), a route whose
+ * listed before an open `reports` route of the same path, one on `http`
+ * only, which the matcher redirects to from the `https` admin), a route whose
  * condition cannot be evaluated, and `/thingsx` next to the `/things` base. The CORS policy lets the tests probe the preflight lookup.
  *
  * @internal
@@ -145,6 +146,15 @@ final class ThingsController
         self::$ran[] = 'report_probe';
 
         return new Response('<p>report probe</p>');
+    }
+
+    #[Route('/things/{a}/plain', name: 'things_plain', methods: ['GET'], schemes: ['http'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function plain(): Response
+    {
+        self::$ran[] = 'plain';
+
+        return new Response('<p>plain</p>');
     }
 
     #[Route('/things/broken', name: 'things_broken', methods: ['GET'], condition: 'undefined_function()')]

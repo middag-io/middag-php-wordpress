@@ -48,8 +48,12 @@ abstract class AdminEntryTestCase extends TestCase
     /** Whether the last admin_init ended the request. */
     protected bool $ended = false;
 
+    /** @var array{PHP_SELF?: mixed, SCRIPT_FILENAME?: mixed} the runner's own values, restored after the test */
+    private array $runnerServer = [];
+
     protected function setUp(): void
     {
+        $this->runnerServer = array_intersect_key($_SERVER, ['PHP_SELF' => true, 'SCRIPT_FILENAME' => true]);
         WpKernel::resetAll();
         ThingsController::$ran = [];
         PageFallback::$calls = [];
@@ -86,6 +90,8 @@ abstract class AdminEntryTestCase extends TestCase
         );
         $_GET = [];
         $_POST = [];
+        unset($_SERVER['PHP_SELF'], $_SERVER['SCRIPT_FILENAME']);
+        $_SERVER = [...$_SERVER, ...$this->runnerServer];
         unset($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['SCRIPT_NAME'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'], $_SERVER['HTTP_ACCEPT'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']);
     }
 
@@ -146,7 +152,11 @@ abstract class AdminEntryTestCase extends TestCase
         $_GET = $query;
         $_POST = $post;
         $_SERVER['REQUEST_METHOD'] = $method;
+        // The server shape of a real request to the script, so the routed
+        // request runs Symfony's own base URL and path resolution.
         $_SERVER['SCRIPT_NAME'] = '/wp-admin/' . $script;
+        $_SERVER['PHP_SELF'] = '/wp-admin/' . $script;
+        $_SERVER['SCRIPT_FILENAME'] = ABSPATH . 'wp-admin/' . $script;
         $_SERVER['REQUEST_URI'] = '/wp-admin/' . $script . ($query === [] ? '' : '?' . http_build_query($query));
 
         foreach ($server as $key => $value) {

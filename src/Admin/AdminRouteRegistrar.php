@@ -239,7 +239,7 @@ final class AdminRouteRegistrar
         $path = $route !== '' ? '/' . trim($route, '/') : $this->pages[$page]['routeBase'];
         $request = $this->requests->forRoute($physical, $path);
 
-        $this->send($request, $this->respond($page, $request));
+        $this->send($request, $this->respond($page, $request, $path));
     }
 
     /**
@@ -279,18 +279,20 @@ final class AdminRouteRegistrar
      * requirement joined with the matched action's, then the kernel on the
      * approved route, the fallback or the refusal.
      */
-    private function respond(string $page, Request $request): Response
+    private function respond(string $page, Request $request, string $path): Response
     {
-        // The path the kernel's RouterListener would match.
-        $path = $request->getPathInfo();
-
         // A route belongs to its page. The binding runs first, before the
         // method, the gate and the fallback: a path of another page answers
         // 404 without a gate decision, so no 401 or 403 tells an existing
-        // route of another page from a missing one. A CORS preflight is
-        // never served: the admin entry is same-origin, and a preflight
-        // matches with the method it announces, not its own.
-        if (!$this->belongsTo($page, $this->matchedPath($path)) || $this->isPreflight($request)) {
+        // route of another page from a missing one. The path bound is the
+        // request's path info, the string the matcher reads, and it must be
+        // the path the request was re-targeted at: a base URL stripped from
+        // it would bind and match a path the route value does not spell. A
+        // CORS preflight is never served: the admin entry is same-origin, and
+        // a preflight matches with the method it announces, not its own.
+        $pathInfo = $request->getPathInfo();
+
+        if ($pathInfo !== $path || !$this->belongsTo($page, $this->matchedPath($pathInfo)) || $this->isPreflight($request)) {
             return $this->notFound($request);
         }
 

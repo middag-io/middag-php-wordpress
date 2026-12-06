@@ -155,12 +155,26 @@ final class AdminRouteMatchTest extends AdminEntryTestCase
         };
         $this->grant('things.report');
 
-        // The trailing slash makes the matcher redirect to things_detail.
-        $foreign = $this->answer(self::REPORTS, 'things/report/1/detail/?');
+        // From the https admin the matcher redirects to the http-only
+        // things_plain.
+        $foreign = $this->answer(self::REPORTS, '/things/report/plain');
 
         self::assertSame(404, $foreign['status']);
         self::assertArrayNotHasKey('Location', $foreign['headers']);
         self::assertSame($this->answer(self::REPORTS, '/nowhere'), $foreign);
+
+        // A trailing slash, spelled through a query mark in the route value,
+        // would redirect to things_detail: the path it spells is not the path
+        // the request reads, so it is the same 404.
+        self::assertSame($this->answer(self::REPORTS, '/nowhere'), $this->answer(self::REPORTS, 'things/report/1/detail/?'));
+
+        // The page's own route redirects as the kernel does.
+        $this->grant('things.view');
+        $own = $this->answer(self::THINGS, '/things/x/plain');
+
+        self::assertSame(301, $own['status']);
+        self::assertStringStartsWith('http://', $own['headers']['Location'][0] ?? '');
+        self::assertSame([], $own['ran']);
     }
 
     #[Test]

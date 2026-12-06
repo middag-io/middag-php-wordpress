@@ -215,6 +215,38 @@ final class AdminRouteBindingTest extends AdminEntryTestCase
     }
 
     #[Test]
+    public function aRouteValueThatNamesTheScriptIsNotReadAsAnotherPath(): void
+    {
+        // A real server shape: Symfony strips a base URL that ends in the
+        // script's name, or the script's directory, from the request URI.
+        // The routed request reads the route value itself, so each of these
+        // is the path it spells, never the path after the strip; a value the
+        // request would read as another path answers the 404.
+        $this->grant('things.view', 'things.report');
+
+        foreach ([
+            [self::THINGS, '/zzz/wp-admin/admin.php/things/open'],
+            [self::REPORTS, '/things/x/wp-admin/admin.php/things/report'],
+            [self::REPORTS, '/wp-admin/things/report'],
+            [self::THINGS, '/wp-admin/admin.php'],
+            // The request reads the part before a query mark or a fragment.
+            [self::THINGS, '/things/open?x=1'],
+            [self::THINGS, '/things/open#x'],
+        ] as [$page, $route]) {
+            $answer = $this->answer($page, $route);
+
+            self::assertSame(404, $answer['status'], $route);
+            self::assertSame([], $answer['ran'], $route);
+            self::assertSame([], $answer['fallback'], $route);
+            self::assertSame($this->answer($page, '/nowhere'), $answer, $route);
+        }
+
+        // The main page owns `/wp-admin/admin.php` as a path like any other:
+        // its fallback receives that path, not `/`.
+        self::assertSame([[self::MAIN, '/wp-admin/admin.php']], $this->answer(self::MAIN, '/wp-admin/admin.php')['fallback']);
+    }
+
+    #[Test]
     public function pagesOnOneRouteBaseShareTheKey(): void
     {
         AdminKernel::init();
