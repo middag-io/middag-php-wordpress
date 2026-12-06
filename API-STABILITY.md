@@ -622,7 +622,7 @@ What a product built on this adapter does when it moves to the kernel:
   served by its URL, and a path with a dot segment, `web.config` or
   `index.php` is refused. A name is stored only when it has an extension and
   every extension of every segment is on the inert list
-  `txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin` (`report.txt` and `archive.tar.gz` are stored;
+  `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin` (`report.txt` and `archive.tar.gz` are stored;
   `page`, `notes.md`, `key.pem`, `v1.2.txt`, `a.php.txt` and
   `report.xslt` are refused): rename what you store, for example a key to
   `key.bin` or `key.txt`. The deny files also send
@@ -1184,11 +1184,14 @@ or read it as a stream into another name (`a.php ` or `a.php::$DATA` writes
 `a.php`). A name is stored only when it has an extension and every
 extension of every segment, in any position (`a.php.txt` and
 `page.html.gz`, which Apache's `mod_mime` also maps), is on the inert list
-`txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`. The stock types of Apache (its `mime.types`, and
-`AddType application/x-gzip .gz` in its stock `httpd.conf`), nginx and IIS
+`txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`. The stock types of Apache (its `mime.types`, and
+`AddType application/x-gzip .gz` in its stock `httpd.conf`), of Debian and
+Ubuntu Apache (`/etc/mime.types` of `media-types`, and `mime.conf`), nginx and IIS
 map each of them to text, an image, a PDF, an archive or
 `application/octet-stream`, which a browser never renders as a page of the
-site, and to no handler. A name without an extension and every other
+site, and to no handler. `log` is not on the list: the `/etc/mime.types` of
+Debian and Ubuntu has no entry for it, so their Apache sends a `.log` with
+no Content-Type. A name without an extension and every other
 extension are refused: Apache sends no Content-Type for a name it cannot
 map, which the browser sniffs as HTML; it sends `application/*+xml` for
 `xslt`, `rdf`, `atom`, `mathml`, `wsdl`, `kml` and the like, whose XHTML

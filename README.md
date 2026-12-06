@@ -262,7 +262,7 @@ What the host must still do at boot:
   web root. The protected store gives no confidentiality or integrity beyond
   the web server's denial: it encrypts nothing and adds no MAC, so encrypt a
   secret before you write it. It stores a name only when every extension
-  of it is on an inert list, `txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`,
+  of it is on an inert list, `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`,
   so a server that skips the deny rule has no script (`php`, `cgi`, `pl`,
   `py`, `jsp`...) to run and no page to serve; a name without an
   extension is refused too.
