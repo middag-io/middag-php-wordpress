@@ -67,7 +67,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
     }
 
     #[Test]
-    public function aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce(): void
+    public function aBearerTheProductConfirmsIsStatelessButNeedsANonceUntilTheHostSessionIsWired(): void
     {
         DumpKernel::$bearerTokenCheck = static fn (): bool => true;
         DumpKernel::init();
@@ -79,7 +79,11 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
         self::assertTrue($authenticator->isStateless($request));
         // The verifier's stateless hook accepts it; the framework consults the
         // hook once the host session storage of WP-013 reports no session.
-        self::assertTrue($this->statelessAnswer($verifier, $request), 'A stateless request needs no nonce (WP-004, rule 7).');
+        self::assertTrue($this->statelessAnswer($verifier, $request), 'The stateless hook accepts it (WP-004, rule 7).');
+
+        // No host session storage is wired yet (WP-013), so the framework
+        // never consults the hook: the request still needs the nonce.
+        self::assertFalse($verifier->isRequestValid($request, 'orders'), 'Until WP-013 is wired a confirmed bearer still needs a nonce.');
     }
 
     #[Test]

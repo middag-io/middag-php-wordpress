@@ -302,12 +302,15 @@ What a product built on this adapter does when it moves to the kernel:
   when it points to a safe place.
   `WpContainerCache::__construct()` takes an optional fifth argument, the
   internal directory probe, which a product never passes;
-- expect `WpProductOptions::$bearerTokenCheck` to take effect: the container
-  used to build `WpAuthenticator` without it, so a `Bearer` request was never
-  stateless. The kernel now hands the product's closure to the authenticator at
-  run time (the dump holds no closure), and a REST request with a `Bearer`
-  header that the closure confirms, and no login cookie, is stateless (WP-008
-  rule 7). A product that sets the option without meaning it removes it;
+- expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
+  container used to build `WpAuthenticator` without it. The kernel now hands
+  the product's closure to the authenticator at run time (the dump holds no
+  closure), so the authenticator's stateless verdict (WP-008 rule 7) sees it.
+  No request outcome changes yet: the nonce exemption that verdict leads to
+  (WP-004 rule 7) takes effect only once the session storage of WP-013
+  (`WpSessionStorage`) is wired as the verifier's host session storage. Until
+  then a `Bearer` request the closure confirms still needs `X-WP-Nonce` like
+  any other write, so a bearer client keeps sending the nonce;
 - expect every concrete `AbstractModule` under the `moduleDirectories()` rows
   to run: the kernel now composes it through the framework's `ModuleLoader`
   and calls its `register()` and `boot()` at boot step 6, where it was only a
