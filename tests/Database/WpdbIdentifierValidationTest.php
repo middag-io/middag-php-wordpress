@@ -144,6 +144,11 @@ final class WpdbIdentifierValidationTest extends TestCase
                 return $column;
             }
 
+            public function quoteIdentifier(string $segment): string
+            {
+                return $segment;
+            }
+
             public function limitOffset(?int $limit, ?int $offset): string
             {
                 return '';

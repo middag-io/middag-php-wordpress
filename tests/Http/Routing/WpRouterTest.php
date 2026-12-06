@@ -74,6 +74,7 @@ final class WpRouterTest extends TestCase
     public function scanAnnotationsDiscoversAttributeRoutes(): void
     {
         $builder = new ContainerBuilder();
+        $builder->register(FixtureRoutedController::class, FixtureRoutedController::class);
 
         $this->router->scanAnnotations($builder, FixtureRoutedController::class);
 
@@ -87,6 +88,7 @@ final class WpRouterTest extends TestCase
     public function scanAnnotationsAppliesTheClassLevelRouteAsAGroup(): void
     {
         $builder = new ContainerBuilder();
+        $builder->register(FixtureGroupedController::class, FixtureGroupedController::class);
 
         $this->router->scanAnnotations($builder, FixtureGroupedController::class);
 
@@ -97,13 +99,18 @@ final class WpRouterTest extends TestCase
     }
 
     #[Test]
-    public function scanAnnotationsRegistersTheControllerInTheContainer(): void
+    public function scanAnnotationsRefusesAControllerThatIsNotAService(): void
     {
         $builder = new ContainerBuilder();
 
-        $this->router->scanAnnotations($builder, FixtureRoutedController::class);
+        try {
+            $this->router->scanAnnotations($builder, FixtureRoutedController::class);
+            self::fail('A routed controller outside the container must be refused.');
+        } catch (\LogicException $logicException) {
+            self::assertStringContainsString(FixtureRoutedController::class, $logicException->getMessage());
+        }
 
-        self::assertTrue($builder->has(FixtureRoutedController::class));
+        self::assertFalse($builder->has(FixtureRoutedController::class), 'the loader never registers a controller');
     }
 
     #[Test]
