@@ -1158,6 +1158,11 @@ location ~* /wp-content/uploads/middaglib-private/ {
 }
 ```
 
+Uninstall keeps the store: the files are the product's data, so a product
+that keeps nothing after uninstall deletes them in `onUninstall()` through
+the store's own `delete()`, path by path. The segment option is shared by
+every product of the site and stays.
+
 The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
 (`WpFilesystemConformanceTest`).
 
