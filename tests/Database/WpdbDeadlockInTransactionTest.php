@@ -35,6 +35,8 @@ final class WpdbDeadlockInTransactionTest extends TestCase
 {
     private const string DEADLOCK = 'Deadlock found when trying to get lock; try restarting transaction';
 
+    private const string LOCK_TABLE_FULL = 'The total number of locks exceeds the lock table size';
+
     private const string TIMEOUT = 'Lock wait timeout exceeded; try restarting transaction';
 
     #[Test]
@@ -78,6 +80,30 @@ final class WpdbDeadlockInTransactionTest extends TestCase
         yield 'fetch' => ['fetch'];
 
         yield 'fetchAll' => ['fetchAll'];
+    }
+
+    #[Test]
+    public function aFullLockTableTheWorkCaughtEndsTheTransaction(): void
+    {
+        // InnoDB rolls back the whole transaction when the lock table is
+        // full (1206), as it does on a deadlock.
+        $wpdb = $this->failing(self::LOCK_TABLE_FULL, null);
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        try {
+            $adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+                try {
+                    $this->call($connection, 'execute');
+                } catch (WordPressDatabaseException) {
+                    // Caught by the work, which goes on.
+                }
+            });
+            self::fail('The outer boundary committed a transaction a full lock table rolled back.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertNotContains('COMMIT', $wpdb->sent);
     }
 
     #[Test]
