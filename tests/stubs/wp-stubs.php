@@ -231,9 +231,6 @@ if (!class_exists('wpdb')) {
         /** @var list<mixed> Each value passed to _real_escape() */
         public array $escaped = [];
 
-        /** Whether placeholder_escape() added remove_placeholder_escape() to the `query` filter, as wpdb does. */
-        private bool $placeholderFilterAdded = false;
-
         private string $charset_collate = 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';
 
         public function get_charset_collate(): string
@@ -271,11 +268,14 @@ if (!class_exists('wpdb')) {
         /**
          * Mirrors `wpdb::placeholder_escape()`: a fixed `{hash}` here (random per
          * request in WordPress), and it adds remove_placeholder_escape() to the
-         * `query` filter at priority 0.
+         * `query` filter at priority 0 when it is not there, in `$wp_filter`,
+         * where `remove_filter()` can take it out again.
          */
         public function placeholder_escape(): string
         {
-            $this->placeholderFilterAdded = true;
+            if (!$this->placeholderFilterAdded()) {
+                __wp_test_wp_filter_add('query', [$this, 'remove_placeholder_escape'], 0, 1);
+            }
 
             return '{' . hash('sha256', 'wpdb-stub-placeholder-escape') . '}';
         }
@@ -401,7 +401,8 @@ if (!class_exists('wpdb')) {
         /**
          * Mirrors `wpdb::query()`, which `get_row()`, `get_results()` and
          * `get_var()` call: the SQL runs through the `query` filter, where
-         * remove_placeholder_escape() (priority 0) restores every `%`.
+         * remove_placeholder_escape() (priority 0), unless it was removed,
+         * restores every `%`.
          */
         private function send(?string $query): void
         {
@@ -409,11 +410,18 @@ if (!class_exists('wpdb')) {
                 return;
             }
 
-            if ($this->placeholderFilterAdded) {
+            if ($this->placeholderFilterAdded()) {
                 $query = $this->remove_placeholder_escape($query);
             }
 
             $this->sent[] = (string) apply_filters('query', $query);
+        }
+
+        private function placeholderFilterAdded(): bool
+        {
+            $id = (string) _wp_filter_build_unique_id('query', [$this, 'remove_placeholder_escape'], 0);
+
+            return isset($GLOBALS['wp_filter']['query']->callbacks[0][$id]);
         }
     }
 }

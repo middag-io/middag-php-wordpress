@@ -27,9 +27,11 @@ use wpdb;
 /**
  * The adapter inlines each bound value as an SQL literal it builds itself and
  * never calls `$wpdb->prepare()`. A string goes through `$wpdb->_real_escape()`,
- * whose placeholder escape (every `%` of the value swapped for a `{hash}`) is
- * undone by the `query` filter on every execution path, so the SQL text and the
- * value both reach the database as given. The stub mirrors both steps.
+ * whose placeholder escape (every `%` of the value swapped for a `{hash}`) the
+ * adapter undoes on the final SQL, as the `query` filter does, on every
+ * execution path, so the SQL text and the value both reach the database as
+ * given. A float is a DOUBLE literal with an exponent. The stub mirrors both
+ * escape steps.
  *
  * @internal
  */
@@ -74,11 +76,19 @@ final class WpdbInlineLiteralTest extends TestCase
 
         yield 'smallest int' => [PHP_INT_MIN, (string) PHP_INT_MIN];
 
-        yield 'float' => [1.5, '1.5'];
+        yield 'float' => [1.5, '1.5E+0'];
 
-        yield 'float with no short decimal form' => [0.1, '0.1'];
+        yield 'float with no short decimal form' => [0.1, '1.0E-1'];
 
-        yield 'whole float' => [3.0, '3.0'];
+        yield 'whole float' => [3.0, '3.0E+0'];
+
+        yield 'negative zero' => [-0.0, '-0.0E+0'];
+
+        yield 'zero' => [0.0, '0.0E+0'];
+
+        yield 'seventeen digits' => [0.30000000000000004, '3.0000000000000004E-1'];
+
+        yield 'largest float' => [PHP_FLOAT_MAX, '1.7976931348623157E+308'];
 
         yield 'large float' => [1.0e25, '1.0E+25'];
 
@@ -109,7 +119,31 @@ final class WpdbInlineLiteralTest extends TestCase
             setlocale(LC_NUMERIC, $previous);
         }
 
-        self::assertSame(['SELECT 1234.5 AS v'], $this->wpdb->sent);
+        self::assertSame(['SELECT 1.2345E+3 AS v'], $this->wpdb->sent);
+    }
+
+    /**
+     * The float literal always carries an exponent, so MySQL and MariaDB type
+     * it as DOUBLE, and it does not follow `serialize_precision` or
+     * `precision`, which `var_export()` and a string cast do.
+     */
+    #[Test]
+    public function aFloatLiteralIsADoubleWhateverTheSerializePrecision(): void
+    {
+        $serialize = (string) ini_get('serialize_precision');
+        $precision = ini_get('precision');
+        ini_set('serialize_precision', '5');
+        ini_set('precision', '5');
+
+        try {
+            $this->adapter->fetch('SELECT ?, ?, ?, ?', [0.1, 1.0e15, -2.5e-9, 0.123456789]);
+            $this->adapter->fetch('SELECT :a', ['a' => 0.123456789]);
+        } finally {
+            ini_set('serialize_precision', $serialize);
+            ini_set('precision', $precision);
+        }
+
+        self::assertSame(['SELECT 1.0E-1, 1.0E+15, -2.5E-9, 1.23456789E-1', 'SELECT 1.23456789E-1'], $this->wpdb->sent);
     }
 
     #[Test]
@@ -221,9 +255,9 @@ final class WpdbInlineLiteralTest extends TestCase
 
     /**
      * `$wpdb->_real_escape()` swaps each `%` of a value for the
-     * placeholder-escape string, and the `query` filter swaps it back: the
-     * string the query methods receive holds the hash, the SQL sent holds the
-     * `%`. Each execution path of the adapter runs through that filter.
+     * placeholder-escape string; the adapter swaps it back on the final SQL
+     * itself, so the string the query methods receive already holds the `%`,
+     * and the `query` filter, which does the same swap, finds nothing left.
      */
     #[Test]
     public function everyExecutionPathRestoresThePercentSignsOfAValue(): void
@@ -240,18 +274,68 @@ final class WpdbInlineLiteralTest extends TestCase
 
         self::assertSame(['query', 'get_row', 'get_results', 'get_row', 'get_results', 'get_results'], array_column($this->wpdb->calls, 'method'));
 
-        foreach ($this->wpdb->calls as $call) {
-            self::assertStringContainsString("'100" . $hash . ' ' . $hash . "s'", (string) $call['args'][0]);
-        }
-
-        self::assertSame([
+        $expected = [
             "UPDATE t SET a = '100% %s'",
             "SELECT * FROM t WHERE a = '100% %s'",
             "SELECT * FROM t WHERE a = '100% %s'",
             "SELECT * FROM `wp_t` WHERE `a` = '100% %s' LIMIT 1",
             "SELECT * FROM `wp_t` WHERE `a` = '100% %s'",
             "SELECT * FROM t WHERE a = '100% %s'",
-        ], $this->wpdb->sent);
+        ];
+
+        self::assertSame($expected, array_map(static fn (array $call): mixed => $call['args'][0], $this->wpdb->calls));
+        self::assertSame($expected, $this->wpdb->sent);
+        self::assertStringNotContainsString($hash, implode('', $this->wpdb->sent));
+    }
+
+    /**
+     * With wpdb's `remove_placeholder_escape()` taken off the `query` filter
+     * while the SQL runs (a plugin can remove it at an earlier priority;
+     * wpdb adds it back on the next escape), a `%` of a value still reaches
+     * the database exactly, on every execution path.
+     */
+    #[Test]
+    public function aPercentRoundTripsWhenThePlaceholderFilterIsRemoved(): void
+    {
+        $wpdb = new class extends wpdb {
+            public function query(string $query): bool|int
+            {
+                $this->detach();
+
+                return parent::query($query);
+            }
+
+            public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): mixed
+            {
+                $this->detach();
+
+                return parent::get_row($query, $output, $y);
+            }
+
+            public function get_results(?string $query = null, string $output = 'OBJECT'): ?array
+            {
+                $this->detach();
+
+                return parent::get_results($query, $output);
+            }
+
+            private function detach(): void
+            {
+                remove_filter('query', [$this, 'remove_placeholder_escape'], 0);
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+        $value = '100% %s %1$s %%';
+
+        $adapter->execute('UPDATE t SET a = ?', [$value]);
+        $adapter->fetch('SELECT * FROM t WHERE a = :a', ['a' => $value]);
+        $adapter->fetchAll('SELECT * FROM t WHERE a = ?', [$value]);
+
+        self::assertSame([
+            "UPDATE t SET a = '100% %s %1\$s %%'",
+            "SELECT * FROM t WHERE a = '100% %s %1\$s %%'",
+            "SELECT * FROM t WHERE a = '100% %s %1\$s %%'",
+        ], $wpdb->sent);
     }
 
     /**

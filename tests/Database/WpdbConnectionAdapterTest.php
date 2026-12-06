@@ -309,7 +309,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $row = $this->adapter->fetch('SELECT * FROM wp_t WHERE id = ? AND score > ?', [5, 1.5]);
 
         self::assertSame(['id' => '5', 'title' => 'hello'], $row);
-        self::assertSame(['SELECT * FROM wp_t WHERE id = 5 AND score > 1.5'], $this->wpdb->sent);
+        self::assertSame(['SELECT * FROM wp_t WHERE id = 5 AND score > 1.5E+0'], $this->wpdb->sent);
     }
 
     #[Test]

@@ -309,6 +309,70 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         );
     }
 
+    /**
+     * A filter that runs before priority 0 takes wpdb's
+     * `remove_placeholder_escape()` off the `query` filter for every query,
+     * so wpdb never swaps its placeholder-escape string back; the adapter
+     * swaps it on the final SQL itself, and a `%` of a value still
+     * round-trips exactly on every path.
+     */
+    #[Test]
+    public function aPercentInAValueRoundTripsWhenThePlaceholderFilterIsRemoved(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $value = '100% %s %1$s %% %d {x}';
+        $detach = static function (string $query) use ($wpdb): string {
+            remove_filter('query', [$wpdb, 'remove_placeholder_escape'], 0);
+
+            return $query;
+        };
+        add_filter('query', $detach, -1000);
+
+        try {
+            $this->adapter->execute(sprintf('INSERT INTO %s (code, label) VALUES (?, ?)', $this->table), ['p', $value]);
+            self::assertFalse(has_filter('query', [$wpdb, 'remove_placeholder_escape']));
+
+            self::assertSame(['label' => $value], $this->adapter->fetch(sprintf('SELECT label FROM %s WHERE code = ?', $this->table), ['p']));
+            self::assertSame([['code' => 'p']], $this->adapter->fetchAll(sprintf('SELECT code FROM %s WHERE label = :l', $this->table), ['l' => $value]));
+            self::assertSame('p', $this->adapter->find($this->table, ['label' => $value])['code'] ?? null);
+            self::assertSame($value, $this->adapter->findAll($this->table, ['code' => 'p'])[0]['label'] ?? null);
+            self::assertSame(['v' => $value], $this->adapter->fetch('SELECT ? AS v', [$value]));
+        } finally {
+            remove_filter('query', $detach, -1000);
+        }
+    }
+
+    /**
+     * A bound float is a DOUBLE whatever `serialize_precision` says: `10 % ?`
+     * with `0.1` equals the server's own DOUBLE `10 % CAST(0.1 AS DOUBLE)`
+     * (a DECIMAL `0.1` gives `0.0`), and each value reaches the database
+     * with every digit.
+     */
+    #[Test]
+    public function aBoundFloatIsADoubleWhateverTheSerializePrecision(): void
+    {
+        $serialize = (string) ini_get('serialize_precision');
+        $precision = ini_get('precision');
+        ini_set('serialize_precision', '5');
+        ini_set('precision', '5');
+
+        try {
+            $row = $this->adapter->fetch('SELECT 10 % ? AS v, 10 % CAST(0.1 AS DOUBLE) AS w, 10 % 0.1 AS d', [0.1]);
+            $equal = $this->adapter->fetch(
+                "SELECT :a = CAST('0.1' AS DOUBLE) AS a, :b = CAST('1e15' AS DOUBLE) AS b, :c = CAST('-2.5e-9' AS DOUBLE) AS c, :d = CAST('0.123456789' AS DOUBLE) AS d",
+                ['a' => 0.1, 'b' => 1.0e15, 'c' => -2.5e-9, 'd' => 0.123456789],
+            );
+        } finally {
+            ini_set('serialize_precision', $serialize);
+            ini_set('precision', $precision);
+        }
+
+        self::assertIsArray($row);
+        self::assertSame($row['w'], $row['v']);
+        self::assertNotSame($row['d'], $row['v']);
+        self::assertSame(['a' => '1', 'b' => '1', 'c' => '1', 'd' => '1'], $equal);
+    }
+
     #[Test]
     public function aLikePatternMatchesWithOrWithoutEscLike(): void
     {

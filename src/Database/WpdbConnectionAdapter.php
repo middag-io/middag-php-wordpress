@@ -102,7 +102,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     public function execute(string $sql, array $params = []): int
     {
-        $result = $this->wpdb->query($this->bind($sql, $params));
+        $result = $this->wpdb->query($this->finalSql($sql, $params));
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
@@ -114,7 +114,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function fetch(string $sql, array $params = []): ?array
     {
         /** @var null|array<string, mixed> $row */
-        $row = $this->wpdb->get_row($this->bind($sql, $params), ARRAY_A);
+        $row = $this->wpdb->get_row($this->finalSql($sql, $params), ARRAY_A);
         $this->assertNoError();
 
         return $row ?? null;
@@ -123,7 +123,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function fetchAll(string $sql, array $params = []): array
     {
         /** @var array<int, array<string, mixed>> $rows */
-        $rows = $this->wpdb->get_results($this->bind($sql, $params), ARRAY_A);
+        $rows = $this->wpdb->get_results($this->finalSql($sql, $params), ARRAY_A);
         $this->assertNoError();
 
         return $rows ?: [];
@@ -234,6 +234,24 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * The SQL to send: the params inlined by {@see bind()}, then wpdb's
+     * placeholder-escape string swapped back to `%` right here.
+     *
+     * `$wpdb->_real_escape()` hides every `%` of a value behind that string
+     * and wpdb's `query` filter restores it, but a filter can be removed: the
+     * swap is done once more on the final SQL so the value never depends on
+     * it. Doing it twice is a no-op, because the string holds no `%`.
+     *
+     * @param array<int|string, mixed> $params
+     *
+     * @throws WordPressDatabaseException
+     */
+    private function finalSql(string $sql, array $params): string
+    {
+        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params));
+    }
+
+    /**
      * Inline the params into the SQL as ready SQL literals.
      *
      * The SQL is walked once, left to right. A named placeholder (`:name`) is
@@ -334,8 +352,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * swaps every `%` of the value for wpdb's placeholder-escape string. wpdb
      * turns that string back into `%` in its `query` filter, which every path
      * of this adapter runs through (`query()`, `get_row()`, `get_results()`),
-     * so the value reaches the database as given. Ints, floats (shortest exact
-     * form, locale-independent), bools (`1`/`0`) and null (`NULL`) are written
+     * and the adapter does the same swap on the final SQL, so the value
+     * reaches the database as given. Ints, floats (a DOUBLE literal, see
+     * {@see doubleLiteral()}), bools (`1`/`0`) and null (`NULL`) are written
      * bare. Any other type, a non-finite float and a `Stringable` object
      * included, has no literal and is refused.
      *
@@ -347,11 +366,40 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $value === null => 'NULL',
             is_bool($value) => $value ? '1' : '0',
             is_int($value) => (string) $value,
-            is_float($value) && is_finite($value) => var_export($value, true),
+            is_float($value) && is_finite($value) => $this->doubleLiteral($value),
             is_string($value) => "'" . $this->wpdb->_real_escape($value) . "'",
             is_float($value) => throw new WordPressDatabaseException(sprintf('A non-finite float (%s) has no SQL literal and cannot be bound.', var_export($value, true))),
             default => throw new WordPressDatabaseException(sprintf('A parameter of type %s cannot be bound: only null, bool, int, float and string can.', get_debug_type($value))),
         };
+    }
+
+    /**
+     * A float as a DOUBLE literal: the fewest significant digits that read
+     * back as the same float, always with an exponent (`0.1` is `1.0E-1`,
+     * a negative zero `-0.0E+0`).
+     *
+     * MySQL and MariaDB type a number with an exponent as DOUBLE and one
+     * without as DECIMAL, so `10 % 0.1` and `10 % 1.0E-1` differ; the exponent
+     * keeps the bound float a DOUBLE. `sprintf()` with `E` ignores the locale
+     * and `serialize_precision`, unlike `var_export()` and a string cast.
+     */
+    private function doubleLiteral(float $value): string
+    {
+        if ($value === 0.0) {
+            // sprintf() drops the sign of a negative zero.
+            return fdiv(1.0, $value) < 0 ? '-0.0E+0' : '0.0E+0';
+        }
+
+        // Seventeen significant digits always read back as the same float.
+        for ($digits = 1; $digits < 16; ++$digits) {
+            $literal = sprintf('%.' . $digits . 'E', $value);
+
+            if ((float) $literal === $value) {
+                return $literal;
+            }
+        }
+
+        return sprintf('%.16E', $value);
     }
 
     /**
