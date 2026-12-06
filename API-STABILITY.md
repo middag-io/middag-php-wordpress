@@ -265,7 +265,17 @@ What a product built on this adapter does when it moves to the kernel:
 - replace the WordPress capability of `MenuPage` (`$capability`, default
   `manage_options`) and `SubMenuPage` with a domain key of the capability map
   (`$capabilityKey`, required on `MenuPage`, null on `SubMenuPage` for the main
-  page's key); an unmapped key fails the registration.
+  page's key); an unmapped key fails the registration. The public `$capability`
+  property of both classes is removed, and their constructors no longer take a
+  `CapabilityEnumInterface` (a `WpCapability` or `WooCommerceCapability` case)
+  or a WordPress capability string: map the WordPress capability to a domain
+  key in the `WpCapabilityMap` of `WpProductOptions` and pass that key. Code
+  that read `$page->capability` reads `$page->capabilityKey` and resolves it
+  with `WpCapabilityMap::capabilityFor()`;
+- read the admin script WordPress is serving through the new
+  `AdminSupport::currentScript(): ?string` (`@api`, additive: `$pagenow`, such
+  as `admin.php`, or null outside the admin), which the admin entry uses to
+  act only on `admin.php`;
 - declare every admin route under the route base of the page that serves it:
   a route belongs to the page with the longest route base that owns its path
   (on a segment boundary), and a route outside the requested page's base is
