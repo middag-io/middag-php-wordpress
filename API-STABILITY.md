@@ -592,7 +592,9 @@ What a product built on this adapter does when it moves to the kernel:
   embeds an IPv4 address), an IPv6 literal URL, a scheme other than http and
   https, a port outside `http_allowed_safe_ports`, and such a destination on
   any redirect hop. A site reaches an internal service by allowing its host
-  through `http_request_host_is_external`. The client reads its proxy from
+  through `http_request_host_is_external`; the link-local ranges and the
+  known cloud metadata addresses of [Outgoing HTTP](#outgoing-http-s11),
+  `168.63.129.16` included, stay refused for every host. The client reads its proxy from
   `WP_PROXY_*`, never from the environment variables, and refuses, in
   `request()` and in `withOptions()`, a `proxy`, `no_proxy` or `bindto`
   option and the `extra.curl` options that send the request to another
@@ -1122,9 +1124,12 @@ is refused before any connection, because the guarded client would accept the ad
 proxy it is given. `http_request_host_is_external` is the one switch, as
 for any WordPress request; WordPress core uses it to allow the site's own
 host and the `allowed_redirect_hosts`. A host it allows skips the address
-check, except that a link-local address (`169.254.0.0/16`, `fe80::/10`) and
-the IPv6 metadata address `fd00:ec2::254` stay refused. No option, constant
-or other filter turns the guard off.
+check. The link-local ranges and the known cloud metadata and host-agent
+addresses stay refused for every host, allowed or not: `169.254.0.0/16` and `fe80::/10`; `fd00:ec2::254` and `fd00:ec2::23` (AWS over IPv6); `100.100.100.200` (Alibaba Cloud); `192.0.0.192` and `fd00:c1::a9fe:a9fe` (Oracle Cloud); `168.63.129.16` (Azure's WireServer, outside every private range); each IPv4 one also in its IPv4-mapped, IPv4-compatible and NAT64 forms. An
+address with a zone id (`fe80::1%eth0`) is judged without it, and one that
+cannot be parsed is refused. A cloud whose metadata service has another
+address is not covered: block it at the proxy or the network. No option,
+constant or other filter turns the guard off.
 
 The proof runs on a real WordPress with real curl, with no WordPress
 function stubbed: `WpDestinationGuardRangesTest`, `WpDestinationGuardPinTest`

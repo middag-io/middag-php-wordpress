@@ -268,8 +268,12 @@ What the host must still do at boot:
   extension is refused too.
 - **Reach an internal service on purpose.** The HTTP client refuses a private
   destination; allow the host through WordPress's
-  `http_request_host_is_external` filter (a link-local or cloud metadata
-  address stays refused even then), and set a proxy with `WP_PROXY_*`.
+  `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.
+  The link-local ranges and the known cloud metadata addresses stay refused
+  for every host, allowed or not: `169.254.0.0/16`, `fe80::/10`,
+  `fd00:ec2::254`, `fd00:ec2::23`, `100.100.100.200`, `192.0.0.192`,
+  `fd00:c1::a9fe:a9fe` and `168.63.129.16`, with their embedded IPv6 forms;
+  a cloud whose metadata service has another address is not covered.
   The `proxy`, `no_proxy` and `bindto` options, and the `extra.curl` options
   that pick another address, proxy, socket, resolver or proxied URL
   (`CURLOPT_CONNECT_TO` and the others of WP-012 rule 20), are refused in a
