@@ -52,6 +52,9 @@ final class RestFixtureKernel extends FixtureProductKernel
     /** Set by the token plugin of rest-server.php when it authenticated the request by a confirmed token. */
     public static bool $bearerConfirmed = false;
 
+    /** False in rest-server.php for a request that asks for a product without a bearer token check. */
+    public static bool $withBearerCheck = true;
+
     protected static function product(): WpProductOptions
     {
         return new WpProductOptions(
@@ -59,7 +62,7 @@ final class RestFixtureKernel extends FixtureProductKernel
             componentName: self::COMPONENT,
             tablePrefix: 'rest_fixture_',
             capabilities: new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES)),
-            bearerTokenCheck: static fn (): bool => self::$bearerConfirmed,
+            bearerTokenCheck: self::$withBearerCheck ? static fn (): bool => self::$bearerConfirmed : null,
         );
     }
 

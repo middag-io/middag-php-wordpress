@@ -348,6 +348,13 @@ What a product built on this adapter does when it moves to the kernel:
   `clear()` and `remove()` now touch only the product's own dumps, and
   `remove()` (on `uninstall()`) keeps the directory and its deny files while
   another product's dump is in it;
+- expect a REST write by an application password, with no login cookie and
+  no `X-WP-Nonce`, to be accepted: it was refused with 403
+  `csrf_token_mismatch` before, and it now needs no nonce. The same holds for
+  a bearer token the product's `bearerTokenCheck` confirms. The capability
+  and the origin check still apply, and any login cookie of WordPress
+  (`LOGGED_IN_COOKIE`, `AUTH_COOKIE` or `SECURE_AUTH_COOKIE`) sent with it
+  makes the write need the nonce again;
 - expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
   container used to build `WpAuthenticator` without it. The kernel now hands
   the product's closure to the authenticator at run time (the dump holds no
@@ -758,6 +765,10 @@ Each guarantee names the tests that prove it; a test under
   `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aBrowserHeaderNamingAnotherOriginIsStillRefused`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aLoginCookieWithoutANonceIsRefusedWhateverAuthorizationHeaderComesWithIt`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anyLoginCookieOverHttpOrHttpsMakesAnApplicationPasswordWriteNeedTheNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordCountsOnlyWhenWordPressValidatedIt`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aConfirmedBearerIsNeverStatelessWithoutTheCheckOfTheProduct`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::anInternalRequestInsideACookieRequestDoesNotBecomeStateless`,
   `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::aStatelessRequestIsGrantedByBoth`,
   `Security\RestNonceTest::aStatelessRequestStillNeedsTheCapability`.
 - **A capability the host cannot evaluate answers 403**, never 200 and never
