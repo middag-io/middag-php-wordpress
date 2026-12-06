@@ -416,7 +416,10 @@ What a product built on this adapter does when it moves to the kernel:
   the methods the caller is granted. A `#[Route]` without `methods` now takes
   every method (`WP_REST_Server::ALLMETHODS`, it took `GET`), and a `#[Route]`
   with `host`, `schemes`, `condition`, `options`, `locale`, `format`,
-  `stateless` or `alias` fails the registration;
+  `stateless` or `alias` fails the registration. A REST route of the kernel
+  no longer sends WordPress's CORS headers (any `Origin`, with credentials):
+  a route a browser calls from another origin declares `#[Cors]` with its
+  origins, and its preflight answers 204 with that policy;
 - expect a failed CSRF check to answer 403 with `csrf_token_mismatch` on every
   surface, never 419, and no `XSRF-TOKEN` cookie on any response: read the
   token from the `csrfToken` prop or the `X-WP-Nonce` header. A host
@@ -598,13 +601,25 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\RestEntryIntegrationTest::anAnonymousCallerWithAnInvalidBodyGets401Never422`,
   `Admin\AdminPayloadAccessTest::anAnonymousXhrWithAnInvalidBodyGets401Never422`,
   `Integration\Http\WpRestKernelAuthorizeTest::theCallbackIsSideEffectFreeAndRepeatable`.
+- **CORS only with `#[Cors]`, the preflight before authentication.** A REST
+  route of the kernel sends `Access-Control-*` headers only from its
+  `#[Cors]`: WordPress core's own (any `Origin`, with credentials) are removed
+  from its responses. Its preflight answers 204 with the route policy before
+  any authentication and never lists the route's methods.
+  `Integration\Http\RestCorsOverHttpTest::aRouteWithoutCorsSendsNoCorsHeaderToAForeignOrigin`,
+  `Integration\Http\RestCorsOverHttpTest::thePreflightOfAProtectedRouteGetsNoCorsHeader`,
+  `Integration\Http\RestCorsOverHttpTest::aCorsRouteAnswersOnlyItsOriginsWithItsCredentialsFlag`,
+  `Integration\Http\RestCorsOverHttpTest::aRefusalOfTheGateCarriesThePolicyOfTheRoute`,
+  `Integration\Http\RestCorsPreflightTest::aPreflightIsAnsweredBeforeAuthenticationWithThePolicyOfTheRoute`.
 
 WordPress-native behaviour that stays: the REST server matches the route and
-answers `OPTIONS` itself, before any permission callback (the callback still
-decides each method of the `Allow` header); it refuses a body that is not
-JSON with its own 400 `rest_invalid_json` before the permission callback; it
-calls the permission callback more than once per request; and its own CORS
-headers (`rest_send_cors_headers()`) are sent on every REST response.
+answers an `OPTIONS` that is no CORS preflight itself, before any permission
+callback, with the route's methods in the body, as the namespace index lists
+them (the callback still decides each method of the `Allow` header); it
+refuses a body that is not JSON with its own 400 `rest_invalid_json` before
+the permission callback; it calls the permission callback more than once per
+request; and a route of WordPress or of another plugin keeps WordPress's CORS
+headers (`rest_send_cors_headers()`).
 
 ## Database
 

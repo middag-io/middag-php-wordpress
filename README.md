@@ -185,7 +185,9 @@ converted: login, then capability, then the `wp_rest` nonce, with 401
 `unauthorized`, 403 `forbidden` and 403 `csrf_token_mismatch`. A route without
 `#[Auth]` requires login, `#[Auth(login: false)]` in the concrete controller
 body makes it public, and the compile fails for a REST route that requires
-login and declares no capability. The action reads the converted request
+login and declares no capability. CORS headers come only from the route's
+`#[Cors]`, never from WordPress's echo of any `Origin`, and a preflight is
+answered before authentication. The action reads the converted request
 (captures as named arguments, `#[MapRequestPayload]`), never `get_param()`.
 Capabilities are domain keys of the product's `WpCapabilityMap`, checked with
 `current_user_can()` for the user WordPress resolved. The object id of a meta
