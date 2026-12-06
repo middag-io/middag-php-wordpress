@@ -364,6 +364,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * above 0x7F when no params are given, runs to its newline, so a word
      * inside it is never the keyword.
      *
+     * The marker of an executable comment counts whatever its version: a
+     * server older than the version in `/*!NNNNN`, or MySQL for `/*M!`,
+     * skips that comment, so `/*!99999 DROP TABLE t *\/ UPDATE t SET a = 1`
+     * runs the `UPDATE` and returns 0. Accepted: the server version is not
+     * known here, and such SQL is written by its author.
+     *
      * `$statements` is the SQL as {@see bind()} walked it, so a comment is
      * already one space and a quoted run never reads as a keyword.
      */

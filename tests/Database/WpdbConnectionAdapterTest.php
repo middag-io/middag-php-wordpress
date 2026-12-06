@@ -196,6 +196,12 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         yield 'byte above 0x7F as whitespace' => ["\xA0ALTER\xA0TABLE wp_t FORCE"];
 
+        // Accepted limit: the marker counts whatever its version, so DDL
+        // inside a comment a server skips still makes the statement DDL.
+        yield 'DDL inside a version-gated executable comment' => ['/*!99999 DROP TABLE wp_t */ UPDATE wp_t SET a = 1'];
+
+        yield 'DDL inside a MariaDB executable comment' => ['/*M!100000 DROP TABLE wp_t */ UPDATE wp_t SET a = 1'];
+
         yield 'ALTER after a dash comment opened by 0xA0' => ["--\xA0x\nALTER TABLE wp_t FORCE"];
 
         yield 'a comment that hides a quote' => ["/* it's */ CREATE TABLE wp_x SELECT * FROM wp_t"];
