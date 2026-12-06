@@ -277,18 +277,19 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * word character or another literal gets a space on that side, so it never
      * merges with the token beside it (`'a'?'b'` becomes `'a' 'v' 'b'`, which
      * MySQL and MariaDB read as one concatenated string). Without params the
-     * SQL is returned as given.
+     * SQL is returned as given, after the `SET STATEMENT` check below.
+     *
+     * Every SQL, with or without params, is refused when it holds
+     * `SET STATEMENT` outside its literals and comments (see
+     * {@see assertNoSetStatement()}).
      *
      * @param array<int|string, mixed> $params
      *
-     * @throws WordPressDatabaseException on a missing named param, an executable comment, a backslash in a quoted run or a value with no SQL literal
+     * @throws WordPressDatabaseException on `SET STATEMENT`, a missing named param, an executable comment, a backslash in a quoted run or a value with no SQL literal
      */
     private function bind(string $sql, array $params): string
     {
-        if ($params === []) {
-            return $sql;
-        }
-
+        $hasParams = $params !== [];
         $named = [];
         foreach ($params as $name => $value) {
             $named[ltrim((string) $name, ':')] = $value;
@@ -304,17 +305,25 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         // SQL text, or a bound value with the SQL character right after it.
         /** @var list<array{0: null, 1: mixed, 2: string}|array{0: string}> $segments */
         $segments = [];
+        // The SQL as the server reads its statements: each opaque run is one
+        // space, except a quoted run with a backslash, whose end depends on
+        // the sql_mode and which therefore stays in.
+        $statements = '';
 
         for ($i = 0; $i < $length; ++$i) {
             $char = $sql[$i];
-            $end = in_array($char, ["'", '"', '`'], true) ? $this->quotedEnd($sql, $i, $length) : $this->commentEnd($sql, $i, $length);
+            $end = in_array($char, ["'", '"', '`'], true) ? $this->quotedEnd($sql, $i, $length, $hasParams) : $this->commentEnd($sql, $i, $length, $hasParams);
 
             if ($end !== null) {
-                $segments[] = [substr($sql, $i, $end - $i)];
+                $run = substr($sql, $i, $end - $i);
+                $segments[] = [$run];
+                $statements .= ($char === "'" || $char === '"') && str_contains($run, '\\') ? $run : ' ';
                 $i = $end - 1;
 
                 continue;
             }
+
+            $statements .= $char;
 
             if ($isNamed && $char === ':' && preg_match('/\G:([A-Za-z_][A-Za-z0-9_]*)/', $sql, $match, 0, $i) === 1) {
                 if (!array_key_exists($match[1], $named)) {
@@ -334,6 +343,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             }
 
             $segments[] = [$char];
+        }
+
+        $this->assertNoSetStatement($statements);
+
+        if (!$hasParams) {
+            return $sql;
         }
 
         $out = '';
@@ -424,9 +439,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * server reads as SQL is never taken for a comment and a comment never
      * hides a placeholder the server would read.
      *
-     * @throws WordPressDatabaseException on an executable comment (`/*!`, `/*M!`)
+     * An executable comment (`/*!`, `/*M!`) is SQL to the server: it is
+     * refused when params are given, and without params it is not a comment
+     * here either, so its text is read as SQL.
+     *
+     * @throws WordPressDatabaseException on an executable comment (`/*!`, `/*M!`) when params are given
      */
-    private function commentEnd(string $sql, int $start, int $length): ?int
+    private function commentEnd(string $sql, int $start, int $length, bool $hasParams): ?int
     {
         $char = $sql[$start];
         $next = $sql[$start + 1] ?? '';
@@ -442,12 +461,36 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if (preg_match('/\G\/\*M?!/i', $sql, $match, 0, $start) === 1) {
+            if (!$hasParams) {
+                return null;
+            }
+
             throw new WordPressDatabaseException('An executable comment (/*! or /*M!) is refused in SQL with parameters: the server reads its text as SQL.');
         }
 
         $close = strpos($sql, '*/', $start + 2);
 
         return $close === false ? $length : $close + 2;
+    }
+
+    /**
+     * Refuse `SET STATEMENT ... FOR`.
+     *
+     * It runs one statement under another `sql_mode`, and MariaDB reports that
+     * statement's `NO_BACKSLASH_ESCAPES` in the reply while the session goes
+     * back to its own mode. mysqli keeps the reported flag until the next
+     * round trip, so the next value `$wpdb->_real_escape()` quotes is escaped
+     * for the wrong mode and can leave its literal. `$statements` is the SQL
+     * with its literals and comments blanked by the walker, so the words are
+     * matched only where the server reads them as SQL.
+     *
+     * @throws WordPressDatabaseException
+     */
+    private function assertNoSetStatement(string $statements): void
+    {
+        if (preg_match('/\bSET\s+STATEMENT\b/i', $statements) === 1) {
+            throw new WordPressDatabaseException('SET STATEMENT is refused: it changes the sql_mode for one statement and leaves the connection escaping the next bound value for the wrong mode.');
+        }
     }
 
     /**
@@ -470,14 +513,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * is refused when params are given; a doubled quote is read alike in
      * every mode, and a backtick run never takes a backslash as an escape.
      *
-     * @throws WordPressDatabaseException on a backslash inside a `'` or `"` run
+     * @throws WordPressDatabaseException on a backslash inside a `'` or `"` run when params are given
      */
-    private function quotedEnd(string $sql, int $start, int $length): int
+    private function quotedEnd(string $sql, int $start, int $length, bool $hasParams): int
     {
         $quote = $sql[$start];
 
         for ($i = $start + 1; $i < $length; ++$i) {
-            if ($sql[$i] === '\\' && $quote !== '`') {
+            if ($hasParams && $sql[$i] === '\\' && $quote !== '`') {
                 throw new WordPressDatabaseException(sprintf(
                     'A backslash inside a %s-quoted run of SQL with parameters is refused: the server reads it by the session sql_mode, which the binding cannot know. Double the quote (%s) or bind the value instead.',
                     $quote,

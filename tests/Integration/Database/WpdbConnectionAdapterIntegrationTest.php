@@ -227,6 +227,46 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     /**
+     * On MariaDB, `SET STATEMENT sql_mode=... FOR <stmt>` that flips
+     * `NO_BACKSLASH_ESCAPES` against the session leaves mysqli escaping the
+     * next bound value for the statement's mode, and the value leaves its
+     * literal: from a session with the mode on and from one with it off, the
+     * next lookup leaked the admin hash. The adapter refuses `SET STATEMENT`
+     * before the server sees it, so the session mode and mysqli's view of it
+     * stay together and the lookup binds the payload as one literal.
+     */
+    #[Test]
+    public function setStatementIsRefusedAndTheNextBoundValueStaysInItsLiteral(): void
+    {
+        $users = $GLOBALS['wpdb']->users;
+        $cases = [
+            'NO_BACKSLASH_ESCAPES' => [
+                sprintf("SET STATEMENT sql_mode='' FOR UPDATE %s SET quantity = ? WHERE code = 'none'", $this->table),
+                sprintf('SELECT user_login FROM %s WHERE user_login = ?', $users),
+                ["x\\' UNION SELECT user_pass FROM {$users} -- "],
+            ],
+            '' => [
+                "SET STATEMENT sql_mode='NO_BACKSLASH_ESCAPES' FOR SELECT 1",
+                sprintf('SELECT user_login FROM %s WHERE user_login = ? AND user_login = ?', $users),
+                ['\\', " OR 1=0 UNION SELECT user_pass FROM {$users} -- "],
+            ],
+        ];
+
+        foreach ($cases as $mode => [$setStatement, $lookup, $params]) {
+            $this->withSqlMode($mode, function () use ($mode, $setStatement, $lookup, $params): void {
+                try {
+                    $this->adapter->execute($setStatement, str_contains($setStatement, '?') ? [1] : []);
+                    self::fail(sprintf('[%s] SET STATEMENT must be refused.', $mode));
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    self::assertStringContainsString('SET STATEMENT is refused', $wordPressDatabaseException->getMessage(), $mode);
+                }
+
+                self::assertSame([], $this->adapter->fetchAll($lookup, $params), $mode);
+            });
+        }
+    }
+
+    /**
      * Under `NO_BACKSLASH_ESCAPES` mysqli knows the mode from the server
      * status flag and escapes a value by doubling its quotes: a value with
      * quotes and backslashes round-trips and never leaves its literal, alone,
