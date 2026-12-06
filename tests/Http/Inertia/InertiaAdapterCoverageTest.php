@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Inertia;
 
+use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
+
 
 /**
  * Covers the non-terminating (first-visit) render path and the static request
@@ -33,60 +36,24 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterCoverageTest extends TestCase
 {
-    /** @var array<string, mixed> */
-    private array $serverBackup;
-
-    private InertiaAdapter $adapter;
-
-    protected function setUp(): void
-    {
-        $this->serverBackup = $_SERVER;
-        $this->adapter = new InertiaAdapter(new WpComponentContext('middag', '5.0.0'));
-        $GLOBALS['__wp_test_nonces'] = ['middag_inertia' => 'nonce-xyz'];
-        unset($_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_INERTIA_PARTIAL_COMPONENT']);
-    }
-
-    protected function tearDown(): void
-    {
-        $_SERVER = $this->serverBackup;
-        unset($GLOBALS['__wp_test_nonces']);
-    }
-
-    #[Test]
-    public function renderEmitsTheMountNodeForANonInertiaRequest(): void
-    {
-        $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=middag';
-
-        ob_start();
-        $this->adapter->render('Dashboard', ['greeting' => 'hello']);
-        $html = (string) ob_get_clean();
-
-        self::assertStringContainsString('id="middag-app"', $html);
-        self::assertStringContainsString('data-page=', $html);
-    }
+    use InertiaHarness;
 
     #[Test]
     public function renderResolvesClosurePropsAndForwardsCanonicalContractVerbatim(): void
     {
-        $this->adapter->share('shared', 'S');
-
-        ob_start();
-        $this->adapter->render('Page', [
+        $html = (string) $this->serve(new WpComponentContext('middag', '5.0.0'))->render('Page', [
             'lazy' => static fn (): string => 'lazy-value',
             'contract' => ['shell' => 'product', 'layout' => ['regions' => []]],
-        ]);
-        $html = (string) ob_get_clean();
+        ])->getContent();
 
         self::assertStringContainsString('lazy-value', $html);
-        // The canonical contract is emitted verbatim: no schema rewriting.
         self::assertStringContainsString('product', $html);
     }
 
     #[Test]
     public function renderDoesNotSilentlyNormalizeALegacyContract(): void
     {
-        ob_start();
-        $this->adapter->render('Page', [
+        $html = (string) $this->serve(new WpComponentContext('middag', '5.0.0'))->render('Page', [
             'contract' => [
                 'shell' => 'admin',
                 'layout' => [
@@ -106,13 +73,8 @@ final class InertiaAdapterCoverageTest extends TestCase
                     ],
                 ],
             ],
-        ]);
-        $html = (string) ob_get_clean();
+        ])->getContent();
 
-        // The legacy contract is forwarded unchanged: the old auto-migration
-        // (shell admin->product, badge->status/statusMap, currentPage->page,
-        // emptyMessage->emptyState) no longer runs. The frontend rejects the
-        // legacy shape instead of it being silently accepted here.
         self::assertStringContainsString('admin', $html);
         self::assertStringContainsString('badgeVariants', $html);
         self::assertStringContainsString('currentPage', $html);
@@ -123,11 +85,17 @@ final class InertiaAdapterCoverageTest extends TestCase
     }
 
     #[Test]
-    public function isInertiaRequestDetectsTheHeaderFlag(): void
+    public function aSharedPropsProviderOfTheProductReachesThePage(): void
     {
-        // Pure now: takes the server array instead of touching $_SERVER.
-        self::assertTrue(InertiaAdapter::isInertiaRequest(['HTTP_X_INERTIA' => 'true']));
-        self::assertFalse(InertiaAdapter::isInertiaRequest(['HTTP_X_INERTIA' => 'false']));
-        self::assertFalse(InertiaAdapter::isInertiaRequest([]));
+        $provider = new class implements SharedPropsProviderInterface {
+            public function provide(Request $request): array
+            {
+                return ['shared' => 'S'];
+            }
+        };
+
+        $page = self::page($this->serve(new WpComponentContext('middag', '5.0.0'), ['X-Inertia' => 'true'], providers: ['acme.props' => $provider])->render('Page'));
+
+        self::assertSame('S', $page['props']['shared']);
     }
 }

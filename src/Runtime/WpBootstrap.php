@@ -21,6 +21,8 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -47,6 +49,8 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
+use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -156,6 +160,20 @@ final readonly class WpBootstrap implements BootstrapInterface
             ]);
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
+
+        // Inertia has one writer (WP-011): the framework's InertiaRequestListener
+        // writes this configuration on the main request; it is built at run
+        // time, so the dump holds the call and no closure. Shared props are
+        // SharedPropsProviderInterface services, autoconfigured by the framework.
+        $builder->register(InertiaConfiguration::class, InertiaConfiguration::class)
+            ->setFactory([WpInertiaConfiguration::class, 'create'])
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+        $builder->register(InertiaAdapter::class, InertiaAdapter::class)
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                new Reference(HttpKernelFactory::REQUEST_STACK_ID),
+                new Reference(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID),
+            ]);
 
         $builder->register(HostEventBridgeInterface::class, WpHostEventBridge::class)
             ->setArguments([$this->component->componentName() . '/']);
