@@ -49,9 +49,11 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
+use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -66,6 +68,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Routing\RouteCollection;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
@@ -109,6 +112,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpHookRegisters::class,
         LibraryVersionGuard::class,
         PublicRouteRegistrar::class,
+        WpRouter::class,
     ];
 
     /**
@@ -222,6 +226,17 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(CapabilityDefinitionLocator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+
+        // One route collection (WP-007, WP-008): the router's. The framework
+        // registers an empty RouteCollection only when the host binds none, and
+        // its RouterListener, CorsListener and route access command read that
+        // id; binding it to the router's own collection makes the kernel match,
+        // the CORS preflight and the access report read the routes the product
+        // added to the router, and AdminRouteRegistrar matches the same object.
+        $builder->register(WpRouter::class, WpRouter::class);
+        $builder->setAlias(RouterInterface::class, WpRouter::class);
+        $builder->register(RouteCollection::class, RouteCollection::class)
+            ->setFactory([new Reference(WpRouter::class), 'getRoutes']);
 
         // The front routing surface: the product adds its routes and calls
         // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.
