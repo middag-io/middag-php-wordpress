@@ -52,7 +52,7 @@ final readonly class WpProductOptions
      * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
-     * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug> when null
+     * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug>-<segment> when null
      *
      * @throws InvalidArgumentException when a value does not match its pattern
      */

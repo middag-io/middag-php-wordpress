@@ -171,10 +171,18 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         mkdir($uploads, 0o750);
         $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $uploads, 'baseurl' => 'http://example.test/wp-content/uploads', 'error' => false];
 
-        self::assertSame($uploads . '/middaglib-private/acme', WpPrivateFilesystem::defaultDirectory('acme'));
+        $default = WpPrivateFilesystem::defaultDirectory('acme');
+        $segment = $GLOBALS['__wp_test_options'][WpPrivateFilesystem::SEGMENT_OPTION] ?? null;
+        self::assertIsString($segment);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/D', $segment);
+        self::assertSame($uploads . '/middaglib-private/acme-' . $segment, $default);
+        self::assertFalse($GLOBALS['__wp_test_option_autoload'][WpPrivateFilesystem::SEGMENT_OPTION], 'The segment option is autoloaded.');
 
         (new WpPrivateFilesystem('acme'))->write('a.txt', 'default');
-        self::assertSame('default', file_get_contents($uploads . '/middaglib-private/acme/a.txt'));
+        self::assertSame('default', file_get_contents($uploads . '/middaglib-private/acme-' . $segment . '/a.txt'));
+        // The area lists no store: it holds the deny files too.
+        self::assertSame("<?php\n", file_get_contents($uploads . '/middaglib-private/index.php'));
+        self::assertStringContainsString('Require all denied', (string) file_get_contents($uploads . '/middaglib-private/.htaccess'));
 
         $override = $this->root . '/elsewhere';
         $options = new WpProductOptions('/srv/plugins/acme/acme.php', 'acme', 'acme_', privateDirectory: $override);
@@ -184,6 +192,29 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         $GLOBALS['__wp_test_upload_dir'] = ['basedir' => '', 'error' => 'no uploads'];
         self::assertNull(WpPrivateFilesystem::defaultDirectory('acme'));
         $this->assertRefused(static fn () => (new WpPrivateFilesystem('acme'))->write('a.txt', 'x'), 'no uploads directory');
+    }
+
+    #[Test]
+    public function theDefaultSegmentIsStoredOnceAndDiffersBetweenSites(): void
+    {
+        $uploads = $this->root . '/uploads';
+        mkdir($uploads, 0o750);
+        $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $uploads, 'baseurl' => 'http://example.test/wp-content/uploads', 'error' => false];
+
+        $first = WpPrivateFilesystem::defaultDirectory('acme');
+        self::assertSame($first, WpPrivateFilesystem::defaultDirectory('acme'), 'The segment changed between two calls.');
+        self::assertNotNull($first);
+        self::assertStringEndsWith('-' . $GLOBALS['__wp_test_options'][WpPrivateFilesystem::SEGMENT_OPTION], (string) WpPrivateFilesystem::defaultDirectory('billing'), 'One segment per site.');
+
+        // Another site (no stored segment) draws its own.
+        unset($GLOBALS['__wp_test_options'][WpPrivateFilesystem::SEGMENT_OPTION]);
+        self::assertNotSame($first, WpPrivateFilesystem::defaultDirectory('acme'));
+
+        // A stored value of another shape is never used as a path segment.
+        $GLOBALS['__wp_test_options'][WpPrivateFilesystem::SEGMENT_OPTION] = '../../public';
+        self::assertNull(WpPrivateFilesystem::defaultDirectory('acme'));
+        $this->assertRefused(static fn () => (new WpPrivateFilesystem('acme'))->write('a.txt', 'x'), 'malformed segment');
+        self::assertDirectoryDoesNotExist($this->root . '/public');
     }
 
     #[Test]
@@ -220,6 +251,23 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         self::assertTrue($store->exists('phpinfo.txt'));
         self::assertFileDoesNotExist($this->root . '/store/shell.php');
         self::assertFileDoesNotExist($this->root . '/store/a.php.txt');
+    }
+
+    #[Test]
+    public function aNameABrowserWouldRenderAsAPageIsRefused(): void
+    {
+        // Served from the site's own origin, a stored page or SVG would run
+        // its script as the site; an inner extension counts as above.
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+
+        foreach (['page.html', 'sub/PAGE.HTM', 'a.xhtml', 'a.xht', 'image.svg', 'image.svgz', 'feed.xml', 'a.xsl', 'a.html.bak'] as $path) {
+            $this->assertRefused(static fn () => $store->write($path, '<script>alert(1)</script>'), $path);
+        }
+
+        $store->write('notes.md', 'x');
+        $store->write('htmlish.txt', 'x');
+        self::assertFileDoesNotExist($this->root . '/store/page.html');
+        self::assertFileDoesNotExist($this->root . '/store/image.svg');
     }
 
     private function assertRefused(Closure $call, string $label = ''): void

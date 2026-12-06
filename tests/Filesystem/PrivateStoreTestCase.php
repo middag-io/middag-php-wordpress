@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Filesystem;
 
+use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
 use PHPUnit\Framework\TestCase;
 
@@ -27,6 +28,9 @@ abstract class PrivateStoreTestCase extends TestCase
 
     protected function setUp(): void
     {
+        // add_option(), which the default directory calls once per site.
+        require_once __DIR__ . '/../stubs/wp-schema-stubs.php';
+        unset($GLOBALS['__wp_test_options'][WpPrivateFilesystem::SEGMENT_OPTION], $GLOBALS['__wp_test_option_autoload'][WpPrivateFilesystem::SEGMENT_OPTION]);
         $base = DumpTestCase::base();
         @mkdir($base, 0o750, true);
         $this->root = $base . '/middag-store-' . bin2hex(random_bytes(6));
@@ -35,7 +39,7 @@ abstract class PrivateStoreTestCase extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_upload_dir']);
+        unset($GLOBALS['__wp_test_upload_dir'], $GLOBALS['__wp_test_options'][WpPrivateFilesystem::SEGMENT_OPTION], $GLOBALS['__wp_test_option_autoload'][WpPrivateFilesystem::SEGMENT_OPTION]);
         self::removeTree($this->root);
         DumpTestCase::releaseBase();
     }

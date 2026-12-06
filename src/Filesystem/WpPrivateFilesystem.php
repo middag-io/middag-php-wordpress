@@ -29,7 +29,10 @@ use ReflectionClass;
  * write or others can access, no directory another user owns, never inside a
  * plugins directory, the plugin's own directory or a system temporary
  * directory. The default is `<uploads basedir>/middaglib-private/<plugin
- * slug>`; a product passes another directory as
+ * slug>-<segment>`, where the segment is 128 random bits the site draws
+ * once (the option {@see self::SEGMENT_OPTION}), so no URL of a stored
+ * file can be guessed from the public plugin slug; the area directory
+ * holds the deny files too, so it lists no store. A product passes another directory as
  * `WpProductOptions::$privateDirectory`, which it exposes as a constant and
  * points outside the web root where the host allows it.
  *
@@ -38,11 +41,17 @@ use ReflectionClass;
  * reconfigure the web server or PHP for its directory) and a segment named
  * `web.config` or `index.php` are refused, so no write can lift the deny
  * files. A segment with an extension a web server may run (`php`, `php5`,
- * `phtml`, `phar`, `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), in any
- * position (`a.php.txt`), is refused, so a server that skips the deny rule
- * still has no script to run. A symbolic link anywhere under the store, a file the group or others
+ * `phtml`, `phar`, `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) or a
+ * browser may render as a page of the site (`html`, `htm`, `xhtml`,
+ * `xht`, `svg`, `svgz`, `xml`, `xsl`), in any position (`a.php.txt`), is
+ * refused, so a server that skips the deny rule still has no script to
+ * run and no page to serve. A symbolic link anywhere under the store, a file the group or others
  * can write and a file another user owns are refused. A write goes to a
  * temporary file in the same directory and is renamed into place.
+ *
+ * The store gives no confidentiality or integrity beyond the web
+ * server's denial and the file modes: nothing is encrypted and nothing
+ * carries a MAC. A product encrypts a secret itself before it writes it.
  *
  * Without a usable directory every call throws
  * {@see MiddagInfrastructureException}: the store never falls back to an
@@ -55,13 +64,28 @@ final class WpPrivateFilesystem implements FilesystemInterface
     /** The directory under uploads that holds the stores of every product. */
     public const string AREA = 'middaglib-private';
 
-    /** An extension a web server may run as a script (PHP, CGI, SSI, ASP). */
-    private const string EXECUTABLE_EXTENSION = '/^(?:php\d*|phtml|pht|phps|phar|cgi|shtml|asp|aspx)$/';
+    /**
+     * The option that holds the random segment of the default store
+     * directories of the site, drawn once and never autoloaded.
+     */
+    public const string SEGMENT_OPTION = 'middaglib_private_store_segment';
+
+    /** The shape of the segment: 128 random bits in lowercase hex. */
+    private const string SEGMENT_PATTERN = '/^[a-f0-9]{32}$/D';
+
+    /**
+     * An extension a web server may run as a script (PHP, CGI, SSI, ASP) or
+     * a browser may render as a page of the site (HTML, XHTML, SVG, XML).
+     */
+    private const string REFUSED_EXTENSION = '/^(?:php\d*|phtml|pht|phps|phar|cgi|shtml|asp|aspx|html?|xhtml?|xht|svgz?|xml|xsl)$/';
 
     // Set once, by initialize(), from the constructor or from withProbe().
     private string $pluginSlug;
 
     private WpPrivateDirectory $place;
+
+    /** The area of the default directory, which gets the deny files too; null for an override. */
+    private ?WpPrivateDirectory $area;
 
     /**
      * @param string      $pluginSlug the plugin slug (`^[a-z0-9][a-z0-9_-]*$`), the store's name under uploads
@@ -89,13 +113,16 @@ final class WpPrivateFilesystem implements FilesystemInterface
     }
 
     /**
-     * `<uploads basedir>/middaglib-private/<plugin slug>`, or null when the
-     * uploads directory is missing, not writable, or inside the plugins or a
-     * system temporary directory.
+     * `<uploads basedir>/middaglib-private/<plugin slug>-<segment>`, or null
+     * when the uploads directory is missing, not writable, or inside the
+     * plugins or a system temporary directory, or when the site's segment
+     * cannot be read or has another shape.
      */
     public static function defaultDirectory(string $pluginSlug): ?string
     {
-        return WpPrivateDirectory::underUploads(self::AREA, $pluginSlug);
+        $segment = self::segment();
+
+        return $segment === null ? null : WpPrivateDirectory::underUploads(self::AREA, $pluginSlug, '-' . $segment);
     }
 
     public function exists(string $path): bool
@@ -175,10 +202,29 @@ final class WpPrivateFilesystem implements FilesystemInterface
         }
     }
 
+    /**
+     * The random segment of the site, drawn with `random_bytes()` and stored
+     * the first time; null when the stored value has another shape.
+     */
+    private static function segment(): ?string
+    {
+        $stored = get_option(self::SEGMENT_OPTION);
+
+        if ($stored === false) {
+            // add_option() keeps a value another request stored first.
+            add_option(self::SEGMENT_OPTION, bin2hex(random_bytes(16)), '', false);
+            $stored = get_option(self::SEGMENT_OPTION);
+        }
+
+        return \is_string($stored) && preg_match(self::SEGMENT_PATTERN, $stored) === 1 ? $stored : null;
+    }
+
     private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe): void
     {
         $this->pluginSlug = $pluginSlug;
-        $this->place = new WpPrivateDirectory($directory ?? self::defaultDirectory($pluginSlug), $basePath, $probe);
+        $default = $directory === null ? self::defaultDirectory($pluginSlug) : null;
+        $this->place = new WpPrivateDirectory($directory ?? $default, $basePath, $probe);
+        $this->area = $default === null ? null : new WpPrivateDirectory(\dirname($default), $basePath, $probe);
     }
 
     /**
@@ -192,7 +238,8 @@ final class WpPrivateFilesystem implements FilesystemInterface
     private function resolve(string $path, bool $create): string
     {
         $segments = $this->segments($path);
-        $root = $this->place->prepare();
+        // The area first: its deny files keep the store's name from a listing.
+        $root = $this->area instanceof WpPrivateDirectory && $this->area->prepare() === null ? null : $this->place->prepare();
 
         if ($root === null) {
             throw new MiddagInfrastructureException(sprintf('The protected store of "%s" has no usable directory: it is missing, refused by its mode, owner or place, or not writable. Set WpProductOptions::$privateDirectory to a private directory outside the web root.', $this->pluginSlug));
@@ -257,8 +304,8 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
             // Every extension, not only the last: Apache's mod_mime maps an inner one too.
             foreach (\array_slice(explode('.', $lower), 1) as $extension) {
-                if (preg_match(self::EXECUTABLE_EXTENSION, $extension) === 1) {
-                    throw new MiddagInfrastructureException(sprintf('Path "%s" names a file a web server could run (".%s"), which the protected store refuses.', $path, $extension));
+                if (preg_match(self::REFUSED_EXTENSION, $extension) === 1) {
+                    throw new MiddagInfrastructureException(sprintf('Path "%s" names a file a web server could run or a browser could render as a page (".%s"), which the protected store refuses.', $path, $extension));
                 }
             }
 
