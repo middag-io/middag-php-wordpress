@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
+use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Routing\RestRoute;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Routing\Attribute\Route;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Server;
 use WP_User;
@@ -35,10 +37,12 @@ use WP_User;
  * `login: false`, a capability, `login: true`), for an anonymous caller, a
  * logged-in user without the capability and one with it.
  *
- * The REST kernel is built by hand over the WordPress ports: a product
- * compile refuses the login-only declarations (`WpAccessPass`), and the
- * matrix shows what the gate answers if one is reached anyway. Its HTTP
- * kernel is a double that answers 200, so a 200 means the route ran.
+ * The REST kernel is built by hand over the WordPress ports, so no compile
+ * pass runs: the two login-only declarations (no `#[Auth]`, `login: true`)
+ * are refused by `WpRestKernel::registerRoute()` itself on both registrars,
+ * and the matrix shows what the permission callback would answer if one were
+ * reached anyway, the reason for the refusal. Its HTTP kernel is a double
+ * that answers 200, so a 200 means the route ran.
  *
  * @internal
  */
@@ -47,17 +51,29 @@ use WP_User;
 #[CoversClass(RestRouteAttributeRegistrar::class)]
 final class RestAccessMatrixTest extends TestCase
 {
-    /** declaration => [nobody, subscriber, capable] */
+    /** declaration => [registered, [nobody, subscriber, capable]] */
     private const array EXPECTED = [
-        'undeclared' => [401, 200, 200],
-        'open' => [200, 200, 200],
-        'capability' => [401, 403, 200],
-        'login' => [401, 200, 200],
+        'undeclared' => [false, [401, 200, 200]],
+        'open' => [true, [200, 200, 200]],
+        'capability' => [true, [401, 403, 200]],
+        'login' => [false, [401, 200, 200]],
+    ];
+
+    private const array ATTRIBUTE = [
+        'undeclared' => MatrixAttributeUndeclared::class,
+        'open' => MatrixAttributeOpen::class,
+        'capability' => MatrixAttributeCapability::class,
+        'login' => MatrixAttributeLogin::class,
     ];
 
     private static int $subscriber = 0;
 
     private static int $capable = 0;
+
+    private static WpRestKernel $kernel;
+
+    /** @var array<string, array<string, string>> registrar => declaration => the refusal of the registration */
+    private static array $refused = [];
 
     public static function setUpBeforeClass(): void
     {
@@ -72,18 +88,23 @@ final class RestAccessMatrixTest extends TestCase
         $capable = get_user_by('id', self::$capable);
         self::assertInstanceOf(WP_User::class, $capable);
         $capable->add_cap(RestKernelHarness::CAPABILITIES['items.view']);
-
         $kernel = RestKernelHarness::kernel();
+        self::$kernel = $kernel;
         $context = new WpComponentContext('matrix', '1.0.0');
-        $attribute = new RestRouteAttributeRegistrar($kernel, $context, new ServiceLocator([MatrixAttributeController::class => static fn (): MatrixAttributeController => new MatrixAttributeController()]), apiVersion: 'attribute');
-        $attribute->addController(MatrixAttributeController::class);
-
-        $listed = new RestRouteRegistrar(new ServiceLocator([MatrixListedController::class => static fn (): MatrixListedController => new MatrixListedController()]), $kernel, $context, 'listed');
-        $listed->addController(MatrixListedController::class);
+        self::$refused = [];
 
         $GLOBALS['wp_rest_server'] = null;
-        add_action('rest_api_init', $attribute->register(...));
-        add_action('rest_api_init', $listed->register(...));
+        add_action('rest_api_init', static function () use ($kernel, $context): void {
+            foreach (self::ATTRIBUTE as $declaration => $class) {
+                $attribute = new RestRouteAttributeRegistrar($kernel, $context, new ServiceLocator([$class => static fn (): object => new $class()]), apiVersion: 'attribute');
+                $attribute->addController($class);
+                self::registerOrRecord('attribute', $declaration, $attribute->register(...));
+
+                $listed = new RestRouteRegistrar(new ServiceLocator([MatrixListedController::class => static fn (): MatrixListedController => new MatrixListedController($declaration)]), $kernel, $context, 'listed');
+                $listed->addController(MatrixListedController::class);
+                self::registerOrRecord('listed', $declaration, $listed->register(...));
+            }
+        });
         self::assertInstanceOf(WP_REST_Server::class, rest_get_server());
     }
 
@@ -105,9 +126,20 @@ final class RestAccessMatrixTest extends TestCase
 
         foreach (['attribute', 'listed'] as $registrar) {
             foreach (array_keys(self::EXPECTED) as $declaration) {
+                $registered = !isset(self::$refused[$registrar][$declaration]);
+                $statuses = [];
+
                 foreach ([0, self::$subscriber, self::$capable] as $user) {
                     wp_set_current_user($user);
-                    $answers[$registrar][$declaration][] = rest_do_request(new WP_REST_Request('GET', '/matrix/' . $registrar . '/' . $declaration))->get_status();
+                    $request = new WP_REST_Request('GET', '/matrix/' . $registrar . '/' . $declaration);
+                    $statuses[] = $registered ? rest_do_request($request)->get_status() : $this->permission($registrar, $declaration, $request);
+                }
+
+                $answers[$registrar][$declaration] = [$registered, $statuses];
+
+                if (!$registered) {
+                    self::assertSame(404, rest_do_request(new WP_REST_Request('GET', '/matrix/' . $registrar . '/' . $declaration))->get_status());
+                    self::assertStringContainsString('declares no capability', self::$refused[$registrar][$declaration]);
                 }
             }
         }
@@ -124,43 +156,92 @@ final class RestAccessMatrixTest extends TestCase
         wp_set_current_user(0);
 
         foreach (['attribute', 'listed'] as $registrar) {
-            $response = rest_do_request(new WP_REST_Request('GET', '/matrix/' . $registrar . '/undeclared'));
+            $result = $this->permissionCallback($registrar, 'undeclared', new WP_REST_Request('GET', '/matrix/' . $registrar . '/undeclared'));
 
-            self::assertSame(401, $response->get_status(), $registrar);
-            self::assertSame('unauthorized', $response->get_data()['code'] ?? null, $registrar);
+            self::assertInstanceOf(WP_Error::class, $result, $registrar);
+            self::assertSame(401, $result->get_error_data()['status'] ?? null, $registrar);
+            self::assertSame('unauthorized', $result->get_error_code(), $registrar);
         }
+    }
+
+    private static function registerOrRecord(string $registrar, string $declaration, callable $register): void
+    {
+        try {
+            $register();
+        } catch (LogicException $logicException) {
+            self::$refused[$registrar][$declaration] = $logicException->getMessage();
+        }
+    }
+
+    /**
+     * The status the permission callback of a declaration answers.
+     */
+    private function permission(string $registrar, string $declaration, WP_REST_Request $request): int
+    {
+        $result = $this->permissionCallback($registrar, $declaration, $request);
+
+        return $result instanceof WP_Error ? (int) ($result->get_error_data()['status'] ?? 0) : 200;
+    }
+
+    private function permissionCallback(string $registrar, string $declaration, WP_REST_Request $request): true|WP_Error
+    {
+        return $registrar === 'attribute'
+            ? self::$kernel->authorize(self::ATTRIBUTE[$declaration], 'action', $request)
+            : self::$kernel->authorize(MatrixListedController::class, $declaration, $request);
     }
 }
 
 /**
  * @internal
  */
-final class MatrixAttributeController
+final class MatrixAttributeUndeclared
 {
     #[Route('/undeclared', methods: ['GET'])]
-    public function undeclared(): void {}
-
-    #[Route('/open', methods: ['GET'])]
-    #[Auth(login: false)]
-    public function open(): void {}
-
-    #[Route('/capability', methods: ['GET'])]
-    #[Auth(capabilities: ['items.view'])]
-    public function capability(): void {}
-
-    #[Route('/login', methods: ['GET'])]
-    #[Auth(login: true)]
-    public function login(): void {}
+    public function action(): void {}
 }
 
 /**
  * @internal
  */
-final class MatrixListedController implements RestControllerInterface
+final class MatrixAttributeOpen
 {
+    #[Route('/open', methods: ['GET'])]
+    #[Auth(login: false)]
+    public function action(): void {}
+}
+
+/**
+ * @internal
+ */
+final class MatrixAttributeCapability
+{
+    #[Route('/capability', methods: ['GET'])]
+    #[Auth(capabilities: ['items.view'])]
+    public function action(): void {}
+}
+
+/**
+ * @internal
+ */
+final class MatrixAttributeLogin
+{
+    #[Route('/login', methods: ['GET'])]
+    #[Auth(login: true)]
+    public function action(): void {}
+}
+
+/**
+ * Lists the route of one declaration.
+ *
+ * @internal
+ */
+final readonly class MatrixListedController implements RestControllerInterface
+{
+    public function __construct(private string $declaration = 'open') {}
+
     public function routes(): array
     {
-        return array_map(static fn (string $action): RestRoute => new RestRoute('/' . $action, 'GET', $action), ['undeclared', 'open', 'capability', 'login']);
+        return [new RestRoute('/' . $this->declaration, 'GET', $this->declaration)];
     }
 
     public function undeclared(): void {}
