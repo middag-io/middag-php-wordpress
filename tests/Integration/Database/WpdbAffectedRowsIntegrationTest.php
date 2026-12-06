@@ -98,25 +98,29 @@ final class WpdbAffectedRowsIntegrationTest extends TestCase
     #[Test]
     public function aFoundRowsConnectionReportsMatchedRowsAndAGuardedClaimStillHolds(): void
     {
-        $link = $this->foundRowsConnection();
-        $found = clone $this->wpdb;
-        $found->dbh = $link;
+        self::assertSame(0, $this->adapter->execute(sprintf('UPDATE %s SET name = ? WHERE id = ?', $this->table), ['n1', 1]), 'The site connection reports changed rows.');
 
-        $adapter = new WpdbConnectionAdapter($found, new WpTableNames($found, ''));
+        // The connection is swapped on the one wpdb of the site: a second
+        // wpdb object would leave its own placeholder filter on `query`.
+        $link = $this->foundRowsConnection();
+        $site = $this->wpdb->dbh;
+        $this->wpdb->dbh = $link;
 
         try {
-            self::assertSame(1, $adapter->execute(sprintf('UPDATE %s SET name = ? WHERE id = ?', $this->table), ['n1', 1]), 'Found rows: an unchanged row is reported as matched.');
-            self::assertSame(0, $this->adapter->execute(sprintf('UPDATE %s SET name = ? WHERE id = ?', $this->table), ['n1', 1]), 'The site connection reports changed rows.');
+            self::assertSame(1, $this->adapter->execute(sprintf('UPDATE %s SET name = ? WHERE id = ?', $this->table), ['n1', 1]), 'Found rows: an unchanged row is reported as matched.');
 
             $claim = sprintf('UPDATE %s SET claimed_at = :now WHERE id = :id AND claimed_at IS NULL', $this->table);
-            self::assertSame(1, $adapter->execute($claim, ['now' => 1000, 'id' => 2]), 'The first claim affects the row.');
-            self::assertSame(0, $adapter->execute($claim, ['now' => 2000, 'id' => 2]), 'The second claim affects no row.');
+            self::assertSame(1, $this->adapter->execute($claim, ['now' => 1000, 'id' => 2]), 'The first claim affects the row.');
+            self::assertSame(0, $this->adapter->execute($claim, ['now' => 2000, 'id' => 2]), 'The second claim affects no row.');
 
-            self::assertTrue(QueryBuilder::on($adapter, $this->table)->updateOrInsert(['id' => 3], ['name' => 'n3']));
-            self::assertSame(['c' => '3'], $adapter->fetch(sprintf('SELECT COUNT(*) AS c FROM %s', $this->table)));
+            self::assertTrue(QueryBuilder::on($this->adapter, $this->table)->updateOrInsert(['id' => 3], ['name' => 'n3']));
+            self::assertSame(['c' => '3'], $this->adapter->fetch(sprintf('SELECT COUNT(*) AS c FROM %s', $this->table)));
         } finally {
+            $this->wpdb->dbh = $site;
             $link->close();
         }
+
+        self::assertSame(0, $this->adapter->execute(sprintf('UPDATE %s SET name = ? WHERE id = ?', $this->table), ['n1', 1]));
     }
 
     private function foundRowsConnection(): mysqli
