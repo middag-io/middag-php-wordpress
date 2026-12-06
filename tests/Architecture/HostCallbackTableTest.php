@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Architecture;
 
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -229,7 +230,7 @@ final class HostCallbackTableTest extends TestCase
 
     private static function isSanctionedUserRead(string $read): bool
     {
-        return str_starts_with($read, self::SANCTIONED_USER . ':') && str_contains($read, '(Middag\WordPress\Bus\WpRecurringScheduler::register) "*_recurring_*": get_current_user_id() @ ' . self::SANCTIONED_USER . ':');
+        return str_starts_with($read, self::SANCTIONED_USER . ':') && str_contains($read, '(' . WpRecurringScheduler::class . '::register) "*_recurring_*": get_current_user_id() @ ' . self::SANCTIONED_USER . ':');
     }
 
     private static function isSanctioned(string $read): bool
