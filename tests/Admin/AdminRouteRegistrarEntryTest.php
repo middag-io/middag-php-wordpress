@@ -15,8 +15,11 @@ namespace Middag\WordPress\Tests\Admin;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
+use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\TerminateRecorder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * WP-007 rules 2, 3 and 13 and WP-008 rule 23, through the real compiled
@@ -176,5 +179,113 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
         self::assertTrue($this->ended);
         self::assertSame(400, $this->emitter()->status);
         self::assertSame([], ThingsController::$ran);
+    }
+
+    #[Test]
+    public function aWholeResponseTerminatesTheKernelBeforeTheEnd(): void
+    {
+        $this->recordTerminate();
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/data']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame([['/things/data', 200]], TerminateRecorder::$terminated);
+    }
+
+    #[Test]
+    public function aSplitRenderTerminatesTheKernelOnShutdown(): void
+    {
+        $this->recordTerminate();
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+
+        $this->adminInit();
+        $this->renderPage();
+
+        self::assertFalse($this->ended);
+        self::assertSame([], TerminateRecorder::$terminated, 'The kernel terminates after the shell, not on admin_init.');
+
+        $GLOBALS['__wp_test_current_action'] = 'shutdown';
+        do_action('shutdown');
+
+        self::assertSame([['/things', 200]], TerminateRecorder::$terminated);
+    }
+
+    #[Test]
+    public function aStreamedResponseIsEmittedWholeOnAdminInit(): void
+    {
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/stream']);
+
+        // A streamed 200 with no Content-Type (the kernel then gives it
+        // text/html) would pass as an HTML render; a streamed body is never
+        // kept for the shell.
+        $this->expectOutputString('<p>streamed</p>');
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(['stream'], ThingsController::$ran);
+        self::assertSame(200, $this->emitter()->status);
+        self::assertEmpty($GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'Nothing is kept for the shell.');
+    }
+
+    #[Test]
+    public function aFileResponseIsEmittedWholeOnAdminInit(): void
+    {
+        $html = "<!DOCTYPE html>\n<html><body><p>file</p></body></html>\n";
+        $file = sys_get_temp_dir() . '/mdg-admin-file-' . bin2hex(random_bytes(6)) . '.html';
+        file_put_contents($file, $html);
+        ThingsController::$file = $file;
+
+        try {
+            // A file with text/html, or with no Content-Type (the kernel then
+            // guesses text/html from the file), would pass as an HTML
+            // render; a file body is never kept for the shell.
+            $output = '';
+
+            foreach (['text/html; charset=UTF-8', null] as $type) {
+                ThingsController::$fileType = $type;
+                $this->grant('things.view');
+                $this->reboot();
+                $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/file']);
+
+                ob_start();
+
+                try {
+                    $this->adminInit();
+                } finally {
+                    $output = (string) ob_get_clean();
+                }
+
+                self::assertTrue($this->ended, sprintf('Content-Type %s', $type ?? 'none'));
+                self::assertSame(['file'], ThingsController::$ran);
+                self::assertSame(200, $this->emitter()->status);
+                self::assertSame($html, $output);
+                self::assertEmpty($GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'Nothing is kept for the shell.');
+            }
+        } finally {
+            ThingsController::$file = '';
+            ThingsController::$fileType = null;
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
+
+    /**
+     * Record each `kernel.terminate` of the product's kernel.
+     */
+    private function recordTerminate(): void
+    {
+        TerminateRecorder::$terminated = [];
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->register(TerminateRecorder::class, TerminateRecorder::class)->addTag('kernel.event_subscriber');
+        };
     }
 }

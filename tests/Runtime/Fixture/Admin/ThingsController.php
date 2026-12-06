@@ -14,18 +14,22 @@ namespace Middag\WordPress\Tests\Runtime\Fixture\Admin;
 
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Attribute\Csrf;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
  * A product controller with admin routes: a page render, a state change that
- * redirects, and an action whose own `#[Auth]` adds a second capability to the
- * page's. The CORS policy lets the tests probe the preflight lookup.
+ * redirects, an action whose own `#[Auth]` adds a second capability to the
+ * page's, state changes with their own `#[Csrf]`, and a streamed and a file
+ * body. The CORS policy lets the tests probe the preflight lookup.
  *
  * @internal
  */
@@ -35,6 +39,12 @@ final class ThingsController
 {
     /** @var list<string> each action the kernel ran, in order */
     public static array $ran = [];
+
+    /** The file the file action sends; set by the test that calls it. */
+    public static string $file = '';
+
+    /** The Content-Type of the file action's response; null sends none. */
+    public static ?string $fileType = null;
 
     #[Route('/things', name: 'things_index', methods: ['GET'])]
     #[Auth(capabilities: ['things.view'])]
@@ -90,5 +100,52 @@ final class ThingsController
         self::$ran[] = 'open';
 
         return new Response('<p>open</p>');
+    }
+
+    #[Route('/things/hook', name: 'things_hook', methods: ['POST'])]
+    #[Auth(capabilities: ['things.view'])]
+    #[Csrf(disabled: true)]
+    public function hook(): Response
+    {
+        self::$ran[] = 'hook';
+
+        return new Response('', Response::HTTP_NO_CONTENT);
+    }
+
+    #[Route('/things/remove', name: 'things_remove', methods: ['POST'])]
+    #[Auth(capabilities: ['things.view'])]
+    #[Csrf(id: 'remove_thing')]
+    public function remove(): Response
+    {
+        self::$ran[] = 'remove';
+
+        return new Response('', Response::HTTP_NO_CONTENT);
+    }
+
+    #[Route('/things/stream', name: 'things_stream', methods: ['GET'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function stream(): StreamedResponse
+    {
+        self::$ran[] = 'stream';
+
+        return new StreamedResponse(static function (): void {
+            echo '<p>streamed</p>';
+        });
+    }
+
+    #[Route('/things/file', name: 'things_file', methods: ['GET'])]
+    #[Auth(capabilities: ['things.view'])]
+    public function file(): BinaryFileResponse
+    {
+        self::$ran[] = 'file';
+
+        $response = new BinaryFileResponse(self::$file);
+        $response->headers->remove('Content-Type');
+
+        if (self::$fileType !== null) {
+            $response->headers->set('Content-Type', self::$fileType);
+        }
+
+        return $response;
     }
 }

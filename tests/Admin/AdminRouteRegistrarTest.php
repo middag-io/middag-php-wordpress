@@ -146,6 +146,49 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
     }
 
     #[Test]
+    public function anActionCsrfOptOutPassesAnUnsafeRequestWithoutAToken(): void
+    {
+        // The joined requirement keeps the action's #[Csrf(disabled: true)]:
+        // the gate does not ask a POST to it for a nonce.
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/hook'], 'POST', ['name' => 'x'], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(204, $this->emitter()->status);
+        self::assertSame(['hook'], ThingsController::$ran);
+    }
+
+    #[Test]
+    public function anActionCsrfIdIsTheNonceTheGateChecks(): void
+    {
+        // The joined requirement keeps the action's #[Csrf(id: 'remove_thing')]:
+        // the nonce of that id passes the gate.
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/remove'], 'POST', ['_wpnonce' => wp_create_nonce('admin-fixture:remove_thing')], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(204, $this->emitter()->status);
+        self::assertSame(['remove'], ThingsController::$ran);
+
+        // The nonce of the default id does not.
+        $this->reboot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/remove'], 'POST', ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(403, $this->emitter()->status);
+        self::assertStringContainsString('CSRF token mismatch', $this->emitter()->body);
+        self::assertSame([], ThingsController::$ran);
+    }
+
+    #[Test]
     public function thePageRequirementJoinsTheActionRequirement(): void
     {
         // An action with no #[Auth] of its own (login only for the kernel's
