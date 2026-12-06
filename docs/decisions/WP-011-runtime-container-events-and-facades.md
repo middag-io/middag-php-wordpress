@@ -441,7 +441,7 @@ Each item is fixed in a framework ADR and is a requirement on the framework buil
 7. **The failed-boot rethrow case** of the host task (FW-008) and the container-free `ErrorLogFallbackLogger` (FW-015).
 8. **Discovery** that requires `src/` under each root and loads `config/services.php` after it (FW-022).
 9. **The recurring declaration** exposes `from` and `until` (FW-008); until it does, WP-010 refuses them at compile.
-10. **The CSRF verifier** has no seam to skip the origin check for a stateless request, so `WpNonceVerifier` overrides `isRequestValid()` (WP-004).
+10. **The CSRF verifier's stateless hook**, `AbstractCsrfTokenVerifier::statelessRequestIsValid()`, which the framework calls after its same-origin check when the host session reports no session, so `WpNonceVerifier` answers the stateless case without overriding the `final` `isRequestValid()` (WP-004).
 11. **The serving product on WordPress** names the three registered handlers of "Serving product", the public front route included, and states that before `parse_request` a front request has no serving product recorded (FW-016).
 
 ## Symfony reference
