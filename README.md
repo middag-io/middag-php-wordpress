@@ -91,7 +91,7 @@ What the host must still do at boot:
   bind it in your own container as the framework
   `HostComponentContextInterface`, so the services that need it (the REST,
   admin and public routing registrars, `CronRegistrar`, `InertiaAdapter`,
-  `EmailSender`) receive it by injection. Do **not** register it with the
+  `EmailTemplateBuilder`) receive it by injection. Do **not** register it with the
   framework's `HostContext::set()`: that slot is one per PHP process, and with
   several plugins in one request the last plugin to boot would win.
 - **Pass your own names.** Every adapter default uses the neutral `middaglib`

@@ -353,7 +353,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 11: on REST the verified action is `wp_rest`; on a page it is built from the component and the token id | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, tests/Security/WpNonceVerifierTest::theActionIsTheComponentAndTheTokenIdOnPages | planned |
 | Row 11: an application-password request is stateless and skips CSRF, a login cookie with an `Authorization` header does not | tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, tests/Security/RestNonceTest::aLoginCookieWithAnAuthorizationHeaderNeedsTheNonce | planned |
 | Row 12: response emitter kit over a child web server | tests/Conformance/WpResponseEmitterConformanceTest::hostBootstrapFile | planned |
-| Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | planned |
+| Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | coded |
 | Row 14: translator kit | tests/Translation/WpTranslatorConformanceTest::createTranslator | coded |
 | Row 15: cache adapter kit on both backends, `persistsAcrossInstances()` true | tests/Cache/WpObjectCacheAdapterConformanceTest::createAdapter, tests/Cache/WpTransientCacheAdapterConformanceTest::createAdapter | planned |
 | Row 15: an empty group throws and there is no default group | tests/Cache/WpObjectCacheAdapterConstructionTest::requiresAGroupAndIsBoundByTheConsumer | planned |

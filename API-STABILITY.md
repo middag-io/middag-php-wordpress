@@ -526,9 +526,9 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Mail
 
-- `Middag\WordPress\Mail\EmailSender`
-- `Middag\WordPress\Mail\EmailTemplate`
-- `Middag\WordPress\Mail\WpMailer`
+- `Middag\WordPress\Mail\EmailTemplateBuilder`
+- `Middag\WordPress\Mail\WpMailTransport` (bound as Symfony's mail
+  `TransportInterface`; the framework binds the `Mailer` over it)
 
 ### Persistence
 

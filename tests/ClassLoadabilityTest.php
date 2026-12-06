@@ -36,8 +36,8 @@ use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Controller\AbstractWpRestController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Response\RestResponse;
-use Middag\WordPress\Mail\EmailSender;
-use Middag\WordPress\Mail\EmailTemplate;
+use Middag\WordPress\Mail\EmailTemplateBuilder;
+use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\PostQueryBuilder;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
@@ -86,8 +86,8 @@ final class ClassLoadabilityTest extends TestCase
             'CronRegistrar' => [CronRegistrar::class],
             'WpKernel' => [WpKernel::class],
             'WpProductOptions' => [WpProductOptions::class],
-            'EmailSender' => [EmailSender::class],
-            'EmailTemplate' => [EmailTemplate::class],
+            'EmailTemplateBuilder' => [EmailTemplateBuilder::class],
+            'WpMailTransport' => [WpMailTransport::class],
             'RequestAuthenticatorInterface' => [RequestAuthenticatorInterface::class],
             'WpSessionAuthenticator' => [WpSessionAuthenticator::class],
             'AbstractWpRestController' => [AbstractWpRestController::class],

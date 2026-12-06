@@ -18,7 +18,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
  * Neutral WordPress host context.
  *
  * The host plugin's composition root builds this once at boot and injects it
- * into the adapter's per-component services (InertiaAdapter, EmailSender, ...)
+ * into the adapter's per-component services (InertiaAdapter, EmailTemplateBuilder, ...)
  * through its own DI container, so they resolve the host's identity, asset
  * version, and base path without referencing any specific consumer plugin or
  * its global constants — and without sharing a process-wide slot with other
@@ -32,7 +32,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
  *         basePath: plugin_dir_path(__FILE__),
  *     );
  *     $inertia = new InertiaAdapter($context);
- *     $mailer = new EmailSender($logger, $context);
+ *     $templates = new EmailTemplateBuilder($context);
  *
  * @api
  */

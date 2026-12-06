@@ -646,15 +646,55 @@ if (!function_exists('is_multisite')) {
 if (!function_exists('wp_mail')) {
     function wp_mail(array|string $to, string $subject, string $message, array|string $headers = '', array $attachments = []): bool
     {
+        // A callable another plugin runs during the call (a nested mail).
+        if (isset($GLOBALS['__wp_test_mail_during']) && is_callable($GLOBALS['__wp_test_mail_during'])) {
+            $during = $GLOBALS['__wp_test_mail_during'];
+            unset($GLOBALS['__wp_test_mail_during']);
+            $during();
+        }
+
+        // The PHPMailer stand-in: phpmailer_init sees the message as Body.
+        $phpmailer = new stdClass();
+        $phpmailer->Body = $message;
+        $phpmailer->AltBody = '';
+        $attachmentsExisted = array_map('is_file', $attachments);
+        do_action('phpmailer_init', $phpmailer);
+
         $GLOBALS['__wp_test_mail'][] = [
             'to' => $to,
             'subject' => $subject,
             'message' => $message,
             'headers' => $headers,
             'attachments' => $attachments,
+            'attachments_existed' => $attachmentsExisted,
+            'alt_body' => $phpmailer->AltBody,
         ];
 
-        return (bool) ($GLOBALS['__wp_test_mail_result'] ?? true);
+        $result = (bool) ($GLOBALS['__wp_test_mail_result'] ?? true);
+
+        if (!$result) {
+            do_action('wp_mail_failed', new WP_Error('wp_mail_failed', (string) ($GLOBALS['__wp_test_mail_error'] ?? 'Could not instantiate mail function.')));
+        }
+
+        return $result;
+    }
+}
+
+// Stubbed get_temp_dir(): $__wp_test_temp_dir, default the system temp dir.
+if (!function_exists('get_temp_dir')) {
+    function get_temp_dir(): string
+    {
+        return rtrim((string) ($GLOBALS['__wp_test_temp_dir'] ?? sys_get_temp_dir()), '/') . '/';
+    }
+}
+
+// Stubbed wp_tempnam(): a real empty file in the given directory.
+if (!function_exists('wp_tempnam')) {
+    function wp_tempnam(string $filename = '', string $dir = ''): string
+    {
+        $path = tempnam($dir !== '' ? $dir : get_temp_dir(), 'wpt');
+
+        return is_string($path) ? $path : '';
     }
 }
 

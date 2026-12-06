@@ -43,13 +43,17 @@ use Middag\WordPress\Filesystem\WpUploadsFilesystem;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
+use Middag\WordPress\Mail\EmailTemplateBuilder;
+use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Translation\WpTranslator;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
@@ -136,6 +140,15 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(TranslatorInterface::class, WpTranslator::class)
             ->setArguments([new Reference(HostComponentContextInterface::class), $this->options->textDomain]);
         $builder->setAlias(TranslationProbeInterface::class, TranslatorInterface::class);
+
+        // Mail: the framework binds Symfony's Mailer over this transport (WP-012, item 4).
+        $builder->register(TransportInterface::class, WpMailTransport::class)
+            ->setArguments([
+                new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+        $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
         $builder->register(HostEventBridgeInterface::class, WpHostEventBridge::class)
             ->setArguments([$this->component->componentName() . '/']);
