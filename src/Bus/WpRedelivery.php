@@ -24,9 +24,13 @@ use Psr\Log\LoggerInterface;
  * one, and Symfony's retry strategy owns handler retries.
  *
  * On Action Scheduler, each of the three failure hooks and `reconcile()`
- * schedule one copy of the argument with `redelivery + 1`, after
- * `min(60 * 2 ** redelivery, 86400)` seconds, then delete the failed action,
- * so it is redelivered once. On WP-Cron the lease of {@see WpCronLease} is
+ * first claim the failed action with one conditional UPDATE of its status,
+ * so of the runners that see the same failed id only one goes on. That one
+ * schedules one copy of the argument with `redelivery + 1`, after
+ * `min(60 * 2 ** redelivery, 86400)` seconds, then deletes the failed action,
+ * so it is redelivered once. A claim whose runner died before the delete is
+ * taken over by a reconcile after the failure period: the copy may then
+ * exist twice, which is at least once, never lost. On WP-Cron the lease of {@see WpCronLease} is
  * the redelivery; {@see park()} and {@see unpark()} keep the pending events of
  * an inactive plugin out of WP-Cron's reach.
  *
@@ -96,8 +100,16 @@ final readonly class WpRedelivery
     {
         $redelivered = 0;
 
-        foreach (ActionSchedulerSupport::actionIds(WpMessengerHooks::hookFor($this->component), $this->component, 'failed', $limit) as $actionId) {
+        $hook = WpMessengerHooks::hookFor($this->component);
+
+        foreach (ActionSchedulerSupport::actionIds($hook, $this->component, 'failed', $limit) as $actionId) {
             $redelivered += $this->redeliver($actionId) ? 1 : 0;
+        }
+
+        $staleBefore = time() - self::FAILURE_PERIOD;
+
+        foreach (ActionSchedulerSupport::staleClaimIds($hook, $this->component, $staleBefore, max(0, $limit - $redelivered)) as $actionId) {
+            $redelivered += $this->redeliver($actionId, $staleBefore) ? 1 : 0;
         }
 
         return $redelivered;
@@ -171,12 +183,17 @@ final readonly class WpRedelivery
         return $events;
     }
 
-    private function redeliver(int $actionId): bool
+    private function redeliver(int $actionId, ?int $staleBefore = null): bool
     {
         $hook = WpMessengerHooks::hookFor($this->component);
         $action = ActionSchedulerSupport::action($actionId);
 
         if ($action === null || $action['hook'] !== $hook || $action['group'] !== $this->component) {
+            return false;
+        }
+
+        if (!ActionSchedulerSupport::claimFailed($actionId, $staleBefore)) {
+            // Another runner claimed it, or it is no longer failed.
             return false;
         }
 
@@ -201,6 +218,7 @@ final readonly class WpRedelivery
                 'action_id' => $actionId,
                 'exception' => $wpTransportException,
             ]);
+            ActionSchedulerSupport::releaseFailed($actionId);
 
             return false;
         }

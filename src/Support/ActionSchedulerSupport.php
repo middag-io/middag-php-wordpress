@@ -16,6 +16,7 @@ use ActionScheduler;
 use ActionScheduler_Action;
 use Middag\WordPress\Exception\WpTransportException;
 use Throwable;
+use wpdb;
 
 /**
  * The one wrapper over the `as_*` functions and the Action Scheduler store
@@ -27,6 +28,13 @@ use Throwable;
  */
 final class ActionSchedulerSupport
 {
+    /**
+     * The private status of a failed action one runner has claimed for
+     * redelivery. Action Scheduler runs only pending actions and its cleaner
+     * deletes only finished ones, so it leaves this status alone.
+     */
+    public const string STATUS_REDELIVERING = 'middag-redelivering';
+
     /**
      * Whether the data store is ready: `as_*` calls before `init` priority 1
      * return 0.
@@ -121,9 +129,91 @@ final class ActionSchedulerSupport
         return ['hook' => $action->get_hook(), 'args' => $action->get_args(), 'group' => $action->get_group()];
     }
 
+    /**
+     * Claims a failed action for redelivery with one conditional UPDATE: of
+     * the runners that see the same failed id, only the one that changes the
+     * row gets true. With `$staleBefore`, it takes over instead a claim whose
+     * runner stamped it before that time and died before deleting the action.
+     */
+    public static function claimFailed(int $actionId, ?int $staleBefore = null): bool
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+
+        $sql = $staleBefore === null
+            ? $wpdb->prepare("UPDATE {$table} SET status = %s, last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND status = %s", self::STATUS_REDELIVERING, current_time('mysql', true), current_time('mysql'), $actionId, 'failed')
+            : $wpdb->prepare("UPDATE {$table} SET last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND status = %s AND last_attempt_gmt < %s", current_time('mysql', true), current_time('mysql'), $actionId, self::STATUS_REDELIVERING, gmdate('Y-m-d H:i:s', $staleBefore));
+
+        return $wpdb->query($sql) === 1;
+    }
+
+    /**
+     * Gives a claimed action back to the failed status, for the next
+     * reconcile.
+     */
+    public static function releaseFailed(int $actionId): void
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'failed', $actionId, self::STATUS_REDELIVERING));
+    }
+
+    /**
+     * The ids of the actions of a hook and group claimed for redelivery
+     * before a time, oldest first.
+     *
+     * @return list<int>
+     */
+    public static function staleClaimIds(string $hook, string $group, int $before, int $limit): array
+    {
+        if ($limit <= 0) {
+            return [];
+        }
+
+        // Straight from the tables: the post store of a hybrid store refuses an unknown status.
+        $wpdb = self::wpdb();
+        $actions = self::table($wpdb, 'actionscheduler_actions');
+        $groups = self::table($wpdb, 'actionscheduler_groups');
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT a.action_id FROM {$actions} a INNER JOIN {$groups} g ON g.group_id = a.group_id WHERE a.hook = %s AND g.slug = %s AND a.status = %s AND a.last_attempt_gmt < %s ORDER BY a.action_id ASC LIMIT %d",
+            $hook,
+            $group,
+            self::STATUS_REDELIVERING,
+            gmdate('Y-m-d H:i:s', $before),
+            $limit,
+        ));
+
+        return array_values(array_map(intval(...), $ids));
+    }
+
     public static function delete(int $actionId): void
     {
         ActionScheduler::store()->delete_action((string) $actionId);
+    }
+
+    private static function wpdb(): wpdb
+    {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+
+        if (!$wpdb instanceof wpdb) {
+            throw new WpTransportException('Action Scheduler needs the global $wpdb.');
+        }
+
+        return $wpdb;
+    }
+
+    /**
+     * The name Action Scheduler registers on $wpdb for one of its tables.
+     */
+    private static function table(wpdb $wpdb, string $name): string
+    {
+        $table = $wpdb->{$name} ?? null;
+
+        if (!\is_string($table) || $table === '') {
+            throw new WpTransportException(sprintf('The Action Scheduler table "%s" is not registered on $wpdb.', $name));
+        }
+
+        return $table;
     }
 
     /**
