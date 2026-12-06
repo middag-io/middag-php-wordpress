@@ -406,7 +406,9 @@ What a product built on this adapter does when it moves to the kernel:
   without a `data` envelope;
 - expect REST access to change: a REST route without `#[Auth]` requires login
   (on the imperative registrar it was whatever permission callback the controller passed), a REST route that requires login
-  and declares no capability fails the compile, a refusal is 401
+  and declares no capability fails the compile (a static action included)
+  and is refused by `WpRestKernel::registerRoute()`, a listed route that
+  names a static, non-public or magic method is refused, a refusal is 401
   `unauthorized` (with `WWW-Authenticate: Session`), 403 `forbidden` or 403
   `csrf_token_mismatch`, an unsafe request with a cookie needs the `wp_rest`
   nonce in `X-WP-Nonce` or `_wpnonce` and a same-origin `Origin`, `OPTIONS`
@@ -567,13 +569,16 @@ Each guarantee names the tests that prove it; a test under
   `#[Auth]` requires login on an admin page, a front route the kernel
   handles and a REST route; only `#[Auth(login: false)]` in the concrete
   controller body makes a route public, and a REST route that requires login
-  and declares no capability fails the compile.
+  and declares no capability fails the compile and is refused at
+  registration; a REST action is a public instance method.
   `AccessDefaultMatrixTest::everySurfaceRequiresLoginByDefault`,
   `Integration\Http\RestAccessMatrixTest::bothRegistrarsGiveTheSameAnswerForEachDeclaration`,
   `PublicOptOutTest::onlyTheConcreteBodyOptsOut`,
   `PublicOptOutTest::anAncestorTraitOrInheritedOptOutIsIgnored`,
   `Architecture\NoPublicRouteWithoutAttributeTest::onlyTheAttributeMakesARoutePublic`,
-  `Http\DependencyInjection\WpAccessPassTest::aLoginOnlyRouteFailsTheCompile`.
+  `Http\DependencyInjection\WpAccessPassTest::aLoginOnlyRouteFailsTheCompile`,
+  `WpRestKernelRegisterRouteTest::aLoginOnlyRouteIsRefusedWithEveryPortBound`,
+  `WpRestKernelRegisterRouteTest::onlyAPublicInstanceMethodIsAnAction`.
 - **The nonce is the host's CSRF token.** An unsafe request needs the nonce
   of `<component>:<tokenId>` on pages and `wp_rest` on REST, from a
   same-origin page of the stored site URL; a failure is 403
