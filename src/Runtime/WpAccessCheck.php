@@ -53,9 +53,20 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * event and at the priority it declares, on Symfony's `EventDispatcher` that
  * Symfony's `HttpKernel` dispatches through and `HttpKernelInterface` aliases,
  * with no dispatcher call other than `addListener()` and `addSubscriber()` in
- * any letter case and no product listener in the framework's reserved range of
- * `kernel.controller`, or the boot fails closed and the plugin stays inert
- * (WP-011).
+ * any letter case, each with its arguments a positional list, and no product
+ * listener in the framework's reserved range of `kernel.controller`, or the
+ * boot fails closed and the plugin stays inert (WP-011). The constructor
+ * arguments it reads must be a positional list too: the container honours
+ * named keys, integer gaps and reordered keys that a positional read misses.
+ *
+ * Threat model: product code is trusted. The check guards the access wiring
+ * against misconfiguration and accidental third-party compiler passes, not
+ * against a hostile product, which can bypass the gate in plain PHP anyway.
+ * It covers the gate's ports and default, the listener's gate, event, method
+ * and priority, the dispatcher's class, calls and argument shape, the kernel's
+ * class, dispatcher and interface alias, and the reserved range, whose
+ * `Middag\Framework\` exemption mirrors the framework's
+ * `ReservedListenerPriorityPass` (WP-008, rule 3).
  *
  * It runs on the compiled container, after `ContainerBuilder::compile()`
  * returned, so no compiler pass of any type or priority runs after it.
@@ -173,12 +184,6 @@ final readonly class WpAccessCheck
 
         self::verifyKernel($container);
 
-        [$event, $method, $priority] = self::LISTENER_CALL;
-
-        if (!self::listens($dispatcher, $event, $method, $priority)) {
-            throw new LogicException(sprintf('The access listener "%s" must listen to "%s" at priority %d on the event dispatcher "%s"; a product unregistered or moved it.', self::LISTENER_ID, $event, $priority, EventDispatcherRegistrar::SERVICE_ID));
-        }
-
         foreach ($dispatcher->getMethodCalls() as [$call, $arguments]) {
             // PHP method names are case-insensitive, so the name is compared
             // lowercased, and only the two registering calls are allowed: any
@@ -191,7 +196,23 @@ final readonly class WpAccessCheck
                 throw new LogicException(sprintf('The event dispatcher "%s" calls %s(), and a WordPress container lets it call only addListener() and addSubscriber(): another call could detach the access listener "%s".', EventDispatcherRegistrar::SERVICE_ID, $call, self::LISTENER_ID));
             }
 
+            // The check reads the arguments by position, and the container
+            // honours named keys and sparse or reordered integer keys: a call
+            // whose arguments are not a plain list could move a listener past
+            // the check, so it is refused.
+            $most = self::DISPATCHER_CALLS[0] === $name ? 3 : 1;
+
+            if (!array_is_list($arguments) || \count($arguments) > $most) {
+                throw new LogicException(sprintf('The event dispatcher "%s" calls %s() with arguments that are not a list of at most %d positional values, and a WordPress container reads them only by position: named or out-of-order arguments could register a listener before the access listener "%s".', EventDispatcherRegistrar::SERVICE_ID, $call, $most, self::LISTENER_ID));
+            }
+
             self::verifyReservedPriority($container, $name, $arguments);
+        }
+
+        [$event, $method, $priority] = self::LISTENER_CALL;
+
+        if (!self::listens($dispatcher, $event, $method, $priority)) {
+            throw new LogicException(sprintf('The access listener "%s" must listen to "%s" at priority %d on the event dispatcher "%s"; a product unregistered or moved it.', self::LISTENER_ID, $event, $priority, EventDispatcherRegistrar::SERVICE_ID));
         }
     }
 
@@ -223,7 +244,7 @@ final readonly class WpAccessCheck
      * access listener or stop the event: the framework's own pass guards it
      * in `TYPE_BEFORE_REMOVING`, and a later pass could add one.
      *
-     * @param array<array-key, mixed> $arguments
+     * @param list<mixed> $arguments
      */
     private static function verifyReservedPriority(ContainerBuilder $container, string $call, array $arguments): void
     {
@@ -332,20 +353,23 @@ final readonly class WpAccessCheck
     }
 
     /**
-     * A constructor argument, by name or, once the named arguments are
-     * resolved, by position.
+     * A constructor argument, by position. The compile resolves named
+     * arguments to positions; a definition whose arguments are still named,
+     * sparse, reordered or more than the constructor takes is refused, since
+     * the container would honour a shape the check does not read.
      *
      * @param class-string $class
      */
     private static function argument(string $class, Definition $definition, string $name): mixed
     {
         $arguments = $definition->getArguments();
+        $parameters = (new ReflectionMethod($class, '__construct'))->getParameters();
 
-        if (\array_key_exists($name, $arguments)) {
-            return $arguments[$name];
+        if (!array_is_list($arguments) || \count($arguments) > \count($parameters)) {
+            throw new LogicException(sprintf('The definition of %s passes constructor arguments that are not a list of at most %d positional values, and a WordPress container reads them only by position: a product rewrote the access wiring.', $class, \count($parameters)));
         }
 
-        foreach ((new ReflectionMethod($class, '__construct'))->getParameters() as $parameter) {
+        foreach ($parameters as $parameter) {
             if ('$' . $parameter->getName() === $name) {
                 return $arguments[$parameter->getPosition()] ?? null;
             }

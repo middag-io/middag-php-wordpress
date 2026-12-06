@@ -38,6 +38,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\ControllerHijackListener;
 use Middag\WordPress\Tests\Runtime\Fixture\ProductEventDispatcher;
 use Middag\WordPress\Tests\Runtime\Fixture\ProductHttpKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -510,6 +511,136 @@ final class WpBootstrapAccessCompositionTest extends TestCase
             }),
             sprintf('runs %s on "kernel.controller" at priority 1000', ControllerHijackListener::class),
         );
+    }
+
+    /**
+     * @param Closure(list<mixed>): array<array-key, mixed> $shape
+     */
+    #[Test]
+    #[DataProvider('unlistedArgumentsProvider')]
+    public function aProductPassAfterRemovingCannotAddAListenerWithUnlistedArguments(Closure $shape): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($shape): void {
+                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addListener', $shape([
+                    KernelEvents::CONTROLLER,
+                    [new ServiceClosureArgument(new Reference('product.hijack')), '__invoke'],
+                    ReservedListenerPriorityPass::RESERVED_FROM,
+                ]));
+            }),
+            'calls addListener() with arguments that are not a list of at most 3 positional values',
+        );
+    }
+
+    /**
+     * Argument shapes the container honours and a positional read misses: a
+     * named key, an integer gap, reordered integer keys and one value too many.
+     *
+     * @return iterable<string, array{Closure(list<mixed>): array<array-key, mixed>}>
+     */
+    public static function unlistedArgumentsProvider(): iterable
+    {
+        yield 'named priority' => [static fn (array $arguments): array => [$arguments[0], $arguments[1], 'priority' => $arguments[2]]];
+
+        yield 'integer gap' => [static fn (array $arguments): array => [0 => $arguments[0], 1 => $arguments[1], 7 => $arguments[2]]];
+
+        yield 'reordered keys' => [static fn (array $arguments): array => [1 => $arguments[1], 0 => $arguments[0], 2 => $arguments[2]]];
+
+        yield 'one too many' => [static fn (array $arguments): array => [...$arguments, 0]];
+    }
+
+    /**
+     * @param array<array-key, mixed> $arguments
+     */
+    #[Test]
+    #[DataProvider('unlistedSubscriberArgumentsProvider')]
+    public function aProductPassAfterRemovingCannotAddASubscriberWithUnlistedArguments(array $arguments): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($arguments): void {
+                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addSubscriber', $arguments);
+            }),
+            'calls addSubscriber() with arguments that are not a list of at most 1 positional values',
+        );
+    }
+
+    /**
+     * @return iterable<string, array{array<array-key, mixed>}>
+     */
+    public static function unlistedSubscriberArgumentsProvider(): iterable
+    {
+        yield 'named subscriber' => [['subscriber' => new Reference('product.hijack')]];
+
+        yield 'integer gap' => [[3 => new Reference('product.hijack')]];
+
+        yield 'one too many' => [[new Reference('product.hijack'), 0]];
+    }
+
+    #[Test]
+    public function theAccessListenerRegisteredByNamedArgumentsFailsTheBoot(): void
+    {
+        // The framework's own call, rewritten with a named priority, is
+        // refused too: the check never guesses what a named key means.
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $dispatcher = $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID);
+                $dispatcher->setMethodCalls(array_map(
+                    static fn (array $call): array => 'addListener' === $call[0] && KernelEvents::CONTROLLER === $call[1][0]
+                        ? [$call[0], ['eventName' => $call[1][0], 'listener' => $call[1][1], 'priority' => $call[1][2] ?? 0]]
+                        : $call,
+                    $dispatcher->getMethodCalls(),
+                ));
+            }),
+            'with arguments that are not a list',
+        );
+    }
+
+    /**
+     * @param class-string                                  $class
+     * @param Closure(list<mixed>): array<array-key, mixed> $shape
+     */
+    #[Test]
+    #[DataProvider('unlistedConstructorArgumentsProvider')]
+    public function aProductPassAfterRemovingCannotRewriteAccessConstructorArgumentsOutOfAList(string $id, string $class, Closure $shape): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($id, $shape): void {
+                $definition = $container->getDefinition($id);
+                $arguments = $definition->getArguments();
+                self::assertTrue(array_is_list($arguments) && \count($arguments) > 1);
+                $definition->setArguments($shape($arguments));
+            }),
+            sprintf('The definition of %s passes constructor arguments that are not a list', $class),
+        );
+    }
+
+    /**
+     * Each constructor the check reads, under each shape the container
+     * honours and a positional read misses.
+     *
+     * @return iterable<string, array{string, class-string, Closure(list<mixed>): array<array-key, mixed>}>
+     */
+    public static function unlistedConstructorArgumentsProvider(): iterable
+    {
+        $shapes = [
+            'named key' => static fn (array $arguments): array => [...\array_slice($arguments, 0, -1), 'last' => $arguments[\count($arguments) - 1]],
+            'integer gap' => static fn (array $arguments): array => [...\array_slice($arguments, 0, -1), 9 => $arguments[\count($arguments) - 1]],
+            'reordered keys' => static fn (array $arguments): array => array_reverse($arguments, true),
+            'one too many' => static fn (array $arguments): array => [...$arguments, ...array_fill(0, 7, null)],
+        ];
+        $services = [
+            'gate' => [HttpKernelFactory::ACCESS_GATE_ID, AccessGate::class],
+            'listener' => [WpAccessCheck::LISTENER_ID, RouteAccessListener::class],
+            'kernel' => [HttpKernelFactory::KERNEL_ID, HttpKernel::class],
+        ];
+
+        foreach ($services as $service => [$id, $class]) {
+            foreach ($shapes as $shape => $reshape) {
+                yield $service . ', ' . $shape => [$id, $class, $reshape];
+            }
+        }
     }
 
     #[Test]
