@@ -647,7 +647,8 @@ Each guarantee names the tests that prove it; a test under
   `#[Cors]`: WordPress core's own (any `Origin`, with credentials) are removed
   from its responses, a `?_envelope` response included. A response on a path
   of the kernel that no endpoint answered (a 404 in one of its namespaces, a
-  refusal of WordPress's authentication before dispatch) carries none. Its
+  refusal of WordPress's authentication before dispatch) carries none, and so
+  does the index WordPress serves for one of its namespaces. Its
   preflight answers 204 with the route policy before the gate decides and
   before any action runs, and never lists the route's methods; WordPress's
   own authentication check still runs before it, and the permission
@@ -658,6 +659,7 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\RestCorsOverHttpTest::aRefusalOfTheGateCarriesThePolicyOfTheRoute`,
   `Integration\Http\RestCorsOverHttpTest::anEnvelopedResponseCarriesOnlyThePolicyOfTheRoute`,
   `Integration\Http\RestCorsOverHttpTest::aKernelPathNoEndpointAnsweredGetsNoCorsHeader`,
+  `Integration\Http\RestCorsOverHttpTest::theIndexOfANamespaceOfTheKernelGetsNoCorsHeader`,
   `Integration\Http\RestCorsPreflightTest::aPreflightIsAnsweredBeforeAuthenticationWithThePolicyOfTheRoute`.
 
 WordPress-native behaviour that stays: the REST server matches the route and
