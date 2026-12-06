@@ -14,6 +14,7 @@ namespace Middag\WordPress\Runtime;
 
 use Closure;
 use InvalidArgumentException;
+use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
@@ -47,7 +48,7 @@ final readonly class WpProductOptions
      * @param int          $schemaVersion      0 means the product has no tables
      * @param null|string  $cacheGroup         the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
-     * @param null|string  $failureTable       the durable failure table; null when nothing is async
+     * @param null|string  $failureTable       the durable failure table after the site prefix, starting with the table prefix; null when nothing is async
      * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
      * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
@@ -96,8 +97,12 @@ final readonly class WpProductOptions
             throw new InvalidArgumentException(sprintf('The text domain must match ^[a-z][a-z0-9_-]{0,39}$, "%s" given.', WpSqlIdentifier::excerpt($this->textDomain)));
         }
 
-        if ($failureTable !== null && preg_match(self::IDENTIFIER_PATTERN, $failureTable) !== 1) {
-            throw new InvalidArgumentException(sprintf('The failure table must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($failureTable)));
+        if ($failureTable !== null && (preg_match(WpFailureTable::PATTERN, $failureTable) !== 1 || !str_starts_with($failureTable, $tablePrefix))) {
+            throw new InvalidArgumentException(sprintf('The failure table must match ^[a-z][a-z0-9_]{0,40}$ and start with the product table prefix, "%s" given.', WpSqlIdentifier::excerpt($failureTable)));
+        }
+
+        if ($failureTable !== null && $schemaVersion < 1) {
+            throw new InvalidArgumentException('The schema step creates the failure table: a product with a failure table has a schema version of 1 or more.');
         }
 
         if (!\in_array($flashBag, [FlashBag::class, AutoExpireFlashBag::class], true)) {
