@@ -499,6 +499,102 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         self::assertSame("SELECT '\xbf\\',USER() AS injected,\\'' AS v", $wpdb->last_query);
     }
 
+    /**
+     * A raw `SET NAMES gbk` changes the charset the server reads without
+     * telling mysqli, which would keep escaping bound values for utf8mb4: a
+     * bound `0xbf 0x27` would then be read as one GBK character and a quote
+     * that ends the literal. The adapter refuses it, and every other way of
+     * changing the connection charset by a `SET`, before the server sees it,
+     * so the server's charset and mysqli's stay utf8mb4.
+     */
+    #[Test]
+    public function setNamesIsRefusedAndTheConnectionCharsetIsUnchanged(): void
+    {
+        $charsets = 'SELECT @@character_set_client AS client, @@character_set_connection AS connection, @@character_set_results AS results';
+        $before = $this->adapter->fetch($charsets);
+        self::assertSame(['client' => 'utf8mb4', 'connection' => 'utf8mb4', 'results' => 'utf8mb4'], $before);
+
+        foreach (['SET NAMES gbk', '/*!40101 SET NAMES gbk */', 'SET CHARACTER SET gbk', 'SET @@session.character_set_client = gbk', 'SET sql_mode = @@sql_mode, character_set_connection := gbk'] as $sql) {
+            try {
+                $this->adapter->execute($sql);
+                self::fail(sprintf('"%s" must be refused.', $sql));
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                self::assertStringContainsString('changes the connection charset', $wordPressDatabaseException->getMessage(), $sql);
+            }
+
+            self::assertSame($before, $this->adapter->fetch($charsets), $sql);
+            self::assertSame('utf8mb4', mysqli_character_set_name($GLOBALS['wpdb']->dbh), $sql);
+        }
+
+        $payload = "\u{bf}' OR 1=1 #";
+        self::assertSame(['v' => $payload], $this->adapter->fetch('SELECT ? AS v', [$payload]));
+    }
+
+    /**
+     * Under `ANSI_QUOTES` the server reads `"character_set_client"` as the
+     * variable, so the double-quoted name is refused like the bare one and
+     * the connection charset stays utf8mb4.
+     */
+    #[Test]
+    public function aDoubleQuotedCharsetVariableIsRefusedUnderAnsiQuotes(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $charsets = 'SELECT @@character_set_client AS client, @@character_set_connection AS connection, @@character_set_results AS results';
+        $mode = $this->adapter->fetch('SELECT @@SESSION.sql_mode AS m');
+        self::assertIsArray($mode);
+        $wpdb->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+
+        try {
+            $before = $this->adapter->fetch($charsets);
+            self::assertSame(['client' => 'utf8mb4', 'connection' => 'utf8mb4', 'results' => 'utf8mb4'], $before);
+
+            foreach (['SET "character_set_client" = \'gbk\'' => [], 'SET @@SESSION."character_set_client" = ?' => ['gbk']] as $sql => $params) {
+                try {
+                    $this->adapter->execute($sql, $params);
+                    self::fail(sprintf('"%s" must be refused.', $sql));
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    self::assertStringContainsString('changes the connection charset', $wordPressDatabaseException->getMessage(), $sql);
+                }
+
+                self::assertSame($before, $this->adapter->fetch($charsets), $sql);
+            }
+        } finally {
+            $wpdb->query($wpdb->prepare('SET SESSION sql_mode = %s', $mode['m']));
+        }
+    }
+
+    /**
+     * On a latin1 connection the server reads 0xA0 as whitespace, so
+     * `SET<0xA0>NAMES gbk` changes the charset there. The adapter refuses
+     * it, and the server's charset and mysqli's stay latin1.
+     */
+    #[Test]
+    public function setNamesAfterANoBreakSpaceIsRefusedOnLatin1(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $before = $this->adapter->fetch('SELECT @@character_set_connection AS charset, @@collation_connection AS collation');
+        self::assertIsArray($before);
+        $wpdb->set_charset($wpdb->dbh, 'latin1', 'latin1_swedish_ci');
+
+        try {
+            self::assertSame('latin1', mysqli_character_set_name($wpdb->dbh));
+
+            foreach (["SET\xA0NAMES gbk" => [], "SET\xA0NAMES gbk, @x = ?" => ['a'], "--\xA0x\nSET NAMES gbk" => []] as $sql => $params) {
+                try {
+                    $this->adapter->execute($sql, $params);
+                    self::fail(sprintf('"%s" must be refused.', $sql));
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    self::assertStringContainsString('changes the connection charset', $wordPressDatabaseException->getMessage(), $sql);
+                }
+
+                self::assertSame(['client' => 'latin1'], $this->adapter->fetch('SELECT @@character_set_client AS client'), $sql);
+                self::assertSame('latin1', mysqli_character_set_name($wpdb->dbh), $sql);
+            }
+        } finally {
+            $wpdb->set_charset($wpdb->dbh, $before['charset'], $before['collation']);
+        }
+    }
+
     #[Test]
     public function scalarLiteralsReachTheDatabaseWithTheirType(): void
     {

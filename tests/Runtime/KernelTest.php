@@ -23,6 +23,7 @@ use Middag\WordPress\Tests\Fixture\Acme\Greeter;
 use Middag\WordPress\Tests\Fixture\Acme\GreeterFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
+use Middag\WordPress\Tests\Runtime\Fixture\MissingDependencyFactory;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -132,6 +133,25 @@ final class KernelTest extends TestCase
                 self::assertStringContainsString(AcmeKernel::class . '::hostEntries()', $serviceNotFoundException->getMessage());
                 self::assertStringNotContainsString('public', $serviceNotFoundException->getMessage());
             }
+        }
+    }
+
+    #[Test]
+    public function aNotFoundExceptionForAnotherIdReachesTheCallerAsThrown(): void
+    {
+        AcmeKernel::init();
+
+        // The host entry is readable; building it fails on a dependency of
+        // its own. That exception names the dependency, not the entry, and
+        // must not be rewritten into the "list the id in hostEntries()"
+        // message about the entry.
+        try {
+            AcmeKernel::get(AcmeKernel::BROKEN_ENTRY);
+            self::fail('The missing dependency must throw.');
+        } catch (ServiceNotFoundException $serviceNotFoundException) {
+            self::assertSame(MissingDependencyFactory::ABSENT, $serviceNotFoundException->getId());
+            self::assertSame('The dependency "' . MissingDependencyFactory::ABSENT . '" of the host entry is missing.', $serviceNotFoundException->getMessage());
+            self::assertStringNotContainsString('hostEntries()', $serviceNotFoundException->getMessage());
         }
     }
 

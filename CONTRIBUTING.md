@@ -43,6 +43,13 @@ composer check   # PHP-CS-Fixer (dry-run) + Rector (dry-run) + PHPStan
 composer test    # PHPUnit (includes the boundary guard test)
 ```
 
+The container dump tests write real directories, never under a system
+temporary directory (the dump refuses one): under the repository's
+gitignored `.cache/`, or under `$HOME/.cache/middag-wordpress-tests` when the
+checkout itself is under a temporary directory, which the tests remove again
+once it is empty. Set `MIDDAG_TEST_DUMP_BASE` to an absolute path outside the
+temporary directories to choose the place yourself.
+
 A change to code that calls WordPress also runs the integration suite, on a
 real WordPress and a real MySQL database
 ([`tests/Integration/README.md`](tests/Integration/README.md)):

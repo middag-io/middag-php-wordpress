@@ -22,15 +22,21 @@ use RecursiveIteratorIterator;
 
 /**
  * A fresh dump directory per test, set as the product's container
- * directory. It lives under the repository's gitignored `.cache/`, or, when
- * the repository itself is checked out under a system temporary directory
- * (which the dump refuses), under `$HOME/.cache/`, so the suite passes
- * wherever it is checked out.
+ * directory. It lives under the directory named by the environment variable
+ * `MIDDAG_TEST_DUMP_BASE` when set (an absolute path under no system
+ * temporary directory), else under the repository's gitignored `.cache/`,
+ * or, when the repository itself is checked out under a system temporary
+ * directory (which the dump refuses), under
+ * `$HOME/.cache/middag-wordpress-tests`, so the suite passes wherever it is
+ * checked out. tearDown() removes the test's directory and then that
+ * fallback base when it is empty, so a run leaves nothing in `$HOME`.
  *
  * @internal
  */
 abstract class DumpTestCase extends TestCase
 {
+    public const string BASE_VARIABLE = 'MIDDAG_TEST_DUMP_BASE';
+
     protected string $root;
 
     protected string $directory;
@@ -57,29 +63,50 @@ abstract class DumpTestCase extends TestCase
         ini_set('error_log', (string) $this->originalLog);
         @unlink($this->root . '.log');
         self::removeTree($this->root);
+        self::releaseBase();
     }
 
     /**
-     * The first of the repository's `.cache/` and `$HOME/.cache/middag-wordpress-tests`
-     * that is under no system temporary directory: the base of every dump
-     * directory a test makes.
+     * The base of every dump directory a test makes: `MIDDAG_TEST_DUMP_BASE`
+     * when set, else the first of the repository's `.cache/` and
+     * `$HOME/.cache/middag-wordpress-tests` that is under no system temporary
+     * directory.
      */
     public static function base(): string
     {
-        $home = getenv('HOME');
-        $candidates = [\dirname(__DIR__, 2) . '/.cache'];
+        $override = getenv(self::BASE_VARIABLE);
 
-        if (\is_string($home) && $home !== '') {
-            $candidates[] = rtrim($home, '/') . '/.cache/middag-wordpress-tests';
+        if (\is_string($override) && $override !== '') {
+            if (!str_starts_with($override, '/') || self::underTemporary($override)) {
+                self::fail(self::BASE_VARIABLE . ' must be an absolute path under no system temporary directory.');
+            }
+
+            return rtrim($override, '/');
         }
 
-        foreach ($candidates as $candidate) {
+        foreach (self::candidates() as $candidate) {
             if (!self::underTemporary($candidate)) {
                 return $candidate;
             }
         }
 
-        self::fail('No dump test directory outside the system temporary directories: set HOME to one.');
+        self::fail('No dump test directory outside the system temporary directories: set ' . self::BASE_VARIABLE . ' or HOME to one.');
+    }
+
+    /**
+     * Remove the `$HOME/.cache/middag-wordpress-tests` base when it is the
+     * one in use and holds nothing more; the repository's `.cache/` and a
+     * directory named by `MIDDAG_TEST_DUMP_BASE` belong to their owner and
+     * stay.
+     */
+    public static function releaseBase(): void
+    {
+        $base = self::base();
+        $candidates = self::candidates();
+
+        if (\count($candidates) === 2 && $base === $candidates[1] && is_dir($base) && !is_link($base)) {
+            @rmdir($base);
+        }
     }
 
     /**
@@ -119,6 +146,21 @@ abstract class DumpTestCase extends TestCase
         }
 
         @rmdir($path);
+    }
+
+    /**
+     * @return list<string> the repository's `.cache/`, then the `$HOME` fallback when HOME is set
+     */
+    private static function candidates(): array
+    {
+        $home = getenv('HOME');
+        $candidates = [\dirname(__DIR__, 2) . '/.cache'];
+
+        if (\is_string($home) && $home !== '') {
+            $candidates[] = rtrim($home, '/') . '/.cache/middag-wordpress-tests';
+        }
+
+        return $candidates;
     }
 
     private static function underTemporary(string $path): bool

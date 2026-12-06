@@ -123,6 +123,189 @@ final class WpdbConnectionAdapterTest extends TestCase
     }
 
     #[Test]
+    public function ddlReportedAsTrueByWpdbIsZeroAffectedRows(): void
+    {
+        // wpdb::query() returns true for CREATE, ALTER, TRUNCATE and DROP;
+        // (int) true would read as one affected row.
+        $ddl = new class extends wpdb {
+            public function query(string $query): bool
+            {
+                return true;
+            }
+        };
+
+        self::assertSame(0, (new WpdbConnectionAdapter($ddl, new WpTableNames($ddl, '')))->execute('CREATE TABLE wp_t (id INT)'));
+    }
+
+    #[Test]
+    public function withoutAMysqliConnectionTheCountWpdbReturnsIsReturned(): void
+    {
+        $dml = new class extends wpdb {
+            public function query(string $query): int
+            {
+                return 3;
+            }
+        };
+
+        self::assertSame(3, (new WpdbConnectionAdapter($dml, new WpTableNames($dml, '')))->execute('UPDATE wp_t SET a = 1'));
+    }
+
+    /**
+     * wpdb tells DDL by a keyword at the start followed by whitespace, so a
+     * DDL statement that starts with a comment, or has a comment right after
+     * its keyword, comes back as a number (the rows read, 0); the connection
+     * then holds the rows a copy counted. The first keyword after whitespace
+     * and comments decides: DDL is 0 whatever the count.
+     */
+    #[Test]
+    #[DataProvider('ddlThatWpdbDoesNotRecognise')]
+    public function ddlThatWpdbAnswersWithACountIsZeroAffectedRows(string $sql): void
+    {
+        $counting = new class extends wpdb {
+            public function query(string $query): int
+            {
+                return 3;
+            }
+        };
+
+        self::assertSame(0, (new WpdbConnectionAdapter($counting, new WpTableNames($counting, '')))->execute($sql));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function ddlThatWpdbDoesNotRecognise(): iterable
+    {
+        yield 'block comment before CREATE ... SELECT' => ['/* m */ CREATE TABLE wp_x SELECT * FROM wp_t'];
+
+        yield 'dash comment before a copying ALTER' => ["-- x\nALTER TABLE wp_t MODIFY a INT, ALGORITHM=COPY"];
+
+        yield 'hash comment before DROP' => ["# x\nDROP TABLE wp_t"];
+
+        yield 'comment after the keyword' => ['ALTER/**/TABLE wp_t MODIFY a INT, ALGORITHM=COPY'];
+
+        yield 'comments and newlines before TRUNCATE' => ["\n/* a */\n/* b */\tTRUNCATE TABLE wp_t"];
+
+        yield 'RENAME' => ['RENAME TABLE wp_t TO wp_u'];
+
+        yield 'lower case after a comment' => ['/**/create table wp_x select 1 as a'];
+
+        yield 'executable comment around CREATE' => ['/*!50000 CREATE TABLE wp_x SELECT * FROM wp_t */'];
+
+        yield 'MariaDB executable comment' => ['/*M!100000 ALTER TABLE wp_t FORCE */'];
+
+        yield 'byte above 0x7F as whitespace' => ["\xA0ALTER\xA0TABLE wp_t FORCE"];
+
+        // Accepted limit: the marker counts whatever its version, so DDL
+        // inside a comment a server skips still makes the statement DDL.
+        yield 'DDL inside a version-gated executable comment' => ['/*!99999 DROP TABLE wp_t */ UPDATE wp_t SET a = 1'];
+
+        yield 'DDL inside a MariaDB executable comment' => ['/*M!100000 DROP TABLE wp_t */ UPDATE wp_t SET a = 1'];
+
+        yield 'ALTER after a dash comment opened by 0xA0' => ["--\xA0x\nALTER TABLE wp_t FORCE"];
+
+        yield 'a comment that hides a quote' => ["/* it's */ CREATE TABLE wp_x SELECT * FROM wp_t"];
+    }
+
+    /**
+     * Only the first keyword decides: a DML statement or a read keeps the
+     * count, whatever words come after it or stand in a comment or a
+     * literal before it.
+     */
+    #[Test]
+    #[DataProvider('notDdl')]
+    public function aStatementThatIsNotDdlKeepsTheCountWpdbReturns(string $sql): void
+    {
+        $counting = new class extends wpdb {
+            public function query(string $query): int
+            {
+                return 3;
+            }
+        };
+
+        self::assertSame(3, (new WpdbConnectionAdapter($counting, new WpTableNames($counting, '')))->execute($sql));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function notDdl(): iterable
+    {
+        yield 'DML after a comment that names DDL' => ['/* DROP TABLE */ UPDATE wp_t SET a = 1'];
+
+        yield 'DML after a dash comment that names DDL' => ["-- CREATE\nDELETE FROM wp_t"];
+
+        yield 'a keyword that only starts a word' => ['CREATED_AT_FIX(1)'];
+
+        yield 'a dollar after the keyword' => ['DROP$x(1)'];
+
+        yield 'DDL words later in the SQL' => ['INSERT INTO wp_t SELECT 1 FROM dual WHERE 1 = 1 /* ALTER */'];
+
+        yield 'a literal first' => ["'CREATE' UNION SELECT 1"];
+
+        yield 'a backtick identifier first' => ['`DROP` x'];
+
+        yield 'OPTIMIZE' => ['OPTIMIZE TABLE wp_t'];
+
+        yield 'ANALYZE' => ['ANALYZE TABLE wp_t'];
+
+        yield 'REPAIR' => ['REPAIR TABLE wp_t'];
+
+        yield 'a word between the comments and the keyword' => ['/* a */ x CREATE TABLE wp_t'];
+
+        // A dash comment opened by a byte above 0x7F is kept by the walker
+        // when no params are given; latin1 reads 0xA0 as the space that
+        // opens it, so the words in it are no keyword.
+        yield 'DML after a dash comment opened by 0xA0 that names DDL' => ["--\xA0DROP TABLE x\nUPDATE wp_t SET a = 1"];
+
+        yield 'DELETE after a dash comment opened by 0xA0 with a DDL word' => ["--\xA0 note: drop old rows\nDELETE FROM wp_t WHERE a < 1"];
+    }
+
+    /**
+     * A drop-in may keep a mysqli object that never connected or was closed;
+     * PHP throws an Error on any read of it. The count is then the one
+     * query() returned, and the charset check judges the property alone.
+     */
+    #[Test]
+    public function aMysqliConnectionThatIsNotOpenFallsBackToWhatWpdbReports(): void
+    {
+        $dropIn = new class extends wpdb {
+            /** @var list<string> */
+            public array $sent = [];
+
+            public mixed $dbh;
+
+            public function __construct()
+            {
+                $this->dbh = mysqli_init();
+            }
+
+            public function query(string $query): int
+            {
+                $this->sent[] = $query;
+
+                return 3;
+            }
+
+            public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): mixed
+            {
+                $this->sent[] = (string) $query;
+
+                return ['a' => '1'];
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($dropIn, new WpTableNames($dropIn, ''));
+
+        self::assertSame(3, $adapter->execute('UPDATE wp_t SET a = ?', [1]));
+        self::assertSame(['a' => '1'], $adapter->fetch('SELECT ? AS a', [1]));
+        self::assertSame(['UPDATE wp_t SET a = 1', 'SELECT 1 AS a'], $dropIn->sent);
+
+        $dropIn->charset = 'gbk';
+        $this->expectException(WordPressDatabaseException::class);
+        $adapter->fetch("SELECT ? AS `caf\u{e9}`", [1]);
+    }
+
+    #[Test]
     public function aNamedParamWithNoMatchingTokenLeavesTheSqlUnchanged(): void
     {
         // ":id" has no matching token in the SQL — replaceFirst() returns the
