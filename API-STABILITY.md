@@ -753,8 +753,10 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   `Integration\Http\Session\WpFlashTest::twoAddsInConsecutiveRequestsArriveAsOneList`,
   `Integration\Http\Session\WpInertiaValidationRedirectTest::theBagIsShownOnce`.
 - **A response that used the session is private**, with exactly one
-  `Cache-Control` leaving PHP; the opt-out header of the framework is honoured.
-  `Integration\Http\Session\WpSessionCacheControlTest::oneCacheControlHeaderLeavesPhp`.
+  `Cache-Control` leaving PHP; the opt-out header of the framework is honoured,
+  but a response that carries a fresh anonymous session cookie is never public.
+  `Integration\Http\Session\WpSessionCacheControlTest::oneCacheControlHeaderLeavesPhp`,
+  `Integration\Http\Session\WpSessionCacheControlTest::aFreshCookieUnderTheOptOutIsNeverPublic`.
 - **Two plugins never share a session**: each has its own records, cookie,
   hooks and sweep. `Integration\Runtime\TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix`,
   `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,

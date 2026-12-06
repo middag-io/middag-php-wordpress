@@ -78,6 +78,23 @@ final class WpSessionCacheControlTest extends SessionHttpTestCase
         self::assertCount(1, $response['headers']['cache-control'] ?? []);
     }
 
+    #[Test]
+    public function aFreshCookieUnderTheOptOutIsNeverPublic(): void
+    {
+        $response = $this->page('fixture', 'GET', '/cacheable?optout=1&write=1');
+
+        self::assertSame(200, $response['status']);
+        self::assertNotSame([], array_filter(array_keys($response['cookies']), static fn (string $name): bool => str_starts_with($name, '_middaglib_sid_')));
+        self::assertContains('private', $this->directives($response));
+        self::assertNotContains('public', $this->directives($response));
+        self::assertCount(1, $response['headers']['cache-control'] ?? []);
+
+        // Without a fresh cookie the route's own directives stand.
+        $again = $this->page('fixture', 'GET', '/cacheable?optout=1');
+        self::assertSame([], array_filter(array_keys($again['cookies']), static fn (string $name): bool => str_starts_with($name, '_middaglib_sid_')));
+        self::assertSame(['max-age=3600', 'public'], $this->directives($again));
+    }
+
     /**
      * @param array{headers: array<string, list<string>>} $response
      *

@@ -27,7 +27,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * (a guest product inside another product's page, a REST batch item), after
  * the framework's `SessionCacheControlListener` (-1000). When the session was
  * started it saves it, then puts the anonymous cookie the storage reports on
- * that response. A sub-request's response is never emitted, so for one the
+ * that response, and makes that response private when the route opted out of
+ * the session's cache control and asked for `public` or `s-maxage`. A sub-request's response is never emitted, so for one the
  * cookie leaves through `header()` while headers are not sent yet.
  *
  * @internal
@@ -56,7 +57,16 @@ final readonly class WpSessionResponseListener
         }
 
         if ($event->isMainRequest()) {
-            $event->getResponse()->headers->setCookie($cookie);
+            $response = $event->getResponse();
+            $response->headers->setCookie($cookie);
+
+            // A route that opted out of the session's cache control keeps its
+            // directives, but a response carrying a fresh session cookie is
+            // never stored by a shared cache.
+            if ($response->headers->hasCacheControlDirective('public') || $response->headers->hasCacheControlDirective('s-maxage')) {
+                $response->setPrivate();
+                $response->headers->removeCacheControlDirective('s-maxage');
+            }
 
             return;
         }

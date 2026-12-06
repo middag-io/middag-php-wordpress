@@ -70,13 +70,19 @@ final class PagesController extends AbstractWpController
     }
 
     /**
-     * A response that asked to be cached publicly and read the session.
+     * A response that asked to be cached publicly and read the session;
+     * `?write=1` writes it too, which gives an anonymous visitor a cookie.
      */
     #[Route('/cacheable', methods: ['GET'])]
     #[Auth(login: false)]
     public function cacheable(Request $request): Response
     {
         $request->getSession()->get('note');
+
+        if ($request->query->has('write')) {
+            $request->getSession()->set('note', 'visitor');
+        }
+
         $response = new Response('cacheable');
         $response->setPublic();
         $response->setMaxAge(3600);
