@@ -19,6 +19,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
@@ -205,6 +206,16 @@ final class TwoPluginsOneRequestTest extends TestCase
         self::assertSame($fake, AcmeKernel::get(AcmeGreeter::class));
         self::assertSame('bonjour', OtherGreeterFacade::getFacadeRoot()->greet());
         self::assertSame('bonjour', OtherKernel::get(OtherGreeter::class)->greet());
+    }
+
+    #[Test]
+    public function eachPluginResolvesItsOwnSlugAsTheNativeComponent(): void
+    {
+        AcmeKernel::init();
+        OtherKernel::init();
+
+        self::assertSame('acme', AcmeKernel::get(ComponentNameResolverInterface::class)->nativeComponent());
+        self::assertSame('other', OtherKernel::get(ComponentNameResolverInterface::class)->nativeComponent());
     }
 
     #[Test]

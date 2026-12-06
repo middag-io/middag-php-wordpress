@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\WordPress\Runtime\WpProductOptions;
 use stdClass;
@@ -66,7 +67,7 @@ final class OtherKernel extends FixtureProductKernel
 
     protected static function hostEntries(): array
     {
-        return [AcmeKernel::MARKER, HostEventBridgeInterface::class];
+        return [AcmeKernel::MARKER, HostEventBridgeInterface::class, ComponentNameResolverInterface::class];
     }
 
     protected static function services(ContainerBuilder $builder): void

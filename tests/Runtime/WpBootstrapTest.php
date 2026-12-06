@@ -23,6 +23,7 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
@@ -57,6 +58,7 @@ use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpComponentNameResolver;
 use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
@@ -232,6 +234,7 @@ final class WpBootstrapTest extends TestCase
             MaintenanceGateInterface::class => WpMaintenanceGate::class,
             HookfileLoaderInterface::class => WpHookfileLoader::class,
             HostEventBridgeInterface::class => WpHostEventBridge::class,
+            ComponentNameResolverInterface::class => WpComponentNameResolver::class,
             ConnectionAdapterInterface::class => WpdbConnectionAdapter::class,
             SqlDialectInterface::class => WpdbSqlDialect::class,
             VersionTrackerInterface::class => VersionTracker::class,

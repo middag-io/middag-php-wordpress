@@ -31,6 +31,7 @@ use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
@@ -192,6 +193,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         // directory is the base path); the asset version is the plugin's own.
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
+
+        // The native component of the product is its slug, read from that context.
+        $builder->register(ComponentNameResolverInterface::class, WpComponentNameResolver::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
         // The translator reads only the product's text domain; the framework
         // hands it to the Validator and to the violation key map (WP-012 rule 36).
