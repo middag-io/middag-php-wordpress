@@ -133,12 +133,20 @@ final class WpdbSqlDialectTest extends TestCase
     }
 
     #[Test]
-    public function quoteIdentifierWrapsAReservedWordOrMixedCaseNameInBackticks(): void
+    public function quoteIdentifierWrapsAPlainNameInBackticks(): void
     {
         $dialect = $this->dialect();
 
+        self::assertSame('`title`', $dialect->quoteIdentifier('title'));
         self::assertSame('`order`', $dialect->quoteIdentifier('order'));
         self::assertSame('`createdAt`', $dialect->quoteIdentifier('createdAt'));
+    }
+
+    #[Test]
+    public function quoteIdentifierQuotesADottedNameAsOneSegment(): void
+    {
+        self::assertSame('`db.tbl`', $this->dialect()->quoteIdentifier('db.tbl'));
+        self::assertSame('`a``b.c`', $this->dialect()->quoteIdentifier('a`b.c'));
     }
 
     #[Test]
@@ -149,17 +157,10 @@ final class WpdbSqlDialectTest extends TestCase
     }
 
     #[Test]
-    public function quoteIdentifierQuotesDotSeparatedPartsOneByOne(): void
-    {
-        self::assertSame('`db`.`tbl`', $this->dialect()->quoteIdentifier('db.tbl'));
-        self::assertSame('`a``b`.`c`', $this->dialect()->quoteIdentifier('a`b.c'));
-    }
-
-    #[Test]
     public function quoteIdentifierKeepsUnicodeAsIs(): void
     {
         self::assertSame('`título`', $this->dialect()->quoteIdentifier('título'));
-        self::assertSame('`表`.`列`', $this->dialect()->quoteIdentifier('表.列'));
+        self::assertSame('`表.列`', $this->dialect()->quoteIdentifier('表.列'));
     }
 
     #[Test]

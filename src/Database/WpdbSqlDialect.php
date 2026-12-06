@@ -43,12 +43,12 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
     }
 
     /**
-     * MySQL and MariaDB quoting, as Doctrine's MySQLPlatform does it: a
-     * dot-separated name is quoted part by part, each part wrapped in
-     * backticks with an inner backtick doubled. A NUL byte has no safe
+     * Quote one identifier segment, never a dotted path, as the framework
+     * `MysqlSqlDialect` does: the whole segment is wrapped in backticks with
+     * an inner backtick doubled, so `a.b` is one name. A NUL byte has no safe
      * encoding and is refused.
      *
-     * @throws InvalidArgumentException when the name holds a NUL byte
+     * @throws InvalidArgumentException when the segment holds a NUL byte
      */
     public function quoteIdentifier(string $segment): string
     {
@@ -56,12 +56,7 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
             throw new InvalidArgumentException('An identifier must not contain a NUL byte.');
         }
 
-        $parts = array_map(
-            static fn (string $part): string => '`' . str_replace('`', '``', $part) . '`',
-            explode('.', $segment),
-        );
-
-        return implode('.', $parts);
+        return '`' . str_replace('`', '``', $segment) . '`';
     }
 
     public function inClause(array $values, string $prefix = 'p'): array
