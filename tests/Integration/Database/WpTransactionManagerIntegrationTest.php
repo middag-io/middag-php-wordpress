@@ -84,12 +84,62 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
                     throw $failure;
                 });
-            } catch (RuntimeException) {
+                self::fail('The nested graceful boundary returned the failure.');
+            } catch (RuntimeException $runtimeException) {
                 // The nested graceful boundary rethrows; the outer one goes on.
+                self::assertSame($failure, $runtimeException);
             }
         });
 
         self::assertSame(['outer'], $this->labels());
+    }
+
+    #[Test]
+    public function anInnerFailureIsUndoneAloneAndTheOuterBoundaryDecides(): void
+    {
+        $manager = new WpTransactionManager($this->connection);
+
+        $manager->executeAtomic(function () use ($manager): void {
+            $this->connection->insert('items', ['label' => 'row 1']);
+
+            try {
+                $manager->executeAtomic(function (): never {
+                    $this->connection->insert('items', ['label' => 'row 2']);
+
+                    throw new RuntimeException('inner');
+                });
+            } catch (RuntimeException) {
+                // The outer boundary is not doomed: it goes on and commits.
+            }
+
+            self::assertSame(1, $this->rowCount(), 'The inner rollback undid more than its own work.');
+        });
+
+        self::assertSame(0, $this->connection->transactionDepth());
+        self::assertSame(1, $this->rowCount());
+        self::assertSame(['row 1'], $this->labels());
+    }
+
+    #[Test]
+    public function anOuterFailureAfterASuccessfulInnerRollsBackBoth(): void
+    {
+        $manager = new WpTransactionManager($this->connection);
+        $failure = new RuntimeException('outer');
+
+        $returned = $manager->executeGraceful(function () use ($manager, $failure): never {
+            $this->connection->insert('items', ['label' => 'row 1']);
+            $manager->executeAtomic(fn (): int => $this->connection->insert('items', ['label' => 'row 2']));
+
+            throw $failure;
+        });
+
+        self::assertSame($failure, $returned);
+        self::assertSame(0, $this->rowCount());
+    }
+
+    private function rowCount(): int
+    {
+        return (int) $this->wpdb->get_var("SELECT COUNT(*) FROM {$this->table()}");
     }
 
     private function table(): string

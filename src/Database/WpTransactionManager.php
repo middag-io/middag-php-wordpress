@@ -25,7 +25,10 @@ use Throwable;
  * graceful boundary returns the failure instead, after the rollback, but
  * only at depth 0: inside an open transaction it rethrows, as the contract
  * says a nested boundary does, so the caller that holds the outer boundary
- * decides.
+ * decides: the savepoint undid the nested work alone, and the outer
+ * transaction is not doomed, so it may catch the failure and commit. A
+ * failure of the outer boundary rolls back everything, the work of a nested
+ * boundary that succeeded included.
  *
  * @experimental the framework port is experimental; its shape may change in a MINOR
  */
