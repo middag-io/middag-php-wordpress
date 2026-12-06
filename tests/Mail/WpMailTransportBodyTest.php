@@ -16,6 +16,7 @@ use Middag\WordPress\Mail\WpMailTransport;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 
 /**
  * WP-012, item 7.
@@ -31,7 +32,7 @@ final class WpMailTransportBodyTest extends TestCase
     public function carriesTheTextAlternativeAndLeavesNoHook(): void
     {
         // Another plugin's mail inside the call: its PHPMailer body differs, so it keeps its own AltBody.
-        $nested = new \stdClass();
+        $nested = new stdClass();
         $nested->Body = 'other plugin';
         $nested->AltBody = 'untouched';
 

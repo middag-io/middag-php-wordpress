@@ -20,7 +20,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 
-
 /**
  * Covers the non-terminating (first-visit) render path and the static request
  * detection helper. Partial-reload / prop-resolution semantics now live in the

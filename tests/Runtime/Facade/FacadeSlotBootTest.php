@@ -26,6 +26,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Container;
+use Throwable;
 
 /**
  * WP-011, "Facades": a facade class on the default slot is refused at the
@@ -40,7 +41,7 @@ final class FacadeSlotBootTest extends TestCase
 {
     private string $log = '';
 
-    private string|false $originalLog = false;
+    private false|string $originalLog = false;
 
     protected function setUp(): void
     {
@@ -94,7 +95,7 @@ final class FacadeSlotBootTest extends TestCase
     /**
      * @param class-string<WpKernel> $kernel
      */
-    private function bootFailure(string $kernel): ?\Throwable
+    private function bootFailure(string $kernel): ?Throwable
     {
         $kernel::init();
 

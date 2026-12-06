@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
-use InvalidArgumentException;
-use LogicException;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
@@ -21,13 +19,12 @@ use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Runtime\WpComponentContext;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\Request;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Route;
 
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';

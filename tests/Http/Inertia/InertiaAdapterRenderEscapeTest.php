@@ -18,7 +18,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-
 /**
  * WP-04 output-boundary coverage: on a first (non-Inertia) visit the adapter
  * writes the framework's page payload into the `data-page` attribute of the

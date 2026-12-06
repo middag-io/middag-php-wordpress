@@ -48,6 +48,6 @@ final class NoInertiaWriteOutsideTheListenerTest extends TestCase
         }
 
         self::assertSame([], $offenders);
-        self::assertSame(1, preg_match(self::WRITE, 'InertiaVersionManager::setVersion($v);'), 'the pattern catches a write');
+        self::assertMatchesRegularExpression(self::WRITE, 'InertiaVersionManager::setVersion($v);', 'the pattern catches a write');
     }
 }

@@ -35,7 +35,7 @@ trait InertiaHarness
     private ?RequestStack $stack = null;
 
     /**
-     * @param array<string, string>                $headers
+     * @param array<string, string>                       $headers
      * @param array<string, SharedPropsProviderInterface> $providers
      */
     private function serve(WpComponentContext $context, array $headers = [], string $uri = '/wp-admin/admin.php?page=middag', array $providers = []): InertiaAdapter
@@ -48,6 +48,7 @@ trait InertiaHarness
 
         $this->stack = new RequestStack();
         $this->stack->push($request);
+
         $this->listener = new InertiaRequestListener($this->stack, WpInertiaConfiguration::create($context), null, $providers);
         $this->listener->onRequest(new RequestEvent($this->kernelStub(), $request, HttpKernelInterface::MAIN_REQUEST));
 

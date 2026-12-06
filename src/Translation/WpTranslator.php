@@ -14,6 +14,7 @@ namespace Middag\WordPress\Translation;
 
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Translation\TranslationProbeInterface;
+use Stringable;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Symfony\Contracts\Translation\TranslatorTrait;
 use Translation_Entry;
@@ -201,7 +202,7 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
         foreach ($parameters as $name => $value) {
             $replacements[(string) $name] = match (true) {
                 \is_scalar($value), $value === null => (string) $value,
-                $value instanceof \Stringable => (string) $value,
+                $value instanceof Stringable => (string) $value,
                 default => '',
             };
         }

@@ -17,7 +17,7 @@ use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Throwable;
 
 /**
  * WP-012, items 33 and 35.
@@ -50,9 +50,10 @@ final class WpTranslatorLocaleTest extends TestCase
 
         // The restore runs when the lookup throws.
         $GLOBALS['__wp_test_locale_catalogues']['fr_FR'] = 'not a catalogue';
+
         try {
             $translator->has('Hello', null, 'fr_FR');
-        } catch (\Throwable) {
+        } catch (Throwable) {
             // The stub's lookup fails on a malformed catalogue.
         }
         self::assertSame('en_US', determine_locale());

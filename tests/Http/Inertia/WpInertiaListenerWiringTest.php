@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Inertia;
 
+use Closure;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaFactory;
@@ -58,7 +59,7 @@ final class WpInertiaListenerWiringTest extends TestCase
 
         $configuration = $builder->getDefinition(InertiaConfiguration::class);
         self::assertSame([WpInertiaConfiguration::class, 'create'], $configuration->getFactory());
-        self::assertSame([], array_filter($configuration->getArguments(), static fn (mixed $argument): bool => $argument instanceof \Closure), 'the dump holds no closure');
+        self::assertSame([], array_filter($configuration->getArguments(), static fn (mixed $argument): bool => $argument instanceof Closure), 'the dump holds no closure');
 
         $listener = $builder->getDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
         self::assertEquals(new Reference(InertiaConfiguration::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE), $listener->getArgument(1));

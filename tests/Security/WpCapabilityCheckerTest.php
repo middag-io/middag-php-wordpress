@@ -23,6 +23,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use RuntimeException;
+use Stringable;
 
 /**
  * WP-008, rule 9.
@@ -94,7 +96,7 @@ final class WpCapabilityCheckerTest extends TestCase
             /** @var list<string> */
             public array $lines = [];
 
-            public function log($level, string|\Stringable $message, array $context = []): void
+            public function log($level, string|Stringable $message, array $context = []): void
             {
                 $this->lines[] = (string) $level;
             }
@@ -102,7 +104,7 @@ final class WpCapabilityCheckerTest extends TestCase
         $definition = new class implements CapabilityDefinitionInterface {
             public function capabilityReference(): CapabilityReference
             {
-                throw new \RuntimeException('broken definition');
+                throw new RuntimeException('broken definition');
             }
 
             public function capabilityOptions(): array

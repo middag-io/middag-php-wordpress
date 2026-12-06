@@ -12,9 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Controller;
 
+use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
-use LogicException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**

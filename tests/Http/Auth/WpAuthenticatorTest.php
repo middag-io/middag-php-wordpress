@@ -16,8 +16,10 @@ use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use Symfony\Component\HttpFoundation\Request;
 use WP_User;
 
@@ -43,7 +45,7 @@ final class WpAuthenticatorTest extends TestCase
     public function implementsTheFrameworkInterface(): void
     {
         self::assertInstanceOf(AuthenticatorInterface::class, new WpAuthenticator());
-        self::assertSame('?int', (string) (new \ReflectionMethod(WpAuthenticator::class, 'id'))->getReturnType());
+        self::assertSame('?int', (string) (new ReflectionMethod(WpAuthenticator::class, 'id'))->getReturnType());
     }
 
     #[Test]
@@ -110,6 +112,7 @@ final class WpAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    #[DoesNotPerformAssertions]
     public function loginAndLogoutThrow(): void
     {
         foreach ([static fn () => (new WpAuthenticator())->login(1), static fn () => (new WpAuthenticator())->logout()] as $call) {
@@ -117,7 +120,6 @@ final class WpAuthenticatorTest extends TestCase
                 $call();
                 self::fail('WordPress owns the session.');
             } catch (LogicException) {
-                $this->addToAssertionCount(1);
             }
         }
     }

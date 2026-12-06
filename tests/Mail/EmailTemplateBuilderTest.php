@@ -16,6 +16,7 @@ use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Runtime\WpComponentContext;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -61,6 +62,7 @@ final class EmailTemplateBuilderTest extends TestCase
     }
 
     #[Test]
+    #[DoesNotPerformAssertions]
     public function refusesTraversalInTemplateName(): void
     {
         $builder = new EmailTemplateBuilder(new WpComponentContext('acme', '1.0.0', __DIR__ . '/Fixture'));
@@ -70,7 +72,6 @@ final class EmailTemplateBuilderTest extends TestCase
                 $builder->build($name);
                 self::fail($name . ' must be refused.');
             } catch (MiddagInfrastructureException) {
-                $this->addToAssertionCount(1);
             }
         }
     }

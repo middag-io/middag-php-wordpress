@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Translation;
 
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
@@ -21,6 +22,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
+use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -49,8 +52,8 @@ final class WpTranslatorBindingTest extends TestCase
         $reflection = new ReflectionClass(WpTranslator::class);
         self::assertTrue($reflection->isFinal());
         self::assertTrue($reflection->isReadOnly());
-        self::assertSame([], array_values(array_filter($reflection->getProperties(), static fn (\ReflectionProperty $p): bool => $p->isStatic())));
-        self::assertSame([], array_values(array_filter($reflection->getMethods(), static fn (\ReflectionMethod $m): bool => $m->isStatic() && $m->getDeclaringClass()->getName() === WpTranslator::class)));
+        self::assertSame([], array_values(array_filter($reflection->getProperties(), static fn (ReflectionProperty $p): bool => $p->isStatic())));
+        self::assertSame([], array_values(array_filter($reflection->getMethods(), static fn (ReflectionMethod $m): bool => $m->isStatic() && $m->getDeclaringClass()->getName() === WpTranslator::class)));
 
         $builder = new ContainerBuilder();
         (new WpBootstrap(
@@ -60,7 +63,7 @@ final class WpTranslatorBindingTest extends TestCase
 
         $definition = $builder->getDefinition(TranslatorInterface::class);
         self::assertSame(WpTranslator::class, $definition->getClass());
-        self::assertEquals([new Reference(\Middag\Framework\Kernel\Contract\HostComponentContextInterface::class), 'acme-text'], $definition->getArguments());
+        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-text'], $definition->getArguments());
         self::assertSame(TranslatorInterface::class, (string) $builder->getAlias(TranslationProbeInterface::class));
     }
 }

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Routing;
 
+use LogicException;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Routing\WpRouter;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -106,7 +107,7 @@ final class WpRouterTest extends TestCase
         try {
             $this->router->scanAnnotations($builder, FixtureRoutedController::class);
             self::fail('A routed controller outside the container must be refused.');
-        } catch (\LogicException $logicException) {
+        } catch (LogicException $logicException) {
             self::assertStringContainsString(FixtureRoutedController::class, $logicException->getMessage());
         }
 

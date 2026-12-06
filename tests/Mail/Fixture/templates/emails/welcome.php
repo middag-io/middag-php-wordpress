@@ -1,1 +1,1 @@
-<p>Hello <?= htmlspecialchars((string) ($view["name"] ?? ""), ENT_QUOTES) ?></p>
+<p>Hello <?php echo htmlspecialchars((string) ($view['name'] ?? ''), ENT_QUOTES); ?></p>

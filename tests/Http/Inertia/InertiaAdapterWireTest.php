@@ -19,7 +19,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-
 /**
  * P0-LIB-B: proves the WordPress adapter now delegates the Inertia v3 wire to
  * the framework instead of hand-rolling a v1-subset. Exercising deferred props,

@@ -105,7 +105,9 @@ final class WpContainerCacheLocationTest extends DumpTestCase
         DumpKernel::init();
 
         self::assertInstanceOf(ContainerBuilder::class, DumpKernel::container());
-        self::assertSame(1, substr_count($this->log(), 'warning'));
+        // One warning for the in-memory compile; the library version guard may
+        // add its own once per site, depending on what ran before.
+        self::assertSame(1, substr_count($this->log(), 'compiles its container on every request'));
         self::assertStringContainsString(DumpKernel::class, $this->log());
 
         self::assertSame('', $this->renderNotices());

@@ -13,10 +13,10 @@ declare(strict_types=1);
 namespace Middag\WordPress\Cron;
 
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
-use Symfony\Contracts\Translation\TranslatorInterface;
 use Middag\WordPress\Cron\Enum\CronInterval;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\HookSupport;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Per-component WP-Cron registrar.

@@ -43,6 +43,7 @@ final class WpMailTransportAttachmentsTest extends TestCase
         self::assertFileDoesNotExist($temporary, 'and is deleted after it');
 
         $GLOBALS['__wp_test_mail_result'] = false;
+
         try {
             $this->transport()->send($this->email()->attach('again', 'again.txt'));
             self::fail('A failed send must throw.');

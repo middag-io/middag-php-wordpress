@@ -41,7 +41,7 @@ final class WpTranslatorConformanceTest extends TranslatorConformanceTestCase
         return ['id' => 'fw023.greeting', 'domain' => 'messages', 'text' => 'Hello there'];
     }
 
-    protected function otherLocale(): ?array
+    protected function otherLocale(): array
     {
         return ['locale' => 'pt_BR', 'text' => 'Olá'];
     }

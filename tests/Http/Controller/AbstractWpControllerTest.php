@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Controller;
 
+use LogicException;
 use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
@@ -20,7 +21,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
-use LogicException;
+use ReflectionClass;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -71,7 +72,7 @@ final class AbstractWpControllerTest extends TestCase
     #[Test]
     public function hasNoAccessMember(): void
     {
-        $reflection = new \ReflectionClass(AbstractWpController::class);
+        $reflection = new ReflectionClass(AbstractWpController::class);
 
         foreach ($reflection->getInterfaceNames() as $interface) {
             self::assertStringNotContainsString('CapabilityRequirementAware', $interface);

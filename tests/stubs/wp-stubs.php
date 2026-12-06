@@ -665,6 +665,7 @@ if (!function_exists('wp_mail')) {
         $phpmailer = new stdClass();
         $phpmailer->Body = $message;
         $phpmailer->AltBody = '';
+
         $attachmentsExisted = array_map('is_file', $attachments);
         do_action('phpmailer_init', $phpmailer);
 
@@ -1447,7 +1448,7 @@ if (!function_exists('get_translations_for_domain')) {
     {
         $GLOBALS['__wp_test_catalogue_reads'] = ($GLOBALS['__wp_test_catalogue_reads'] ?? 0) + 1;
 
-        return new class ($domain) {
+        return new readonly class($domain) {
             public function __construct(private string $domain) {}
 
             public function translate_entry(Translation_Entry &$entry): false|Translation_Entry
@@ -1629,7 +1630,7 @@ if (!function_exists('is_user_logged_in')) {
 
 // Stubbed is_super_admin(): reads $__wp_test_super_admins (list of ids).
 if (!function_exists('is_super_admin')) {
-    function is_super_admin(int|false $user_id = false): bool
+    function is_super_admin(false|int $user_id = false): bool
     {
         return in_array($user_id === false ? get_current_user_id() : $user_id, $GLOBALS['__wp_test_super_admins'] ?? [], true);
     }

@@ -1,1 +1,1 @@
-Hello <?= (string) ($view["name"] ?? "") ?>
+Hello <?php echo (string) ($view['name'] ?? ''); ?>

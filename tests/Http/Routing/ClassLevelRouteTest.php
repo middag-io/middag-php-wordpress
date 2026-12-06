@@ -32,7 +32,7 @@ final class ClassLevelRouteTest extends TestCase
     public function aClassLevelRouteGivesItsPathAndNameToEveryMethod(): void
     {
         $router = new WpRouter();
-        $router->scanAnnotations(self::containerWith(ClassLevelRouteController::class), ClassLevelRouteController::class);
+        $router->scanAnnotations($this->containerWith(ClassLevelRouteController::class), ClassLevelRouteController::class);
 
         $show = $router->getRoutes()->get('shop_show');
         $list = $router->getRoutes()->get('shop_list');
@@ -48,7 +48,7 @@ final class ClassLevelRouteTest extends TestCase
     public function theMethodLevelRouteKeepsItsMethodsAndRequirements(): void
     {
         $router = new WpRouter();
-        $router->scanAnnotations(self::containerWith(ClassLevelRouteController::class), ClassLevelRouteController::class);
+        $router->scanAnnotations($this->containerWith(ClassLevelRouteController::class), ClassLevelRouteController::class);
 
         $show = $router->getRoutes()->get('shop_show');
 
@@ -61,7 +61,7 @@ final class ClassLevelRouteTest extends TestCase
     public function aClassLevelRouteGeneratesItsUrl(): void
     {
         $router = new WpRouter();
-        $router->scanAnnotations(self::containerWith(ClassLevelRouteController::class), ClassLevelRouteController::class);
+        $router->scanAnnotations($this->containerWith(ClassLevelRouteController::class), ClassLevelRouteController::class);
 
         self::assertSame('/shop/7', $router->generateUrl('shop_show', ['id' => 7]));
     }
@@ -72,7 +72,7 @@ final class ClassLevelRouteTest extends TestCase
      *
      * @param class-string $class
      */
-    private static function containerWith(string $class): ContainerBuilder
+    private function containerWith(string $class): ContainerBuilder
     {
         $builder = new ContainerBuilder();
         $builder->register($class, $class);

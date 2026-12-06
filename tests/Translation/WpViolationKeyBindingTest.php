@@ -23,11 +23,12 @@ use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Translation\TranslatorBagInterface;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
-use Symfony\Component\Translation\TranslatorBagInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -55,11 +56,13 @@ final class WpViolationKeyBindingTest extends TestCase
         ))->configure($builder);
         FrameworkDefaults::register($builder, [], false);
         KernelPasses::register($builder);
-        $builder->addCompilerPass(new class implements \Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface {
+        $builder->addCompilerPass(new class implements CompilerPassInterface {
             public function process(ContainerBuilder $container): void
             {
                 foreach ([RequestSerializerDefinitions::VALIDATOR_ID, ViolationKeyMap::class, TranslatorInterface::class] as $id) {
-                    $container->has($id) && $container->findDefinition($id)->setPublic(true);
+                    if ($container->has($id)) {
+                        $container->findDefinition($id)->setPublic(true);
+                    }
                 }
             }
         }, PassConfig::TYPE_BEFORE_OPTIMIZATION, -100);

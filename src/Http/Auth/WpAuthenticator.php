@@ -12,11 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Auth;
 
+use ArrayObject;
 use Closure;
 use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Throwable;
 use WeakMap;
 
 /**
@@ -45,16 +47,17 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     /** @var WeakMap<Request, true> the requests the factory built from the physical request */
     private WeakMap $adopted;
 
-    /** @var \ArrayObject<string, bool> the verdict of the physical request, computed at the first question */
-    private \ArrayObject $verdict;
+    /** @var ArrayObject<string, bool> the verdict of the physical request, computed at the first question */
+    private ArrayObject $verdict;
 
     public function __construct(
         private ?Closure $bearerTokenCheck = null,
         private ?LoggerInterface $logger = null,
     ) {
         $this->adopted = new WeakMap();
-        /** @var \ArrayObject<string, bool> $verdict */
-        $verdict = new \ArrayObject();
+
+        /** @var ArrayObject<string, bool> $verdict */
+        $verdict = new ArrayObject();
         $this->verdict = $verdict;
     }
 
@@ -88,11 +91,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
             return false;
         }
 
-        if (is_multisite() && !is_super_admin($id) && !is_user_member_of_blog($id)) {
-            return false;
-        }
-
-        return true;
+        return !(is_multisite() && !is_super_admin($id) && !is_user_member_of_blog($id));
     }
 
     public function id(): ?int
@@ -112,11 +111,11 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
         $user = wp_get_current_user();
 
         return [
-            'id' => (int) $user->ID,
-            'login' => (string) $user->user_login,
-            'display_name' => (string) $user->display_name,
-            'email' => (string) $user->user_email,
-            'roles' => array_values(array_map('strval', (array) $user->roles)),
+            'id' => $user->ID,
+            'login' => $user->user_login,
+            'display_name' => $user->display_name,
+            'email' => $user->user_email,
+            'roles' => array_values(array_map('strval', $user->roles)),
         ];
     }
 
@@ -179,7 +178,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
 
         try {
             return ($this->bearerTokenCheck)() === true;
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             $this->logger?->error('The bearer token check failed; the request is not stateless: {message}', ['message' => $throwable->getMessage()]);
 
             return false;
