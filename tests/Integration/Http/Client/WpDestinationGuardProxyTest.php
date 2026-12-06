@@ -74,6 +74,26 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
     }
 
     #[Test]
+    public function aProxyOfTheCallerDoesNotReplaceTheSiteProxy(): void
+    {
+        // The site proxy is a documentation address nobody answers on; the
+        // caller names the loopback server as its own proxy, with and without
+        // no_proxy. Either request would reach it if the caller's proxy were
+        // used: both are refused before any connection.
+        $constants = ['WP_PROXY_HOST' => '192.0.2.10', 'WP_PROXY_PORT' => '3128', 'WP_ACCESSIBLE_HOSTS' => self::HOME];
+        $home = 'http://' . self::HOME;
+
+        foreach ([['proxy' => 'http://127.0.0.1:' . self::$port], ['proxy' => 'http://127.0.0.1:' . self::$port, 'no_proxy' => '']] as $options) {
+            file_put_contents($this->log(), '');
+            $result = $this->probe(['constants' => $constants, 'home' => $home, 'dns' => [self::HOME => ['93.184.215.14']], 'url' => $home . '/latest/meta-data/', 'options' => $options, 'timeout' => 1.0]);
+            self::assertFalse($result['ok'], json_encode($result));
+            self::assertTrue($result['transport'], json_encode($result));
+            self::assertStringContainsString('"proxy" option is refused', (string) $result['message']);
+            self::assertSame([], $this->hits(), "The caller's proxy was used.");
+        }
+    }
+
+    #[Test]
     public function theProxyOptionsComeFromTheWordPressConstants(): void
     {
         $result = $this->probe(['dumpOptions' => true, 'siteurl' => 'http://' . self::HOME, 'constants' => [

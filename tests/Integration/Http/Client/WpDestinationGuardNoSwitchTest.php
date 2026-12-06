@@ -76,4 +76,29 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
 
         self::assertSame([], $this->hits());
     }
+
+    #[Test]
+    public function aProxyOfTheCallerNeverOpensTheGuard(): void
+    {
+        // The destination is public by the seam; the "proxy" is the loopback
+        // server. Only the WP_PROXY_* proxy of the site is ever used, so a
+        // proxy of the request or of withOptions() is refused before any
+        // connection, whatever no_proxy says.
+        $client = $this->client([self::HOME => ['93.184.215.14']]);
+        $proxy = 'http://127.0.0.1:' . self::$port;
+
+        foreach ([
+            'proxy and empty no_proxy' => fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['proxy' => $proxy, 'no_proxy' => ''])->getStatusCode(),
+            'proxy alone' => fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['proxy' => $proxy])->getStatusCode(),
+            'proxy by name' => fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['proxy' => 'http://localhost:' . self::$port, 'no_proxy' => ''])->getStatusCode(),
+            'metadata proxy' => fn (): int => $client->request('GET', $this->url(self::HOME, '/latest/meta-data/'), ['proxy' => 'http://169.254.169.254:80', 'no_proxy' => ''])->getStatusCode(),
+            'withOptions proxy' => fn (): int => $client->withOptions(['proxy' => $proxy, 'no_proxy' => ''])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(),
+            'withOptions no_proxy' => fn (): int => $client->withOptions(['no_proxy' => ''])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(),
+            'curl proxy option' => fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['extra' => ['curl' => [\CURLOPT_PROXY => $proxy]]])->getStatusCode(),
+        ] as $label => $request) {
+            $this->assertRefused($request, $label);
+        }
+
+        self::assertSame([], $this->hits());
+    }
 }

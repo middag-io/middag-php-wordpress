@@ -16,6 +16,7 @@ use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Client\WpHttpOptions;
+use Middag\WordPress\Http\Client\WpSiteProxyHttpClient;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpProductOptions;
@@ -30,8 +31,9 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
  * WP-012 rule 14: the client is the framework's GuardedHttpClient with the
- * WordPress destination guard, bound as HttpClientInterface by the runtime
- * factory, and no class of src/ wraps WP_Http or calls wp_remote_*().
+ * WordPress destination guard behind the site-proxy lock, bound as
+ * HttpClientInterface by the runtime factory, and no class of src/ wraps
+ * WP_Http or calls wp_remote_*().
  *
  * @internal
  */
@@ -51,8 +53,11 @@ final class WpHttpClientBindingTest extends TestCase
         self::assertSame([], $definition->getArguments());
 
         $client = WpHttpClientFactory::build(new WpHttpOptions(), new WpDestinationGuard(static fn (): array => []));
-        self::assertInstanceOf(GuardedHttpClient::class, $client);
-        self::assertInstanceOf(WpDestinationGuard::class, (new ReflectionProperty(GuardedHttpClient::class, 'guard'))->getValue($client));
+        // The site-proxy lock in front, the framework's guarded client behind it.
+        self::assertInstanceOf(WpSiteProxyHttpClient::class, $client);
+        $guarded = (new ReflectionProperty(WpSiteProxyHttpClient::class, 'client'))->getValue($client);
+        self::assertInstanceOf(GuardedHttpClient::class, $guarded);
+        self::assertInstanceOf(WpDestinationGuard::class, (new ReflectionProperty(GuardedHttpClient::class, 'guard'))->getValue($guarded));
 
         $offenders = [];
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(__DIR__, 3) . '/src', RecursiveDirectoryIterator::SKIP_DOTS));
@@ -69,7 +74,7 @@ final class WpHttpClientBindingTest extends TestCase
                 $offenders[] = $file->getFilename();
             }
 
-            if (preg_match('/\bclass\s+\w*HttpClient\b/', $source) === 1 && $file->getFilename() !== 'WpHttpClientFactory.php') {
+            if (preg_match('/\bclass\s+\w*HttpClient\b/', $source) === 1 && !\in_array($file->getFilename(), ['WpHttpClientFactory.php', 'WpSiteProxyHttpClient.php'], true)) {
                 $offenders[] = $file->getFilename() . ' (client class)';
             }
         }

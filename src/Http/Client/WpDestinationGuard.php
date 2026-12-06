@@ -55,7 +55,9 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  * as above but does not pin it, and accepts only the proxy's own addresses
  * from {@see self::resolveProxy()} as the connected address; any other
  * connected address goes through {@see self::assertConnected()}, so a client
- * and a guard that disagree about the proxy fail closed.
+ * and a guard that disagree about the proxy fail closed. The proxy is only
+ * the site's: {@see WpSiteProxyHttpClient} refuses a `proxy` or `no_proxy`
+ * of the caller, which the guarded client would otherwise trust.
  *
  * @internal bound by `WpBootstrap::configure()` through {@see WpHttpClientFactory}
  */

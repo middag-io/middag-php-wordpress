@@ -31,6 +31,9 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * destination's, and `max_redirects`, which its own redirect loop follows
  * (the transport gets 0).
  *
+ * In front of it, {@see WpSiteProxyHttpClient} refuses a `proxy` or
+ * `no_proxy` of the caller, so the proxy is only ever the site's.
+ *
  * @internal
  */
 final class WpHttpClientFactory
@@ -51,6 +54,6 @@ final class WpHttpClientFactory
         $options = $settings->toArray();
         $guardOptions = array_intersect_key($options, ['proxy' => true, 'no_proxy' => true, 'max_redirects' => true]);
 
-        return (new GuardedHttpClient(HttpClient::create($options), $guard))->withOptions($guardOptions);
+        return new WpSiteProxyHttpClient((new GuardedHttpClient(HttpClient::create($options), $guard))->withOptions($guardOptions));
     }
 }
