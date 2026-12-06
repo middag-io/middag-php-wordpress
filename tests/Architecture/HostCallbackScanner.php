@@ -134,6 +134,15 @@ final class HostCallbackScanner
         'wp_logout' => self::SYSTEM,
         'middaglib_session_gc_*' => self::SYSTEM,
         'cron_schedules' => self::SYSTEM,
+        // WP-010: the task of a queued message and the ticks and reconcile of
+        // the recurring commands, each named `<component>_...`, and the
+        // redelivery hooks of Action Scheduler.
+        '*_messenger_envelope' => self::SYSTEM,
+        '*_recurring_*' => self::SYSTEM,
+        'action_scheduler_failed_execution' => self::SYSTEM,
+        'action_scheduler_unexpected_shutdown' => self::SYSTEM,
+        'action_scheduler_failed_action' => self::SYSTEM,
+        'action_scheduler_before_process_queue' => self::SYSTEM,
         'activation' => self::SYSTEM,
         'deactivation' => self::SYSTEM,
         'wp_mail_failed' => self::SYSTEM,
@@ -567,8 +576,20 @@ final class HostCallbackScanner
             $names = [];
 
             foreach ($this->hooks($expr->left, $owner, $depth + 1) as $left) {
+                // A name built on the component, `<component>_messenger_envelope`:
+                // the unknown head becomes a leading `*` when the tail is known.
                 if ($left === '?') {
-                    return ['?'];
+                    $names = [];
+
+                    foreach ($this->hooks($expr->right, $owner, $depth + 1) as $right) {
+                        if ($right === '?' || str_starts_with($right, '*')) {
+                            return ['?'];
+                        }
+
+                        $names[] = '*' . $right;
+                    }
+
+                    return $names;
                 }
 
                 foreach ($this->hooks($expr->right, $owner, $depth + 1) as $right) {

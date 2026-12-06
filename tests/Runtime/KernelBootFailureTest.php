@@ -14,13 +14,18 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use ArrayObject;
 use InvalidArgumentException;
+use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootFailureNotice;
 use Middag\WordPress\Runtime\WpHookSnapshot;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpModelConnectionResolver;
 use Middag\WordPress\Support\HookSupport;
+use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\CronProductKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
@@ -299,6 +304,69 @@ final class KernelBootFailureTest extends TestCase
         // Acme's wire() hook on init stays; the broken product's is gone.
         self::assertCount(1, array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)));
         self::assertNotNull(WpHookSnapshot::fileOf(array_values(array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)))[0]['function']));
+    }
+
+    #[Test]
+    public function aMissingActionSchedulerLeavesTheLoginWorking(): void
+    {
+        CronProductKernel::init();
+
+        try {
+            CronProductKernel::container();
+            self::fail('A cron declaration without Action Scheduler must fail the boot.');
+        } catch (KernelBootException $kernelBootException) {
+            $cause = $kernelBootException->getPrevious();
+            self::assertInstanceOf(WordPressConfigurationException::class, $cause);
+            self::assertStringContainsString('woocommerce/action-scheduler', $cause->getMessage());
+            self::assertStringContainsString(PruneCommand::class, $cause->getMessage());
+        }
+
+        // The assert ran before the session hooks: no hook of the broken
+        // product touches the login, so the site's login and logout work.
+        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout'] as $hook) {
+            self::assertFalse($this->hasCallbacks($hook), $hook);
+        }
+
+        self::assertSame([], $this->hooksFrom(CronProductKernel::PLUGIN_FILE));
+    }
+
+    #[Test]
+    public function theTaskHookRethrowsOnActionScheduler(): void
+    {
+        FaultyKernel::$failAt = FaultyKernel::BUILD;
+        FaultyKernel::init();
+
+        try {
+            do_action(WpMessengerHooks::hookFor('faulty'), ['id' => 'a1', 'origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'transport' => 'async', 'redelivery' => 0]);
+            self::fail('The task hook of a product that did not boot must rethrow on Action Scheduler.');
+        } catch (KernelBootException $kernelBootException) {
+            self::assertSame($this->failure(), $kernelBootException, 'the remembered failure, so Action Scheduler marks the action failed with the boot cause');
+        }
+    }
+
+    #[Test]
+    public function theTaskHookReschedulesOnWpCron(): void
+    {
+        $GLOBALS['__wp_test_cron'] = [];
+        $GLOBALS['__wp_test_scheduled_events'] = [];
+        FaultyKernel::$failAt = FaultyKernel::BUILD;
+        FaultyKernel::init();
+        $hook = WpMessengerHooks::hookFor('faulty');
+        $argument = ['id' => 'a1', 'origin' => WpActionSchedulerTransport::ORIGIN_WP_CRON, 'body' => '{}', 'headers' => [], 'transport' => 'async', 'redelivery' => 2];
+
+        do_action($hook, $argument);
+
+        self::assertCount(1, $GLOBALS['__wp_test_scheduled_events'], 'WP-Cron removed the event before it ran: it is scheduled again');
+        self::assertSame(['redelivery' => 3] + $argument, $GLOBALS['__wp_test_scheduled_events'][0]['args'][0]);
+        self::assertEqualsWithDelta(time() + 300, $GLOBALS['__wp_test_scheduled_events'][0]['timestamp'], 2);
+
+        // With a lease of the same message pending, the lease is the redelivery.
+        $GLOBALS['__wp_test_cron'] = [time() + 60 => [$hook => ['k' => ['schedule' => false, 'args' => [['id' => 'b2', 'lease' => 'x'] + $argument]]]]];
+        $GLOBALS['__wp_test_scheduled_events'] = [];
+        do_action($hook, ['id' => 'b2'] + $argument);
+        self::assertSame([], $GLOBALS['__wp_test_scheduled_events']);
+
+        unset($GLOBALS['__wp_test_cron'], $GLOBALS['__wp_test_scheduled_events']);
     }
 
     #[Test]
