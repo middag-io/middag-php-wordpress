@@ -601,8 +601,9 @@ a byte above 0x7F between the tokens counts as whitespace, as latin1 reads
 0xA0). Both change how the server reads the next bound value without telling
 mysqli, which escapes it. The charset is changed with `$wpdb->set_charset()`
 or `DB_CHARSET`, which go through `mysqli_set_charset()`. A raw
-`$wpdb->query()` outside the adapter, a `PREPARE` of such text and a stored
-routine are host limits the adapter cannot see. The tests are
+`$wpdb->query()` outside the adapter, a `PREPARE` of such text, MariaDB's
+`EXECUTE IMMEDIATE 'SET NAMES gbk'` (one query) and a stored routine are host
+limits the adapter cannot see. The tests are
 `WpdbSetStatementTest` and `WpdbCharsetChangeTest`.
 
 ## Shortcode output
