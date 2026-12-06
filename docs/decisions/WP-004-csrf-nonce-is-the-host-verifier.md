@@ -133,7 +133,7 @@ Test classes live under `tests/` of `middag-io/wordpress`. The REST-specific non
 | `#[Csrf(id: ...)]` makes the route check that id; `#[Csrf(disabled: true)]` opts out only in the concrete body | tests/Security/WpCsrfAttributeTest::csrfIdIsTheNonceAction, ::disabledCountsOnlyInTheConcreteBody | planned |
 | `#[Nonce]`, `NonceDeclaration` and `CsrfGuard` do not exist, and no registrar or controller base checks a nonce | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard, tests/Architecture/NoSecondGateTest::theAdminRegistrarHasNoAccessCode | coded |
 | A stateless request is valid through the stateless hook, after the origin check, and still needs the capability | tests/Security/WpNonceVerifierTest::aStatelessRequestIsValidThroughTheStatelessHook, tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, ::aStatelessRequestStillNeedsTheCapability | planned |
-| `isStateless()` is the authenticator's (WP-008); a header alone, an ambient credential with a header, an admin or front request and an anonymous caller stay cookie-based | tests/Http/Auth/WpAuthenticatorStatelessTest::aHeaderAloneIsNeverStateless, ::anAmbientCredentialWithAHeaderIsCookieBased, ::adminAndFrontAreNeverStateless, ::anonymousIsNeverStateless (WP-008) | planned |
+| `isStateless()` is the authenticator's (WP-008); a header alone, an ambient credential with a header, an admin or front request and an anonymous caller stay cookie-based | tests/Http/Auth/WpAuthenticatorStatelessTest::aHeaderAloneIsNeverStateless, ::anAmbientCredentialWithAHeaderIsCookieBased, ::adminAndFrontAreNeverStateless, ::anonymousIsNeverStateless (WP-008) | coded |
 | The verdict is a per-process fact answered for the `Request` objects the factory built; no request attribute, header, query key or body key can claim it, and a `Request` a caller built is never stateless | tests/Http/Auth/WpAuthenticatorStatelessTest::aRequestTheFactoryDidNotBuildIsNotStateless (WP-008), tests/Security/RestNonceTest::aClientCannotClaimStatelessness | coded |
 | `isRequestValid()` is the framework's `final` method; the verifier answers only the stateless hook, `null` for every request that is not stateless, so every other request goes through the framework method | tests/Security/WpNonceVerifierTest::onlyTheStatelessHookIsAnswered | planned |
 | A cookie, an anonymous and a page request are never stateless | tests/Security/RestNonceTest::aCookieRequestNeedsTheWpRestNonce, ::anAnonymousAndAPageRequestAreNeverStateless | planned |
@@ -141,8 +141,8 @@ Test classes live under `tests/` of `middag-io/wordpress`. The REST-specific non
 | The `XSRF-TOKEN` cookie is removed from every response; the request attribute `_middag_csrf_token` is never removed | tests/Http/Security/WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse, ::theRequestAttributeIsNeverRemoved | coded |
 | A failed token check is a 403 `csrf_token_mismatch`, never a 419 | tests/Http/CsrfFailureRendersForbiddenTest::everySurfaceAnswers403CsrfTokenMismatch | coded |
 | The Inertia adapter shares the nonce as `csrfToken` after the gate accepted the request, and has no `csrf_token` prop | tests/Http/Inertia/InertiaAdapterCsrfShareTest::sharesTheNonceAsCsrfToken, ::hasNoCsrfTokenProp | planned |
-| An unsafe request to a public route needs the nonce or the opt-out | tests/Http/PublicRouteCsrfTest::aPublicPostNeedsTheNonceOrTheOptOut | planned |
-| Two plugins in one request: a nonce of one is refused by the other | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce (WP-011) | planned |
+| An unsafe request to a public route needs the nonce or the opt-out | tests/Http/PublicRouteCsrfTest::aPublicPostNeedsTheNonceOrTheOptOut | coded |
+| Two plugins in one request: a nonce of one is refused by the other | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce (WP-011) | coded |
 
 ## Consumer impact
 

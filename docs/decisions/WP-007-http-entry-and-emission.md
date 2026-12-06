@@ -210,7 +210,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 | `fromRestRequest()` puts captures in `attributes` only, and a query or body key never shadows a capture | tests/Http/WpRequestFactoryRestTest::routeCapturesGoToAttributesOnly, ::aQueryOrBodyKeyNeverShadowsACapture | coded |
 | `fromRestRequest()` uses the raw body, does not unslash twice and never calls `get_param()` | tests/Http/WpRequestFactoryRestTest::bodyIsTheRawGetBody, ::restBagsAreNotUnslashedAgain, ::getParamIsNeverCalled | coded |
 | An invalid JSON body answers 400 | tests/Http/WpRequestFactoryRestTest::invalidJsonBodyAnswers400 | planned |
-| Only the factory reads a superglobal for a request or calls `createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsOutsideTheFactoryTest::onlyTheFactoryReadsSuperglobalsForARequest | planned |
+| Only the factory reads a superglobal for a request or calls `createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsOutsideTheFactoryTest::onlyTheFactoryReadsSuperglobalsForARequest | coded |
 | The admin registrar, the router and the Inertia adapter take the request from the factory | tests/Admin/AdminRouteRegistrarEntryTest::usesTheFactoryOncePerEntry, tests/Http/Routing/WpRouterContextTest::contextComesFromTheFactory, tests/Http/Inertia/InertiaSharedPropsRequestTest::sharedPropsReadTheRequestFromTheFactory | planned |
 | Inertia detection reads the header bag; the static array form does not exist | tests/Http/Inertia/InertiaSharedPropsRequestTest::inertiaDetectionReadsTheHeaderBag | planned |
 | The adapter ships no kernel subclass and no `HttpKernel`, `HttpKernelInterface` or `WpHttpKernel` class | tests/Architecture/NoKernelSubclassTest::noClassExtendsOrReimplementsTheKernel | coded |

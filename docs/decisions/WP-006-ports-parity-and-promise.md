@@ -179,7 +179,7 @@ A capability method picks between two assertions of the kit and never skips a cl
 | `MailTransportConformanceTestCase` | `acceptedRecipients()` is To, Cc and Bcc. `delivered()` reads the `pre_wp_mail` capture of the test (WP-012). |
 | `HttpClientDecoratorConformanceTestCase` | `createDecoratedClient()` builds `GuardedHttpClient` over the given inner client with `new WpDestinationGuard($resolve)`. |
 | `HostSessionStorageConformanceTestCase` | `WpSessionStorageConformanceTest`; `supportsRegenerate()`, `supportsSave()`, `openHostSession()` and `closeHostSession()` answer as WP-013 fixes them, in one subclass. |
-| `AccessConformanceTestCase` | `WpKernelAccessConformanceTest` runs it against the kernel container and `WpRestAccessConformanceTest` against REST requests (WP-008). `actAsUser()` sets the user with `wp_set_current_user()`; `grantedKeys` are granted through a test role and a `WpCapabilityMap` with plugin-own capabilities. |
+| `AccessConformanceTestCase` | `WpKernelAccessConformanceTest` runs it against the kernel container and `WpRestAccessConformanceTest` against REST requests (WP-008). Both build their gate from the container a fixture product compiles. `actAsUser()` sets the user with `wp_set_current_user()`; `grantedKeys` are granted through a test role and a `WpCapabilityMap` with plugin-own capabilities. A WordPress user id is an integer, so `theIdKeepsItsTypeForAnIntegerAndForAUuid` cannot hold for its string ids: `actAsUser()` marks them skipped, the one open exception to rule 4 until the framework kit offers an integer-only answer. |
 | `ResponseEmitterConformanceTestCase` | `hostBootstrapFile()` is `tests/Conformance/Fixture/emitter-bootstrap.php`; `emitterExpression()` is `new \Middag\WordPress\Http\WpResponseEmitter()`. |
 | `HostReceiverConformanceTestCase` | `createReceiver()` returns `WpActionReceiver` over rows that the test inserts; `insertUndecodableRow()` adds a row whose body does not decode (WP-010). |
 | `HostTaskFailureSemanticsConformanceTestCase` | `WpHostTaskFailureSemanticsTest`; `runTask()` runs the one-envelope action callback of WP-010 over the given envelope; `runTaskWithFailingBoot()` runs it for a fixture product whose boot throws (WP-011). |
@@ -343,9 +343,9 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 8: write, read, exists and delete stay inside the uploads jail | tests/Filesystem/WpUploadsFilesystemTest::writeReadExistsDeleteRoundTripInsideTheUploadsJail | coded |
 | Row 9: user context kit | tests/Conformance/WpUserContextConformanceTest::createResolver | planned |
 | Row 9: the id is an int for a logged-in user and null otherwise | tests/Bus/WpUserContextTest::returnsNullWhenNoUserIsLoggedIn | coded |
-| Row 10: the access kit against the kernel container | tests/Conformance/WpKernelAccessConformanceTest::theKitRunsAgainstTheKernelContainer | planned |
-| Row 10: the access kit with REST requests | tests/Conformance/WpRestAccessConformanceTest::theKitRunsWithRestRequests | planned |
-| Row 10: the permission callback and the kernel's listener give the same outcome | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | planned |
+| Row 10: the access kit against the kernel container | tests/Conformance/WpKernelAccessConformanceTest::theKitRunsAgainstTheKernelContainer | coded |
+| Row 10: the access kit with REST requests | tests/Conformance/WpRestAccessConformanceTest::theKitRunsWithRestRequests | coded |
+| Row 10: the permission callback and the kernel's listener give the same outcome | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | coded |
 | Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | planned |
 | Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | coded |
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |
@@ -389,7 +389,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 6: two plugins in one request each resolve their own container | tests/Runtime/TwoPluginsOneRequestTest::eachPluginResolvesItsOwnContainer (WP-011) | coded |
 | Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | coded |
 | Rule 6: cache groups, session keys and text domains do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix (WP-011), tests/Runtime/TwoProductsInfrastructureTest::eachProductReadsOnlyItsOwnValues | planned |
-| Rule 6: capability maps and facade slots do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce, ::facadeSlotsDoNotCrossRead (WP-011) | planned |
+| Rule 6: capability maps and facade slots do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce, ::facadeSlotsDoNotCrossRead (WP-011) | coded |
 | Rule 7: `configure()` binds every port of classes A to C by interface id, all private except host entries | tests/Runtime/WpBootstrapTest::bindsEveryPort, tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault (WP-011) | coded |
 | Rule 7: `configure()` binds `cache.app` over the group option and the translator over the text-domain option, the component name when null | tests/Runtime/WpBootstrapInfrastructureBindingsTest::bindsTheHostPiecesAndTheCacheOverTheGroupOption | planned |
 | Rule 7: no `wordpress.*` synthetic service and no binding reads a WordPress global | tests/Runtime/ContainerDumpHoldsNoConfigTest::onlyTheKernelIsSynthetic, ::noDefinitionArgumentHoldsAWordPressValue (WP-011) | coded |

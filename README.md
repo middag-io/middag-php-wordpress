@@ -89,7 +89,11 @@ route and no admin page is served:
 ```php
 protected function wire(): void
 {
-    $this->on('init', static fn () => static::get(PublicRouteRegistrar::class)->register(), 5);
+    $this->on('init', static function (): void {
+        $front = static::get(PublicRouteRegistrar::class);
+        $front->addRoute('order', '/orders/{id}', OrderPageController::class, 'show', ['id' => '\d+'], ['GET']);
+        $front->register();
+    }, 5);
     $this->on('admin_menu', static function (): void {
         static::get(WpRouter::class)->scanAnnotations(static::container(), OrdersAdminController::class);
         static::get(AdminRouteRegistrar::class)->register(
@@ -138,6 +142,39 @@ must be a service the container passed to `scanAnnotations()` has (list it in
   `admin_init` and its body inside the admin shell. A redirect (a POST that
   redirects included), a download, JSON, an error or an Inertia response is
   emitted on `admin_init` and ends the request.
+
+**The front entry** ([WP-008](docs/decisions/WP-008-rest-authorization-and-public-routes.md)
+rules 20 to 22). `addRoute()` takes the router's shape: a name, a Symfony
+path, the controller and its action, the captures' requirements and the
+methods (never empty). Access is the action's `#[Auth]`: a route that
+requires login must declare a capability of the map, and only
+`#[Auth(login: false)]` opens one; a public POST still needs the nonce unless
+the action also declares `#[Csrf(disabled: true)]`. WordPress's rewrite rule
+is only the trigger: the route runs when WordPress matched that rule for this
+product, never because a query variable names it, and Symfony takes the
+captures from the path. `register()` flushes the rewrite rules once when they
+changed. Front routes need pretty permalinks.
+
+**Callbacks outside the kernel** (WP-008 rules 24 and 25). An `admin_post_*`
+or `wp_ajax_*` handler, a menu callback, a shortcode or a filter that returns
+domain data names a domain action that carries `#[Auth]` and asks
+`WpCallbackGate` (`Kernel::get(WpCallbackGate::class)`):
+
+```php
+$this->on('admin_post_acme_approve', static function (): void {
+    static::get(WpCallbackGate::class)->enforce(OrderActions::class, 'approve', WpSurface::Admin, ['POST']);
+    // ... the handler's body runs only on a grant
+});
+$this->shortcode('acme_orders', static fn (): string => static::get(WpCallbackGate::class)
+    ->isGranted(OrderActions::class, 'list', WpSurface::Front) ? render_orders() : '');
+```
+
+`enforce()` refuses a method outside the list (405) before the gate and ends
+a refusal with `wp_die()` (401, 403); `isGranted()` answers false so the
+callback returns its empty value. A GET action link is built with
+`WpNonceVerifier::actionUrl()` and enforced with `nonceOnSafeMethod: true`.
+`WpRouteAccessReport::rows()` lists the access of every admin, front and REST
+route.
 
 **One copy of the library per PHP process.** Every plugin on a site loads the
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first
