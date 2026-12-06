@@ -853,6 +853,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRoute`
 - `Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar`
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
+- `Middag\WordPress\Http\Routing\WpRouteAccessReport`
 - `Middag\WordPress\Http\Routing\WpRouter`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
