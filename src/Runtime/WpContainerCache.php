@@ -592,16 +592,32 @@ final readonly class WpContainerCache
     /**
      * Every dump file of the checked directory, of any product.
      *
+     * The directory is listed with `scandir()` and each name matched in
+     * PHP, never through `glob()`: a directory path holding a glob
+     * metacharacter (`site[1]`) would be read as a pattern and match a
+     * neighbour (`site1`), whose dumps would then be cleared outside the
+     * checked directory.
+     *
      * @return list<string>
      */
     private function dumpFiles(string $directory): array
     {
-        $base = $directory . '/' . self::CLASS_PREFIX;
+        $names = @scandir($directory);
+        $files = [];
 
-        return array_values(array_filter(
-            [...(glob($base . '*.php') ?: []), ...(glob($base . '*.php.meta') ?: []), ...(glob($base . '*.php.meta.json') ?: [])],
-            is_file(...),
-        ));
+        foreach ($names === false ? [] : $names as $name) {
+            if (!str_starts_with($name, self::CLASS_PREFIX) || preg_match('/\.php(?:\.meta(?:\.json)?)?$/D', $name) !== 1) {
+                continue;
+            }
+
+            $file = $directory . '/' . $name;
+
+            if (is_file($file)) {
+                $files[] = $file;
+            }
+        }
+
+        return $files;
     }
 
     /**
