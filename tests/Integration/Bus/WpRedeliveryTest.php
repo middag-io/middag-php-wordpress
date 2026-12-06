@@ -147,6 +147,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         $action = $this->failedAction();
         // The runner died after its claim and before the copy.
         self::assertTrue(ActionSchedulerSupport::claimFailed($action));
+        self::assertSame(ActionSchedulerSupport::STATUS_REDELIVERING, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SELECT status FROM ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions WHERE action_id = %d', $action)), 'the status fits the column');
         self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile(), 'a fresh claim belongs to its runner');
 
         $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET last_attempt_gmt = %s WHERE action_id = %d', '2000-01-01 00:00:00', $action));
