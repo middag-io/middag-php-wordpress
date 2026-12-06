@@ -100,6 +100,21 @@ final class FailedMessagesConsoleTest extends MessengerIntegrationTestCase
         self::assertSame(1, $this->rows());
     }
 
+    #[Test]
+    public function aRetryThatFailsUnrecoverablyAgainDeletesTheMessage(): void
+    {
+        self::assertSame(0, $this->console()->run(['remove', (string) $this->rowId(), '--force'], new BufferedOutput()));
+        $this->bus()->dispatch(new UserProbeCommand('always-fails', true), [new UserContextStamp($this->user)]);
+        self::runAction(self::actions()[0]);
+        self::assertSame(1, $this->rows());
+
+        self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()));
+
+        // Symfony's failure listener does not send a message that failed on the failure transport back to it, and the Worker rejects it.
+        self::assertCount(3, UserProbeHandler::$runs);
+        self::assertSame(0, $this->rows(), 'the message is gone: the documented exception of WP-010');
+    }
+
     private function console(): FailedMessagesConsole
     {
         $console = QueueFixtureKernel::get(FailedMessagesConsole::class);
