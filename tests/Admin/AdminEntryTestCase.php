@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
+use Closure;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
@@ -23,6 +25,9 @@ use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 
@@ -81,7 +86,7 @@ abstract class AdminEntryTestCase extends TestCase
         );
         $_GET = [];
         $_POST = [];
-        unset($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['SCRIPT_NAME'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'], $_SERVER['HTTP_ACCEPT']);
+        unset($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['SCRIPT_NAME'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_X_INERTIA'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'], $_SERVER['HTTP_ACCEPT'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']);
     }
 
     /**
@@ -90,7 +95,7 @@ abstract class AdminEntryTestCase extends TestCase
     protected static function useRecordingEmitter(ContainerBuilder $builder): void
     {
         $builder->register(self::EMITTER_ID, RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(7, new Reference(self::EMITTER_ID));
+        $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(8, new Reference(self::EMITTER_ID));
     }
 
     /**
@@ -194,5 +199,60 @@ abstract class AdminEntryTestCase extends TestCase
     protected function nonce(): string
     {
         return wp_create_nonce('admin-fixture:middag');
+    }
+
+    /**
+     * The kernel's own answer to a plain GET of the path, outside the admin
+     * entry: for a path no route takes, its RouterListener's 404.
+     */
+    protected function kernelAnswer(string $path = '/nowhere-at-all'): Response
+    {
+        $this->reboot();
+        $kernel = AdminKernel::get(HttpKernelFactory::KERNEL_ID);
+        self::assertInstanceOf(HttpKernelInterface::class, $kernel);
+
+        return $kernel->handle(Request::create('https://example.test' . $path), HttpKernelInterface::MAIN_REQUEST);
+    }
+
+    /**
+     * One admin request on a fresh boot, and what it emitted: status, headers
+     * (but `Date`), body, whether it ended, the actions and fallback calls.
+     *
+     * @param array<string, string> $server
+     * @param null|Closure(): void  $afterBoot a change to the booted product before the request
+     *
+     * @return array{status: null|int, headers: array<string, list<string>>, body: string, ended: bool, ran: list<string>, fallback: list<array{0: string, 1: string}>}
+     */
+    protected function answer(string $page, string $route, string $method = 'GET', array $server = [], ?Closure $afterBoot = null): array
+    {
+        $this->reboot();
+
+        if ($afterBoot instanceof Closure) {
+            $afterBoot();
+        }
+
+        unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_X_PROBE'], $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']);
+
+        if ($method === 'GET' || $method === 'OPTIONS') {
+            $this->request('admin.php', ['page' => $page, 'route' => $route], $method, [], $server);
+        } else {
+            $this->request('admin.php', ['page' => $page, 'route' => $route], $method, ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test', ...$server]);
+        }
+
+        $this->adminInit();
+        $this->renderPage();
+
+        $emitter = $this->emitter();
+        $headers = $emitter->headers;
+        unset($headers['Date']);
+
+        return [
+            'status' => $emitter->status,
+            'headers' => $headers,
+            'body' => $emitter->body,
+            'ended' => $this->ended,
+            'ran' => ThingsController::$ran,
+            'fallback' => PageFallback::$calls,
+        ];
     }
 }

@@ -19,6 +19,7 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
@@ -588,6 +589,19 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         self::assertInstanceOf(AdminRouteRegistrar::class, $registrar);
         self::assertSame(AccessPortsKernel::get(HttpKernelFactory::KERNEL_ID), (new ReflectionProperty(AdminRouteRegistrar::class, 'kernel'))->getValue($registrar));
         self::assertSame(AccessPortsKernel::get(HttpKernelFactory::ACCESS_GATE_ID), (new ReflectionProperty(AdminRouteRegistrar::class, 'gate'))->getValue($registrar));
+        self::assertInstanceOf(RedirectingUrlMatcher::class, (new ReflectionProperty(AdminRouteRegistrar::class, 'matcher'))->getValue($registrar));
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotPointTheAdminEntryAtAnotherMatcher(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->setDefinition('product.matcher', clone $container->getDefinition(HttpKernelFactory::URL_MATCHER_ID));
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('product.matcher'));
+            }),
+            sprintf('must take the reference "%s" as its $matcher argument', HttpKernelFactory::URL_MATCHER_ID),
+        );
     }
 
     #[Test]
@@ -596,7 +610,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
                 $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
-                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('product.kernel'));
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.kernel'));
             }),
             sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
         );
@@ -610,7 +624,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         $this->assertTheBootFails(
             static function (ContainerBuilder $builder): void {
                 $builder->register('product.kernel', ProductHttpKernel::class);
-                $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('product.kernel'));
+                $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.kernel'));
             },
             sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
         );
@@ -622,7 +636,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
                 $container->setDefinition('product.gate', clone $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID));
-                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.gate'));
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(4, new Reference('product.gate'));
             }),
             sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
         );

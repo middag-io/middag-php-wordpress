@@ -270,7 +270,7 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
     }
 
     #[Test]
-    public function withoutAFallbackTheKernelAnswers404(): void
+    public function withoutAFallbackTheEntryAnswers404(): void
     {
         AdminKernel::$change = static function (ContainerBuilder $builder): void {
             self::useRecordingEmitter($builder);

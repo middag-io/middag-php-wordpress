@@ -16,11 +16,10 @@ use LogicException;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
-use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
-use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * WP-008 rule 23, "Route belongs to its page": the `page` and `route` query
@@ -60,10 +59,15 @@ final class AdminRouteBindingTest extends AdminEntryTestCase
         self::assertSame($missingUnderTheOtherBase, $foreign);
         self::assertSame($throughTheMainPage, $foreign);
 
-        // The body is the one the kernel renders for its router's 404.
-        $kernel = $this->answer(self::THINGS, '/things/nowhere', 'POST');
-        self::assertSame(404, $kernel['status']);
-        self::assertSame($kernel['body'], $foreign['body']);
+        // The 404 of a path of the page itself that no route takes, for a
+        // method the fallback never serves, is the same response too.
+        self::assertSame($this->answer(self::THINGS, '/things/nowhere', 'POST'), $this->answer(self::THINGS, '/things/report/open', 'POST'));
+
+        // The body and the Vary header are the kernel's own 404's.
+        $kernel = $this->kernelAnswer();
+        self::assertSame(404, $kernel->getStatusCode());
+        self::assertSame($kernel->getContent(), $foreign['body']);
+        self::assertSame($kernel->headers->all('vary'), $foreign['headers']['Vary'] ?? null);
 
         // The holder of the reports key reaches the route through its page.
         $GLOBALS['__wp_test_caps'] = [];
@@ -235,38 +239,5 @@ final class AdminRouteBindingTest extends AdminEntryTestCase
         );
 
         self::assertCount(2, $this->registrar()->pageHookSuffixes());
-    }
-
-    /**
-     * One admin request on a fresh boot, and what it emitted: status, headers
-     * (but `Date`), body, whether it ended, the actions and fallback calls.
-     *
-     * @return array{status: null|int, headers: array<string, list<string>>, body: string, ended: bool, ran: list<string>, fallback: list<array{0: string, 1: string}>}
-     */
-    private function answer(string $page, string $route, string $method = 'GET'): array
-    {
-        $this->reboot();
-
-        if ($method === 'GET') {
-            $this->request('admin.php', ['page' => $page, 'route' => $route]);
-        } else {
-            $this->request('admin.php', ['page' => $page, 'route' => $route], $method, ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
-        }
-
-        $this->adminInit();
-        $this->renderPage();
-
-        $emitter = $this->emitter();
-        $headers = $emitter->headers;
-        unset($headers['Date']);
-
-        return [
-            'status' => $emitter->status,
-            'headers' => $headers,
-            'body' => $emitter->body,
-            'ended' => $this->ended,
-            'ran' => ThingsController::$ran,
-            'fallback' => PageFallback::$calls,
-        ];
     }
 }

@@ -68,7 +68,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * class, dispatcher and interface alias, and the reserved range, whose
  * `Middag\Framework\` exemption mirrors the framework's
  * `ReservedListenerPriorityPass` (WP-008, rule 3), and the admin entry, whose
- * kernel and gate arguments must be `http_kernel` and the access gate.
+ * matcher, kernel and gate arguments must be the kernel's URL matcher,
+ * `http_kernel` and the access gate.
  *
  * It runs on the compiled container, after `ContainerBuilder::compile()`
  * returned, so no compiler pass of any type or priority runs after it.
@@ -159,10 +160,11 @@ final readonly class WpAccessCheck
     }
 
     /**
-     * The admin entry the library registers dispatches through the checked
-     * kernel and decides with the checked gate: its `$kernel` argument is the
-     * reference `http_kernel` and its `$gate` argument the reference to the
-     * access gate, read by position under the same list-shape rule as the
+     * The admin entry the library registers matches with the kernel's URL
+     * matcher, dispatches through the checked kernel and decides with the
+     * checked gate: its `$matcher` argument is the reference
+     * `middag.url_matcher`, its `$kernel` argument the reference
+     * `http_kernel` and its `$gate` argument the reference to the access gate, read by position under the same list-shape rule as the
      * kernel's `$dispatcher` (WP-008, rule 3). It is built exactly as
      * {@see AdminRouteRegistrar}, with no factory and no configurator.
      */
@@ -174,7 +176,7 @@ final readonly class WpAccessCheck
             throw new LogicException(sprintf('The admin entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', AdminRouteRegistrar::class, AdminRouteRegistrar::class));
         }
 
-        foreach (['$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID] as $argument => $id) {
+        foreach (['$matcher' => HttpKernelFactory::URL_MATCHER_ID, '$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID] as $argument => $id) {
             $value = self::argument(AdminRouteRegistrar::class, $registrar, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {

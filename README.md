@@ -128,7 +128,10 @@ must be a service the container passed to `scanAnnotations()` has (list it in
 - A safe request on a path of the page that matches no route renders the product's
   `AdminPageFallbackInterface`, bound in `services()`
   (`$builder->setAlias(AdminPageFallbackInterface::class, OrdersHome::class)`);
-  without one, or for a POST, the kernel answers 404 or 405.
+  without one, or for a POST, the entry answers 404 (405 when the page's route
+  takes other methods). The entry matches once, with the kernel's own matcher,
+  and the kernel runs the route the gate decided without matching again. A
+  CORS preflight to the admin entry answers 404.
 - A 200 HTML page for a plain GET sends its status, headers and cookies on
   `admin_init` and its body inside the admin shell. A redirect (a POST that
   redirects included), a download, JSON, an error or an Inertia response is

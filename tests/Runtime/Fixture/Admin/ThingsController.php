@@ -30,8 +30,10 @@ use Symfony\Component\Routing\Attribute\Route;
  * redirects, actions whose own `#[Auth]` adds a second capability to the
  * page's, state changes with their own `#[Csrf]`, a streamed and a file body,
  * and routes that probe which page a route belongs to: an open route of the
- * `reports` page, a `things` pattern whose parameters reach into the
- * `reports` base, and `/thingsx` next to the `/things` base. The CORS policy lets the tests probe the preflight lookup.
+ * `reports` page, `things` patterns whose parameters reach into the
+ * `reports` base (two of them behind a condition on an `X-Probe` header, one
+ * listed before an open `reports` route of the same path), a route whose
+ * condition cannot be evaluated, and `/thingsx` next to the `/things` base. The CORS policy lets the tests probe the preflight lookup.
  *
  * @internal
  */
@@ -119,6 +121,39 @@ final class ThingsController
         self::$ran[] = 'detail';
 
         return new Response('<p>detail</p>');
+    }
+
+    #[Route('/things/{a}/cond', name: 'things_cond', methods: ['GET'], condition: "request.headers.get('X-Probe') == '1'")]
+    public function cond(): Response
+    {
+        self::$ran[] = 'cond';
+
+        return new Response('<p>cond</p>');
+    }
+
+    #[Route('/things/{a}/{b}/probe', name: 'things_probe', methods: ['GET'], condition: "request.headers.get('X-Probe') == '1'")]
+    public function probe(): Response
+    {
+        self::$ran[] = 'probe';
+
+        return new Response('<p>probe</p>');
+    }
+
+    #[Route('/things/report/{b}/probe', name: 'things_report_probe', methods: ['GET'])]
+    public function reportProbe(): Response
+    {
+        self::$ran[] = 'report_probe';
+
+        return new Response('<p>report probe</p>');
+    }
+
+    #[Route('/things/broken', name: 'things_broken', methods: ['GET'], condition: 'undefined_function()')]
+    #[Auth(capabilities: ['things.view'])]
+    public function broken(): Response
+    {
+        self::$ran[] = 'broken';
+
+        return new Response('<p>broken</p>');
     }
 
     #[Route('/things/report/open', name: 'things_report_open', methods: ['GET', 'POST'])]

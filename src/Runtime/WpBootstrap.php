@@ -245,13 +245,14 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setFactory([new Reference(WpRouter::class), 'getRoutes']);
 
         // The admin entry (WP-007, WP-008 rule 23): registered here, never
-        // autowired, so its kernel is the reference to `http_kernel` and its
-        // gate the kernel's access gate; WpAccessCheck verifies both after
-        // the compile. The product binds AdminPageFallbackInterface or not.
+        // autowired, so its matcher is the kernel's URL matcher, its kernel
+        // the reference to `http_kernel` and its gate the kernel's access
+        // gate; WpAccessCheck verifies the three after the compile. The product binds AdminPageFallbackInterface or not.
         $builder->register(AdminRouteRegistrar::class, AdminRouteRegistrar::class)
             ->setArguments([
                 new Reference(HostComponentContextInterface::class),
                 new Reference(WpRouter::class),
+                new Reference(HttpKernelFactory::URL_MATCHER_ID),
                 new Reference(HttpKernelFactory::KERNEL_ID),
                 new Reference(HttpKernelFactory::ACCESS_GATE_ID),
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),

@@ -22,9 +22,10 @@ use Symfony\Component\HttpFoundation\Response;
  * product closure: the product binds this interface in its kernel's
  * `services()` (`$builder->setAlias(AdminPageFallbackInterface::class,
  * MyFallback::class)`). Without a binding, a request that matches no route
- * goes to the kernel, which answers 404 or 405.
+ * answers 404 (405 when the page's route takes other methods).
  *
- * The registrar calls it only for a safe request (GET or HEAD), after the
+ * The registrar calls it only for a safe request (GET or HEAD) on a path of
+ * its own page (under the page's route base), after the
  * kernel's access gate granted the page's own requirement (WP-008, rule 23).
  * It runs outside the kernel, so it only renders: it changes no state. Its
  * response is emitted like a route's (WP-007, rule 13).

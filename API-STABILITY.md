@@ -255,7 +255,8 @@ What a product built on this adapter does when it moves to the kernel:
   whose collection the kernel matches) and the admin entry through
   `Kernel::get(AdminRouteRegistrar::class)`; hook `Kernel::handle()` on
   `admin_init`. `new AdminRouteRegistrar(...)` in the product goes: the
-  constructor now takes the router, `http_kernel`, the access gate, the access
+  constructor now takes the router, the kernel's URL matcher
+  (`middag.url_matcher`), `http_kernel`, the access gate, the access
   requirement reader, the capability map, the exception renderer, the emitter,
   an optional `AdminPageFallbackInterface`, the request factory and a logger.
   The fallback callable becomes an `AdminPageFallbackInterface` service bound

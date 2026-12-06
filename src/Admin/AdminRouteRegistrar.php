@@ -21,6 +21,7 @@ use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Request\ExpectsJson;
+use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
@@ -39,15 +40,19 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\EventListener\RouterListener;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
-use Symfony\Component\Routing\Matcher\UrlMatcher;
-use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Matcher\RequestMatcherInterface;
+use Symfony\Component\Routing\Matcher\UrlMatcherInterface;
 use Symfony\Component\Routing\Route;
 use Throwable;
 
@@ -66,16 +71,20 @@ use Throwable;
  *   `page` this product registered; in `admin-post.php`, `admin-ajax.php` or
  *   any other script it does nothing. It builds the request once through
  *   {@see WpRequestFactory}, re-targeted at the synthetic route path (the
- *   `route` query value, or the page's route base), matches it against the
- *   router's collection (the same object the kernel matches) and asks the
- *   kernel's access gate once, for the page's requirement joined with the
- *   action's own `#[Auth]` and `#[Csrf]`. A refusal is rendered by the
- *   framework renderer. A matched route is handled by the kernel as the main
- *   request; a safe request that matches no route runs the product's
- *   {@see AdminPageFallbackInterface}, and without one the kernel answers.
- *   Before the gate is asked, the path is bound to the page: a path, or a
- *   matched route, that belongs to another page (or to none) answers 404
- *   without the gate, the kernel or the fallback, alike whether a route
+ *   `route` query value, or the page's route base), matches it once with the
+ *   kernel's own URL matcher (`middag.url_matcher`, over the router's
+ *   collection) and asks the kernel's access gate once, for the page's
+ *   requirement joined with the action's own `#[Auth]` and `#[Csrf]`. A
+ *   refusal is rendered by the framework renderer. A granted route is written
+ *   into the request's attributes and handed to the kernel as the main
+ *   request, so the kernel's `RouterListener` does not match again and the
+ *   kernel runs exactly the route the gate decided. A safe request that
+ *   matches no route runs the product's {@see AdminPageFallbackInterface};
+ *   without one, or for an unsafe method, the entry answers 404 (405 for a
+ *   method the page's route does not take). Before the gate is asked, the
+ *   path is bound to the page: a path, or a route (a redirect's target and
+ *   the routes behind a 405 included), that belongs to another page answers
+ *   404 without the gate, the kernel or the fallback, alike whether a route
  *   exists there or not ({@see belongsTo()}).
  * - **Emission.** A 200 HTML render of a safe, non-Inertia request is split:
  *   status, headers and cookies leave on `admin_init`, before WordPress prints
@@ -112,6 +121,7 @@ final class AdminRouteRegistrar
     public function __construct(
         private readonly HostComponentContextInterface $context,
         private readonly RouterInterface $router,
+        private readonly RequestMatcherInterface&UrlMatcherInterface $matcher,
         private readonly HttpKernelInterface $kernel,
         private readonly AccessGate $gate,
         private readonly AccessRequirementReader $reader,
@@ -264,43 +274,72 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The response for a request of a registered page: one gate decision on
-     * the page's requirement joined with the matched action's, then the
-     * kernel, the fallback or the refusal.
+     * The response for a request of a registered page: the binding of the
+     * path and the route to the page, one gate decision on the page's
+     * requirement joined with the matched action's, then the kernel on the
+     * approved route, the fallback or the refusal.
      */
     private function respond(string $page, Request $request): Response
     {
-        // The path the kernel's RouterListener matches, so the registrar and
-        // the kernel read one route for one request.
+        // The path the kernel's RouterListener would match.
         $path = $request->getPathInfo();
 
         // A route belongs to its page. The binding runs first, before the
         // method, the gate and the fallback: a path of another page answers
         // 404 without a gate decision, so no 401 or 403 tells an existing
-        // route of another page from a missing one.
-        if (!$this->belongsTo($page, $this->matchedPath($path))) {
+        // route of another page from a missing one. A CORS preflight is
+        // never served: the admin entry is same-origin, and a preflight
+        // matches with the method it announces, not its own.
+        if (!$this->belongsTo($page, $this->matchedPath($path)) || $this->isPreflight($request)) {
             return $this->notFound($request);
         }
 
         try {
-            $method = $request->getMethod();
+            $request->getMethod();
         } catch (SuspiciousOperationException $suspiciousOperationException) {
             // An invalid method override: the entry answers 400 without
             // reaching the kernel or the fallback (WP-007, rule 5).
-            return $this->renderer->render($suspiciousOperationException, $request, Response::HTTP_BAD_REQUEST, ErrorCode::resolve(Response::HTTP_BAD_REQUEST), 'Bad Request', ExpectsJson::check($request));
+            return $this->rendered($suspiciousOperationException, $request, Response::HTTP_BAD_REQUEST, ErrorCode::resolve(Response::HTTP_BAD_REQUEST), 'Bad Request');
         }
 
-        $parameters = $this->match($request, $path, $method);
+        $parameters = null;
+        $notAllowed = null;
+
+        try {
+            $parameters = $this->match($request);
+        } catch (ResourceNotFoundException) {
+            // No route: the fallback or the 404, after the gate.
+        } catch (MethodNotAllowedException $methodNotAllowedException) {
+            // The path matches routes for other methods only. A 405 would
+            // list their methods: when one of them is another page's, the
+            // answer is the 404 of a path that matches nothing.
+            if (!$this->allowedRoutesBelongTo($page, $request, $methodNotAllowedException->getAllowedMethods())) {
+                return $this->notFound($request);
+            }
+
+            $notAllowed = $methodNotAllowedException;
+        } catch (Throwable $throwable) {
+            // A matcher failure (a route condition that cannot be evaluated,
+            // for instance) is the kernel's 500, never an uncaught throw.
+            $this->logger?->error('The admin request could not be matched: {exception}', ['exception' => $throwable]);
+
+            return $this->rendered($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorCode::resolve(Response::HTTP_INTERNAL_SERVER_ERROR), 'Server Error');
+        }
 
         // The matched route must belong to the page too: a pattern of another
-        // page whose parameters reach into this page's route base is not
-        // served under this page's key.
+        // page whose parameters reach into this page's route base, or the
+        // target of a trailing-slash or scheme redirect, is not served under
+        // this page's key.
         if ($parameters !== null && !$this->routeBelongsTo($page, $parameters)) {
             return $this->notFound($request);
         }
 
+        // A redirect carries the matcher's closure, not an action: it is
+        // decided on the page's requirement alone.
+        $controller = $parameters !== null && !isset($parameters[RedirectingUrlMatcher::REDIRECT_URL]) ? ($parameters['_controller'] ?? null) : null;
+
         try {
-            $requirements = $this->requirementsOf($page, $parameters['_controller'] ?? null);
+            $requirements = $this->requirementsOf($page, $controller);
         } catch (LogicException $logicException) {
             $this->logger?->error('The access of an admin route cannot be read; the request is refused.', ['exception' => $logicException]);
 
@@ -317,8 +356,23 @@ final class AdminRouteRegistrar
             };
         }
 
-        if ($parameters === null && $this->fallback instanceof AdminPageFallbackInterface && $this->isSafe($request)) {
-            return $this->fallback->render($page, $path, $request);
+        if ($notAllowed instanceof MethodNotAllowedException) {
+            return $this->methodNotAllowed($request, $notAllowed);
+        }
+
+        if ($parameters === null) {
+            return $this->fallback instanceof AdminPageFallbackInterface && $this->isSafe($request)
+                ? $this->fallback->render($page, $path, $request)
+                : $this->notFound($request);
+        }
+
+        $this->route($request, $parameters);
+
+        // The kernel only ever receives a routed request: without the route
+        // and the controller the registrar approved, its RouterListener would
+        // match again, so the entry answers 404 instead.
+        if (!\is_string($request->attributes->get('_route')) || $request->attributes->get('_controller') === null) {
+            return $this->notFound($request);
         }
 
         return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
@@ -404,7 +458,7 @@ final class AdminRouteRegistrar
     {
         $exception = new NotFoundHttpException('No route found.', new ResourceNotFoundException('No route found.'));
 
-        return $this->renderer->render($exception, $request, Response::HTTP_NOT_FOUND, ErrorCode::resolve(Response::HTTP_NOT_FOUND), Response::$statusTexts[Response::HTTP_NOT_FOUND], ExpectsJson::check($request));
+        return $this->rendered($exception, $request, Response::HTTP_NOT_FOUND, ErrorCode::resolve(Response::HTTP_NOT_FOUND), Response::$statusTexts[Response::HTTP_NOT_FOUND]);
     }
 
     /**
@@ -432,21 +486,127 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The parameters of the route of the router's collection that matches the
-     * path for the request's method, or null.
+     * The match of the kernel's own URL matcher for the request, on the
+     * shared request context synced from the request as the kernel's
+     * `RouterListener` syncs it: route conditions read this request, and a
+     * trailing-slash or scheme mismatch is the matcher's redirect.
      *
-     * @return null|array<string, mixed>
+     * @return array<string, mixed>
+     *
+     * @throws MethodNotAllowedException|ResourceNotFoundException|Throwable
      */
-    private function match(Request $request, string $path, string $method): ?array
+    private function match(Request $request): array
     {
-        $context = (new RequestContext())->fromRequest($request);
-        $context->setMethod($method);
+        $this->matcher->getContext()->fromRequest($request);
+
+        return $this->matcher->matchRequest($request);
+    }
+
+    /**
+     * Whether every route the path matches for one of the allowed methods
+     * belongs to the page. A match that fails for an allowed method is read
+     * as foreign, so the doubt answers 404. The shared context is synced from
+     * the request again afterwards.
+     *
+     * @param list<string> $methods
+     */
+    private function allowedRoutesBelongTo(string $page, Request $request, array $methods): bool
+    {
+        $context = $this->matcher->getContext();
 
         try {
-            return (new UrlMatcher($this->router->getRoutes(), $context))->match($path);
-        } catch (MethodNotAllowedException|ResourceNotFoundException) {
-            return null;
+            foreach ($methods as $method) {
+                $context->setMethod($method);
+
+                try {
+                    $parameters = $this->matcher->matchRequest($request);
+                } catch (Throwable) {
+                    return false;
+                }
+
+                if (!$this->routeBelongsTo($page, $parameters)) {
+                    return false;
+                }
+            }
+        } finally {
+            $context->fromRequest($request);
         }
+
+        return true;
+    }
+
+    /**
+     * Write the approved match into the request's attributes with Symfony's
+     * own `RouterListener`, fed the registrar's match instead of a matcher:
+     * the attributes (route, controller, parameters, `_route_params`, a
+     * route mapping) are exactly the ones the kernel's listener would set,
+     * and the kernel's listener then skips matching (`_controller` is set).
+     *
+     * @param array<string, mixed> $parameters
+     */
+    private function route(Request $request, array $parameters): void
+    {
+        $approved = new readonly class($parameters) implements RequestMatcherInterface {
+            /**
+             * @param array<string, mixed> $parameters
+             */
+            public function __construct(private array $parameters) {}
+
+            /**
+             * @return array<string, mixed>
+             */
+            public function matchRequest(Request $request): array
+            {
+                return $this->parameters;
+            }
+        };
+
+        (new RouterListener($approved, new RequestStack(), $this->matcher->getContext(), debug: false))
+            ->onKernelRequest(new RequestEvent($this->kernel, $request, HttpKernelInterface::MAIN_REQUEST));
+    }
+
+    /**
+     * A CORS preflight: a real `OPTIONS` with `Origin` and
+     * `Access-Control-Request-Method`.
+     */
+    private function isPreflight(Request $request): bool
+    {
+        return $request->getRealMethod() === 'OPTIONS'
+            && $request->headers->get('Origin') !== null
+            && $request->headers->get('Access-Control-Request-Method') !== null;
+    }
+
+    /**
+     * The 405 of a path whose routes, all of this page, take other methods:
+     * the router's error rendered as the kernel's exception listener renders
+     * it, with its `Allow` header.
+     */
+    private function methodNotAllowed(Request $request, MethodNotAllowedException $previous): Response
+    {
+        $exception = new MethodNotAllowedHttpException($previous->getAllowedMethods(), 'No route found: Method Not Allowed.', $previous);
+        $response = $this->rendered($exception, $request, Response::HTTP_METHOD_NOT_ALLOWED, ErrorCode::resolve(Response::HTTP_METHOD_NOT_ALLOWED), Response::$statusTexts[Response::HTTP_METHOD_NOT_ALLOWED]);
+        $response->headers->add($exception->getHeaders());
+
+        return $response;
+    }
+
+    /**
+     * An error rendered by the framework renderer the kernel renders its own
+     * errors with, with the `Vary: X-Inertia` the kernel's Inertia listener
+     * adds to every kernel response, so an error of the entry and the same
+     * error of the kernel carry the same header.
+     */
+    private function rendered(Throwable $throwable, Request $request, int $status, string $code, string $message): Response
+    {
+        $response = $this->renderer->render($throwable, $request, $status, $code, $message, ExpectsJson::check($request));
+        $vary = $response->getVary();
+
+        if (!\in_array('X-Inertia', $vary, true)) {
+            $vary[] = 'X-Inertia';
+            $response->setVary($vary);
+        }
+
+        return $response;
     }
 
     /**
@@ -458,7 +618,7 @@ final class AdminRouteRegistrar
     {
         $code = ErrorCode::resolve($status, $exception->getErrorCode());
 
-        return $this->renderer->render($exception, $request, $status, $code, $exception->getMessage(), ExpectsJson::check($request));
+        return $this->rendered($exception, $request, $status, $code, $exception->getMessage());
     }
 
     /**
