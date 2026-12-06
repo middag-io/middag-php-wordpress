@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Bus;
+
+use Closure;
+use Middag\WordPress\Support\HookSupport;
+
+/**
+ * The messenger hooks of a product, registered by the base kernel at boot
+ * step 7 (WP-010, rule 6; WP-011): the task on `<component>_messenger_envelope`,
+ * the three redelivery hooks and the reconcile of Action Scheduler. The
+ * closures build the task and the redelivery only when a hook fires, so a
+ * request that runs no queue builds neither of them.
+ *
+ * The callback of the task hook reads the `origin` that `send()` wrote in the
+ * argument, never the path of the current request: a WP-Cron message goes
+ * through its {@see WpCronLease}, any other to the task.
+ *
+ * @api
+ */
+final class WpMessengerHooks
+{
+    public const string HOOK_SUFFIX = '_messenger_envelope';
+
+    /** After Action Scheduler's own logger on the same hooks. */
+    private const int REDELIVERY_PRIORITY = 20;
+
+    private ?WpCronLease $lease = null;
+
+    /**
+     * @param Closure(): WpMessengerTask $task
+     * @param Closure(): WpRedelivery    $redelivery
+     */
+    public function __construct(
+        private readonly string $component,
+        private readonly Closure $task,
+        private readonly Closure $redelivery,
+    ) {}
+
+    public static function hookFor(string $component): string
+    {
+        return $component . self::HOOK_SUFFIX;
+    }
+
+    public function hook(): string
+    {
+        return self::hookFor($this->component);
+    }
+
+    /**
+     * Attaches the task and, when Action Scheduler is loaded, the redelivery
+     * hooks.
+     */
+    public function register(): void
+    {
+        HookSupport::addAction($this->component . self::HOOK_SUFFIX, $this->run(...), 10, 1);
+
+        if (ActionSchedulerRequirement::isLoaded()) {
+            HookSupport::addAction('action_scheduler_failed_execution', function (int|string $actionId): void {
+                ($this->redelivery)()->onFailedExecution($actionId);
+            }, self::REDELIVERY_PRIORITY, 1);
+            HookSupport::addAction('action_scheduler_unexpected_shutdown', function (int|string $actionId): void {
+                ($this->redelivery)()->onUnexpectedShutdown($actionId);
+            }, self::REDELIVERY_PRIORITY, 1);
+            HookSupport::addAction('action_scheduler_failed_action', function (int|string $actionId): void {
+                ($this->redelivery)()->onFailedAction($actionId);
+            }, self::REDELIVERY_PRIORITY, 1);
+            HookSupport::addAction('action_scheduler_before_process_queue', function (): void {
+                ($this->redelivery)()->reconcile();
+            }, 10, 0);
+        }
+    }
+
+    /**
+     * The callback of the task hook.
+     */
+    public function run(mixed $argument = null): void
+    {
+        $argument = \is_array($argument) ? $argument : [];
+
+        if (($argument['origin'] ?? null) === WpActionSchedulerTransport::ORIGIN_WP_CRON) {
+            $this->lease ??= new WpCronLease($this->component, $this->task);
+            ($this->lease)($argument);
+
+            return;
+        }
+
+        ($this->task)()($argument);
+    }
+}
