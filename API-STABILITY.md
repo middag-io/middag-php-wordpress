@@ -498,6 +498,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Http
 
+- `Middag\WordPress\Http\Auth\WpAuthenticator`
 - `Middag\WordPress\Http\Auth\WpSessionAuthenticator`
 - `Middag\WordPress\Http\Client\HttpClient`
 - `Middag\WordPress\Http\Client\HttpResponse`
@@ -514,8 +515,6 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar`
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
 - `Middag\WordPress\Http\Routing\WpRouter`
-- `Middag\WordPress\Http\Security\CsrfGuard`
-- `Middag\WordPress\Http\WpHttpKernel`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
 - `Middag\WordPress\Http\WpSurface`
@@ -527,8 +526,7 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Mail
 
 - `Middag\WordPress\Mail\EmailTemplateBuilder`
-- `Middag\WordPress\Mail\WpMailTransport` (bound as Symfony's mail
-  `TransportInterface`; the framework binds the `Mailer` over it)
+- `Middag\WordPress\Mail\WpMailTransport`
 
 ### Persistence
 
@@ -554,12 +552,13 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Security
 
-- `Middag\WordPress\Security\Attribute\Nonce`
 - `Middag\WordPress\Security\CapabilityRegistrar`
 - `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
+- `Middag\WordPress\Security\WpCapabilityChecker`
 - `Middag\WordPress\Security\WpCapabilityMap`
+- `Middag\WordPress\Security\WpNonceVerifier`
 
 ### Settings
 

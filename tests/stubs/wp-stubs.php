@@ -486,6 +486,14 @@ if (!class_exists('WP_User')) {
 
         public int $ID = 0;
 
+        public string $user_login = '';
+
+        public string $display_name = '';
+
+        public string $user_email = '';
+
+        public string $user_pass = '';
+
         public function __construct(int $id = 0)
         {
             if (0 !== $id) {
@@ -1616,6 +1624,31 @@ if (!function_exists('is_user_logged_in')) {
     function is_user_logged_in(): bool
     {
         return (bool) ($GLOBALS['__wp_test_logged_in'] ?? false);
+    }
+}
+
+// Stubbed is_super_admin(): reads $__wp_test_super_admins (list of ids).
+if (!function_exists('is_super_admin')) {
+    function is_super_admin(int|false $user_id = false): bool
+    {
+        return in_array($user_id === false ? get_current_user_id() : $user_id, $GLOBALS['__wp_test_super_admins'] ?? [], true);
+    }
+}
+
+// Stubbed is_user_member_of_blog(): reads $__wp_test_blog_members (list of
+// ids); every user is a member when the list is not set.
+if (!function_exists('is_user_member_of_blog')) {
+    function is_user_member_of_blog(int $user_id = 0, int $blog_id = 0): bool
+    {
+        return !isset($GLOBALS['__wp_test_blog_members']) || in_array($user_id, $GLOBALS['__wp_test_blog_members'], true);
+    }
+}
+
+// Stubbed wp_login_url().
+if (!function_exists('wp_login_url')) {
+    function wp_login_url(string $redirect = '', bool $force_reauth = false): string
+    {
+        return 'http://example.test/wp-login.php';
     }
 }
 
