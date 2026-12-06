@@ -135,6 +135,21 @@ final class PublicRouteIntegrationTest extends TestCase
         self::assertNotSame('^front\-it/orders/(?:\d+)/?$', $wp->matched_rule);
         self::assertNull($this->dispatch());
 
+        // Another plugin's rule whose target names this product's route: the
+        // query names the route, but the rule WordPress matched is not its own.
+        add_rewrite_rule('^front-it-other/([0-9]+)/?$', 'index.php?front_it_route=order', 'top');
+        flush_rewrite_rules(false);
+
+        try {
+            $wp = $this->parse('GET', '/front-it-other/42');
+            self::assertSame('^front-it-other/([0-9]+)/?$', $wp->matched_rule);
+            self::assertSame('front_it_route=order', $wp->matched_query);
+            self::assertNull($this->dispatch());
+        } finally {
+            unset($GLOBALS['wp_rewrite']->extra_rules_top['^front-it-other/([0-9]+)/?$']);
+            flush_rewrite_rules(false);
+        }
+
         self::assertSame(['welcome'], PagesController::$ran);
     }
 
