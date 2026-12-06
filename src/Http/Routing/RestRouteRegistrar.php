@@ -74,6 +74,25 @@ final class RestRouteRegistrar
      */
     public function register(): void
     {
+        foreach ($this->buildRoutes() as $spec) {
+            $this->kernel->registerRoute($this->apiNamespace, $spec['path'], $spec['methods'], $spec['controller'], $spec['action']);
+        }
+    }
+
+    /**
+     * Every route every controller lists, as WordPress route specs: the
+     * routes {@see register()} registers and the access report reads.
+     *
+     * @internal read by {@see register()} and {@see WpRouteAccessReport} only
+     *
+     * @return list<array{path: string, methods: list<string>, controller: class-string<RestControllerInterface>, action: string}>
+     *
+     * @throws LogicException when a controller is not a tagged {@see RestControllerInterface} service
+     */
+    public function buildRoutes(): array
+    {
+        $specs = [];
+
         foreach ($this->controllers as $controllerClass) {
             $controller = $this->controller($controllerClass);
 
@@ -82,9 +101,11 @@ final class RestRouteRegistrar
             }
 
             foreach ($controller->routes() as $route) {
-                $this->kernel->registerRoute($this->apiNamespace, $route->path, [$route->method], $controllerClass, $route->action);
+                $specs[] = ['path' => $route->path, 'methods' => [$route->method], 'controller' => $controllerClass, 'action' => $route->action];
             }
         }
+
+        return $specs;
     }
 
     public function getNamespace(): string

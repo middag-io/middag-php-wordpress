@@ -28,11 +28,14 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
@@ -666,6 +669,76 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         yield 'request factory' => [3, '$requests', WpRequestFactory::class];
 
         yield 'authenticator dropped' => [5, '$authenticator', null];
+    }
+
+    #[Test]
+    #[DataProvider('frontEntryPorts')]
+    public function aProductPassAfterRemovingCannotRepointAPortOfTheFrontEntry(int $index, string $argument, string $replacement): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
+                $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                $container->getDefinition(PublicRouteRegistrar::class)->replaceArgument($index, new Reference('product.port'));
+            }),
+            sprintf('The front entry "%s" must take the reference "%s" as its %s argument', PublicRouteRegistrar::class, $replacement, $argument),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, string, string}>
+     */
+    public static function frontEntryPorts(): iterable
+    {
+        yield 'router' => [1, '$router', WpRouter::class];
+
+        yield 'kernel' => [2, '$kernel', HttpKernelFactory::KERNEL_ID];
+
+        yield 'reader' => [3, '$reader', HttpKernelFactory::ACCESS_READER_ID];
+
+        yield 'request factory' => [6, '$requests', WpRequestFactory::class];
+
+        yield 'authenticator' => [8, '$authenticator', WpAuthenticator::class];
+    }
+
+    #[Test]
+    #[DataProvider('callbackGatePorts')]
+    public function aProductPassAfterRemovingCannotRepointAPortOfTheCallbackGate(int $index, string $argument, string $replacement): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
+                $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                $container->getDefinition(WpCallbackGate::class)->replaceArgument($index, new Reference('product.port'));
+            }),
+            sprintf('The callback gate "%s" must take the reference "%s" as its %s argument', WpCallbackGate::class, $replacement, $argument),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, string, string}>
+     */
+    public static function callbackGatePorts(): iterable
+    {
+        yield 'gate' => [0, '$gate', HttpKernelFactory::ACCESS_GATE_ID];
+
+        yield 'reader' => [1, '$reader', HttpKernelFactory::ACCESS_READER_ID];
+
+        yield 'request factory' => [2, '$requests', WpRequestFactory::class];
+
+        yield 'nonce verifier' => [3, '$nonces', CsrfTokenVerifierInterface::class];
+
+        yield 'authenticator' => [5, '$authenticator', WpAuthenticator::class];
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotRepointTheAuthenticatorOfTheAdminEntry(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->setDefinition('product.port', clone $container->findDefinition(WpAuthenticator::class))->setPublic(true);
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(12, new Reference('product.port'));
+            }),
+            sprintf('The admin entry "%s" must take the reference "%s" as its $authenticator argument', AdminRouteRegistrar::class, WpAuthenticator::class),
+        );
     }
 
     #[Test]

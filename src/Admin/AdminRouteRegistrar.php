@@ -20,7 +20,6 @@ use Middag\Framework\Exception\MiddagCsrfTokenMismatchException;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
-use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
@@ -28,9 +27,13 @@ use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
+use Middag\WordPress\Http\EntryResponder;
 use Middag\WordPress\Http\PhpSapiEmitter;
+use Middag\WordPress\Http\Routing\ApprovedRoute;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCapabilityMap;
@@ -40,13 +43,9 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\EventListener\RouterListener;
-use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
@@ -120,6 +119,8 @@ final class AdminRouteRegistrar
     /** The early entry handles one request once. */
     private bool $handled = false;
 
+    private readonly EntryResponder $responder;
+
     public function __construct(
         private readonly HostComponentContextInterface $context,
         private readonly RouterInterface $router,
@@ -128,12 +129,15 @@ final class AdminRouteRegistrar
         private readonly AccessGate $gate,
         private readonly AccessRequirementReader $reader,
         private readonly WpCapabilityMap $capabilities,
-        private readonly ExceptionRendererInterface $renderer,
-        private readonly ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        ExceptionRendererInterface $renderer,
+        ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
         private readonly ?AdminPageFallbackInterface $fallback = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
         private readonly ?LoggerInterface $logger = null,
-    ) {}
+        private readonly ?WpAuthenticator $authenticator = null,
+    ) {
+        $this->responder = new EntryResponder($renderer, $emitter);
+    }
 
     /**
      * Top-level menu slug: the host component name.
@@ -259,7 +263,7 @@ final class AdminRouteRegistrar
         }
 
         try {
-            $this->emitBody($response);
+            $this->responder->body($response);
         } catch (Throwable $throwable) {
             $this->logger?->error('The admin page body could not be emitted: {exception}', ['exception' => $throwable]);
         }
@@ -295,7 +299,7 @@ final class AdminRouteRegistrar
         $pathInfo = $request->getPathInfo();
 
         if ($pathInfo !== $path || !$this->belongsTo($page, $this->matchedPath($pathInfo)) || $this->isPreflight($request)) {
-            return $this->notFound($request);
+            return $this->responder->notFound($request);
         }
 
         try {
@@ -303,7 +307,7 @@ final class AdminRouteRegistrar
         } catch (SuspiciousOperationException $suspiciousOperationException) {
             // An invalid method override: the entry answers 400 without
             // reaching the kernel or the fallback (WP-007, rule 5).
-            return $this->rendered($suspiciousOperationException, $request, Response::HTTP_BAD_REQUEST, ErrorCode::resolve(Response::HTTP_BAD_REQUEST), 'Bad Request');
+            return $this->responder->rendered($suspiciousOperationException, $request, Response::HTTP_BAD_REQUEST, ErrorCode::resolve(Response::HTTP_BAD_REQUEST), 'Bad Request');
         }
 
         $parameters = null;
@@ -318,7 +322,7 @@ final class AdminRouteRegistrar
             // list their methods: when one of them is another page's, the
             // answer is the 404 of a path that matches nothing.
             if (!$this->allowedRoutesBelongTo($page, $request, $methodNotAllowedException->getAllowedMethods())) {
-                return $this->notFound($request);
+                return $this->responder->notFound($request);
             }
 
             $notAllowed = $methodNotAllowedException;
@@ -331,8 +335,8 @@ final class AdminRouteRegistrar
             $this->logger?->error('The admin request could not be matched: {exception}', ['exception' => $throwable]);
 
             return $this->ownRoutesFail($page, $request)
-                ? $this->rendered($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorCode::resolve(Response::HTTP_INTERNAL_SERVER_ERROR), 'Server Error')
-                : $this->notFound($request);
+                ? $this->responder->rendered($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorCode::resolve(Response::HTTP_INTERNAL_SERVER_ERROR), 'Server Error')
+                : $this->responder->notFound($request);
         }
 
         // The matched route must belong to the page too: a pattern of another
@@ -343,7 +347,7 @@ final class AdminRouteRegistrar
         // the admin, and a trailing slash cannot be spelled in the route
         // value, which the entry trims (WP-007 rule 7).
         if ($parameters !== null && (isset($parameters[RedirectingUrlMatcher::REDIRECT_URL]) || !$this->routeBelongsTo($page, $parameters))) {
-            return $this->notFound($request);
+            return $this->responder->notFound($request);
         }
 
         $controller = $parameters !== null ? ($parameters['_controller'] ?? null) : null;
@@ -354,6 +358,17 @@ final class AdminRouteRegistrar
             $this->logger?->error('The access of an admin route cannot be read; the request is refused.', ['exception' => $logicException]);
 
             return $this->refusal(new MiddagAuthorizationException('Access denied.'), $request, Response::HTTP_FORBIDDEN);
+        }
+
+        // An authentication error WordPress recorded outside the closed list
+        // is an unknown host state: the kernel's 500, logged, never the
+        // "not authenticated" the gate would read from it (WP-008, rule 7).
+        try {
+            $this->authenticator?->assertKnownHostState();
+        } catch (Throwable $throwable) {
+            $this->logger?->critical('The host state of an admin request is unknown; the request answers 500.', ['exception' => $throwable]);
+
+            return $this->responder->serverError($throwable, $request);
         }
 
         $outcome = $this->gate->decide($requirements, $request);
@@ -367,22 +382,22 @@ final class AdminRouteRegistrar
         }
 
         if ($notAllowed instanceof MethodNotAllowedException) {
-            return $this->methodNotAllowed($request, $notAllowed);
+            return $this->responder->methodNotAllowed($request, $notAllowed);
         }
 
         if ($parameters === null) {
             return $this->fallback instanceof AdminPageFallbackInterface && $this->isSafe($request)
                 ? $this->fallback->render($page, $path, $request)
-                : $this->notFound($request);
+                : $this->responder->notFound($request);
         }
 
-        $this->route($request, $parameters);
+        ApprovedRoute::write($request, $parameters, $this->kernel, $this->matcher->getContext());
 
         // The kernel only ever receives a routed request: without the route
         // and the controller the registrar approved, its RouterListener would
         // match again, so the entry answers 404 instead.
         if (!\is_string($request->attributes->get('_route')) || $request->attributes->get('_controller') === null) {
-            return $this->notFound($request);
+            return $this->responder->notFound($request);
         }
 
         return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
@@ -426,6 +441,11 @@ final class AdminRouteRegistrar
 
     private function ownsRoute(string $page, Route $route): bool
     {
+        // A front route is served by the front entry only, whatever its path.
+        if ($route->getOption(PublicRouteRegistrar::FRONT_OPTION) === true) {
+            return false;
+        }
+
         $prefix = $route->compile()->getStaticPrefix();
 
         return $this->belongsTo($page, $prefix === '' ? '/' : $prefix);
@@ -492,20 +512,6 @@ final class AdminRouteRegistrar
         $decoded = rawurldecode($path);
 
         return $decoded === '' ? '/' : $decoded;
-    }
-
-    /**
-     * The 404 of a path or a route outside the page: the router's not-found
-     * error (a `NotFoundHttpException` over a `ResourceNotFoundException`)
-     * rendered by the framework renderer with the status, code and text the
-     * kernel's exception listener gives it for the router's 404. One response
-     * for every such request, whether a route exists there or not.
-     */
-    private function notFound(Request $request): Response
-    {
-        $exception = new NotFoundHttpException('No route found.', new ResourceNotFoundException('No route found.'));
-
-        return $this->rendered($exception, $request, Response::HTTP_NOT_FOUND, ErrorCode::resolve(Response::HTTP_NOT_FOUND), Response::$statusTexts[Response::HTTP_NOT_FOUND]);
     }
 
     /**
@@ -583,36 +589,6 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * Write the approved match into the request's attributes with Symfony's
-     * own `RouterListener`, fed the registrar's match instead of a matcher:
-     * the attributes (route, controller, parameters, `_route_params`, a
-     * route mapping) are exactly the ones the kernel's listener would set,
-     * and the kernel's listener then skips matching (`_controller` is set).
-     *
-     * @param array<string, mixed> $parameters
-     */
-    private function route(Request $request, array $parameters): void
-    {
-        $approved = new readonly class($parameters) implements RequestMatcherInterface {
-            /**
-             * @param array<string, mixed> $parameters
-             */
-            public function __construct(private array $parameters) {}
-
-            /**
-             * @return array<string, mixed>
-             */
-            public function matchRequest(Request $request): array
-            {
-                return $this->parameters;
-            }
-        };
-
-        (new RouterListener($approved, new RequestStack(), $this->matcher->getContext(), debug: false))
-            ->onKernelRequest(new RequestEvent($this->kernel, $request, HttpKernelInterface::MAIN_REQUEST));
-    }
-
-    /**
      * A CORS preflight: a real `OPTIONS` with `Origin` and
      * `Access-Control-Request-Method`.
      */
@@ -624,39 +600,6 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The 405 of a path whose routes, all of this page, take other methods:
-     * the router's error rendered as the kernel's exception listener renders
-     * it, with its `Allow` header.
-     */
-    private function methodNotAllowed(Request $request, MethodNotAllowedException $previous): Response
-    {
-        $exception = new MethodNotAllowedHttpException($previous->getAllowedMethods(), 'No route found: Method Not Allowed.', $previous);
-        $response = $this->rendered($exception, $request, Response::HTTP_METHOD_NOT_ALLOWED, ErrorCode::resolve(Response::HTTP_METHOD_NOT_ALLOWED), Response::$statusTexts[Response::HTTP_METHOD_NOT_ALLOWED]);
-        $response->headers->add($exception->getHeaders());
-
-        return $response;
-    }
-
-    /**
-     * An error rendered by the framework renderer the kernel renders its own
-     * errors with, with the `Vary: X-Inertia` the kernel's Inertia listener
-     * adds to every kernel response, so an error of the entry and the same
-     * error of the kernel carry the same header.
-     */
-    private function rendered(Throwable $throwable, Request $request, int $status, string $code, string $message): Response
-    {
-        $response = $this->renderer->render($throwable, $request, $status, $code, $message, ExpectsJson::check($request));
-        $vary = $response->getVary();
-
-        if (!\in_array('X-Inertia', $vary, true)) {
-            $vary[] = 'X-Inertia';
-            $response->setVary($vary);
-        }
-
-        return $response;
-    }
-
-    /**
      * A refusal of the gate, rendered by the framework renderer the kernel
      * renders its own refusals with, so the status and the error code are the
      * same as the kernel's.
@@ -665,7 +608,7 @@ final class AdminRouteRegistrar
     {
         $code = ErrorCode::resolve($status, $exception->getErrorCode());
 
-        return $this->rendered($exception, $request, $status, $code, $exception->getMessage());
+        return $this->responder->rendered($exception, $request, $status, $code, $exception->getMessage());
     }
 
     /**
@@ -676,7 +619,7 @@ final class AdminRouteRegistrar
     {
         if ($this->isShellRender($request, $response)) {
             try {
-                $this->emitHead($response);
+                $this->responder->head($response);
             } catch (Throwable $throwable) {
                 $this->logger?->error('The admin page headers could not be emitted: {exception}', ['exception' => $throwable]);
             }
@@ -690,14 +633,14 @@ final class AdminRouteRegistrar
         }
 
         try {
-            $this->emitHead($response);
-            $this->emitBody($response);
+            $this->responder->head($response);
+            $this->responder->body($response);
         } catch (Throwable $throwable) {
             $this->logger?->error('The admin response could not be emitted: {exception}', ['exception' => $throwable]);
         }
 
         $this->terminate($request, $response);
-        $this->emitter->terminate();
+        $this->responder->end();
     }
 
     /**
@@ -742,43 +685,6 @@ final class AdminRouteRegistrar
             $this->kernel->terminate($request, $response);
         } catch (Throwable $throwable) {
             $this->logger?->error('The kernel failed to terminate an admin request: {exception}', ['exception' => $throwable]);
-        }
-    }
-
-    /**
-     * Status, headers and cookies, through the emitter's replace policy.
-     */
-    private function emitHead(Response $response): void
-    {
-        $this->emitter->status($response->getStatusCode());
-
-        foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
-            foreach ($values as $value) {
-                $this->emitter->header((string) $name, (string) $value);
-            }
-        }
-
-        foreach ($response->headers->getCookies() as $cookie) {
-            $this->emitter->header('Set-Cookie', (string) $cookie);
-        }
-    }
-
-    /**
-     * The body: a buffered body through the emitter, a streamed or file body
-     * through sendContent() so it streams.
-     */
-    private function emitBody(Response $response): void
-    {
-        if ($response instanceof StreamedResponse || $response instanceof BinaryFileResponse) {
-            $response->sendContent();
-
-            return;
-        }
-
-        $body = $response->getContent();
-
-        if ($body !== false && $body !== '') {
-            $this->emitter->write($body);
         }
     }
 

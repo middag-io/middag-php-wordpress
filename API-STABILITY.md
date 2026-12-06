@@ -352,8 +352,10 @@ What a product built on this adapter does when it moves to the kernel:
   No request outcome changes yet: the nonce exemption that verdict leads to
   (WP-004 rule 7) takes effect only once the session storage of WP-013
   (`WpSessionStorage`) is wired as the verifier's host session storage. Until
-  then a `Bearer` request the closure confirms still needs `X-WP-Nonce` like
-  any other write, so a bearer client keeps sending the nonce;
+  then a write by an application password or by a `Bearer` token the
+  closure confirms still needs `X-WP-Nonce` like any other write, and
+  without it is refused with 403 `csrf_token_mismatch`, so such a client
+  keeps sending the nonce;
 - expect every concrete `AbstractModule` under the `moduleDirectories()` rows
   to run: the kernel now composes it through the framework's `ModuleLoader`
   and calls its `register()` and `boot()` at boot step 6, where it was only a
@@ -425,6 +427,51 @@ What a product built on this adapter does when it moves to the kernel:
   no longer sends WordPress's CORS headers (any `Origin`, with credentials):
   a route a browser calls from another origin declares `#[Cors]` with its
   origins, and its preflight answers 204 with that policy;
+- add front routes with `PublicRouteRegistrar::addRoute($name, $path,
+  $controller, $action, $requirements, $methods)` before `register()` on
+  `init`, read through `Kernel::get()`: `addRoute($name, $regex, $handler)`
+  and `flushRules()` are removed, and so is the registrar's one-argument
+  constructor. A front route names a controller action that declares a
+  capability or `#[Auth(login: false)]`, never a closure; the route runs only
+  when WordPress matched its own rewrite rule (a `?<component>_route=<name>`
+  query no longer selects it), through the kernel and its gate, and
+  `register()` flushes the rewrite rules once when they change. A front
+  route is served only with pretty permalinks: under plain permalinks
+  WordPress matches no rewrite rule, so no front route runs. An
+  `addRoute()` after `register()`, a second `register()` and a second front
+  route on the same path (WordPress keeps one rewrite rule per regex) throw
+  `LogicException`: one route lists every method of its path. The front
+  entry serves the route `addRoute()` built, never a later route of the
+  router with the same name.
+  `getRegisteredRoutes()` returns the rule regex the registrar derives from
+  the path and the requirements;
+- gate every `admin_post_*`, `wp_ajax_*` and menu callback with
+  `WpCallbackGate::enforce()` and the methods it accepts (`['POST']` when it
+  changes state), a shortcode or a filter that returns domain data with
+  `isGranted()`, and a GET action link with `WpNonceVerifier::actionUrl()`
+  and `nonceOnSafeMethod: true`; every callback action declares a capability.
+  A method list with a safe method (`GET`, `HEAD`, `OPTIONS`, `TRACE`,
+  `QUERY`) for an action that is not `#[Csrf(disabled: true)]` passes
+  `nonceOnSafeMethod` explicitly (`false` for a page that only renders, a
+  Settings page callback included); without it `decide()` and `enforce()`
+  throw `LogicException`.
+  `enforce()` ends a refusal with `exit` after `wp_die()`, even when a
+  `wp_die_handler` returns. A
+  method of a class read by id that carries `#[Auth]` and no capability now
+  fails the compile;
+- expect an authentication error code outside the closed list of
+  `WpAuthenticator` to answer 500 on an admin page and a front route, and
+  the `middag:routes:access` command to list the admin, front and REST routes
+  with the names prefixed `admin:`, `front:` and `rest:`
+  (`WpRouteAccessReport`, whose constructor takes the `WpRestKernel`, so a
+  REST route registered directly through `WpRestKernel::registerRoute()` is
+  listed too). The command reads the routes when it is created,
+  so register the routes before the console builds it: WP-CLI fires no
+  `admin_menu`, so load the admin routes from the function that hook calls,
+  and make a direct `registerRoute()` call from the function your
+  `rest_api_init` hook calls; an admin row shows
+  the action's own requirement, not the page capability the admin entry
+  joins to it;
 - expect a failed CSRF check to answer 403 with `csrf_token_mismatch` on every
   surface, never 419, and no `XSRF-TOKEN` cookie on any response: read the
   token from the `csrfToken` prop or the `X-WP-Nonce` header. A host
@@ -623,7 +670,40 @@ Each guarantee names the tests that prove it; a test under
   `Architecture\NoPublicRouteWithoutAttributeTest::onlyTheAttributeMakesARoutePublic`,
   `Http\DependencyInjection\WpAccessPassTest::aLoginOnlyRouteFailsTheCompile`,
   `WpRestKernelRegisterRouteTest::aLoginOnlyRouteIsRefusedWithEveryPortBound`,
-  `WpRestKernelRegisterRouteTest::onlyAPublicInstanceMethodIsAnAction`.
+  `WpRestKernelRegisterRouteTest::onlyAPublicInstanceMethodIsAnAction`,
+  `Http\Routing\PublicRouteRegistrarTest::aLoginOnlyActionIsRefused`,
+  `Http\Routing\PublicRouteRegistrarTest::undeclaredRequiresLoginAndOptOutIsPublic`,
+  `Security\WpCallbackGateTest::aLoginOnlyRequirementIsRefused`.
+- **A public route runs only when its own rewrite rule matched.** The front
+  entry acts when `$wp->matched_rule` is the route's rule and the exact key
+  of the product's query variable names it in the rule's query; a query or
+  body variable never selects a route or a capture, Symfony takes the
+  captures from the path and the methods, and the kernel runs that route and
+  no other of the router. The admin entry never serves a front route.
+  `Http\Routing\PublicRouteRegistrarTest::dispatchRequiresTheMatchedRuleAndTheExactQueryVarKey`,
+  `Http\Routing\PublicRouteRegistrarTest::aQueryVarCannotForceARoute`,
+  `Http\Routing\PublicRouteRegistrarTest::theKernelRunsOnlyTheFrontRouteWordPressMatched`,
+  `Http\Routing\PublicRouteRegistrarTest::theAdminEntryNeverServesAFrontRoute`,
+  `Integration\Http\PublicRouteIntegrationTest::aQueryVarCannotForceARoute`.
+- **A front route answers with its own status.** WordPress sends a status
+  line before `template_redirect` (`WP::handle_404()`), so the emitter sends
+  its own status line, `header($line, true, $code)`: a refusal is 401, 403,
+  405 or 500 on the wire, a login redirect is the framework's 303, and a
+  query WordPress reads as a missing page (`?paged=50`) never changes the
+  status. WordPress's canonical redirect is skipped for a path that matched
+  one of the product's rules, so a route path is never answered with a 301
+  to the same path with a slash.
+  `Integration\Http\FrontStatusOverHttpTest::aGrantedRouteIs200WhateverWordPressSentBefore`,
+  `::aRefusalCarriesItsOwnStatusOnTheWire`,
+  `::anAnonymousPageRequestIsRedirectedToTheLogin`.
+- **A callback outside the kernel runs its body only on a grant.**
+  `WpCallbackGate` decides with the kernel's gate; a method outside the
+  callback's list is refused before the gate, a GET action link needs the
+  nonce of its token id, and `isGranted()` answers false on any refusal or
+  failure. `Security\WpCallbackGateTest::aForgedGetToAnAdminPostHandlerDoesNothing`,
+  `Security\WpCallbackGateTest::aGetActionLinkNeedsItsNonce`,
+  `Integration\Http\WpCallbackGateIntegrationTest::aForgedGetToAnAdminPostHandlerDoesNothing`,
+  `Architecture\EntryPointsHoldNoAccessCodeTest::theMainFileUninstallAndActivationHoldNoAccessCode`.
 - **The nonce is the host's CSRF token.** An unsafe request needs the nonce
   of `<component>:<tokenId>` on pages and `wp_rest` on REST, from a
   same-origin page of the stored site URL; a failure is 403
@@ -634,15 +714,26 @@ Each guarantee names the tests that prove it; a test under
   `Http\Security\WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse`,
   `Security\RestNonceTest::aClientCannotClaimStatelessness`.
 - **A capability the host cannot evaluate answers 403**, never 200 and never
-  500. `Security\WpCapabilityCheckerTest::anUnmappedKeyIsDenied`,
+  500 (S12). `Security\WpCapabilityCheckerTest::anUnmappedKeyIsDenied`,
+  `Conformance\UnknownCapabilityDeniesTest::anUnmappedKeyAnswers403`,
   `Integration\Http\WpRestKernelAuthorizeTest::capabilityDeniedIs403Forbidden`,
   `Integration\Http\WpRestKernelAuthorizeTest::anUnlistedHostErrorCodeIsALogged403`.
+  An unlisted host error code on an admin or a front request is the
+  kernel's 500, logged: `Http\AdminUnlistedHostErrorTest::anUnlistedHostErrorCodeIs500`.
 - **Login, capability and CSRF are decided before anything of the action
   runs**: no argument is resolved for a refused caller, so an anonymous body
   that the payload mapper would refuse answers 401, never 422.
   `Integration\Http\RestEntryIntegrationTest::anAnonymousCallerWithAnInvalidBodyGets401Never422`,
   `Admin\AdminPayloadAccessTest::anAnonymousXhrWithAnInvalidBodyGets401Never422`,
   `Integration\Http\WpRestKernelAuthorizeTest::theCallbackIsSideEffectFreeAndRepeatable`.
+  The framework's access kit (S15) runs against the compiled gate with admin
+  and REST requests, and the REST permission callback and the kernel's
+  listener agree on every scenario:
+  `Conformance\WpKernelAccessConformanceTest`,
+  `Conformance\WpRestAccessConformanceTest`,
+  `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome`.
+  Only the request factory reads the request from the superglobals:
+  `Architecture\NoRequestFromGlobalsOutsideTheFactoryTest::onlyTheFactoryReadsSuperglobalsForARequest`.
 - **CORS only with `#[Cors]`, the preflight before the gate.** A REST
   route of the kernel sends `Access-Control-*` headers only from its
   `#[Cors]`: WordPress core's own (any `Origin`, with credentials) are removed
@@ -663,7 +754,19 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\RestCorsOverHttpTest::theIndexOfANamespaceOfTheKernelGetsNoCorsHeader`,
   `Integration\Http\RestCorsPreflightTest::aPreflightIsAnsweredBeforeAuthenticationWithThePolicyOfTheRoute`.
 
-WordPress-native behaviour that stays: the REST server matches the route and
+WordPress-native behaviour that stays on the admin and the callbacks:
+`wp-admin/admin.php` calls `auth_redirect()` for a caller who is not logged in,
+and the menu ends a caller without the page's menu capability with `wp_die()`
+403, both before `admin_init`, so the admin entry never sees them; for a full
+render and an XHR alike, they answer as WordPress does. A refusal of the
+entry's own gate is a typed 401 or 403 rendered by the kernel's renderer
+(JSON for an XHR), never `wp_die()`
+(`Admin\AdminXhrRefusalTest::anXhrRefusalIsATypedErrorAndNeverWpDie`).
+`WpCallbackGate::enforce()` ends a refused `admin_post_*` or `wp_ajax_*`
+handler with `wp_die()`, which picks the format for the request type, because
+such a handler has no response to return.
+
+WordPress-native behaviour that stays on REST: the REST server matches the route and
 answers an `OPTIONS` that is no CORS preflight itself, before any permission
 callback, with the route's methods in the body, as the namespace index lists
 them (the callback still decides each method of the `Allow` header); it
@@ -857,6 +960,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRoute`
 - `Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar`
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
+- `Middag\WordPress\Http\Routing\WpRouteAccessReport`
 - `Middag\WordPress\Http\Routing\WpRouter`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
@@ -899,6 +1003,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
+- `Middag\WordPress\Security\WpCallbackGate`
 - `Middag\WordPress\Security\WpCapabilityChecker`
 - `Middag\WordPress\Security\WpCapabilityMap`
 - `Middag\WordPress\Security\WpNonceVerifier`

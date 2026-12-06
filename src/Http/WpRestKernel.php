@@ -91,6 +91,11 @@ final class WpRestKernel
     /** @var array<string, true> the namespaces this kernel registered routes in, lower case */
     private array $namespaces = [];
 
+    /**
+     * @var list<array{namespace: string, path: string, methods: list<string>, controller: class-string, action: string}> each route registered, for the route access report
+     */
+    private array $registered = [];
+
     /** The identity of this kernel on the endpoints it registered. */
     private readonly stdClass $token;
 
@@ -175,6 +180,21 @@ final class WpRestKernel
             'permission_callback' => fn (WP_REST_Request $request): bool|WP_Error => $this->authorize($controllerClass, $action, $request),
             self::HANDLER_KEY => [$this->token, $controllerClass, $action],
         ]);
+
+        $this->registered[] = ['namespace' => $apiNamespace, 'path' => $path, 'methods' => $methods, 'controller' => $controllerClass, 'action' => $action];
+    }
+
+    /**
+     * Every route {@see registerRoute()} registered in this request, the
+     * registrars' and a product's direct calls alike, as it was given.
+     *
+     * @internal read by the route access report
+     *
+     * @return list<array{namespace: string, path: string, methods: list<string>, controller: class-string, action: string}>
+     */
+    public function registeredRoutes(): array
+    {
+        return $this->registered;
     }
 
     /**

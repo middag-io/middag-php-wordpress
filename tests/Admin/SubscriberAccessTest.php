@@ -12,9 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
+use LogicException;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\WpSurface;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
+use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
+use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -26,6 +31,7 @@ use PHPUnit\Framework\Attributes\Test;
  * @internal
  */
 #[CoversClass(AdminRouteRegistrar::class)]
+#[CoversClass(WpCallbackGate::class)]
 final class SubscriberAccessTest extends AdminEntryTestCase
 {
     #[Test]
@@ -53,6 +59,33 @@ final class SubscriberAccessTest extends AdminEntryTestCase
     public function aSubscriberOnAdminAjaxWithThePageSlugNeverReachesTheRoute(): void
     {
         $this->assertTheScriptReachesNothing('admin-ajax.php');
+    }
+
+    #[Test]
+    public function aSubscriberOnALoginOnlyHandlerExecutesNothing(): void
+    {
+        $this->boot();
+        $gate = AdminKernel::get(WpCallbackGate::class);
+        self::assertInstanceOf(WpCallbackGate::class, $gate);
+        $ran = [];
+
+        // The handler names an action that declares #[Auth] and no
+        // capability: login alone is refused at every call, whatever the
+        // caller holds.
+        add_action('admin_post_admin_fixture_purge', static function () use ($gate, &$ran): void {
+            $gate->enforce(CallbackActions::class, 'loginOnly', WpSurface::Admin, ['POST']);
+            $ran[] = 'purge';
+        });
+        $this->request('admin-post.php', ['action' => 'admin_fixture_purge'], 'POST', ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test']);
+
+        try {
+            do_action('admin_post_admin_fixture_purge');
+            self::fail('The login-only handler ran.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('requires login and declares no capability', $logicException->getMessage());
+        }
+
+        self::assertSame([], $ran);
     }
 
     private function assertTheScriptReachesNothing(string $script): void

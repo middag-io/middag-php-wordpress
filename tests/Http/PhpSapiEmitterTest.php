@@ -45,7 +45,10 @@ final class PhpSapiEmitterTest extends TestCase
     {
         // Restore the SAPI response code — it is real, process-wide state and
         // must not leak into unrelated tests running later in this process.
-        http_response_code($this->originalResponseCode);
+        // The emitter sends a status line with header(), after which PHP
+        // ignores http_response_code() (and warns from PHP 8.5), so the code
+        // is restored the same way.
+        header('HTTP/1.1 ' . $this->originalResponseCode, true, $this->originalResponseCode);
     }
 
     #[Test]
@@ -79,12 +82,13 @@ final class PhpSapiEmitterTest extends TestCase
         // the general case; under the CLI SAPI used for this test suite
         // headers_sent() never becomes true, so the call always reaches the
         // real header() function here. The primary assertion is that it
-        // completes without error. When ext-xdebug is loaded (as in this
-        // suite's environment), xdebug_get_headers() additionally lets us
-        // assert the exact header that was sent.
+        // completes without error. When Xdebug records headers (its develop
+        // mode), xdebug_get_headers() additionally lets us assert the exact
+        // header that was sent; loaded with another mode (XDEBUG_MODE=off,
+        // coverage) the function exists but always returns an empty list.
         $emitter->header('X-Middag-Test', 'hello');
 
-        if (function_exists('xdebug_get_headers')) {
+        if ($this->xdebugRecordsHeaders()) {
             self::assertContains('X-Middag-Test: hello', xdebug_get_headers());
         } else {
             self::assertTrue(true, 'header() completed without throwing');
@@ -190,5 +194,20 @@ final class PhpSapiEmitterTest extends TestCase
         } finally {
             unlink($scriptPath);
         }
+    }
+
+    /**
+     * Whether Xdebug is loaded in its develop mode, the one in which
+     * xdebug_get_headers() records the headers sent.
+     */
+    private function xdebugRecordsHeaders(): bool
+    {
+        if (!function_exists('xdebug_get_headers') || !function_exists('xdebug_info')) {
+            return false;
+        }
+
+        $modes = xdebug_info('mode');
+
+        return \is_array($modes) && \in_array('develop', $modes, true);
     }
 }
