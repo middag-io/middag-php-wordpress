@@ -94,11 +94,11 @@ runs the product's static `onActivate()`. `uninstall()` runs the library's
 container-free cleanup, then the product's static `onUninstall()`. Neither hook
 reads the container.
 
-The adapter's process state is a closed list of three static properties of
-`WpKernel` (the instance map, the serving-product record and the once-per-process
-shutdown-guard flag), each keyed by the product kernel class where it holds
-product state, and cleared by
-`WpKernel::resetAll()` (tests only); no other class of `src/` declares a static
+The adapter's process state is a closed list of static properties of
+`WpKernel`, cleared by `WpKernel::resetAll()` (tests only). Today it holds one:
+the instance map `WpKernel::$kernels`, keyed by the product kernel class. The
+serving-product record and the once-per-process shutdown-guard flag that WP-011
+plans join the list when they land. No other class of `src/` declares a static
 property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
 Two product kernels in one process never read each other's instance or
 container. A static entry called on `WpKernel` itself throws `LogicException`.
@@ -194,6 +194,11 @@ an action argument, a service built after the swap); an object built before the
 swap keeps what it received, a non-accessor id throws `LogicException` and a
 wrong type `InvalidArgumentException`. `Kernel::dispatch($event, $eventName)`
 has the signature of Symfony's dispatcher and wraps nothing.
+
+The product configures Inertia the Symfony way: it overrides the
+`InertiaConfiguration` definition in its `services()`, and that definition wins
+over the default `WpBootstrap` registers
+(`tests/Runtime/Composition/InertiaConfigurationOverrideTest`).
 
 ### Hook classes
 
