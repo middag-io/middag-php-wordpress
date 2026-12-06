@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use LogicException;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
@@ -23,6 +24,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * WP-008 rules 10 and 23, through the real compiled kernel of a product: the
@@ -231,6 +233,32 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
         self::assertSame(200, $this->emitter()->status);
         self::assertSame(['audit'], ThingsController::$ran);
         self::assertSame('<p>audit</p>', $this->emitter()->body);
+    }
+
+    #[Test]
+    public function theActionRequirementIsJoinedIntoTheEntrysOneDecision(): void
+    {
+        // The admin entry renders with a recording renderer; the kernel keeps
+        // the product's. An action stricter than its page (audit:
+        // things.report, page things: things.view) is refused by the entry's
+        // single decision, before the kernel and its listener.
+        RecordingRenderer::$statuses = [];
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->register('test.recording_renderer', RecordingRenderer::class)
+                ->setArguments([new Reference(ExceptionRendererInterface::class)]);
+            $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(7, new Reference('test.recording_renderer'));
+        };
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/audit']);
+
+        $this->adminInit();
+
+        self::assertTrue($this->ended);
+        self::assertSame(403, $this->emitter()->status);
+        self::assertSame([403], RecordingRenderer::$statuses);
+        self::assertSame([], ThingsController::$ran);
     }
 
     #[Test]
