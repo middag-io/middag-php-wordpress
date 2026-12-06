@@ -17,8 +17,8 @@ on docs.middag.dev.
 provides the WordPress-side implementations of the framework's adapter contracts:
 `$wpdb` connection and SQL dialect, REST controllers, hooks, a Symfony Messenger
 transport over Action Scheduler with a WP-Cron fallback, a durable failure
-transport, config and user context, translation, Inertia frontend glue,
-`wp_mail` email, and native post/user persistence.
+transport, recurring commands, config and user context, translation, Inertia
+frontend glue, `wp_mail` email, and native post/user persistence.
 
 It binds the framework to a WordPress site. A WordPress plugin provides the
 composition root that wires it in.
@@ -230,7 +230,8 @@ What the host must still do at boot:
   `new WpComponentContext($componentName, $assetVersion, $basePath)` once and
   bind it in your own container as the framework
   `HostComponentContextInterface`, so the services that need it (the REST,
-  admin and public routing registrars, `CronRegistrar`, `InertiaAdapter`,
+  admin and public routing registrars, `CronRegistrar` (with a logger),
+  `InertiaAdapter`,
   `EmailTemplateBuilder`) receive it by injection. Do **not** register it with the
   framework's `HostContext::set()`: that slot is one per PHP process, and with
   several plugins in one request the last plugin to boot would win.
@@ -301,7 +302,7 @@ Logging needs no priming: a class of the adapter that logs takes
 `Psr\Log\LoggerInterface` by constructor, and the container injects the
 product's logger.
 
-### Queued messages
+### Queued messages and recurring commands
 
 The bus is Symfony Messenger (WP-010). A product declares its transports in
 `messengerOptions()` and that it has a failure table in `WpProductOptions`;
@@ -331,17 +332,24 @@ protected static function messengerOptions(): MessengerOptions
   lease that redelivers it when its run dies. A message is JSON of at most
   8000 characters; no PHP serialization is written or read.
 - Handler retries are Symfony's retry strategy. A failed message goes to the
-  failure table, which the schema step creates, with its stamps; a retry from
-  it claims the row so two runners never run it twice. The compile fails when
-  a host transport has no durable failure transport, or one on another table.
+  failure table, which the schema step creates; `wp <root> failed
+  show|retry|remove` (`FailedMessagesCommandRegistrar`) runs Symfony's
+  commands over it, and a retry claims the row so two operators never run it
+  twice. The compile fails when a host transport has no durable failure
+  transport, or one on another table.
 - A message runs as the user of its `UserContextStamp`; a WordPress user is an
   integer id above zero, and any other id sends the message to the failure
   transport unhandled.
-- No recurring command runs on WordPress yet: a `#[RecurringCommand]`
-  declaration fails the compile.
-- `Kernel::deactivate()` parks the WP-Cron messages; `Kernel::activate()`
-  restores them; `Kernel::uninstall()` removes the product's actions, events,
-  options and failure table, and nothing of another product.
+- `#[RecurringCommand]` with a fixed frequency of 60 seconds or more runs on
+  WP-Cron. A cron expression (five fields or one of the six macros, in UTC) or
+  a calendar frequency runs on Action Scheduler and needs the package: require
+  `woocommerce/action-scheduler` and include its `action-scheduler.php` from
+  the plugin main file before `plugins_loaded`. Anything else fails the
+  compile.
+- `Kernel::deactivate()` parks the WP-Cron messages and clears the recurring
+  schedule; `Kernel::activate()` restores them; `Kernel::uninstall()` removes
+  the product's actions, events, options and failure table, and nothing of
+  another product.
 - Set `action_scheduler_failure_period` above the longest handler and keep
   handlers idempotent: delivery is at least once.
 
