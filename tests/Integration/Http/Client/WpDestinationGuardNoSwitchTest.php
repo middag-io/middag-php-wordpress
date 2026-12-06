@@ -67,12 +67,15 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
             'literal' => static fn (): int => $system->request('GET', 'http://127.0.0.1:' . self::$port . '/')->getStatusCode(),
             'metadata' => static fn (): int => $system->request('GET', 'http://169.254.169.254/latest/meta-data/')->getStatusCode(),
             'resolve option' => fn (): int => $client->request('GET', $this->url(self::HOME), ['resolve' => [self::HOME => '93.184.215.14']])->getStatusCode(),
-            'no_proxy option' => fn (): int => $client->request('GET', $this->url(self::HOME), ['no_proxy' => '*', 'max_redirects' => 0])->getStatusCode(),
             'withOptions' => fn (): int => $client->withOptions(['resolve' => [self::HOME => '93.184.215.14'], 'verify_peer' => false])->request('GET', $this->url(self::HOME))->getStatusCode(),
             'built options' => fn (): int => WpHttpClientFactory::build(new WpHttpOptions(1.0, 0), new WpDestinationGuard(static fn (): array => ['127.0.0.1']))->request('GET', $this->url(self::HOME))->getStatusCode(),
         ] as $label => $request) {
             $this->assertRefused($request, $label);
         }
+
+        // A no_proxy of the caller is refused before any connection, not by
+        // the address check of the private destination.
+        $this->assertRefused(fn (): int => $client->request('GET', $this->url(self::HOME), ['no_proxy' => '*', 'max_redirects' => 0])->getStatusCode(), 'no_proxy option', '"no_proxy" option is refused');
 
         self::assertSame([], $this->hits());
     }
@@ -93,11 +96,12 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
             'proxy by name' => fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['proxy' => 'http://localhost:' . self::$port, 'no_proxy' => ''])->getStatusCode(),
             'metadata proxy' => fn (): int => $client->request('GET', $this->url(self::HOME, '/latest/meta-data/'), ['proxy' => 'http://169.254.169.254:80', 'no_proxy' => ''])->getStatusCode(),
             'withOptions proxy' => fn (): int => $client->withOptions(['proxy' => $proxy, 'no_proxy' => ''])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(),
-            'withOptions no_proxy' => fn (): int => $client->withOptions(['no_proxy' => ''])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(),
-            'curl proxy option' => fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['extra' => ['curl' => [\CURLOPT_PROXY => $proxy]]])->getStatusCode(),
         ] as $label => $request) {
-            $this->assertRefused($request, $label);
+            $this->assertRefused($request, $label, '"proxy" option is refused');
         }
+
+        $this->assertRefused(fn (): int => $client->withOptions(['no_proxy' => ''])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(), 'withOptions no_proxy', '"no_proxy" option is refused');
+        $this->assertRefused(fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['extra' => ['curl' => [\CURLOPT_PROXY => $proxy]]])->getStatusCode(), 'curl proxy option', 'Cannot set "CURLOPT_PROXY"');
 
         self::assertSame([], $this->hits());
     }

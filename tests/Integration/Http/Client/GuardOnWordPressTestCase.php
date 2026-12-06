@@ -206,16 +206,20 @@ abstract class GuardOnWordPressTestCase extends TestCase
     }
 
     /**
-     * The request throws a TransportExceptionInterface and no server gets a
-     * request from it.
+     * The request throws a TransportExceptionInterface, with this message
+     * when one is given, and no server gets a request from it.
      */
-    protected function assertRefused(Closure $request, string $label): void
+    protected function assertRefused(Closure $request, string $label, ?string $message = null): void
     {
         $before = \count($this->hits());
 
         try {
             $request();
-        } catch (TransportExceptionInterface) {
+        } catch (TransportExceptionInterface $exception) {
+            if ($message !== null) {
+                self::assertStringContainsString($message, $exception->getMessage(), $label . ': refused for another reason.');
+            }
+
             self::assertCount($before, $this->hits(), $label . ': a server got the request.');
 
             return;
@@ -230,17 +234,20 @@ abstract class GuardOnWordPressTestCase extends TestCase
      * Run the client in a process of its own, where the constants of the
      * configuration are defined before WordPress loads.
      *
-     * @param array<string, mixed> $config see Fixture/client-probe.php
+     * @param array<string, mixed>  $config see Fixture/client-probe.php
+     * @param array<string, string> $env    variables added to the environment of the process
      *
      * @return array<string, mixed>
      */
-    protected function probe(array $config): array
+    protected function probe(array $config, array $env = []): array
     {
         $config += ['ports' => [self::$port]];
         $process = proc_open(
             [PHP_BINARY, __DIR__ . '/Fixture/client-probe.php', json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)],
             [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
+            null,
+            $env === [] ? null : $env + getenv(),
         );
         self::assertIsResource($process);
         $output = (string) stream_get_contents($pipes[1]);

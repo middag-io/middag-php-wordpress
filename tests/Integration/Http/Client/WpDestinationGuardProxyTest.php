@@ -94,6 +94,27 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
     }
 
     #[Test]
+    public function aNoProxyOfTheCallerNeverReachesTheEnvironmentProxy(): void
+    {
+        // Without WP_PROXY_*, no_proxy is `*`, so the proxy variables of the
+        // environment are never read. Here they name the loopback server: an
+        // empty no_proxy of the caller, in the request or in withOptions(),
+        // would send the request to it. It is refused before any connection.
+        $proxy = 'http://127.0.0.1:' . self::$port;
+        $env = ['http_proxy' => $proxy, 'HTTP_PROXY' => $proxy, 'https_proxy' => $proxy, 'HTTPS_PROXY' => $proxy, 'all_proxy' => $proxy, 'ALL_PROXY' => $proxy];
+        $home = 'http://' . self::HOME;
+
+        foreach ([false, true] as $withOptions) {
+            file_put_contents($this->log(), '');
+            $result = $this->probe(['constants' => ['WP_ACCESSIBLE_HOSTS' => self::HOME], 'home' => $home, 'dns' => [self::HOME => ['93.184.215.14']], 'url' => $home . '/latest/meta-data/', 'options' => ['no_proxy' => ''], 'withOptions' => $withOptions, 'timeout' => 1.0], $env);
+            self::assertFalse($result['ok'], json_encode($result));
+            self::assertTrue($result['transport'], json_encode($result));
+            self::assertStringContainsString('"no_proxy" option is refused', (string) $result['message']);
+            self::assertSame([], $this->hits(), 'The environment proxy was used.');
+        }
+    }
+
+    #[Test]
     public function theProxyOptionsComeFromTheWordPressConstants(): void
     {
         $result = $this->probe(['dumpOptions' => true, 'siteurl' => 'http://' . self::HOME, 'constants' => [

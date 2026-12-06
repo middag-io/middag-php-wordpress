@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Http\Client;
+
+use Closure;
+use Middag\WordPress\Http\Client\WpSiteProxyHttpClient;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
+
+/**
+ * WP-012 rules 19 and 20: the options that choose the proxy (`proxy` and
+ * `no_proxy`) are refused, in a request and in withOptions(), before the
+ * inner client is asked.
+ *
+ * @internal
+ */
+#[CoversClass(WpSiteProxyHttpClient::class)]
+final class WpSiteProxyHttpClientTest extends TestCase
+{
+    #[Test]
+    #[DataProvider('connectionOptions')]
+    public function refusesTheOptionInARequest(string $name, mixed $value): void
+    {
+        $calls = 0;
+        $client = $this->client($calls);
+
+        $this->assertRefusal(static fn (): mixed => $client->request('GET', 'https://example.com/', [$name => $value]), $name);
+        self::assertSame(0, $calls, 'The inner client was asked.');
+    }
+
+    #[Test]
+    #[DataProvider('connectionOptions')]
+    public function refusesTheOptionInWithOptions(string $name, mixed $value): void
+    {
+        $calls = 0;
+        $client = $this->client($calls);
+
+        $this->assertRefusal(static fn (): mixed => $client->withOptions([$name => $value]), $name);
+        self::assertSame(0, $calls, 'The inner client was asked.');
+    }
+
+    /**
+     * @return iterable<string, array{string, mixed}>
+     */
+    public static function connectionOptions(): iterable
+    {
+        yield 'proxy' => ['proxy', 'http://127.0.0.1:3128'];
+
+        yield 'empty no_proxy' => ['no_proxy', ''];
+
+        yield 'no_proxy wildcard' => ['no_proxy', '*'];
+
+        yield 'null proxy' => ['proxy', null];
+    }
+
+    #[Test]
+    public function forwardsAnyOtherOption(): void
+    {
+        $calls = 0;
+        $client = $this->client($calls)->withOptions(['timeout' => 2.0]);
+
+        self::assertSame(200, $client->request('GET', 'https://example.com/', ['headers' => ['X-Test' => '1'], 'max_redirects' => 0])->getStatusCode());
+        self::assertSame(1, $calls);
+    }
+
+    private function client(int &$calls): WpSiteProxyHttpClient
+    {
+        return new WpSiteProxyHttpClient(new MockHttpClient(static function () use (&$calls): MockResponse {
+            ++$calls;
+
+            return new MockResponse('ok');
+        }));
+    }
+
+    private function assertRefusal(Closure $call, string $name): void
+    {
+        try {
+            $call();
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertStringContainsString('"' . $name . '" option is refused', $transportException->getMessage());
+
+            return;
+        }
+
+        self::fail('The "' . $name . '" option was not refused.');
+    }
+}

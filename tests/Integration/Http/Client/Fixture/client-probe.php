@@ -28,6 +28,7 @@ declare(strict_types=1);
 // - dns: host => list of answers for the guard's DNS seam, one per call, the
 //   last repeated; null for the system resolver;
 // - method, url, options: the request;
+// - withOptions: give the options to withOptions() instead of the request;
 // - dumpOptions: print WpHttpOptions::toArray() instead of sending.
 // It prints a JSON object: ok, status, body or class, transport, message, and
 // the number of DNS answers the seam gave per host.
@@ -112,7 +113,14 @@ if (($config['dumpOptions'] ?? false) === true) {
 $client = WpHttpClientFactory::build(new WpHttpOptions((float) ($config['timeout'] ?? 3.0)), new WpDestinationGuard($resolve));
 
 try {
-    $response = $client->request((string) ($config['method'] ?? 'GET'), (string) $config['url'], (array) ($config['options'] ?? []));
+    $options = (array) ($config['options'] ?? []);
+
+    if (($config['withOptions'] ?? false) === true) {
+        $client = $client->withOptions($options);
+        $options = [];
+    }
+
+    $response = $client->request((string) ($config['method'] ?? 'GET'), (string) $config['url'], $options);
     $status = $response->getStatusCode();
     $result = ['ok' => true, 'status' => $status, 'body' => $response->getContent(false), 'primary_ip' => $response->getInfo('primary_ip')];
 } catch (Throwable $throwable) {
