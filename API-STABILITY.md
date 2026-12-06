@@ -314,7 +314,9 @@ What a product built on this adapter does when it moves to the kernel:
   discovered service before. A module with a dependency cycle or a missing
   dependency, or one that throws, now fails the boot (the plugin is inert, one
   `critical` line, the administrator notice). A hook class a module lists in
-  `HOOKS` is registered by that module only, once;
+  `HOOKS` is registered by that module only, once, and never when the module
+  is not enabled or depends on a module that is not: a product that turns a
+  module off through `isEnabled()` no longer gets its hook classes;
 
 ## Lifecycle
 

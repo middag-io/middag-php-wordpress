@@ -286,10 +286,11 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         // Boot step 6: the modules, in the order the module loader wrote at
         // build step 5 (none until it runs), then every discovered
-        // HookRegisterInterface class.
+        // HookRegisterInterface class no discovered module lists in HOOKS.
         $builder->setParameter(ModuleLoader::ENABLED_PARAMETER, []);
+        $builder->setParameter(WpModules::DISCOVERED_PARAMETER, []);
         $builder->register(WpModules::class, WpModules::class)
-            ->setArguments(['%' . ModuleLoader::ENABLED_PARAMETER . '%']);
+            ->setArguments(['%' . ModuleLoader::ENABLED_PARAMETER . '%', '%' . WpModules::DISCOVERED_PARAMETER . '%']);
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
 
         // Lookups by id go through locators built from these tags.

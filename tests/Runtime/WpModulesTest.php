@@ -15,12 +15,15 @@ namespace Middag\WordPress\Tests\Runtime;
 use LogicException;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpHookSnapshot;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpModules;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\AlphaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\BetaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\DeltaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\EpsilonModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\GammaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModulesKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -40,6 +43,7 @@ use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
  * @internal
  */
 #[CoversClass(WpModules::class)]
+#[CoversClass(WpHookRegisters::class)]
 #[CoversClass(WpKernel::class)]
 final class WpModulesTest extends TestCase
 {
@@ -78,8 +82,9 @@ final class WpModulesTest extends TestCase
 
         ModulesKernel::container();
 
-        // Discovery lists alpha, beta, delta, gamma; alpha needs beta and
-        // gamma needs alpha; delta is disabled and never runs.
+        // Discovery lists alpha, beta, delta, epsilon, gamma; alpha needs
+        // beta and gamma needs alpha; delta is disabled and epsilon needs
+        // delta: neither runs, and neither do their hooks.
         self::assertSame([
             'build:beta', 'build:alpha', 'build:gamma',
             'register:beta', 'register:alpha', 'register:gamma',
@@ -125,6 +130,41 @@ final class WpModulesTest extends TestCase
 
         self::assertSame(1, \count(array_keys(ModuleRecorder::$events, 'hooks:gamma', true)));
         self::assertSame(1, \count(array_keys(ModuleRecorder::$events, 'hooks:free', true)));
+    }
+
+    #[Test]
+    public function theHooksOfAModuleLeftOutNeverRegister(): void
+    {
+        ModulesKernel::init();
+        $container = ModulesKernel::container();
+        self::assertInstanceOf(ContainerBuilder::class, $container);
+
+        self::assertNotContains('hooks:delta', ModuleRecorder::$events, 'A disabled module brings no hook.');
+        self::assertNotContains('hooks:epsilon', ModuleRecorder::$events, 'A module whose dependency is disabled brings no hook.');
+        self::assertSame(
+            [AlphaModule::class, BetaModule::class, DeltaModule::class, EpsilonModule::class, GammaModule::class],
+            $container->getParameter(WpModules::DISCOVERED_PARAMETER),
+        );
+
+        // The dumped container carries the same list: a warm boot skips them too.
+        $class = 'WpModulesTestDump_' . bin2hex(random_bytes(4));
+        $code = (new PhpDumper($container))->dump(['class' => $class]);
+        self::assertIsString($code);
+        eval(substr($code, \strlen('<?php')));
+
+        $dumped = new $class();
+        self::assertInstanceOf(ContainerInterface::class, $dumped);
+        $dumped->set(WpKernel::class, new class {});
+        $modules = $dumped->get(WpModules::class);
+        self::assertInstanceOf(WpModules::class, $modules);
+        $hookRegisters = $dumped->get(WpHookRegisters::class);
+        self::assertInstanceOf(WpHookRegisters::class, $hookRegisters);
+
+        ModuleRecorder::reset();
+        $modules->run($dumped);
+        $hookRegisters->register($modules->hookRegisters());
+
+        self::assertSame(['register:beta', 'register:alpha', 'register:gamma', 'boot:beta', 'boot:alpha', 'boot:gamma', 'hooks:gamma', 'hooks:free'], ModuleRecorder::$events);
     }
 
     #[Test]

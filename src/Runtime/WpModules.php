@@ -29,6 +29,12 @@ use ReflectionClass;
  * in the same order. {@see run()} calls every module's `register()` with the
  * product's container, then every module's `boot()`, both in that order.
  *
+ * Build step 5 also writes every discovered module class, enabled or not, to
+ * {@see self::DISCOVERED_PARAMETER}. The hook classes any of them lists in
+ * `HOOKS` are skipped by {@see WpHookRegisters}: an enabled module runs its
+ * own at `boot()`, and the hooks of a module left out (not enabled, or
+ * depending on a module that is not) never run.
+ *
  * A module that throws, a dependency cycle or a missing dependency is a boot
  * failure: the base kernel's failed-boot boundary catches it.
  *
@@ -37,9 +43,19 @@ use ReflectionClass;
 final readonly class WpModules
 {
     /**
-     * @param list<class-string<AbstractModule>> $modules the enabled modules in dependency order, as the loader wrote them
+     * The container parameter build step 5 writes: every module class
+     * discovery found, enabled or not (class names only, never a site value).
      */
-    public function __construct(private array $modules) {}
+    public const string DISCOVERED_PARAMETER = 'middag.modules.discovered';
+
+    /**
+     * @param list<class-string<AbstractModule>> $modules    the enabled modules in dependency order, as the loader wrote them
+     * @param list<class-string<AbstractModule>> $discovered every module discovery found, enabled or not
+     */
+    public function __construct(
+        private array $modules,
+        private array $discovered = [],
+    ) {}
 
     /**
      * The module classes a product's discovery registered: every concrete
@@ -91,8 +107,10 @@ final readonly class WpModules
     }
 
     /**
-     * The hook registers the modules list in their `HOOKS` constant: each
-     * module runs its own at `boot()`, so {@see WpHookRegisters} skips them.
+     * The hook registers every discovered module lists in its `HOOKS`
+     * constant, enabled or not, so {@see WpHookRegisters} skips them: an
+     * enabled module runs its own at `boot()`, and a module left out runs
+     * none.
      *
      * @return list<string>
      */
@@ -100,7 +118,7 @@ final readonly class WpModules
     {
         $hooks = [];
 
-        foreach ($this->modules as $class) {
+        foreach (array_unique([...$this->modules, ...$this->discovered]) as $class) {
             $listed = class_exists($class) ? (new ReflectionClass($class))->getConstant('HOOKS') : [];
 
             foreach (\is_array($listed) ? $listed : [] as $hook) {

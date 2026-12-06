@@ -440,7 +440,7 @@ abstract class WpKernel implements HostKernelInterface
         $this->bindSlots($container);
 
         // 6. Modules, register() then boot() in dependency order, then the
-        //    hook classes no module runs itself.
+        //    hook classes no discovered module lists in HOOKS.
         $modules = $container->get(WpModules::class);
 
         if (!$modules instanceof WpModules) {
@@ -510,7 +510,11 @@ abstract class WpKernel implements HostKernelInterface
             static fn (Definition $definition): ?string => $definition->getClass(),
             array_diff_key($builder->getDefinitions(), $before),
         );
-        (new ModuleLoader(WpModules::discovered($discovered)))->applyTo($builder);
+        //    Every discovered module is written too, enabled or not, so the
+        //    HOOKS of a module left out never register.
+        $modules = WpModules::discovered($discovered);
+        (new ModuleLoader($modules))->applyTo($builder);
+        $builder->setParameter(WpModules::DISCOVERED_PARAMETER, $modules);
 
         // 6. The product's explicit definitions win over discovery.
         static::services($builder);
