@@ -69,6 +69,7 @@ use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\Security\WpXsrfCookieGuard;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -278,9 +279,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpXsrfCookieGuard::class, WpXsrfCookieGuard::class)
             ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpXsrfCookieGuard::PRIORITY]);
 
-        // One request factory: every request it builds from the physical
-        // request is adopted by the authenticator, the one object that says
-        // which request is stateless (WP-008, rule 7).
+        // One request factory: the requests of fromGlobals() and
+        // fromRestRequest() are adopted by the authenticator, the one object
+        // that says which request is stateless (WP-008, rule 7); forRoute()
+        // adopts none.
         $builder->register(WpRequestFactory::class, WpRequestFactory::class)
             ->setArguments([false, new Reference(WpAuthenticator::class)]);
 
@@ -319,6 +321,11 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(WpAuthenticator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+        // An action that types WP_REST_Request gets WordPress's object, read
+        // from the converted request by the framework's argument resolver
+        // (WP-007, rule 8).
+        $builder->register(WpRestRequestValueResolver::class, WpRestRequestValueResolver::class)
+            ->addTag(WpRestRequestValueResolver::TAG, ['priority' => WpRestRequestValueResolver::PRIORITY, 'name' => WpRestRequestValueResolver::class]);
         $builder->register(RestRouteRegistrar::class, RestRouteRegistrar::class)->setAutowired(true)
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
         $builder->register(RestRouteAttributeRegistrar::class, RestRouteAttributeRegistrar::class)->setAutowired(true)

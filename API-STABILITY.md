@@ -132,9 +132,10 @@ gate. On any other action `handle()` throws `LogicException`.
 
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
-`middag.route_middleware_locator`, classic REST controllers from the services
-tagged `middag.rest_controller`, capability definitions from the services
-tagged `middag.capability_definition`. An id outside its locator is an error,
+`middag.route_middleware_locator`, the `middag.rest_controller` controllers
+(the REST controllers of both registrars) from the services with that tag,
+capability definitions from the services tagged
+`middag.capability_definition`. An id outside its locator is an error,
 never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
 exists, and a container parameter outside the closed list of
 `WpDumpParametersPass` fails the compile.
@@ -403,7 +404,8 @@ What a product built on this adapter does when it moves to the kernel:
   `RestControllerInterface` is tagged for you; tag an attribute-routed one in
   `services()`). An action reads the converted request (`Request`, its
   captures as named arguments, `#[MapRequestPayload]`), never
-  `WP_REST_Request::get_param()`; the payload readers of
+  `WP_REST_Request::get_param()`; an action that needs WordPress's object
+  still types `WP_REST_Request` and gets the one the route callback received; the payload readers of
   `AbstractWpRestController` take a `Request` and read the body only, and the
   base has no constructor. An action's array result is the JSON body itself,
   without a `data` envelope;
@@ -724,7 +726,8 @@ Each guarantee names the tests that prove it; a test under
   `#[Cors]`: WordPress core's own (any `Origin`, with credentials) are removed
   from its responses, a `?_envelope` response included. A response on a path
   of the kernel that no endpoint answered (a 404 in one of its namespaces, a
-  refusal of WordPress's authentication before dispatch) carries none. Its
+  refusal of WordPress's authentication before dispatch) carries none, and so
+  does the index WordPress serves for one of its namespaces. Its
   preflight answers 204 with the route policy before the gate decides and
   before any action runs, and never lists the route's methods; WordPress's
   own authentication check still runs before it, and the permission
@@ -735,6 +738,7 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\RestCorsOverHttpTest::aRefusalOfTheGateCarriesThePolicyOfTheRoute`,
   `Integration\Http\RestCorsOverHttpTest::anEnvelopedResponseCarriesOnlyThePolicyOfTheRoute`,
   `Integration\Http\RestCorsOverHttpTest::aKernelPathNoEndpointAnsweredGetsNoCorsHeader`,
+  `Integration\Http\RestCorsOverHttpTest::theIndexOfANamespaceOfTheKernelGetsNoCorsHeader`,
   `Integration\Http\RestCorsPreflightTest::aPreflightIsAnsweredBeforeAuthenticationWithThePolicyOfTheRoute`.
 
 WordPress-native behaviour that stays on the admin and the callbacks:

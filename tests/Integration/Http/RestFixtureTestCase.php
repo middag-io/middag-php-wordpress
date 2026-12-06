@@ -84,6 +84,7 @@ abstract class RestFixtureTestCase extends TestCase
     protected function setUp(): void
     {
         ItemsController::$ran = [];
+        ItemsController::$received = null;
         wp_set_current_user(0);
     }
 

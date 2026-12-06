@@ -36,8 +36,8 @@ use WP_Error;
  * WordPress validated a non-cookie credential (an application password, or a
  * bearer token the product's `bearerTokenCheck` confirms) and that carries no
  * login cookie. The verdict is a fact of the physical request, computed once,
- * and answered only for a `Request` the request factory built and registered
- * with {@see adopt()}.
+ * and answered only for a `Request` the request factory built with
+ * `fromGlobals()` or `fromRestRequest()` and registered with {@see adopt()}.
  *
  * The outcome WordPress recorded for the request (the application-password
  * status and the `rest_authentication_errors` result) is read against a
