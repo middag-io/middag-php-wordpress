@@ -95,4 +95,21 @@ final class CronSupport
 
         return wp_unschedule_event($timestamp, $hook, $args);
     }
+
+    /**
+     * Unschedule every event of a hook. Returns the number unscheduled, 0 when
+     * there was none or the cron API is unavailable.
+     */
+    public static function clearScheduledHook(string $hook): int
+    {
+        if (!function_exists('wp_clear_scheduled_hook')) {
+            // @codeCoverageIgnoreStart
+            return 0;
+            // @codeCoverageIgnoreEnd
+        }
+
+        $cleared = wp_clear_scheduled_hook($hook);
+
+        return \is_int($cleared) ? $cleared : 0;
+    }
 }
