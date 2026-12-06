@@ -689,8 +689,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `mysqli_set_charset()`, which mysqli does know. A charset change the
      * server runs from text the walker reads as a literal
      * (`PREPARE s FROM @q` then `EXECUTE s`, or MariaDB's `EXECUTE IMMEDIATE 'SET NAMES gbk'`
-     * in one query) is not seen; that SQL is written by its author, since a
-     * bound value never reaches this check, and stays a host limit.
+     * in one query) is not seen, nor is a stored routine or trigger body that
+     * starts without `BEGIN` (`CREATE PROCEDURE p() SET NAMES gbk`, whose
+     * `CALL` leaves `character_set_results` changed); that SQL is written by
+     * its author, since a bound value never reaches this check, and stays a
+     * host limit. The list after a statement-level `SET` is read to the end
+     * of the SQL, so a later clause of the same compound block that names
+     * one of the four variables after a comma is refused too: a known false
+     * positive that fails closed.
      *
      * `$words` is the SQL as {@see bind()} walked it: literals and comments
      * blanked, except a backtick or double-quoted run that is one plain word
@@ -729,7 +735,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         preg_match_all($boundary, $words, $boundaries, PREG_OFFSET_CAPTURE);
 
         foreach ($boundaries[0] as [$text, $offset]) {
-            if (preg_match('~\G' . $gap . '*SET\b([^;]*)~is', $words, $match, 0, $offset + strlen($text)) !== 1) {
+            // The list is read to the end of the SQL, not to the next `;`: an
+            // executable comment the server skips (`/*M!999999 ;*/`) is kept
+            // as text here, and a `;` inside it must not end the list early.
+            // wpdb runs one statement, so a later statement can only be part
+            // of a compound block; reading on into it refuses more, never less.
+            if (preg_match('~\G' . $gap . '*SET\b(.*)~is', $words, $match, 0, $offset + strlen($text)) !== 1) {
                 continue;
             }
 

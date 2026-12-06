@@ -606,8 +606,12 @@ a byte above 0x7F between the tokens counts as whitespace, as latin1 reads
 mysqli, which escapes it. The charset is changed with `$wpdb->set_charset()`
 or `DB_CHARSET`, which go through `mysqli_set_charset()`. A raw
 `$wpdb->query()` outside the adapter, a `PREPARE` of such text, MariaDB's
-`EXECUTE IMMEDIATE 'SET NAMES gbk'` (one query) and a stored routine are host
-limits the adapter cannot see. The tests are
+`EXECUTE IMMEDIATE 'SET NAMES gbk'` (one query) and a stored routine or
+trigger body (`CREATE PROCEDURE p() SET NAMES gbk`, whose `CALL` leaves
+`character_set_results` changed) are host limits the adapter cannot see. The
+list after a statement-level `SET` is read to the end of the SQL, so a `;`
+inside an executable comment the server skips (`SET @a = 1 /*M!999999 ;*/,
+NAMES gbk`) does not end it. The tests are
 `WpdbSetStatementTest` and `WpdbCharsetChangeTest`.
 
 ## Shortcode output

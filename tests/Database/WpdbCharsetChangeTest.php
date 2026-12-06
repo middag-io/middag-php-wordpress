@@ -208,6 +208,12 @@ final class WpdbCharsetChangeTest extends TestCase
         yield 'known false positive: table named begin' => ["UPDATE begin SET names = 'x' WHERE id = 1", []];
 
         yield 'backslash run, double quotes' => ['SELECT "x\" "; SET character_set_client = gbk', []];
+
+        yield 'a ; inside a skipped MariaDB executable comment, then NAMES' => ['SET @a = 1 /*M!999999 ;*/, NAMES gbk', []];
+
+        yield 'a ; inside a skipped executable comment, then collation_connection' => ['SET @a = 1 /*!99999 ;*/, collation_connection = gbk_chinese_ci', []];
+
+        yield 'a ; inside a MariaDB-only comment MySQL skips, then NAMES' => ['SET /*M!;*/ NAMES gbk', []];
     }
 
     /**
