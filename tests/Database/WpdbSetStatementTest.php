@@ -100,6 +100,14 @@ final class WpdbSetStatementTest extends TestCase
         yield 'after a literal' => ["SELECT 'a'; SET STATEMENT sql_mode='' FOR SELECT ?", ['x']];
 
         yield 'backslash run read by the mode, no params' => ["SELECT 'x\\'' SET STATEMENT sql_mode='' FOR SELECT 1 '", []];
+
+        // The walker ends the run at the second quote; with backslash escapes
+        // the server ends it at the third, and reads the words as SQL.
+        yield 'backslash run, the words in the next run, no params' => ["SELECT 'x\\' ' SET STATEMENT sql_mode='' FOR SELECT 1 '", []];
+
+        yield 'backslash run, double quotes, no params' => ['SELECT "x\" " SET STATEMENT sql_mode=0 FOR SELECT 1 "', []];
+
+        yield 'backslash run, a comment after it, no params' => ["SELECT 'x\\' /* ' SET STATEMENT sql_mode=0 FOR SELECT 1 -- */", []];
     }
 
     /**

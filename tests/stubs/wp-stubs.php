@@ -209,6 +209,9 @@ if (!class_exists('wpdb')) {
     {
         public string $prefix = 'wp_';
 
+        /** The connection charset, as wpdb::init_charset() sets it. */
+        public string $charset = 'utf8mb4';
+
         public int $insert_id = 0;
 
         public string $last_error = '';

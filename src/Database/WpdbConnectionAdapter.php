@@ -266,7 +266,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * placeholders take the list in order. Params with no placeholder are
      * ignored; a named placeholder with no param is an error. A backslash
      * inside a `'` or `"` run of the SQL is refused when params are given
-     * (see {@see quotedEnd()}).
+     * (see {@see quotedEnd()}). So is SQL whose reading depends on the
+     * connection charset: a NUL byte, `--` followed by a byte above 0x7F, and
+     * on a charset whose characters can end in an ASCII byte a byte above
+     * 0x7F outside a `'` or `"` run (see {@see hasAsciiTrailBytes()}).
      *
      * Each placeholder is replaced by the literal {@see literal()} builds and
      * nothing else of the SQL is rewritten: a `%` in it reaches the database
@@ -285,11 +288,17 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * @param array<int|string, mixed> $params
      *
-     * @throws WordPressDatabaseException on `SET STATEMENT`, a missing named param, an executable comment, a backslash in a quoted run or a value with no SQL literal
+     * @throws WordPressDatabaseException on `SET STATEMENT`, a missing named param, an executable comment, a backslash in a quoted run, charset-dependent SQL or a value with no SQL literal
      */
     private function bind(string $sql, array $params): string
     {
         $hasParams = $params !== [];
+
+        if ($hasParams && str_contains($sql, "\0")) {
+            throw new WordPressDatabaseException('A NUL byte in SQL with parameters is refused: the server may end a comment or the statement there, where the binding does not.');
+        }
+
+        $multibyte = $hasParams && $this->hasAsciiTrailBytes();
         $named = [];
         foreach ($params as $name => $value) {
             $named[ltrim((string) $name, ':')] = $value;
@@ -306,9 +315,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         /** @var list<array{0: null, 1: mixed, 2: string}|array{0: string}> $segments */
         $segments = [];
         // The SQL as the server reads its statements: each opaque run is one
-        // space, except a quoted run with a backslash, whose end depends on
-        // the sql_mode and which therefore stays in.
+        // space. A quoted run with a backslash ends where the sql_mode says,
+        // which the walker cannot know: from that run on, the rest of the SQL
+        // stays in as written.
         $statements = '';
+        $verbatim = false;
 
         for ($i = 0; $i < $length; ++$i) {
             $char = $sql[$i];
@@ -316,14 +327,32 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
             if ($end !== null) {
                 $run = substr($sql, $i, $end - $i);
+
+                if ($multibyte && $char === '`' && preg_match('/[\x80-\xFF]/', $run) === 1) {
+                    throw $this->multibyteRefusal();
+                }
+
                 $segments[] = [$run];
-                $statements .= ($char === "'" || $char === '"') && str_contains($run, '\\') ? $run : ' ';
+
+                if (!$verbatim && ($char === "'" || $char === '"') && str_contains($run, '\\')) {
+                    $verbatim = true;
+                    $statements .= substr($sql, $i);
+                } elseif (!$verbatim) {
+                    $statements .= ' ';
+                }
+
                 $i = $end - 1;
 
                 continue;
             }
 
-            $statements .= $char;
+            if ($multibyte && ord($char) >= 0x80) {
+                throw $this->multibyteRefusal();
+            }
+
+            if (!$verbatim) {
+                $statements .= $char;
+            }
 
             if ($isNamed && $char === ':' && preg_match('/\G:([A-Za-z_][A-Za-z0-9_]*)/', $sql, $match, 0, $i) === 1) {
                 if (!array_key_exists($match[1], $named)) {
@@ -443,12 +472,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * refused when params are given, and without params it is not a comment
      * here either, so its text is read as SQL.
      *
-     * @throws WordPressDatabaseException on an executable comment (`/*!`, `/*M!`) when params are given
+     * `--` followed by a byte above 0x7F is refused when params are given:
+     * whether that byte is whitespace depends on the connection charset
+     * (latin1 reads 0xA0 as a space).
+     *
+     * @throws WordPressDatabaseException on an executable comment (`/*!`, `/*M!`), or `--` followed by a byte above 0x7F, when params are given
      */
     private function commentEnd(string $sql, int $start, int $length, bool $hasParams): ?int
     {
         $char = $sql[$start];
         $next = $sql[$start + 1] ?? '';
+
+        if ($hasParams && $char === '-' && $next === '-' && ord($sql[$start + 2] ?? "\0") >= 0x80) {
+            throw new WordPressDatabaseException('"--" followed by a byte above 0x7F is refused in SQL with parameters: whether it opens a comment depends on the connection charset (latin1 reads 0xA0 as a space).');
+        }
 
         if ($char === '#' || ($char === '-' && $next === '-' && $this->endsDoubleDash($sql[$start + 2] ?? ''))) {
             $newline = strpos($sql, "\n", $start);
@@ -491,6 +528,26 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         if (preg_match('/\bSET\s+STATEMENT\b/i', $statements) === 1) {
             throw new WordPressDatabaseException('SET STATEMENT is refused: it changes the sql_mode for one statement and leaves the connection escaping the next bound value for the wrong mode.');
         }
+    }
+
+    /**
+     * Whether the connection charset has multibyte characters whose trail
+     * byte can be an ASCII byte (Big5, CP932, GBK, GB18030, SJIS): such a
+     * trail byte can be `` ` `` (0x60) or `\` (0x5C), which the walker, reading
+     * bytes, would take for a quote or an escape the server does not see. An
+     * unknown charset counts as one of them.
+     */
+    private function hasAsciiTrailBytes(): bool
+    {
+        // A drop-in wpdb may leave the property unset.
+        $charset = \is_string($this->wpdb->charset) ? strtolower($this->wpdb->charset) : '';
+
+        return $charset === '' || in_array($charset, ['big5', 'cp932', 'gbk', 'gb18030', 'sjis'], true);
+    }
+
+    private function multibyteRefusal(): WordPressDatabaseException
+    {
+        return new WordPressDatabaseException('A byte above 0x7F outside a quoted string is refused in SQL with parameters on a connection charset whose characters can end in an ASCII byte (Big5, CP932, GBK, GB18030, SJIS, or an unknown charset): bind the text instead.');
     }
 
     /**

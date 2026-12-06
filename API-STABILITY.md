@@ -334,6 +334,14 @@ What a product built on this adapter does when it moves to the kernel:
   service in `services()` or keep the module enabled. A module that shares its
   namespace with an enabled one keeps its classes, except the hook classes it
   lists in `HOOKS`;
+- expect `WpdbConnectionAdapter::execute()`, `fetch()` and `fetchAll()` to
+  refuse, with `WordPressDatabaseException` and before `$wpdb` is called,
+  SQL with parameters that holds a NUL byte, `--` followed by a byte above
+  0x7F, or, on a Big5, CP932, GBK, GB18030, SJIS or unknown connection
+  charset, a byte above 0x7F outside a quoted string (a backtick identifier
+  included); bind such text as a value. Without parameters, SQL with a `'` or
+  `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
+  so a statement that the server may read as `SET STATEMENT` is refused;
 
 ## Lifecycle
 
