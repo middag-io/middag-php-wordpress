@@ -14,6 +14,7 @@ namespace Middag\WordPress\Http\Session;
 
 use Closure;
 use LogicException;
+use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\HookSupport;
 use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
 
@@ -27,6 +28,9 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
  * | `set_logged_in_cookie` | the same, for a login that never calls `wp_signon()` |
  * | `wp_logout` | deletes the row of the session that ended; the token comes from `wp_get_session_token()`, the one sanctioned read of the logged-in cookie in a system callback |
  * | the sweep's hook | runs {@see WpSessionGarbageCollector::collect()} |
+ *
+ * The boot also schedules the sweep daily when it is not scheduled yet, so a
+ * site that updated in place, or a site of a network activation, gets it.
  *
  * The anonymous data is dropped at a login, never migrated: the anonymous id
  * may have been planted by another party.
@@ -64,6 +68,13 @@ final readonly class WpSessionHooks
             HookSupport::addAction($collector->hook(), static function () use ($collector): void {
                 $collector->collect();
             }, 10, 0);
+
+            // An update in place runs no activation hook, and a network
+            // activation schedules only on the main site: the boot schedules
+            // the sweep when nothing did.
+            if (CronSupport::nextScheduled($collector->hook()) === false) {
+                CronSupport::scheduleEvent(time(), 'daily', $collector->hook());
+            }
         }
     }
 

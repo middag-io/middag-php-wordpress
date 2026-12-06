@@ -253,9 +253,41 @@ final class WpSessionHooksTest extends SessionTestCase
 
         do_action($collector->hook());
         remove_all_actions($collector->hook());
+        wp_clear_scheduled_hook($collector->hook());
         wp_cache_delete(self::$users['alice'], 'user_meta');
 
         self::assertSame('', get_user_meta(self::$users['alice'], WpSessionStorage::metaKey(self::COMPONENT, 'swept'), true), 'the action runs the sweep');
+    }
+
+    #[Test]
+    public function aBootSchedulesTheSweepWhenNoActivationDid(): void
+    {
+        $collector = new WpSessionGarbageCollector(new WpComponentContext(self::COMPONENT, '1.0.0'));
+        wp_clear_scheduled_hook($collector->hook());
+
+        $scheduled = 0;
+        $count = static function (mixed $event) use (&$scheduled, $collector): mixed {
+            $scheduled += \is_object($event) && ($event->hook ?? null) === $collector->hook() ? 1 : 0;
+
+            return $event;
+        };
+        add_filter('schedule_event', $count);
+
+        try {
+            // An update in place runs no activation hook: the boot schedules it.
+            (new WpSessionHooks(fn (): WpSessionStorage => $this->subject, $collector))->register();
+            $first = wp_get_scheduled_event($collector->hook());
+            self::assertNotFalse($first);
+            self::assertSame('daily', $first->schedule);
+
+            // A later boot schedules nothing more.
+            (new WpSessionHooks(fn (): WpSessionStorage => $this->subject, $collector))->register();
+            self::assertSame(1, $scheduled);
+        } finally {
+            remove_filter('schedule_event', $count);
+            remove_all_actions($collector->hook());
+            wp_clear_scheduled_hook($collector->hook());
+        }
     }
 
     private function user(string $name): WP_User

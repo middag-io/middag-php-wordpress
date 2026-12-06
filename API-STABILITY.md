@@ -453,7 +453,9 @@ What a product built on this adapter does when it moves to the kernel:
   be consumed only by a response that shows a page; choose
   `AutoExpireFlashBag` with `WpProductOptions::$flashBag`;
 - call `Kernel::activate()` and `Kernel::deactivate()` from the plugin's
-  lifecycle hooks, so the daily session sweep is scheduled and cleared;
+  lifecycle hooks, so the daily session sweep is scheduled and cleared; a
+  site that updates in place, or a site of a network activation, gets the
+  sweep at its next boot;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
