@@ -19,6 +19,7 @@ use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\EntryResponder;
 use Middag\WordPress\Http\PhpSapiEmitter;
@@ -116,6 +117,7 @@ final class PublicRouteRegistrar
         ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?WpAuthenticator $authenticator = null,
     ) {
         // sanitize_key keeps [a-z0-9_-]; collapse '-' to '_' so the query var is
         // a single valid identifier, then suffix '_route' to namespace it.
@@ -305,6 +307,17 @@ final class PublicRouteRegistrar
             return $this->responder->notFound($request);
         } catch (Throwable $throwable) {
             $this->logger?->error('The front request could not be matched: {exception}', ['exception' => $throwable]);
+
+            return $this->responder->serverError($throwable, $request);
+        }
+
+        // An authentication error WordPress recorded outside the closed list
+        // is an unknown host state: a logged 500, never the "not
+        // authenticated" the kernel's gate would read from it (WP-008, rule 7).
+        try {
+            $this->authenticator?->assertKnownHostState();
+        } catch (Throwable $throwable) {
+            $this->logger?->critical('The host state of a front request is unknown; the request answers 500.', ['exception' => $throwable]);
 
             return $this->responder->serverError($throwable, $request);
         }

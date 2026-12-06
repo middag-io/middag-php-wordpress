@@ -695,6 +695,20 @@ final class WpBootstrapAccessCompositionTest extends TestCase
         yield 'reader' => [3, '$reader', HttpKernelFactory::ACCESS_READER_ID];
 
         yield 'request factory' => [6, '$requests', WpRequestFactory::class];
+
+        yield 'authenticator' => [8, '$authenticator', WpAuthenticator::class];
+    }
+
+    #[Test]
+    public function aProductPassAfterRemovingCannotRepointTheAuthenticatorOfTheAdminEntry(): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container): void {
+                $container->setDefinition('product.port', clone $container->findDefinition(WpAuthenticator::class))->setPublic(true);
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(12, new Reference('product.port'));
+            }),
+            sprintf('The admin entry "%s" must take the reference "%s" as its $authenticator argument', AdminRouteRegistrar::class, WpAuthenticator::class),
+        );
     }
 
     #[Test]

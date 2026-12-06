@@ -27,6 +27,7 @@ use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\EntryResponder;
@@ -133,6 +134,7 @@ final class AdminRouteRegistrar
         private readonly ?AdminPageFallbackInterface $fallback = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?WpAuthenticator $authenticator = null,
     ) {
         $this->responder = new EntryResponder($renderer, $emitter);
     }
@@ -356,6 +358,17 @@ final class AdminRouteRegistrar
             $this->logger?->error('The access of an admin route cannot be read; the request is refused.', ['exception' => $logicException]);
 
             return $this->refusal(new MiddagAuthorizationException('Access denied.'), $request, Response::HTTP_FORBIDDEN);
+        }
+
+        // An authentication error WordPress recorded outside the closed list
+        // is an unknown host state: the kernel's 500, logged, never the
+        // "not authenticated" the gate would read from it (WP-008, rule 7).
+        try {
+            $this->authenticator?->assertKnownHostState();
+        } catch (Throwable $throwable) {
+            $this->logger?->critical('The host state of an admin request is unknown; the request answers 500.', ['exception' => $throwable]);
+
+            return $this->responder->serverError($throwable, $request);
         }
 
         $outcome = $this->gate->decide($requirements, $request);

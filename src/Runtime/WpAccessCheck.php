@@ -182,7 +182,7 @@ final readonly class WpAccessCheck
             throw new LogicException(sprintf('The admin entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', AdminRouteRegistrar::class, AdminRouteRegistrar::class));
         }
 
-        foreach (['$matcher' => HttpKernelFactory::URL_MATCHER_ID, '$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID] as $argument => $id) {
+        foreach (['$matcher' => HttpKernelFactory::URL_MATCHER_ID, '$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID, '$authenticator' => WpAuthenticator::class] as $argument => $id) {
             $value = self::argument(AdminRouteRegistrar::class, $registrar, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {
@@ -243,6 +243,7 @@ final readonly class WpAccessCheck
             '$kernel' => HttpKernelFactory::KERNEL_ID,
             '$reader' => HttpKernelFactory::ACCESS_READER_ID,
             '$requests' => WpRequestFactory::class,
+            '$authenticator' => WpAuthenticator::class,
         ];
 
         foreach ($ports as $argument => $id) {

@@ -297,6 +297,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(AdminPageFallbackInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpRequestFactory::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
             ]);
 
         // The REST entry (WP-007 rule 9, WP-008 rules 16 to 19): the only
@@ -333,6 +334,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Definition(PhpSapiEmitter::class),
                 new Reference(WpRequestFactory::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
             ]);
 
         // Boot step 6: the modules, in the order the module loader wrote at
