@@ -13,8 +13,11 @@ declare(strict_types=1);
 namespace Middag\WordPress\Runtime;
 
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\VersionTrackerInterface;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -22,16 +25,21 @@ use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Filesystem\WpUploadsFilesystem;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
+use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -108,6 +116,18 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
 
+        // Infrastructure ends that already exist. Each takes the identity of the
+        // product from its options, so two plugins never share a prefix, a group,
+        // a version option or an uploads directory.
+        $builder->register(HostEventBridgeInterface::class, WpHostEventBridge::class)
+            ->setArguments([$this->component->componentName() . '/']);
+        $builder->register(VersionTrackerInterface::class, VersionTracker::class)
+            ->setArguments([$this->options->versionOption()]);
+        $builder->register(FilesystemInterface::class, WpUploadsFilesystem::class)
+            ->setArguments([$this->component->componentName()]);
+        $builder->register(CacheBindings::SERVICE_ID, WpObjectCacheAdapter::class)
+            ->setArguments([$this->options->cacheGroup]);
+
         // The string-hook registry behind the product's hook facade; the
         // framework defaults return the facade once it is bound.
         $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true);
@@ -142,8 +162,21 @@ final readonly class WpBootstrap implements BootstrapInterface
         return $this->component->basePath() ?? \dirname($this->options->pluginFile);
     }
 
+    /**
+     * The product's values and the debug flag, read at call time: the flag is
+     * never compiled into a container definition.
+     *
+     * @return array{componentName: string, tablePrefix: string, cacheGroup: string, textDomain: string, failureTable: ?string, debug: bool}
+     */
     public function getOptions(): array
     {
-        return [];
+        return [
+            'componentName' => $this->options->componentName,
+            'tablePrefix' => $this->options->tablePrefix,
+            'cacheGroup' => $this->options->cacheGroup,
+            'textDomain' => $this->options->textDomain,
+            'failureTable' => $this->options->failureTable,
+            'debug' => WpDebug::fromConstants()->enabled,
+        ];
     }
 }

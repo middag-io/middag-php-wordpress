@@ -13,28 +13,45 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\VersionTrackerInterface;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
+use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
+use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Security\Contract\SignatureVerifierInterface;
+use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpGlobals;
+use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
 use Middag\WordPress\Runtime\WpProductOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use wpdb;
 
 /**
@@ -156,9 +173,108 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function optionsAreEmptyForThisAdapter(): void
+    public function optionsCarryTheProductValuesByName(): void
     {
-        self::assertSame([], $this->bootstrap()->getOptions());
+        self::assertSame(
+            [
+                'componentName' => 'acme',
+                'tablePrefix' => 'acme_',
+                'cacheGroup' => 'acme',
+                'textDomain' => 'acme',
+                'failureTable' => null,
+                'debug' => false,
+            ],
+            $this->bootstrap()->getOptions(),
+        );
+    }
+
+    #[Test]
+    public function implementsBootstrapInterfaceWithNoStaticMember(): void
+    {
+        $class = new ReflectionClass(WpBootstrap::class);
+
+        self::assertTrue($class->implementsInterface(BootstrapInterface::class));
+        self::assertSame([], $class->getStaticProperties());
+
+        foreach ($class->getMethods() as $method) {
+            self::assertFalse($method->isStatic(), $method->getName() . '() must not be static.');
+        }
+    }
+
+    #[Test]
+    public function bindsEveryPort(): void
+    {
+        // The ports whose WordPress end exists at this point. A later area adds
+        // its row here when it binds its class.
+        $ports = [
+            ConfigResolverInterface::class => WpConfigResolver::class,
+            UserContextResolverInterface::class => WpUserContext::class,
+            MaintenanceGateInterface::class => WpMaintenanceGate::class,
+            HookfileLoaderInterface::class => WpHookfileLoader::class,
+            HostEventBridgeInterface::class => WpHostEventBridge::class,
+            ConnectionAdapterInterface::class => WpdbConnectionAdapter::class,
+            SqlDialectInterface::class => WpdbSqlDialect::class,
+            VersionTrackerInterface::class => VersionTracker::class,
+            FilesystemInterface::class => WpUploadsFilesystem::class,
+            CacheBindings::SERVICE_ID => WpObjectCacheAdapter::class,
+        ];
+
+        foreach ($ports as $id => $class) {
+            self::assertTrue($this->builder->hasDefinition($id), $id . ' is not bound.');
+            self::assertSame($class, $this->builder->getDefinition($id)->getClass(), $id);
+        }
+    }
+
+    #[Test]
+    public function theProductIdentityReachesTheEndsThatHoldOne(): void
+    {
+        self::assertSame(['acme/'], $this->builder->getDefinition(HostEventBridgeInterface::class)->getArguments());
+        self::assertSame(['acme_schema_version'], $this->builder->getDefinition(VersionTrackerInterface::class)->getArguments());
+        self::assertSame(['acme'], $this->builder->getDefinition(FilesystemInterface::class)->getArguments());
+        self::assertSame(['acme'], $this->builder->getDefinition(CacheBindings::SERVICE_ID)->getArguments());
+    }
+
+    #[Test]
+    public function theLibraryHostEntriesAreTaggedOnce(): void
+    {
+        $tagged = [];
+
+        foreach ($this->builder->getDefinitions() as $id => $definition) {
+            if ($id === 'service_container') {
+                continue;
+            }
+
+            if ($definition->hasTag(HostVisibilityPass::HOST_ENTRY_TAG)) {
+                self::assertCount(1, $definition->getTag(HostVisibilityPass::HOST_ENTRY_TAG), $id . ' carries the tag more than once.');
+                $tagged[] = $id;
+            }
+
+            self::assertFalse($definition->isPublic(), $id . ' must stay private: the framework pass publishes the tagged ones.');
+        }
+
+        sort($tagged);
+
+        self::assertSame([ConnectionAdapterInterface::class, WpHookRegisters::class], $tagged);
+    }
+
+    #[Test]
+    public function leavesClassCDefaultsToFrameworkDefaults(): void
+    {
+        $classC = [
+            PasswordHasherInterface::class,
+            SignatureVerifierInterface::class,
+            ErrorReporterInterface::class,
+            ProfileCollectorInterface::class,
+        ];
+
+        foreach ($classC as $id) {
+            self::assertFalse($this->builder->has($id), $id . ' must be left to the framework default.');
+        }
+
+        FrameworkDefaults::register($this->builder);
+
+        self::assertTrue($this->builder->has(PasswordHasherInterface::class), 'The framework default of the hasher stays bound.');
+        self::assertSame(NativePasswordHasher::class, $this->builder->findDefinition(PasswordHasherInterface::class)->getClass());
     }
 
     private function bootstrap(): WpBootstrap

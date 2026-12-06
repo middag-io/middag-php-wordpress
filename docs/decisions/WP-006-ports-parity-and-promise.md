@@ -42,7 +42,7 @@ WordPress shapes the problem in three ways. Several plugins share one process an
 7. **One binding point.** `Middag\WordPress\Runtime\WpBootstrap` is the only place where the package binds ports. It implements the framework's `BootstrapInterface` (class A, FW-024), has no static member and is `@api`. WP-011 owns its declaration, `__construct(HostComponentContextInterface $component, WpProductOptions $options)`, the table of what `configure()` binds, the list of ids it tags `middag.host_entry`, the runtime factory of `\wpdb` and the rule that the dump holds no site value. This record does not repeat them.
 8. **`WpBootstrap` runs the bootstrap kit.** `WpBootstrapConformanceTest` extends the framework's `BootstrapConformanceTestCase` (FW-024): `platform()` is `'wordpress'`, `getProjectRoot()` is an existing directory, and `configure()` on a fresh `ContainerBuilder` compiles with `KernelPasses::register()`, because every port is bound and the capability map of the default `WpProductOptions` is the empty map that denies every key (WP-011).
 9. **No parallel contract.** No WordPress interface duplicates a framework port or a Symfony contract. `Http\Contract\RequestAuthenticatorInterface`, `Http\Contract\ResponseEmitterInterface`, `Mail\WpMailer`, `Http\Client\HttpClient` with `HttpResponse`, `Support\CacheSupportPsr16`, `Http\Auth\WpSessionAuthenticator`, `Security\Attribute\Nonce` with `CsrfGuard`, and the own `get()` and `has()` contract of `WpTranslator` leave the public surface in the record named in the table, with no alias. The interfaces that stay are class D concepts with no framework port: `Http\Contract\RouterInterface`, `Privacy\Contract\PersonalDataProviderInterface`, `Security\Enum\CapabilityEnumInterface` and `Diagnostics\Contract\DiagnosticCheckInterface`.
-10. **Class C defaults stay bound.** For a class C port where WordPress already solves the matter, the package binds nothing, the framework default stays, and the table says what WordPress offers instead. `WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults` asserts that `configure()` leaves the definitions of rows 24 to 27 to `FrameworkDefaults`.
+10. **Class C defaults stay bound.** For a class C port where WordPress already solves the matter, the package binds nothing, the framework default stays, and the table says what WordPress offers instead. `WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults` asserts that `configure()` defines none of the four ids and that the hasher default is still bound once `FrameworkDefaults::register()` has run. In rc.10 the framework binds only the hasher in the builder; the signature verifier, the error reporter and the profile collector are classes (`HmacSignatureVerifier`, `NullErrorReporter`, `ProfileCollector`) that a host binds when it wants them, so for those three "the default stays" means that the package binds nothing.
 11. **The promise is written in `API-STABILITY.md`.** The section "Ports and promise" below is the text that goes into that file. The table is copied into it as the section "Ports", and `PortMatrixTest` keeps the copy and this record equal.
 
 ### Ports and their WordPress ends
@@ -326,13 +326,13 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | planned |
 | Rule 4: every kit piece has one `final` subclass of the package, and none skips or overrides a clause | tests/Tooling/KitCoverageTest::everyKitPieceHasAFinalWordPressSubclass | planned |
 | Rule 4: no kit subclass, found by its parent class anywhere under `tests/`, calls a skip or an incomplete marker | tests/Architecture/NoSkippedClauseTest::noKitSubclassSkipsAClause | planned |
-| Row 2: host component context kit | tests/Conformance/WpComponentContextConformanceTest::createContext | planned |
+| Row 2: host component context kit | tests/Conformance/WpComponentContextConformanceTest::createContext | coded |
 | Row 2: the context exposes its values | tests/Runtime/WpComponentContextTest::exposesTheConfiguredValues | coded |
-| Row 3: config resolver kit | tests/Conformance/WpConfigResolverConformanceTest::createResolver | planned |
+| Row 3: config resolver kit | tests/Conformance/WpConfigResolverConformanceTest::createResolver | coded |
 | Row 3: the resolver order of variable, option, default | tests/Config/WpConfigResolverTest::envVarWinsOverOptionAndDefault | coded |
-| Row 4: maintenance gate kit | tests/Conformance/WpMaintenanceGateConformanceTest::createGate | planned |
+| Row 4: maintenance gate kit | tests/Conformance/WpMaintenanceGateConformanceTest::createGate | coded |
 | Row 4: the gate follows the drop-in timestamp | tests/Runtime/WpMaintenanceGateTest::isUnderMaintenanceWhenDropInTimestampIsRecent | coded |
-| Row 5: hookfile loader kit | tests/Conformance/WpHookfileLoaderConformanceTest::createLoader | planned |
+| Row 5: hookfile loader kit | tests/Conformance/WpHookfileLoaderConformanceTest::createLoader | coded |
 | Row 5: discovery over content, theme and filtered paths | tests/Runtime/Loader/WpHookfileLoaderTest::testDiscoverFindsContentAndThemeAndFilterPathsInOrder | coded |
 | Row 6: connection and dialect kit | tests/Conformance/WpConnectionDialectConformanceTest::createConnection | planned |
 | Row 6: a capability the adapter does not know answers false | tests/Database/WpdbConnectionAdapterTest::supportsAnswersFalseForACapabilityTheAdapterDoesNotKnow | coded |
@@ -366,7 +366,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 21: the graceful boundary returns the failure at depth 0 and rethrows when nested | tests/Database/WpTransactionManagerTest::executeGracefulReturnsAtDepthZeroAndRethrowsWhenNested | planned |
 | Row 22: the native component is the plugin slug | tests/Runtime/WpComponentNameResolverTest::returnsThePluginSlug | planned |
 | Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | planned |
-| Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | planned |
+| Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
 | Rows 29 and 30: actor and origin values for each entry kind | tests/Logging/WpActorResolverTest::valuesByEntry, tests/Logging/WpOriginResolverTest::valuesByEntry | planned |
 | Row 31: the logger writes one line through the error log and creates no file | tests/Logging/WpErrorLogLoggerTest::createsNoFileAndRaisesNoError | coded |
 | Row 28: WordPress keys reach the inner logger redacted | tests/Logging/WpSecretRedactionTest::wordpressKeysAreRedacted | planned |
@@ -374,7 +374,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 33: host receiver kit | tests/Bus/WpHostReceiverConformanceTest::createReceiver | planned |
 | Row 33: host task failure semantics kit | tests/Bus/WpHostTaskFailureSemanticsTest::runTask | planned |
 | Row 34: the plan refuses what Action Scheduler cannot express | tests/Bus/WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros, tests/Bus/WpMessengerHooksTest::bootAssertsForACronDeclaration | planned |
-| Row 35: router common surface kit | tests/Conformance/WpRouterSignatureConformanceTest::createRouter | planned |
+| Row 35: router common surface kit | tests/Conformance/WpRouterSignatureConformanceTest::createRouter | coded |
 | Row 36: no second authentication contract and no WordPress object outside the authenticator | tests/Http/Auth/WpAuthenticatorTest::implementsTheFrameworkInterface, tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard | planned |
 | Rows 37, 39 to 41: class D ends keep their own tests | tests/Security/CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole, tests/Settings/FieldRendererTest, tests/Privacy/PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd | coded |
 | Row 38: the schema upgrade runs once under a lock, keeps the version on failure, builds physical names per site and checks the schema against the domain | tests/Database/Schema/WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure, tests/Database/Schema/WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter, tests/Database/WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog, tests/Database/Schema/Conformance/FixtureDomainSchemaTest | planned |
@@ -388,12 +388,12 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | planned |
 | Rule 6: cache groups, session keys and text domains do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix (WP-011), tests/Runtime/TwoProductsInfrastructureTest::eachProductReadsOnlyItsOwnValues | planned |
 | Rule 6: capability maps and facade slots do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce, ::facadeSlotsDoNotCrossRead (WP-011) | planned |
-| Rule 7: `configure()` binds every port of classes A to C by interface id, all private except host entries | tests/Runtime/WpBootstrapTest::bindsEveryPort, tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault (WP-011) | planned |
+| Rule 7: `configure()` binds every port of classes A to C by interface id, all private except host entries | tests/Runtime/WpBootstrapTest::bindsEveryPort, tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault (WP-011) | coded |
 | Rule 7: `configure()` binds `cache.app` over the group option and the translator over the text-domain option, the component name when null | tests/Runtime/WpBootstrapInfrastructureBindingsTest::bindsTheHostPiecesAndTheCacheOverTheGroupOption | planned |
 | Rule 7: no `wordpress.*` synthetic service and no binding reads a WordPress global | tests/Runtime/ContainerDumpHoldsNoConfigTest::onlyTheKernelIsSynthetic, ::noDefinitionArgumentHoldsAWordPressValue (WP-011) | planned |
-| Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | planned |
-| Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | planned |
-| Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | planned |
+| Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | coded |
+| Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | coded |
+| Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
 | Rule 11: the matrix of `API-STABILITY.md` equals the table | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
 | Rule 9: no WordPress interface duplicates a framework port | tests/Architecture/NoParallelPortTest::noWordPressInterfaceDuplicatesAFrameworkPort | planned |
 
