@@ -24,9 +24,24 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  */
 final class OtherKernel extends FixtureProductKernel
 {
+    /** The plugin file of the product's own plugin directory, used when {@see $ownPlugin} is set. */
+    public const string OWN_PLUGIN_FILE = __DIR__ . '/plugins/other/other.php';
+
+    /** Whether the product boots from its own plugin directory, with a computable library fingerprint. */
+    public static bool $ownPlugin = false;
+
+    /** The container dump directory, or null for the default. */
+    public static ?string $directory = null;
+
     protected static function product(): WpProductOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'other', tablePrefix: 'other_');
+        return new WpProductOptions(
+            pluginFile: self::$ownPlugin ? self::OWN_PLUGIN_FILE : self::PLUGIN_FILE,
+            componentName: 'other',
+            tablePrefix: 'other_',
+            vendorDirectory: self::$ownPlugin ? DumpKernel::VENDOR : null,
+            containerDirectory: self::$directory,
+        );
     }
 
     protected static function facadeBase(): string
