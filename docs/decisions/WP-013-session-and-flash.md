@@ -183,6 +183,7 @@ public function register(): void;
   ```
 
   It reads `$wpdb` at call time. `Kernel::activate()` schedules `hook()` daily with `wp_schedule_event()` when it is not scheduled yet, and `Kernel::deactivate()` clears it with `wp_clear_scheduled_hook()` (WP-011). A plugin update runs no activation hook and a network activation schedules only on the main site, so each boot also schedules the sweep when `wp_next_scheduled()` finds none (`WpSessionHooks::register()`). It is a system callback: it reads no request input and is not gated.
+- **Uninstall does not delete the records yet.** `Kernel::deactivate()` clears only the sweep's schedule, and `Kernel::uninstall()` deletes no session row: the logged-in rows (`_middaglib_session_<c>_*` in user meta) and the anonymous transients (`middaglib_s<c>_*`) stay until a product removes them in its `onUninstall()`. They hold flash and validation state only, the user meta rows carry the protected `_` prefix, and the transients expire on their own. A later release moves this cleanup into the library's uninstall, per site on a network.
 - **Under an external object cache** an anonymous session is best-effort: the cache may evict it before its lifetime. A product that cannot lose an anonymous form state keeps it in its own table.
 
 ### Conformance
@@ -288,5 +289,6 @@ Versions: 7.4 is `symfony/http-foundation` and `symfony/http-kernel` v7.4.25; 8.
   - accept that an anonymous session is best-effort under an external object cache, and that its data does not survive a login;
   - a route that must be cacheable with session data sets the opt-out header and owns the consequences; a response that gives an anonymous visitor a new cookie is still sent `private`;
   - a stateless entry (cron, Action Scheduler, WP-CLI, an Application Password request) has no session and must not call one.
+  - delete the session rows in `onUninstall()` if the product needs them gone at uninstall: the library does not yet.
 - **The WordPress boilerplate:** uses the adapter's `Session` service and has no session class or flash handling of its own; its form shows a validation error through the 303 path for a logged-in user and for an anonymous visitor; its kernel schedules the sweep through `Kernel::activate()`.
 - **The demo's WordPress shell:** shows the `flash` prop and the validation error bag after a redirect, logged in and anonymous, checks the emitted `Cache-Control` of an authenticated page and of the page that issues the anonymous cookie, and shows two plugins in one request keeping separate sessions.

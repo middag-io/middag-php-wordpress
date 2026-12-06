@@ -458,7 +458,9 @@ What a product built on this adapter does when it moves to the kernel:
 - call `Kernel::activate()` and `Kernel::deactivate()` from the plugin's
   lifecycle hooks, so the daily session sweep is scheduled and cleared; a
   site that updates in place, or a site of a network activation, gets the
-  sweep at its next boot;
+  sweep at its next boot; `uninstall()` deletes no session row yet, so a
+  product that needs them gone deletes `_middaglib_session_<c>_*` user meta
+  and `middaglib_s<c>_*` transients in its `onUninstall()`;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
