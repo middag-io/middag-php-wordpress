@@ -390,8 +390,10 @@ What a product built on this adapter does when it moves to the kernel:
   (`SET/*!STATEMENT`) or a byte above 0x7F (latin1 reads 0xA0 as a space);
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
-  `ALTER`, `TRUNCATE`, `DROP`) returns 0, where it returned 1, a copying
-  `ALTER TABLE` and `CREATE TABLE ... SELECT` included, and a DML
+  `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
+  copying `ALTER TABLE` and `CREATE TABLE ... SELECT` included, and so does
+  DDL that wpdb answers with a number (a leading comment, `ALTER/**/TABLE`,
+  an executable comment, a byte above 0x7F before the keyword), and a DML
   statement that starts with a comment (`/* note */ UPDATE ...`) returns its
   affected rows, where it returned 0. `Capability::AffectedRows` is removed
   from the framework: delete any check of it. On a site whose
@@ -578,7 +580,9 @@ a column that is not a bare name in either list and quotes each one. `delete()` 
 affected, read from the mysqli connection of `$wpdb`: 0 when no row matched or
 changed, and 0 for DDL, whose `true` from `$wpdb->query()` is 0 even when the
 server counted the rows a copying `ALTER TABLE` or a `CREATE TABLE ... SELECT`
-copied. It passes the framework's connection and dialect kit
+copied. DDL is told by its first keyword (`CREATE`, `ALTER`,
+`TRUNCATE`, `DROP` or `RENAME`) after whitespace, comments and executable
+comment markers, so DDL that wpdb answers with a number is 0 too. It passes the framework's connection and dialect kit
 on MySQL 8.0 and 8.4 and MariaDB 10.11 and 11.4. MySQL and MariaDB count
 changed rows: an `UPDATE` that writes the values a row already holds affects
 0 rows. A site that sets `MYSQLI_CLIENT_FOUND_ROWS` in the `MYSQL_CLIENT_FLAGS`
