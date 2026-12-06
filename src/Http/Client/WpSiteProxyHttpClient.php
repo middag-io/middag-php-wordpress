@@ -33,7 +33,10 @@ use Symfony\Contracts\HttpClient\ResponseStreamInterface;
  * {@see InvalidArgumentException} (a `TransportExceptionInterface`) before
  * any connection. So is `bindto`: a path there is a unix socket curl
  * connects to instead of the destination, which the guarded client would
- * only refuse once connected.
+ * only refuse once connected. So are the curl options of `extra.curl` that
+ * Symfony accepts and that choose another address (`CURLOPT_CONNECT_TO`,
+ * whose public target the guarded client would accept), another proxy or
+ * socket, or another resolver.
  *
  * @internal built by {@see WpHttpClientFactory}
  */
@@ -41,6 +44,16 @@ final class WpSiteProxyHttpClient implements HttpClientInterface
 {
     /** The options that choose the proxy or the socket a request connects through. */
     private const array REFUSED_OPTIONS = ['proxy', 'no_proxy', 'bindto'];
+
+    /**
+     * The curl options Symfony accepts in `extra.curl` that send the
+     * connection, or the resolution of a name, elsewhere than the pinned
+     * address or the site's proxy. Symfony refuses the others itself.
+     */
+    private const array REFUSED_CURL_OPTIONS = [
+        'CURLOPT_CONNECT_TO', 'CURLOPT_PRE_PROXY', 'CURLOPT_PROXYTYPE', 'CURLOPT_PROXYPORT',
+        'CURLOPT_ABSTRACT_UNIX_SOCKET', 'CURLOPT_DOH_URL', 'CURLOPT_DNS_SERVERS',
+    ];
 
     public function __construct(private HttpClientInterface $client) {}
 
@@ -73,8 +86,21 @@ final class WpSiteProxyHttpClient implements HttpClientInterface
     {
         foreach (self::REFUSED_OPTIONS as $name) {
             if (\array_key_exists($name, $options)) {
-                throw new InvalidArgumentException(\sprintf('The "%s" option is refused: a WordPress request connects only to its destination or to the proxy of WP_PROXY_HOST and WP_PROXY_PORT.', $name));
+                throw $this->refusal($name);
             }
         }
+
+        $curl = $options['extra']['curl'] ?? [];
+
+        foreach (self::REFUSED_CURL_OPTIONS as $name) {
+            if (\is_array($curl) && \defined($name) && \array_key_exists(\constant($name), $curl)) {
+                throw $this->refusal($name);
+            }
+        }
+    }
+
+    private function refusal(string $name): InvalidArgumentException
+    {
+        return new InvalidArgumentException(\sprintf('The "%s" option is refused: a WordPress request connects only to its destination or to the proxy of WP_PROXY_HOST and WP_PROXY_PORT.', $name));
     }
 }

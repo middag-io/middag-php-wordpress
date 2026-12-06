@@ -24,7 +24,8 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 /**
  * WP-012 rules 19 and 20: the options that choose where a request connects
- * (`proxy`, `no_proxy` and `bindto`) are refused, in a request and in
+ * (`proxy`, `no_proxy`, `bindto` and the curl options of {@see
+ * WpSiteProxyHttpClient} in `extra.curl`) are refused, in a request and in
  * withOptions(), before the inner client is asked.
  *
  * @internal
@@ -34,51 +35,67 @@ final class WpSiteProxyHttpClientTest extends TestCase
 {
     #[Test]
     #[DataProvider('connectionOptions')]
-    public function refusesTheOptionInARequest(string $name, mixed $value): void
+    public function refusesTheOptionInARequest(string $name, array $options): void
     {
         $calls = 0;
         $client = $this->client($calls);
 
-        $this->assertRefusal(static fn (): mixed => $client->request('GET', 'https://example.com/', [$name => $value]), $name);
+        $this->assertRefusal(static fn (): mixed => $client->request('GET', 'https://example.com/', $options), $name);
         self::assertSame(0, $calls, 'The inner client was asked.');
     }
 
     #[Test]
     #[DataProvider('connectionOptions')]
-    public function refusesTheOptionInWithOptions(string $name, mixed $value): void
+    public function refusesTheOptionInWithOptions(string $name, array $options): void
     {
         $calls = 0;
         $client = $this->client($calls);
 
-        $this->assertRefusal(static fn (): mixed => $client->withOptions([$name => $value]), $name);
+        $this->assertRefusal(static fn (): mixed => $client->withOptions($options), $name);
         self::assertSame(0, $calls, 'The inner client was asked.');
     }
 
     /**
-     * @return iterable<string, array{string, mixed}>
+     * @return iterable<string, array{string, array<string, mixed>}>
      */
     public static function connectionOptions(): iterable
     {
-        yield 'proxy' => ['proxy', 'http://127.0.0.1:3128'];
+        yield 'proxy' => ['proxy', ['proxy' => 'http://127.0.0.1:3128']];
 
-        yield 'empty no_proxy' => ['no_proxy', ''];
+        yield 'empty no_proxy' => ['no_proxy', ['no_proxy' => '']];
 
-        yield 'no_proxy wildcard' => ['no_proxy', '*'];
+        yield 'no_proxy wildcard' => ['no_proxy', ['no_proxy' => '*']];
 
-        yield 'null proxy' => ['proxy', null];
+        yield 'null proxy' => ['proxy', ['proxy' => null]];
 
-        yield 'bindto socket' => ['bindto', '/var/run/docker.sock'];
+        yield 'bindto socket' => ['bindto', ['bindto' => '/var/run/docker.sock']];
 
-        yield 'bindto interface' => ['bindto', '127.0.0.1:0'];
+        yield 'bindto interface' => ['bindto', ['bindto' => '127.0.0.1:0']];
+
+        // Curl options Symfony accepts in extra.curl that send the
+        // connection, or the name resolution, elsewhere.
+        foreach ([
+            'CURLOPT_CONNECT_TO' => ['example.com:443:93.184.215.14:443'],
+            'CURLOPT_PRE_PROXY' => 'socks5h://127.0.0.1:1080',
+            'CURLOPT_PROXYTYPE' => 4,
+            'CURLOPT_PROXYPORT' => 22,
+            'CURLOPT_ABSTRACT_UNIX_SOCKET' => 'docker',
+            'CURLOPT_DOH_URL' => 'https://127.0.0.1/dns-query',
+            'CURLOPT_DNS_SERVERS' => '127.0.0.1',
+        ] as $name => $value) {
+            if (\defined($name)) {
+                yield 'extra.curl ' . $name => [$name, ['extra' => ['curl' => [\constant($name) => $value]]]];
+            }
+        }
     }
 
     #[Test]
     public function forwardsAnyOtherOption(): void
     {
         $calls = 0;
-        $client = $this->client($calls)->withOptions(['timeout' => 2.0]);
+        $client = $this->client($calls)->withOptions(['timeout' => 2.0, 'extra' => ['curl' => [\CURLOPT_TCP_KEEPALIVE => 1]]]);
 
-        self::assertSame(200, $client->request('GET', 'https://example.com/', ['headers' => ['X-Test' => '1'], 'max_redirects' => 0])->getStatusCode());
+        self::assertSame(200, $client->request('GET', 'https://example.com/', ['headers' => ['X-Test' => '1'], 'max_redirects' => 0, 'extra' => ['curl' => [\CURLOPT_TCP_KEEPALIVE => 1]]])->getStatusCode());
         self::assertSame(1, $calls);
     }
 

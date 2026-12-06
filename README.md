@@ -262,8 +262,10 @@ What the host must still do at boot:
 - **Reach an internal service on purpose.** The HTTP client refuses a private
   destination; allow the host through WordPress's
   `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.
-  The `proxy`, `no_proxy` and `bindto` options are refused in a request and
-  in `withOptions()`: a request connects only to its destination or to the
+  The `proxy`, `no_proxy` and `bindto` options, and the `extra.curl` options
+  that pick another address, proxy, socket or resolver (`CURLOPT_CONNECT_TO`
+  and the others of WP-012 rule 20), are refused in a request and in
+  `withOptions()`: a request connects only to its destination or to the
   site's proxy.
 
 REST routes have one authorization model on both registrars: a
