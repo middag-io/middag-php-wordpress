@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Architecture;
+
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * WP-010, rule 11: a refused user reaches the failure transport through the
+ * Worker and the official listener. No file of `src/` builds a
+ * `WorkerMessageFailedEvent` by hand.
+ *
+ * @internal
+ */
+#[CoversNothing]
+final class NoManualFailureEventTest extends TestCase
+{
+    #[Test]
+    public function noCodeDispatchesWorkerMessageFailedEvent(): void
+    {
+        $findings = [];
+
+        foreach (SourceTokens::all() as $file => $tokens) {
+            foreach ($tokens as $token) {
+                if (!$token->is([T_COMMENT, T_DOC_COMMENT]) && str_contains($token->text, 'WorkerMessageFailedEvent')) {
+                    $findings[] = $file . ':' . $token->line;
+                }
+            }
+        }
+
+        self::assertSame([], $findings);
+    }
+}
