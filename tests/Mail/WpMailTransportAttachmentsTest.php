@@ -51,4 +51,34 @@ final class WpMailTransportAttachmentsTest extends TestCase
             self::assertFileDoesNotExist($this->sent()[1]['attachments']['again.txt'], 'deleted on failure too');
         }
     }
+
+    #[Test]
+    public function twoAttachmentsWithOneFileNameAreRefused(): void
+    {
+        $file = (string) realpath(__DIR__ . '/Fixture/templates/emails/welcome.php');
+        $temporary = sys_get_temp_dir() . '/wpmail-' . bin2hex(random_bytes(6));
+        mkdir($temporary, 0o700);
+        $GLOBALS['__wp_test_temp_dir'] = $temporary;
+
+        try {
+            foreach ([
+                $this->email()->attach('first', 'report.txt')->attach('second', 'report.txt'),
+                $this->email()->attachFromPath($file, 'report.txt')->attach('second', 'report.txt'),
+            ] as $email) {
+                try {
+                    $this->transport()->send($email);
+                    self::fail('Two attachments with one file name must be refused.');
+                } catch (TransportException $transportException) {
+                    self::assertStringContainsString('"report.txt"', $transportException->getMessage());
+                }
+            }
+
+            self::assertSame([], $this->sent(), 'wp_mail() is never called');
+            self::assertSame([], glob($temporary . '/*') ?: [], 'no temporary file is left');
+        } finally {
+            unset($GLOBALS['__wp_test_temp_dir']);
+            array_map(unlink(...), glob($temporary . '/*') ?: []);
+            rmdir($temporary);
+        }
+    }
 }

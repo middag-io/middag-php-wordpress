@@ -350,6 +350,9 @@ What a product built on this adapter does when it moves to the kernel:
   class that extends another product's facade base, or a facade copied from
   another plugin, was accepted at boot and resolved from that product's
   container; it now fails the boot with `LogicException`;
+- give every attachment of an `Email` sent through `WpMailTransport` its own
+  file name: two attachments with one name were sent as one (the second
+  replaced the first) and now throw `TransportException` before `wp_mail()`;
 - expect `WpdbConnectionAdapter::execute()`, `fetch()` and `fetchAll()` to
   refuse, with `WordPressDatabaseException` and before `$wpdb` is called,
   SQL with parameters that holds a NUL byte, `--` followed by a byte above
