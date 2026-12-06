@@ -33,6 +33,7 @@
     "symfony/http-foundation": "^7.4 || ^8.1",
     "symfony/http-kernel": "^7.4 || ^8.1",
     "symfony/mailer": "^7.4 || ^8.1",
+    "symfony/messenger": "^7.4 || ^8.1",
     "symfony/mime": "^7.4 || ^8.1",
     "symfony/routing": "^7.4 || ^8.1",
     "symfony/translation-contracts": "^3.0"
@@ -46,6 +47,9 @@
     "phpunit/phpunit": "^11.0",
     "rector/rector": "^2.4",
     "symfony/expression-language": "^7.4 || ^8.1"
+  },
+  "suggest": {
+    "woocommerce/action-scheduler": "Runs the queued messages of WP-010; without it, queued messages use WP-Cron single events"
   },
   "autoload": {
     "psr-4": {
