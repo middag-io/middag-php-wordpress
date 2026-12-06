@@ -79,16 +79,32 @@ final class PhpSapiEmitterTest extends TestCase
         // the general case; under the CLI SAPI used for this test suite
         // headers_sent() never becomes true, so the call always reaches the
         // real header() function here. The primary assertion is that it
-        // completes without error. When ext-xdebug is loaded (as in this
-        // suite's environment), xdebug_get_headers() additionally lets us
-        // assert the exact header that was sent.
+        // completes without error. When Xdebug records headers (its develop
+        // mode), xdebug_get_headers() additionally lets us assert the exact
+        // header that was sent; loaded with another mode (XDEBUG_MODE=off,
+        // coverage) the function exists but always returns an empty list.
         $emitter->header('X-Middag-Test', 'hello');
 
-        if (function_exists('xdebug_get_headers')) {
+        if (self::xdebugRecordsHeaders()) {
             self::assertContains('X-Middag-Test: hello', xdebug_get_headers());
         } else {
             self::assertTrue(true, 'header() completed without throwing');
         }
+    }
+
+    /**
+     * Whether Xdebug is loaded in its develop mode, the one in which
+     * xdebug_get_headers() records the headers sent.
+     */
+    private static function xdebugRecordsHeaders(): bool
+    {
+        if (!function_exists('xdebug_get_headers') || !function_exists('xdebug_info')) {
+            return false;
+        }
+
+        $modes = xdebug_info('mode');
+
+        return \is_array($modes) && \in_array('develop', $modes, true);
     }
 
     #[Test]
