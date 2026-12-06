@@ -488,6 +488,14 @@ if (!function_exists('update_option')) {
 if (!function_exists('get_transient')) {
     function get_transient(string $transient): mixed
     {
+        // An expiration is honoured as WordPress does: a transient past its
+        // deadline reads as missing.
+        $deadline = $GLOBALS['__wp_test_transient_deadline'][$transient] ?? 0;
+
+        if ($deadline > 0 && $deadline <= microtime(true)) {
+            return false;
+        }
+
         return $GLOBALS['__wp_test_transients'][$transient] ?? false;
     }
 }
@@ -498,6 +506,7 @@ if (!function_exists('set_transient')) {
     {
         $GLOBALS['__wp_test_transients'][$transient] = $value;
         $GLOBALS['__wp_test_transient_expiry'][$transient] = $expiration;
+        $GLOBALS['__wp_test_transient_deadline'][$transient] = $expiration > 0 ? microtime(true) + $expiration : 0;
 
         return true;
     }
@@ -1300,6 +1309,15 @@ if (!function_exists('delete_site_transient')) {
 if (!function_exists('wp_cache_get')) {
     function wp_cache_get(string $key, string $group = '', bool $force = false, ?bool &$found = null): mixed
     {
+        // An expiration is honoured as a persistent drop-in does.
+        $deadline = $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] ?? 0;
+
+        if ($deadline > 0 && $deadline <= microtime(true)) {
+            $found = false;
+
+            return false;
+        }
+
         $found = isset($GLOBALS['__wp_test_object_cache'][$group][$key]);
 
         return $GLOBALS['__wp_test_object_cache'][$group][$key] ?? false;
@@ -1310,6 +1328,7 @@ if (!function_exists('wp_cache_set')) {
     {
         $GLOBALS['__wp_test_object_cache'][$group][$key] = $data;
         $GLOBALS['__wp_test_object_cache_expire'][$group][$key] = $expire;
+        $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] = $expire > 0 ? microtime(true) + $expire : 0;
 
         return true;
     }

@@ -14,6 +14,8 @@ namespace Middag\WordPress\Cache;
 
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
+use Throwable;
 use wpdb;
 
 /**
@@ -31,7 +33,12 @@ use wpdb;
  * `clear()` bumps a namespace version, so entries of the old version are never
  * read again; it never flushes a group or the whole object cache, which would
  * clear other namespaces or other plugins. The TTL is per item. A stored
- * `false` is a hit: values are wrapped in a one-element array.
+ * `false` is a hit: values are wrapped in a one-element array. On the
+ * transient backend the value inside the array is marshalled by Symfony's
+ * `DefaultMarshaller` and base64-encoded, because a transient is a row of
+ * the text options table: the metadata Symfony keeps with an item holds
+ * bytes that are not UTF-8, which wpdb strips, and the row would no longer
+ * unserialize.
  *
  * Public surface: the constructor takes the cache group (`[a-z0-9_]{1,40}`),
  * an optional namespace and default lifetime.
@@ -50,6 +57,8 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
     /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
     private ?bool $persistent = null;
+
+    private readonly DefaultMarshaller $marshaller;
 
     /**
      * @param string $group                     cache group, `[a-z0-9_]{1,40}`
@@ -73,6 +82,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             ));
         }
 
+        $this->marshaller = new DefaultMarshaller();
         parent::__construct($namespace, $defaultLifetime);
         $this->enableVersioning();
     }
@@ -154,11 +164,18 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
         foreach ($values as $id => $value) {
             $id = (string) $id;
-            $wrapped = [$value];
 
             if ($persistent) {
-                $saved = wp_cache_set($id, $wrapped, $this->group, $lifetime);
+                $saved = wp_cache_set($id, [$value], $this->group, $lifetime);
             } else {
+                $wrapped = $this->encode($value);
+
+                if ($wrapped === null) {
+                    $failed[] = $id;
+
+                    continue;
+                }
+
                 $name = $this->transientName($id);
                 // A lifetime of 0 would make set_transient() autoload the row.
                 $saved = set_transient($name, $wrapped, $lifetime > 0 ? $lifetime : $this->noExpiryTransientLifetime);
@@ -192,7 +209,8 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
     private function usesObjectCache(): bool
     {
-        return $this->persistent ??= wp_using_ext_object_cache();
+        // WordPress answers null, not false, when no drop-in was ever loaded.
+        return $this->persistent ??= wp_using_ext_object_cache() === true;
     }
 
     private function read(string $id): mixed
@@ -204,7 +222,46 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             return $found ? $stored : false;
         }
 
-        return get_transient($this->transientName($id));
+        return $this->decode(get_transient($this->transientName($id)));
+    }
+
+    /**
+     * The transient form of a value: a one-element array holding the
+     * base64 of its marshalled form, or null when it cannot be marshalled.
+     *
+     * @return null|array{string}
+     */
+    private function encode(mixed $value): ?array
+    {
+        $failed = [];
+        $marshalled = $this->marshaller->marshall(['v' => $value], $failed);
+
+        return isset($marshalled['v']) && $failed === [] ? [base64_encode($marshalled['v'])] : null;
+    }
+
+    /**
+     * The value of a transient form, as `[value]`, or false for a miss or a
+     * row that does not decode.
+     *
+     * @return array{mixed}|false
+     */
+    private function decode(mixed $stored): array|false
+    {
+        if (!\is_array($stored) || !\is_string($stored[0] ?? null)) {
+            return false;
+        }
+
+        $marshalled = base64_decode($stored[0], true);
+
+        if ($marshalled === false) {
+            return false;
+        }
+
+        try {
+            return [$this->marshaller->unmarshall($marshalled)];
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     private function transientName(string $id): string
