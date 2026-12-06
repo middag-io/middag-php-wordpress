@@ -182,7 +182,9 @@ The library ships no facade base and no concrete facade. A product declares
 (a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
 that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
 at the cold build and returns each once, keyed by its short name, the hook
-facade included; two facades with one short name are refused. The boot
+facade included; two facades with one short name are refused, and so is a
+facade or hook facade whose slot is not the slot of the product's facade base
+(a facade of another product would read that product's container). The boot
 binds the product's facade slot to its container and sets its Model slot (a lazy
 connection from the container, the container as cast resolver, the event
 dispatcher); a slot another container holds is replaced with the framework's
@@ -344,6 +346,10 @@ What a product built on this adapter does when it moves to the kernel:
   service in `services()` or keep the module enabled. A module that shares its
   namespace with an enabled one keeps its classes, except the hook classes it
   lists in `HOOKS`;
+- give every facade and the hook facade the product's own slot: a facade
+  class that extends another product's facade base, or a facade copied from
+  another plugin, was accepted at boot and resolved from that product's
+  container; it now fails the boot with `LogicException`;
 - expect `WpdbConnectionAdapter::execute()`, `fetch()` and `fetchAll()` to
   refuse, with `WordPressDatabaseException` and before `$wpdb` is called,
   SQL with parameters that holds a NUL byte, `--` followed by a byte above
