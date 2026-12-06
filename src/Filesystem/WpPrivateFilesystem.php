@@ -47,14 +47,13 @@ use ReflectionClass;
  *
  * @api
  */
-final readonly class WpPrivateFilesystem implements FilesystemInterface
+final class WpPrivateFilesystem implements FilesystemInterface
 {
     /** The directory under uploads that holds the stores of every product. */
     public const string AREA = 'middaglib-private';
 
+    // Set once, by initialize(), from the constructor or from withProbe().
     private string $pluginSlug;
-
-    private ?string $directory;
 
     private WpPrivateDirectory $place;
 
@@ -173,8 +172,7 @@ final readonly class WpPrivateFilesystem implements FilesystemInterface
     private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe): void
     {
         $this->pluginSlug = $pluginSlug;
-        $this->directory = $directory ?? self::defaultDirectory($pluginSlug);
-        $this->place = new WpPrivateDirectory($this->directory, $basePath, $probe);
+        $this->place = new WpPrivateDirectory($directory ?? self::defaultDirectory($pluginSlug), $basePath, $probe);
     }
 
     /**
