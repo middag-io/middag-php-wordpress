@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http;
 
 use LogicException;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Symfony\Component\HttpFoundation\Request;
 use WP_REST_Request;
 
@@ -34,6 +35,9 @@ use WP_REST_Request;
  * proxies that other code set process-wide. `X-Forwarded-For` is kept.
  *
  * The factory does not classify credentials and sets no credential attribute.
+ * It registers every request it builds from the physical request with the
+ * authenticator ({@see WpAuthenticator::adopt()}), the one object that says
+ * which request is stateless; a request built anywhere else never is.
  *
  * @api
  */
@@ -70,13 +74,15 @@ final readonly class WpRequestFactory
     ];
 
     /**
-     * @param bool $honourMethodParameter whether the `_method` form/query parameter may override the method of a
-     *                                    POST. Off by default; the product turns it on. It works per request: the
-     *                                    factory copies `_method` into the `X-HTTP-Method-Override` header of the
-     *                                    request it builds and never touches Symfony's process-wide switch
+     * @param bool                 $honourMethodParameter whether the `_method` form/query parameter may override the method of a
+     *                                                    POST. Off by default; the product turns it on. It works per request: the
+     *                                                    factory copies `_method` into the `X-HTTP-Method-Override` header of the
+     *                                                    request it builds and never touches Symfony's process-wide switch
+     * @param null|WpAuthenticator $authenticator         the authenticator that adopts every request built from the physical request
      */
     public function __construct(
         private bool $honourMethodParameter = false,
+        private ?WpAuthenticator $authenticator = null,
     ) {}
 
     /**
@@ -104,6 +110,7 @@ final readonly class WpRequestFactory
 
         $this->parseUrlencodedBody($request);
         $request->attributes->set(self::SURFACE_ATTRIBUTE, $surface->value);
+        $this->authenticator?->adopt($request);
 
         return $request;
     }
@@ -190,6 +197,8 @@ final readonly class WpRequestFactory
         if (isset($server['HTTP_X_HTTP_METHOD_OVERRIDE']) && $this->honourMethodParameter && 'POST' === $converted->getRealMethod()) {
             $converted->headers->set('X-HTTP-Method-Override', $server['HTTP_X_HTTP_METHOD_OVERRIDE']);
         }
+
+        $this->authenticator?->adopt($converted);
 
         return $converted;
     }
