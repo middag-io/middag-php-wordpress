@@ -146,7 +146,7 @@ final class WpRestKernelRegisterRouteTest extends TestCase
 
         yield 'constructor' => ['__construct'];
 
-        yield 'magic' => ['__toString'];
+        yield 'magic' => ['__clone'];
     }
 
     #[Test]
@@ -182,10 +182,7 @@ final class NotAnActionController
     public function __construct() {}
 
     #[Auth(capabilities: ['items.view'])]
-    public function __toString(): string
-    {
-        return '';
-    }
+    public function __clone(): void {}
 
     #[Auth(login: false)]
     public static function wipe(): void {}
