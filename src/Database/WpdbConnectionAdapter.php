@@ -255,6 +255,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * no params `$wpdb->prepare()` is not called and the SQL is returned as
      * given, so the database sees the same text either way.
      *
+     * `$wpdb->prepare()` also strips the quotes around `'%s'` and `"%s"`
+     * before it quotes the value itself. A placeholder written right between
+     * two literals (`'a'?'b'`) would read as `'%s'` there and its value would
+     * reach the database as bare SQL, so a placeholder is never written next
+     * to a quote: see {@see apartFromQuotes()}.
+     *
      * @param array<int|string, mixed> $params
      */
     private function prepare(string $sql, array $params): string
@@ -291,7 +297,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                     throw new WordPressDatabaseException(sprintf('No value was given for the named parameter ":%s".', $match[1]));
                 }
 
-                $out .= $this->placeholderFor($named[$match[1]]);
+                $out .= $this->apartFromQuotes($this->placeholderFor($named[$match[1]]), $out, $sql[$i + strlen($match[0])] ?? '');
                 $ordered[] = $named[$match[1]];
                 $i += strlen($match[0]) - 1;
 
@@ -299,7 +305,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             }
 
             if (!$isNamed && $char === '?' && array_key_exists($position, $positional)) {
-                $out .= $this->placeholderFor($positional[$position]);
+                $out .= $this->apartFromQuotes($this->placeholderFor($positional[$position]), $out, $sql[$i + 1] ?? '');
                 $ordered[] = $positional[$position++];
 
                 continue;
@@ -414,6 +420,23 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         if ($this->wpdb->last_error !== '') {
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
         }
+    }
+
+    /**
+     * Put a space between a placeholder and a `'` or `"` on either side of it.
+     *
+     * Without it `'a'?'b'` reaches `$wpdb->prepare()` as `'a'%s'b'`, whose
+     * `'%s'` it unquotes, and the value is no longer a literal. MySQL and
+     * MariaDB concatenate adjacent string literals, so `'a' 'v' 'b'` is the
+     * one string the SQL as written asks for.
+     */
+    private function apartFromQuotes(string $placeholder, string $before, string $after): string
+    {
+        $quotes = ["'", '"'];
+
+        return (in_array(substr($before, -1), $quotes, true) ? ' ' : '')
+            . $placeholder
+            . (in_array($after, $quotes, true) ? ' ' : '');
     }
 
     private function placeholderFor(mixed $value): string

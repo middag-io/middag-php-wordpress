@@ -162,6 +162,41 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         ));
     }
 
+    /**
+     * `$wpdb->prepare()` unquotes `'%s'` and `"%s"`, so a placeholder written
+     * between two literals must still reach the database as one literal: MySQL
+     * concatenates the adjacent literals and the row has one column.
+     */
+    #[Test]
+    public function aPlaceholderBetweenTwoLiteralsStaysOneBoundValue(): void
+    {
+        $payload = ',USER() AS injected,';
+
+        self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch("SELECT 'a'?'b' AS v", [$payload]));
+        self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch("SELECT 'a':x'b' AS v", ['x' => $payload]));
+        self::assertSame(['v' => $payload], $this->adapter->fetch("SELECT ''?'' AS v", [$payload]));
+        self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch('SELECT "a"?"b" AS v', [$payload]));
+        self::assertSame(['v' => '%' . $payload . '%'], $this->adapter->fetch("SELECT '%'?'%' AS v", [$payload]));
+    }
+
+    /**
+     * Comment markers and escaped quotes inside a literal are part of it: the
+     * placeholder after them is bound.
+     */
+    #[Test]
+    public function commentMarkersAndEscapedQuotesInsideALiteralDoNotShiftTheBindings(): void
+    {
+        $payload = "' OR 1=1 #";
+
+        self::assertSame(['c' => 'a -- b', 'v' => $payload], $this->adapter->fetch("SELECT 'a -- b' AS c, ? AS v", [$payload]));
+        self::assertSame(['c' => 'x /* y', 'v' => $payload], $this->adapter->fetch("SELECT 'x /* y' AS c, :v AS v", ['v' => $payload]));
+        self::assertSame(['c' => 'p # q', 'v' => $payload], $this->adapter->fetch("SELECT 'p # q' AS c, ? AS v", [$payload]));
+        self::assertSame(['c' => "it's", 'v' => $payload], $this->adapter->fetch("SELECT 'it\\'s' AS c, ? AS v", [$payload]));
+        self::assertSame(['c' => "it's", 'v' => $payload], $this->adapter->fetch("SELECT 'it''s' AS c, :v AS v", ['v' => $payload]));
+        self::assertSame(['v' => "it'" . $payload], $this->adapter->fetch("SELECT 'it\\''? AS v", [$payload]));
+        self::assertSame(['v' => "it'" . $payload], $this->adapter->fetch("SELECT 'it'''?'' AS v", [$payload]));
+    }
+
     #[Test]
     public function anExecutableCommentIsRefusedBeforeTheDatabaseIsCalled(): void
     {
