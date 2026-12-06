@@ -20,6 +20,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
@@ -29,6 +30,7 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
+use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
@@ -175,6 +177,37 @@ final class WpAccessPassTest extends TestCase
     /**
      * @param class-string $controller
      */
+    #[Test]
+    public function aLoginOnlyCallbackActionFailsTheCompile(): void
+    {
+        foreach ([CallbackActions::class => 'loginOnly', ClassLevelLoginOnlyCallbacks::class => 'purge'] as $class => $action) {
+            $container = new ContainerBuilder();
+            $container->register($class, $class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+
+            try {
+                (new WpAccessPass())->process($container);
+                self::fail(sprintf('%s::%s() compiled.', $class, $action));
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString(sprintf('The callback action %s::%s() requires login and declares no capability', $class, $action), $logicException->getMessage());
+            }
+        }
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aSystemCallbackClassWithoutAuthIsNotRead(): void
+    {
+        // A task service read by id carries no #[Auth]: a system callback,
+        // which reads no request input, is not a user-callback action. A
+        // #[Route] action of a host entry is decided by its surface.
+        $container = new ContainerBuilder();
+        $container->register(SystemCallbacks::class, SystemCallbacks::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        $container->register(RoutedHostEntry::class, RoutedHostEntry::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        $container->register(DeclaredCallbacks::class, DeclaredCallbacks::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+
+        (new WpAccessPass())->process($container);
+    }
+
     private function container(string $controller): ContainerBuilder
     {
         $container = new ContainerBuilder();
@@ -274,4 +307,35 @@ final class RoutesNamedAttributeController
     #[Route('/routes', methods: ['GET'])]
     #[Auth]
     public function routes(): void {}
+}
+
+/** @internal */
+#[Auth]
+final class ClassLevelLoginOnlyCallbacks
+{
+    public function purge(): void {}
+}
+
+/** @internal */
+final class SystemCallbacks
+{
+    public function nightlyCleanup(): void {}
+}
+
+/** @internal */
+final class RoutedHostEntry
+{
+    #[Route('/admin/things', methods: ['GET'])]
+    #[Auth]
+    public function index(): void {}
+}
+
+/** @internal */
+#[Auth(capabilities: ['orders.view'])]
+final class DeclaredCallbacks
+{
+    public function approve(): void {}
+
+    #[Auth(login: false)]
+    public function badge(): void {}
 }
