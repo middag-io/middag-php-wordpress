@@ -64,6 +64,7 @@ use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
+use Middag\WordPress\Http\Security\WpXsrfCookieGuard;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
@@ -79,6 +80,7 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -265,6 +267,11 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->setAlias(RouterInterface::class, WpRouter::class);
         $builder->register(RouteCollection::class, RouteCollection::class)
             ->setFactory([new Reference(WpRouter::class), 'getRoutes']);
+
+        // No XSRF-TOKEN cookie on WordPress (WP-004, rule 14): the guard
+        // removes the one the framework writes, after it, on every response.
+        $builder->register(WpXsrfCookieGuard::class, WpXsrfCookieGuard::class)
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpXsrfCookieGuard::PRIORITY]);
 
         // One request factory: every request it builds from the physical
         // request is adopted by the authenticator, the one object that says
