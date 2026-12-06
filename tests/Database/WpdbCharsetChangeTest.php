@@ -181,6 +181,11 @@ final class WpdbCharsetChangeTest extends TestCase
 
         yield 'backslash run, comment before SET in the tail' => ["SELECT 'x\\'; /* ' */ SET NAMES gbk", []];
 
+        // Known false positive, failing closed: after a quoted run with a
+        // backslash the rest of the SQL counts as SQL, so a boundary word
+        // and the words in a later literal start a statement there.
+        yield 'known false positive: prose after a backslash literal, no params' => ["UPDATE wp_posts SET post_content = 'It\\'s easy: if you see mojibake, then SET NAMES utf8mb4.' WHERE ID = 1", []];
+
         yield 'backslash run, double quotes' => ['SELECT "x\" "; SET character_set_client = gbk', []];
     }
 
@@ -250,6 +255,8 @@ final class WpdbCharsetChangeTest extends TestCase
         yield 'UTF-8 text in a literal after SET of another variable' => ["SET @a = 'caf\u{e9}', @b = 1", []];
 
         yield 'UTF-8 alias next to the word NAMES' => ["SELECT 1 AS \u{e9}names", []];
+
+        yield 'the known false positive with the quote doubled' => ["UPDATE wp_posts SET post_content = 'It''s easy: if you see mojibake, then SET NAMES utf8mb4.' WHERE ID = 1", []];
 
         yield 'part of a word' => ['SELECT 1 AS RESET_NAMES, 2 AS my_character_set_client', []];
     }
