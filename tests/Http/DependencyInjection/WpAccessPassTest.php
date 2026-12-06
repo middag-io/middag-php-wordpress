@@ -156,6 +156,22 @@ final class WpAccessPassTest extends TestCase
         }
     }
 
+    #[Test]
+    public function theBootOfAProductWithAStaticLoginOnlyRestActionFails(): void
+    {
+        AccessPortsKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(StaticLoginOnlyListedController::class, StaticLoginOnlyListedController::class)->addTag(WpBootstrap::REST_CONTROLLER_TAG);
+        };
+        AccessPortsKernel::init();
+
+        try {
+            AccessPortsKernel::container();
+            self::fail('A static login-only REST action booted.');
+        } catch (KernelBootException $kernelBootException) {
+            self::assertStringContainsString(StaticLoginOnlyListedController::class . '::peek()', (string) $kernelBootException->getPrevious()?->getMessage());
+        }
+    }
+
     /**
      * @param class-string $controller
      */
