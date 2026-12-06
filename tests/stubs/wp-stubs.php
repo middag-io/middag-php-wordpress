@@ -527,7 +527,7 @@ if (!function_exists('_wp_filter_build_unique_id')) {
         }
 
         if (is_object($callback[0])) {
-            return spl_object_hash($callback[0]) . $callback[1];
+            return spl_object_id($callback[0]) . $callback[1];
         }
 
         if (is_string($callback[0])) {
@@ -1481,7 +1481,7 @@ if (!function_exists('__wp_test_catalogue_by_singular')) {
 if (!class_exists('Translations')) {
     class Translations
     {
-        public function __construct(private string $domain = 'default') {}
+        public function __construct(private readonly string $domain = 'default') {}
 
         public function translate_entry(Translation_Entry &$entry): false|Translation_Entry
         {
@@ -1571,7 +1571,7 @@ if (!class_exists('WP_Translation_Controller')) {
 if (!class_exists('WP_Translations')) {
     class WP_Translations
     {
-        public function __construct(private WP_Translation_Controller $controller, private string $textdomain = 'default') {}
+        public function __construct(private readonly WP_Translation_Controller $controller, private readonly string $textdomain = 'default') {}
 
         public function __get(string $name): mixed
         {

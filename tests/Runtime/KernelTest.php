@@ -120,10 +120,10 @@ final class KernelTest extends TestCase
         try {
             AcmeKernel::handle();
             self::fail('handle() on admin_init must throw.');
-        } catch (LogicException $exception) {
+        } catch (LogicException $logicException) {
             self::assertSame(
                 AcmeKernel::class . '::handle() on "admin_init": admin entry wiring lands in a later release.',
-                $exception->getMessage(),
+                $logicException->getMessage(),
             );
         }
 

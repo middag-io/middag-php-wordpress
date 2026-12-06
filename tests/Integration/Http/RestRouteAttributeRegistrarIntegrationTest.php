@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Integration\Http;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Http\Auth\WpSessionAuthenticator;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
+use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\RestKernelFixture;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -53,11 +54,16 @@ final class RestRouteAttributeRegistrarIntegrationTest extends TestCase
         self::assertIsInt($userId);
         self::$subscriberId = $userId;
 
+        // The route loader reads only controllers the container holds as
+        // services; the kernel dispatches to the same instance.
+        $controller = new IntegrationRestController();
         $container = new Container();
+        $container->set(IntegrationRestController::class, $controller);
+
         $registrar = new RestRouteAttributeRegistrar(
             RestKernelFixture::kernel(
                 new WpSessionAuthenticator(),
-                [IntegrationRestController::class => new IntegrationRestController()],
+                [IntegrationRestController::class => $controller],
                 only: true,
             ),
             new WpComponentContext('middaglib-it', '1.0.0'),

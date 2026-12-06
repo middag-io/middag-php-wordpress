@@ -17,8 +17,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Mailer\Exception\TransportException;
 use ReflectionProperty;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 
@@ -58,16 +58,6 @@ final class WpMailTransportHeadersTest extends TestCase
         }
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function splitHeaders(): iterable
-    {
-        yield 'Reply-To' => ['replyTo'];
-        yield 'Cc' => ['cc'];
-        yield 'Bcc' => ['bcc'];
-    }
-
     #[Test]
     #[DataProvider('splitHeaders')]
     public function aCommaInADisplayNameAddsNoRecipient(string $method): void
@@ -77,10 +67,22 @@ final class WpMailTransportHeadersTest extends TestCase
         try {
             $this->transport()->send($email);
             self::fail('A comma in a display name must be refused.');
-        } catch (TransportException $e) {
-            self::assertStringContainsString('comma', $e->getMessage());
+        } catch (TransportException $transportException) {
+            self::assertStringContainsString('comma', $transportException->getMessage());
             self::assertCount(0, $this->sent());
         }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function splitHeaders(): iterable
+    {
+        yield 'Reply-To' => ['replyTo'];
+
+        yield 'Cc' => ['cc'];
+
+        yield 'Bcc' => ['bcc'];
     }
 
     #[Test]
@@ -96,11 +98,11 @@ final class WpMailTransportHeadersTest extends TestCase
     #[Test]
     public function aQuoteOrBackslashInADisplayNameIsEscaped(): void
     {
-        $email = $this->email()->cc(new Address('ann@example.com', 'Ann "the \\ boss" Lee'));
+        $email = $this->email()->cc(new Address('ann@example.com', 'Ann "the \ boss" Lee'));
 
         $this->transport()->send($email);
 
-        self::assertContains('Cc: "Ann \\"the \\\\ boss\\" Lee" <ann@example.com>', $this->sent()[0]['headers']);
+        self::assertContains('Cc: "Ann \"the \\\ boss\" Lee" <ann@example.com>', $this->sent()[0]['headers']);
     }
 
     #[Test]
@@ -109,19 +111,6 @@ final class WpMailTransportHeadersTest extends TestCase
         $this->transport()->send($this->email()->bcc('audit@example.com'));
 
         self::assertContains('Bcc: audit@example.com', $this->sent()[0]['headers']);
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function lineBreaks(): iterable
-    {
-        foreach (['CR' => "\r", 'LF' => "\n", 'CRLF' => "\r\n"] as $label => $break) {
-            yield 'From ' . $label => ['from', $break];
-            yield 'Reply-To ' . $label => ['replyTo', $break];
-            yield 'Cc ' . $label => ['cc', $break];
-            yield 'Bcc ' . $label => ['bcc', $break];
-        }
     }
 
     /**
@@ -147,6 +136,22 @@ final class WpMailTransportHeadersTest extends TestCase
             self::fail('A line break in a display name must be refused.');
         } catch (TransportException) {
             self::assertCount(0, $this->sent());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function lineBreaks(): iterable
+    {
+        foreach (['CR' => "\r", 'LF' => "\n", 'CRLF' => "\r\n"] as $label => $break) {
+            yield 'From ' . $label => ['from', $break];
+
+            yield 'Reply-To ' . $label => ['replyTo', $break];
+
+            yield 'Cc ' . $label => ['cc', $break];
+
+            yield 'Bcc ' . $label => ['bcc', $break];
         }
     }
 }

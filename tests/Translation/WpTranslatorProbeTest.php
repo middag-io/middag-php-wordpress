@@ -38,7 +38,7 @@ final class WpTranslatorProbeTest extends TestCase
         // answers false only for a string it does not hold.
         $GLOBALS['__wp_test_translations']['acme']['Save'] = 'Save';
         $GLOBALS['__wp_test_translations']['acme']['one file|%count% files'] = ['um arquivo', '%count% arquivos'];
-        $translator = self::translator();
+        $translator = $this->translator();
 
         self::assertInstanceOf(WP_Translations::class, get_translations_for_domain('acme'));
         self::assertTrue($translator->has('Save'));
@@ -53,7 +53,7 @@ final class WpTranslatorProbeTest extends TestCase
     {
         $GLOBALS['__wp_test_translations']['acme']['one file'] = 'um arquivo';
 
-        self::assertTrue(self::translator()->has('one file|%count% files'));
+        self::assertTrue($this->translator()->has('one file|%count% files'));
     }
 
     #[Test]
@@ -63,7 +63,7 @@ final class WpTranslatorProbeTest extends TestCase
         $GLOBALS['__wp_test_translations']['acme']['Save'] = 'Salvar';
         $GLOBALS['__wp_test_translations']['acme']['Same'] = 'Same';
         $GLOBALS['__wp_test_translations']['acme']['one file|%count% files'] = ['um arquivo', '%count% arquivos'];
-        $translator = self::translator();
+        $translator = $this->translator();
 
         self::assertInstanceOf(Translations::class, get_translations_for_domain('acme'));
         self::assertTrue($translator->has('Save'));
@@ -77,7 +77,7 @@ final class WpTranslatorProbeTest extends TestCase
     public function anUnloadedDomainHoldsNothing(): void
     {
         $GLOBALS['__wp_test_translations_format'] = 'noop';
-        $translator = self::translator();
+        $translator = $this->translator();
 
         self::assertInstanceOf(NOOP_Translations::class, get_translations_for_domain('acme'));
         self::assertFalse($translator->has('Save'));
@@ -108,7 +108,7 @@ final class WpTranslatorProbeTest extends TestCase
         }
     }
 
-    private static function translator(): WpTranslator
+    private function translator(): WpTranslator
     {
         return new WpTranslator(new WpComponentContext('acme', '1.0.0'));
     }
