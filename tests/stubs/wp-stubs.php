@@ -1439,28 +1439,192 @@ if (!class_exists('Translation_Entry')) {
     }
 }
 
-// Stubbed get_translations_for_domain(): an object whose translate_entry()
-// finds the singular in $__wp_test_translations[domain] (a plural entry keyed
-// "single|plural" counts for its singular). Calls are counted in
-// $__wp_test_catalogue_reads.
+// Catalogue of the stubs: $__wp_test_translations[domain][key], where key is a
+// singular (value: its translation) or "single|plural" (value: [singular
+// translation, plural translation]).
+//
+// __wp_test_catalogue_entry() finds the forms of one key exactly, as the l10n
+// files of WordPress 6.5+ do ("single\0plural" or "single").
+if (!function_exists('__wp_test_catalogue_entry')) {
+    /** @return null|list<string> */
+    function __wp_test_catalogue_entry(string $domain, string $key): ?array
+    {
+        $value = $GLOBALS['__wp_test_translations'][$domain][$key] ?? null;
+
+        return match (true) {
+            is_string($value) => [$value],
+            is_array($value) => array_values(array_map('strval', $value)),
+            default => null,
+        };
+    }
+}
+
+// __wp_test_catalogue_by_singular() finds the forms of the entry whose singular
+// msgid is $singular, as the legacy Translations object keys its entries.
+if (!function_exists('__wp_test_catalogue_by_singular')) {
+    /** @return null|list<string> */
+    function __wp_test_catalogue_by_singular(string $domain, string $singular): ?array
+    {
+        foreach (array_keys($GLOBALS['__wp_test_translations'][$domain] ?? []) as $key) {
+            if (explode('|', (string) $key, 2)[0] === $singular) {
+                return __wp_test_catalogue_entry($domain, (string) $key);
+            }
+        }
+
+        return null;
+    }
+}
+
+// The legacy gettext object (Translations, the parent of MO), with the public
+// surface of wp-includes/pomo/translations.php: translate() and
+// translate_plural() give the source back for a miss.
+if (!class_exists('Translations')) {
+    class Translations
+    {
+        public function __construct(private string $domain = 'default') {}
+
+        public function translate_entry(Translation_Entry &$entry): false|Translation_Entry
+        {
+            return $entry->singular !== null && __wp_test_catalogue_by_singular($this->domain, $entry->singular) !== null ? $entry : false;
+        }
+
+        public function translate(?string $singular, ?string $context = null): ?string
+        {
+            if ($singular === null) {
+                return null;
+            }
+
+            return __wp_test_catalogue_by_singular($this->domain, $singular)[0] ?? $singular;
+        }
+
+        public function translate_plural(?string $singular, ?string $plural, float|int $count, ?string $context = null): ?string
+        {
+            $forms = $singular === null ? null : __wp_test_catalogue_by_singular($this->domain, $singular);
+
+            if ($forms === null) {
+                return (int) $count === 1 ? $singular : $plural;
+            }
+
+            return (int) $count === 1 ? $forms[0] : ($forms[1] ?? $forms[0]);
+        }
+    }
+}
+
+// The catalogue of a domain with nothing loaded (wp-includes/pomo/translations.php).
+if (!class_exists('NOOP_Translations')) {
+    class NOOP_Translations
+    {
+        public function translate_entry(Translation_Entry &$entry): false
+        {
+            return false;
+        }
+
+        public function translate(?string $singular, ?string $context = null): ?string
+        {
+            return $singular;
+        }
+
+        public function translate_plural(?string $singular, ?string $plural, float|int $count, ?string $context = null): ?string
+        {
+            return (int) $count === 1 ? $singular : $plural;
+        }
+    }
+}
+
+// The WordPress 6.5+ l10n controller (wp-includes/l10n/class-wp-translation-
+// controller.php): translate() and translate_plural() give false for a miss;
+// translate_plural() tries "single\0plural", then the singular alone.
+if (!class_exists('WP_Translation_Controller')) {
+    final class WP_Translation_Controller
+    {
+        private static ?self $instance = null;
+
+        public static function get_instance(): self
+        {
+            return self::$instance ??= new self();
+        }
+
+        public function translate(string $text, string $context = '', string $textdomain = 'default', ?string $locale = null): false|string
+        {
+            return __wp_test_catalogue_entry($textdomain, $text)[0] ?? false;
+        }
+
+        /** @param array{0: string, 1: string} $plurals */
+        public function translate_plural(array $plurals, int $number, string $context = '', string $textdomain = 'default', ?string $locale = null): false|string
+        {
+            $forms = __wp_test_catalogue_entry($textdomain, $plurals[0] . '|' . $plurals[1])
+                ?? __wp_test_catalogue_entry($textdomain, $plurals[0]);
+
+            if ($forms === null) {
+                return false;
+            }
+
+            return $number === 1 ? $forms[0] : ($forms[1] ?? $forms[0]);
+        }
+    }
+}
+
+// WP_Translations (wp-includes/l10n/class-wp-translations.php), the view of the
+// controller that get_translations_for_domain() returns for a domain loaded by
+// it: translate(), translate_plural(), make_entry() and __get() only; it has
+// no translate_entry().
+if (!class_exists('WP_Translations')) {
+    class WP_Translations
+    {
+        public function __construct(private WP_Translation_Controller $controller, private string $textdomain = 'default') {}
+
+        public function __get(string $name): mixed
+        {
+            return $name === 'entries' || $name === 'headers' ? [] : null;
+        }
+
+        /** @return array{0: Translation_Entry, 1: string} */
+        public function make_entry(string $original, string $translations): array
+        {
+            return [new Translation_Entry(['singular' => $original]), $translations];
+        }
+
+        public function translate(?string $singular, ?string $context = ''): ?string
+        {
+            if ($singular === null) {
+                return null;
+            }
+
+            $translation = $this->controller->translate($singular, (string) $context, $this->textdomain);
+
+            return $translation !== false ? $translation : $singular;
+        }
+
+        public function translate_plural(?string $singular, ?string $plural, float|int $count = 1, ?string $context = ''): ?string
+        {
+            if ($singular === null || $plural === null) {
+                return $singular;
+            }
+
+            $translation = $this->controller->translate_plural([$singular, $plural], (int) $count, (string) $context, $this->textdomain);
+
+            if ($translation !== false) {
+                return $translation;
+            }
+
+            return (int) $count === 1 ? $singular : $plural;
+        }
+    }
+}
+
+// Stubbed get_translations_for_domain(): by $__wp_test_translations_format,
+// 'l10n' (the default) gives a WP_Translations, as a domain loaded by WordPress
+// 6.5+ does; 'mo' a legacy Translations; 'noop' a NOOP_Translations, as a
+// domain with nothing loaded. Calls are counted in $__wp_test_catalogue_reads.
 if (!function_exists('get_translations_for_domain')) {
     function get_translations_for_domain(string $domain): object
     {
         $GLOBALS['__wp_test_catalogue_reads'] = ($GLOBALS['__wp_test_catalogue_reads'] ?? 0) + 1;
 
-        return new readonly class($domain) {
-            public function __construct(private string $domain) {}
-
-            public function translate_entry(Translation_Entry &$entry): false|Translation_Entry
-            {
-                foreach (array_keys($GLOBALS['__wp_test_translations'][$this->domain] ?? []) as $key) {
-                    if ($key === $entry->singular || explode('|', (string) $key, 2)[0] === $entry->singular) {
-                        return $entry;
-                    }
-                }
-
-                return false;
-            }
+        return match ($GLOBALS['__wp_test_translations_format'] ?? 'l10n') {
+            'mo' => new Translations($domain),
+            'noop' => new NOOP_Translations(),
+            default => new WP_Translations(WP_Translation_Controller::get_instance(), $domain),
         };
     }
 }

@@ -14,10 +14,13 @@ namespace Middag\WordPress\Translation;
 
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Translation\TranslationProbeInterface;
+use NOOP_Translations;
 use Stringable;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Symfony\Contracts\Translation\TranslatorTrait;
-use Translation_Entry;
+use Translations;
+use WP_Translation_Controller;
+use WP_Translations;
 
 /**
  * The WordPress translator (WP-012, "Translation").
@@ -29,7 +32,7 @@ use Translation_Entry;
  *   domain, `messages` and `validators` mean it; the text domain itself and the
  *   listed extra domains are read as they are; any other domain is never read;
  * - `has()` asks the catalogue (`get_translations_for_domain()`), never compares
- *   `__()` with the id; an id with a pipe is looked up by its singular;
+ *   `__()` with the id; an id with a pipe is looked up as a plural entry;
  * - `trans()` formats an unknown id with `TranslatorTrait` and calls no
  *   WordPress function; a known id goes through `_n()` or `__()`, so the site's
  *   `gettext` filters apply;
@@ -143,13 +146,48 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
         return did_action('init') > 0;
     }
 
+    /**
+     * Whether the catalogue of `$textDomain` holds the id, asked through the
+     * public translation API only.
+     *
+     * A domain loaded by the WordPress 6.5+ l10n controller answers with
+     * `WP_Translations`, which has no `translate_entry()`; its controller
+     * answers `false` for a string it does not hold, so an entry whose
+     * translation equals its source still counts. Any other catalogue object
+     * (the legacy `Translations`/`MO`, `NOOP_Translations` of an unloaded
+     * domain, a loader on `override_load_textdomain`) is asked with
+     * `translate()`/`translate_plural()` and holds the id when the answer
+     * differs from the source.
+     */
     private function inCatalogue(string $id, string $textDomain): bool
     {
-        $singular = explode('|', $id, 2)[0];
+        $forms = explode('|', $id, 2);
 
-        $entry = new Translation_Entry(['singular' => $singular]);
+        /** @var object $translations */
+        $translations = get_translations_for_domain($textDomain);
 
-        return get_translations_for_domain($textDomain)->translate_entry($entry) !== false;
+        if ($translations instanceof WP_Translations) {
+            $controller = WP_Translation_Controller::get_instance();
+
+            $translation = \count($forms) === 2
+                ? $controller->translate_plural($forms, 1, '', $textDomain)
+                : $controller->translate($id, '', $textDomain);
+
+            return $translation !== false;
+        }
+
+        if (!$translations instanceof Translations && !$translations instanceof NOOP_Translations) {
+            return false;
+        }
+
+        if (\count($forms) === 2) {
+            [$singular, $plural] = $forms;
+
+            return $translations->translate_plural($singular, $plural, 1) !== $singular
+                || $translations->translate_plural($singular, $plural, 2) !== $plural;
+        }
+
+        return $translations->translate($id) !== $id;
     }
 
     /**

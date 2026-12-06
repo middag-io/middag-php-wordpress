@@ -25,6 +25,7 @@ trait TranslatorStubState
         $GLOBALS['__wp_test_locale_stack'] = [];
         $GLOBALS['__wp_test_locale_switches'] = [];
         $GLOBALS['__wp_test_catalogue_reads'] = 0;
+        $GLOBALS['__wp_test_translations_format'] = 'l10n';
         $GLOBALS['__wp_test_locale'] = 'en_US';
         $GLOBALS['__wp_test_did_action']['init'] = 1;
     }
@@ -37,6 +38,7 @@ trait TranslatorStubState
             $GLOBALS['__wp_test_locale_stack'],
             $GLOBALS['__wp_test_locale_switches'],
             $GLOBALS['__wp_test_catalogue_reads'],
+            $GLOBALS['__wp_test_translations_format'],
             $GLOBALS['__wp_test_locale'],
             $GLOBALS['__wp_test_did_action']['init'],
             $GLOBALS['__middag_test_wp_filters'],
