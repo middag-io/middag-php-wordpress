@@ -19,6 +19,7 @@ use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Runtime\WpProductOptions;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -147,5 +148,28 @@ final class WpSchemaUpgraderTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new WpSchemaUpgrader($runner, 0);
+    }
+
+    #[Test]
+    public function forProductNeedsNoContainer(): void
+    {
+        $GLOBALS['wpdb'] = $this->wpdb;
+
+        try {
+            $upgrader = WpSchemaUpgrader::forProduct(
+                new WpProductOptions(pluginFile: '/var/www/wp-content/plugins/acme/acme.php', componentName: 'acme', tablePrefix: 'acme_', schemaVersion: 2),
+                [WidgetsSchema::class, OwnersSchema::class],
+            );
+
+            self::assertTrue($upgrader->isBehind());
+
+            $upgrader->run();
+
+            self::assertSame(2, $GLOBALS['__wp_test_options']['acme_schema_version']);
+            self::assertFalse($upgrader->isBehind());
+            self::assertStringContainsString('wp_acme_widgets', (string) json_encode($GLOBALS['__wp_test_dbdelta']));
+        } finally {
+            unset($GLOBALS['wpdb']);
+        }
     }
 }

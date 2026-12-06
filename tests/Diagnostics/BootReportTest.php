@@ -21,7 +21,9 @@ use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\PackageInspector;
 use Middag\WordPress\Diagnostics\PackageProbe;
 use Middag\WordPress\Diagnostics\PackageReport;
+use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Diagnostics\Fixture\DiagnosticsKernel;
 use Middag\WordPress\Tests\Diagnostics\Fixture\ThrowingCheck;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -42,12 +44,12 @@ final class BootReportTest extends TestCase
     protected function setUp(): void
     {
         $GLOBALS['__wp_test_actions'] = [];
-        DiagnosticsKernel::shutdown();
+        WpKernel::resetAll();
     }
 
     protected function tearDown(): void
     {
-        DiagnosticsKernel::shutdown();
+        WpKernel::resetAll();
         unset($GLOBALS['__wp_test_actions']);
     }
 
@@ -75,7 +77,8 @@ final class BootReportTest extends TestCase
         $report = BootReport::collect([new PackageProbe('acme-shop', '1.4.0', DiagnosticsKernel::class)]);
 
         self::assertSame(CheckStatus::Fail, $this->resultsByName($report->packages[0])['kernel']->status);
-        self::assertFalse(DiagnosticsKernel::isBooted());
+        $this->expectException(KernelBootException::class);
+        DiagnosticsKernel::container();
         self::assertSame(BootReport::EXIT_BROKEN, $report->exitCode());
     }
 

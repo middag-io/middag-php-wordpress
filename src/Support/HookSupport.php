@@ -71,6 +71,20 @@ final class HookSupport
     }
 
     /**
+     * The action or filter WordPress is running, or false outside one.
+     */
+    public static function currentAction(): false|string
+    {
+        if (!function_exists('current_action')) {
+            // @codeCoverageIgnoreStart
+            return false;
+            // @codeCoverageIgnoreEnd
+        }
+
+        return current_action();
+    }
+
+    /**
      * Register a filter callback.
      */
     public static function addFilter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void

@@ -17,10 +17,11 @@ Every type carries a class-level annotation that states its stability:
 | Annotation | Meaning |
 |---|---|
 | `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
+| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpKernel`. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
-If a type has neither annotation, treat it as `@internal`. Every type in `src/`
-carries exactly one of the two tags.
+If a type has no annotation, treat it as `@internal`. Every type in `src/`
+carries exactly one of the three tags.
 
 The public surface is the set of `@api`-annotated types: the consumer-facing API
 of the adapter — the REST controller base and its `Http\Contract\` interfaces,
@@ -30,7 +31,8 @@ optional `Domain\WooCommerce\WooCommerceAvailability` probe, the
 adapter-specific `Exception\*` types, the `Persistence` query builder, the
 `Settings` and `Definition` builders, the `Support` façade helpers, the mail
 helpers, the cron registrar/handler, the hook registrar and
-`Hook\Contract\HookInterface`, the plugin-lifecycle registrar, and
+`Hook\Contract\HookInterface`, the product options `Runtime\WpProductOptions`
+with `Security\WpCapabilityMap`, `Exception\KernelBootException`, and
 the `Diagnostics` boot report: `BootReport`, `PackageReport`, `PackageProbe`,
 `CheckResult`, `CallbackCheck`, `DiagnosticsRegistry`, `DoctorCommand`,
 `DoctorCommandRegistrar`, `Contract\DiagnosticCheckInterface` and the
@@ -65,9 +67,11 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   included.
 - **Extension points carry the full promise.** The classes open to extension
   are the bases extended in production by the WordPress plugins built on the
-  adapter, `Runtime\Kernel`, `Http\Controller\AbstractWpController` and
+  adapter, `Http\Controller\AbstractWpController` and
   `Http\Controller\AbstractWpRestController`. Their overridable signatures
-  change only in a MAJOR.
+  change only in a MAJOR. `Runtime\WpKernel` is extended too, by the product's
+  `final class Kernel`, and is `@experimental`: its members may change in a
+  MINOR, as the framework's host kernel port does.
 - **The host wrappers are a second tier.** The other `@api` classes of
   `Support`, `Domain` and `Settings`, the wrappers and value objects over a
   WordPress API, are `final`. Call and instantiate them; do not extend them.
@@ -76,6 +80,27 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
 - **Parameter names.** Parameter names of `@api` methods are part of the
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change.
+
+## The product kernel and process state
+
+Each plugin declares one `final class Kernel extends \Middag\WordPress\Runtime\WpKernel`
+and returns its values from `product()` as a `WpProductOptions`
+(WP-011). The main file calls `Kernel::init()` on `plugins_loaded` and registers
+`Kernel::activate()` and `Kernel::deactivate()` with
+`register_activation_hook()` and `register_deactivation_hook()`;
+`uninstall.php` calls `Kernel::uninstall()`. These three entries replace the
+old lifecycle registrar. `activate()` never boots: it brings the schema up to
+date with `WpSchemaUpgrader::forProduct()`, deletes the rewrite fingerprint and
+runs the product's static `onActivate()`. `uninstall()` runs the library's
+container-free cleanup, then the product's static `onUninstall()`. Neither hook
+reads the container.
+
+The adapter's process state is a closed list of static properties of
+`WpKernel`, each keyed by the product kernel class and cleared by
+`WpKernel::resetAll()` (tests only); no other class of `src/` declares a static
+property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
+Two product kernels in one process never read each other's instance or
+container. A static entry called on `WpKernel` itself throws `LogicException`.
 
 ## Lifecycle
 
@@ -325,6 +350,7 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Exception
 
 - `Middag\WordPress\Exception\HookRegistrationException`
+- `Middag\WordPress\Exception\KernelBootException`
 - `Middag\WordPress\Exception\SettingsRenderException`
 - `Middag\WordPress\Exception\WordPressAdapterException`
 - `Middag\WordPress\Exception\WordPressDatabaseException`
@@ -385,12 +411,12 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Runtime
 
-- `Middag\WordPress\Runtime\Kernel`
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
-- `Middag\WordPress\Runtime\PluginLifecycle`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
 - `Middag\WordPress\Runtime\WpDebug`
+- `Middag\WordPress\Runtime\WpKernel` (`@experimental`)
+- `Middag\WordPress\Runtime\WpProductOptions`
 
 ### Security
 
@@ -399,6 +425,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
+- `Middag\WordPress\Security\WpCapabilityMap`
 
 ### Settings
 

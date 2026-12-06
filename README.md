@@ -65,16 +65,17 @@ frontend toolkit that backs this adapter's Inertia frontend glue.
 
 ## Host integration
 
-A WordPress plugin owns the composition root that wires the adapter in. The
-adapter ships an abstract kernel that formalizes it: subclass
-`Middag\WordPress\Runtime\Kernel`, provide the singleton storage and the
-compiled container (see the class docblock for the two-method contract), and
-call `YourKernel::init()` on `plugins_loaded`. Boot wires `HookRegistrar` and
-`CronRegistrar` (`init`, priority 5) and `RestRouteRegistrar`
-(`rest_api_init`) whenever your container binds them — everything
-product-specific goes in your `onBoot()` override. The kernel holds no static
-state; the singleton lives on YOUR subclass, so two plugins built on the
-adapter never share a kernel in one request.
+A WordPress plugin declares one kernel class,
+`final class Kernel extends \Middag\WordPress\Runtime\WpKernel`, and returns
+its values from `product()` as a `WpProductOptions` (plugin file, component
+name, table prefix, schema version, capability map). The main file calls
+`Kernel::init()` on `plugins_loaded` and registers `Kernel::activate()` and
+`Kernel::deactivate()` with WordPress; `uninstall.php` calls
+`Kernel::uninstall()`. The base kernel keeps one instance per product class,
+so two plugins built on the adapter never share a kernel or a container in one
+request. Activation never boots: it upgrades the schema with plain objects and
+runs your static `onActivate()`. See
+[WP-011](docs/decisions/WP-011-runtime-container-events-and-facades.md).
 
 **One copy of the library per PHP process.** Every plugin on a site loads the
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first

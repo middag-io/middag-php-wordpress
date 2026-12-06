@@ -137,12 +137,12 @@ require_once __DIR__ . '/vendor/autoload.php';
 
 ### `WpKernel`
 
-`Middag\WordPress\Runtime\WpKernel` is `abstract` and implements the framework's `KernelInterface`. It is `@experimental` because that port is class E (FW-024, WP-006 rule 3).
+`Middag\WordPress\Runtime\WpKernel` is `abstract` and implements the framework's `HostKernelInterface`. It is `@experimental` because that port is class E (FW-024, WP-006 rule 3).
 
 ```php
-abstract class WpKernel implements KernelInterface
+abstract class WpKernel implements HostKernelInterface
 {
-    // KernelInterface: static entries, always called on the product's own class.
+    // HostKernelInterface: static entries, always called on the product's own class.
     final public static function init(): void;
     final public static function handle(): void;
     final public static function container(): ContainerInterface;
@@ -167,6 +167,8 @@ abstract class WpKernel implements KernelInterface
     protected static function schemaClasses(): array { return []; }  // list<class-string>, FW-017 attributes
     protected static function hostEntries(): array { return []; }    // list<string>, the product's ids read by id
     protected static function services(ContainerBuilder $builder): void {}   // explicit definitions, after discovery
+    protected static function onActivate(): void {}    // container-free, after the schema upgrade on activation
+    protected static function onUninstall(): void {}   // container-free, after the library's uninstall cleanup
 
     // Used by wire().
     final protected function on(string $hook, Closure $callback, int $priority = 10, int $acceptedArgs = 1): void;
@@ -175,7 +177,7 @@ abstract class WpKernel implements KernelInterface
 }
 ```
 
-- **One instance per product class.** The base keeps its instances in a static map keyed by `static::class` and reaches it with `static::`, never `self::`, as `facadeSlot()` does for facades (FW-016). A static entry called on `WpKernel` itself has no instance and throws `LogicException` naming the product kernel class to call. Two product kernels never read each other's instance, container, facade slot, Model slot or component context.
+- **One instance per product class.** The base keeps its instances in a static map keyed by `static::class` (the class the entry was called on, as `facadeSlot()` is for facades, FW-016), never by a single slot of the base. A static entry called on `WpKernel` itself has no instance and throws `LogicException` naming the product kernel class to call. Two product kernels never read each other's instance, container, facade slot, Model slot or component context.
 - **`init()` is idempotent per product.** The first call boots ("Boot sequence" below); every later call returns. It never throws.
 - **`handle()`** runs the product's entry for the current WordPress action: on `admin_init` the admin early entry, on `template_redirect` the front entry (WP-007). On any other action it throws `LogicException`. The REST entry is `WpRestKernel`'s route callback (WP-007, WP-008).
 - **`container()` and `get()`.** `get()` reads a facade accessor or an id tagged `middag.host_entry`. Any other id throws `ServiceNotFoundException` whose message names the id and the tag. It never answers `null`, never wraps the exception and has no `has()` beside it. Before a boot, or after a failed one, both throw `KernelBootException`.
@@ -194,8 +196,8 @@ public function __construct(
     public string $tablePrefix,               // ^[a-z0-9_]+$, never empty (WP-012)
     public int $schemaVersion = 0,            // 0 means the product has no tables
     public WpCapabilityMap $capabilities = new WpCapabilityMap([], []),
-    public ?string $cacheGroup = null,        // the component name with '-' as '_' when null (WP-012)
-    public ?string $textDomain = null,        // the component name when null (WP-012)
+    ?string $cacheGroup = null,               // resolved into public string $cacheGroup: the component name with '-' as '_' when null (WP-012)
+    ?string $textDomain = null,               // resolved into public string $textDomain: the component name when null (WP-012)
     public ?string $failureTable = null,      // the durable failure table (WP-010); null when nothing is async
     public ?Closure $bearerTokenCheck = null, // Closure(): bool, "a token plugin authenticated this request" (WP-008 rule 7)
     public ?string $vendorDirectory = null,   // the product's own vendor directory; <plugin directory>/vendor when null
@@ -204,7 +206,7 @@ public function __construct(
 public function versionOption(): string;      // <tablePrefix>schema_version
 ```
 
-The constructor validates each value against its pattern and throws `InvalidArgumentException`. The default capability map is empty and denies every key: it grants nothing, so it is not a default capability (WP-008).
+The constructor validates each value against its pattern and throws `InvalidArgumentException`: the plugin file is a `.php` path; the component name and the text domain match `^[a-z][a-z0-9_-]{0,39}$`; the table prefix, the cache group and the failure table match `^[a-z0-9_]+$`, so the prefix is never empty; the schema version is 0 or more; a directory is `null` or a non-empty path. `cacheGroup` and `textDomain` are public `string` properties, resolved from their defaults. The default capability map is empty and denies every key: it grants nothing, so it is not a default capability (WP-008).
 
 ### Boot sequence
 
@@ -247,9 +249,9 @@ What each kind of callback does after a failed boot:
 
 ### Lifecycle
 
-- **`activate()` never boots.** `plugins_loaded` has already fired in the activation request, and WordPress includes the plugin file after it (`plugin_sandbox_scrape()`, `wp-admin/includes/plugin.php:673`; `activate_{plugin}`, `:703`), so an action added then never runs. `activate()` builds plain objects only: it runs `WpSchemaUpgrader::forProduct()` when behind (which creates the failure table too, WP-010), schedules the session sweep, deletes the recurring state option so the next good boot writes the plan (WP-010), and deletes the rewrite fingerprint option so the next `init` flushes the product's rewrite rules (WP-008 rule 21).
+- **`activate()` never boots.** `plugins_loaded` has already fired in the activation request, and WordPress includes the plugin file after it (`plugin_sandbox_scrape()`, `wp-admin/includes/plugin.php:673`; `activate_{plugin}`, `:703`), so an action added then never runs. `activate()` builds plain objects only: it runs `WpSchemaUpgrader::forProduct()` when behind (which creates the failure table too, WP-010), schedules the session sweep, deletes the recurring state option so the next good boot writes the plan (WP-010), and deletes the rewrite fingerprint option so the next `init` flushes the product's rewrite rules (WP-008 rule 21). Last, it runs the product's static `onActivate()` (for example, granting the product's capabilities to roles), which reads no container either.
 - **`deactivate()`** clears the session sweep, parks the pending WP-Cron messenger events (WP-010 rule 12), calls `WpRecurringScheduler::clear()` (WP-010), clears the dump (`WpContainerCache::clear()`), deletes the rewrite fingerprint and the `rewrite_rules` option, so WordPress rebuilds its rules without the product's on the next request (`WP_Rewrite::wp_rewrite_rules()`, `wp-includes/class-wp-rewrite.php:1493`-`:1497`). It reads no container.
-- **`uninstall()`** first runs the cleanup that needs no container: `WpMessengerUninstaller::uninstall()` (WP-010), the recurring and rewrite options and the dump directory. It then boots and runs the product's `Uninstall` host entry when it has one. When the boot fails it logs the failure and returns, so WordPress still deletes the plugin's files.
+- **`uninstall()`** first runs the cleanup that needs no container: `WpMessengerUninstaller::uninstall()` (WP-010), the recurring and rewrite options and the dump directory, then the product's static `onUninstall()` (for example, removing the product's capabilities from roles), with no container. It then boots and runs the product's `Uninstall` host entry when it has one. When the boot fails it logs the failure and returns, so WordPress still deletes the plugin's files.
 - **Multisite.** `deactivate()` and `uninstall()` act on the current site. On a network deactivation the other sites keep their dump files, which no request includes any more and the next cold build of a later activation prunes, and their rewrite fingerprint options, which the next activation deletes.
 
 ### Build order
@@ -305,7 +307,7 @@ final class WpBootstrap implements BootstrapInterface
 }
 ```
 
-- **The kit compiles.** `WpBootstrapConformanceTest` extends `BootstrapConformanceTestCase` (FW-024) with `new WpBootstrap($component, new WpProductOptions(pluginFile: <fixture>, componentName: 'fixture'))`. `configure()` on a fresh builder with `KernelPasses::register()` compiles: every port is bound, the capability map is the empty one of `WpProductOptions` and denies every key, and the fixture declares no route.
+- **The kit compiles.** `WpBootstrapConformanceTest` extends `BootstrapConformanceTestCase` (FW-024) with `new WpBootstrap($component, new WpProductOptions(pluginFile: <fixture>, componentName: 'fixture', tablePrefix: 'fixture_'))`. `configure()` on a fresh builder with `KernelPasses::register()` compiles: every port is bound, the capability map is the empty one of `WpProductOptions` and denies every key, and the fixture declares no route.
 - **Ports.** `configure()` sets the parameter `kernel.debug` to `WpDebug::fromConstants()->enabled` (WP-009) and binds, by interface id, one WordPress implementation for each port the host answers:
 
   | Port | Class | Specified in |
@@ -422,7 +424,7 @@ The closed table of user and system callbacks, `WpCallbackGate` and its signatur
 
 Each item is fixed in a framework ADR and is a requirement on the framework build this library depends on:
 
-1. **Static entries per product.** `KernelInterface` called on a product class, with the adapter base keyed by `static::class` (FW-016, FW-024).
+1. **Static entries per product.** `HostKernelInterface` called on a product class, with the adapter base keyed by `static::class` (FW-016, FW-024).
 2. **One environment hint.** `Environment::reportHostHint(?string $hint): void`, read by `Environment::getEnvironment()` after `PHPUNIT_TEST`, `MIDDAG_ENV` and `APP_ENV` (FW-022).
 3. **Per-product slots.** `AbstractFacade::slotOf()` and the occupied-slot warning (FW-022); `OwnsModelSlot` for `ProductModel` (FW-016).
 4. **The Inertia writer.** `InertiaRequestListener` with `InertiaConfiguration`, priority 384 on `kernel.request` for the main request only, the request it wrote for kept by identity in its kernel, and the page built by `onView()` on `kernel.view` at priority 8 (FW-001, FW-016).
@@ -470,8 +472,8 @@ Versions: 7.4 is `symfony/dependency-injection`, `symfony/http-foundation`, `sym
 
 ## Deliberate exceptions
 
-- **The adapter keeps static state of its own.** `KernelInterface` has static entries, so the base kernel holds the instance map, the serving-product record and the shutdown-guard flag in three static points, keyed by product class where they hold product state. The list is closed and tested, and `resetAll()` clears it.
-- **`WpKernel` is `@experimental`.** It implements `KernelInterface`, which the framework keeps class E (FW-024); WP-006 rule 3 applies.
+- **The adapter keeps static state of its own.** `HostKernelInterface` has static entries, so the base kernel holds the instance map, the serving-product record and the shutdown-guard flag in three static points, keyed by product class where they hold product state. The list is closed and tested, and `resetAll()` clears it.
+- **`WpKernel` is `@experimental`.** It implements `HostKernelInterface`, which the framework keeps class E (FW-024); WP-006 rule 3 applies.
 - **`uninstall()` does not stop on a failed boot.** WordPress runs `uninstall.php` before it deletes the files; a throw would keep a broken plugin from being deleted. The container-free cleanup runs, and the product's own `Uninstall` entry is skipped with a logged failure.
 - **A boot failure is caught, not thrown.** `plugins_loaded` runs for every request of the site, and an uncaught exception there takes the whole site down. The failure is logged at `critical`, shown to administrators and leaves the plugin inert; a route of the product therefore answers WordPress's own 404, and a task of the product rethrows (FW-008).
 - **`HookRegisterInterface::register()` is static.** The framework contract gives a hook class no injected service. This is the price of one discovery shared by every host.
@@ -487,8 +489,8 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
 
 | Clause | Test | State |
 |---|---|---|
-| The adapter base kernel keeps one instance per product class; a static entry never reads another product's kernel; a static entry on the base class throws | tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance, ::aStaticEntryNeverReadsAnotherProductsKernel, ::aStaticEntryOnTheBaseClassThrows | planned |
-| `WpKernel` implements `KernelInterface`, is `@experimental`, and its members keep their signatures | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, ::theMembersKeepTheirSignatures | planned |
+| The adapter base kernel keeps one instance per product class; a static entry never reads another product's kernel; a static entry on the base class throws | tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance, ::aStaticEntryNeverReadsAnotherProductsKernel, ::aStaticEntryOnTheBaseClassThrows | coded |
+| `WpKernel` implements `HostKernelInterface`, is `@experimental`, and its members keep their signatures | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, ::theMembersKeepTheirSignatures | coded |
 | The adapter's static points are the closed list of three, each with its reset | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList, ::resetAllClearsEveryPoint | planned |
 | `init()` is idempotent; the boot steps run in the documented order; the hint is reported before the build on the cold and on the warm path | tests/Runtime/KernelTest::initIsIdempotent, ::theBootStepsRunInOrder, ::theHintIsReportedBeforeTheBuildOnBothPaths | planned |
 | `get()` reads facade accessors and host entries; a private id throws `ServiceNotFoundException` that names the tag; before a boot or after a failed one it throws `KernelBootException` | tests/Runtime/KernelTest::anAccessorResolves, ::aHostEntryResolves, ::aPrivateServiceThrowsNotFoundAndCitesTheTag, ::getBeforeBootThrowsKernelBootException | planned |
@@ -499,8 +501,9 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
 | After a failed boot: every hook added since the snapshot is removed, those of hook classes, modules and session hooks included; the Model and facade slots are unbound; a missing Action Scheduler is found before any hook; login and logout keep working; the messenger hook rethrows on Action Scheduler and reschedules on WP-Cron; `uninstall()` runs the container-free cleanup and returns; `activate()` and `deactivate()` run | tests/Runtime/KernelBootFailureTest::aFailureAfterTheHookClassesLeavesNoHook, ::aDirectAddShortcodeIsRemoved, ::anOverwrittenShortcodeIsRestored, ::eachCallableShapeResolvesItsFile, ::anInternalCallableStays, ::aSiblingDirectoryWithTheSamePrefixIsNotMatched, ::theLibraryDirectoryIsWhereItsClassesLoaded, ::anotherPluginsHookAddedDuringTheBootIsKept, ::theSnapshotIsBySetNotByArrayCopy, ::aMissingActionSchedulerLeavesTheLoginWorking, ::theSlotsAreUnbound, ::theTaskHookRethrowsOnActionScheduler, ::theTaskHookReschedulesOnWpCron, ::uninstallCleansUpWithoutBoot, ::lifecycleRunsWithoutBoot | planned |
 | The boot failure notice is shown only to `activate_plugins` users (`manage_network_plugins` on a network), escaped, with no exception message and no absolute path | tests/Runtime/BootFailureNoticeTest::onlyAnAdministratorSeesIt, ::theNoticeCarriesNoAbsolutePath, ::theNoticeShowsNoExceptionMessage | planned |
 | `activate()` builds plain objects, never boots, upgrades, schedules the sweep and resets the recurring state and the rewrite fingerprint; `deactivate()` clears the sweep, the recurring hooks, the dump and the rewrite rules; `uninstall()` boots and removes everything | tests/Runtime/FixturePluginLifecycleTest::activationUpgradesAndSchedulesWithoutBooting, ::activationResetsRecurringStateAndRewriteFingerprint, ::deactivationClearsScheduleDumpAndRewriteRules, ::uninstallBootsAndRemovesEverything | planned |
-| `PluginLifecycle` does not exist | tests/Architecture/NoPluginLifecycleTest::pluginLifecycleDoesNotExist | planned |
-| `WpProductOptions` validates its values; the default capability map is empty and denies | tests/Runtime/WpProductOptionsTest::invalidValuesThrow, ::theDefaultMapDeniesEveryKey | planned |
+| `PluginLifecycle` does not exist | tests/Architecture/NoPluginLifecycleTest::pluginLifecycleDoesNotExist | coded |
+| The product's static `onActivate()` runs on activation without a boot; its static `onUninstall()` runs on uninstall | tests/Runtime/FixturePluginLifecycleTest::activationRunsTheProductHookWithoutBooting, ::uninstallRunsTheProductHook | coded |
+| `WpProductOptions` validates its values; the default capability map is empty and denies | tests/Runtime/WpProductOptionsTest::invalidValuesThrow, ::theDefaultMapDeniesEveryKey | coded |
 | The build order is the documented one; explicit definitions come after discovery and win; `KernelPasses::register()` is last; a root without `src/` fails | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder, ::explicitDefinitionsWinOverDiscovery, ::kernelPassesRegisterLast, ::aRootWithoutSrcFails | planned |
 | A warm boot never calls `configure()` and resolves the same services as the cold build | tests/Runtime/Composition/WarmBootParityTest::aWarmBootNeverCallsConfigure, ::coldAndWarmResolveTheSameServices | planned |
 | A facade class on the default slot, `HookFacade` without a subclass included, is refused at the first boot with `LogicException`; an occupied slot is replaced with a warning | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot, ::aHookFacadeWithoutSubclassIsRefusedAtBoot, ::anOccupiedSlotIsReplacedWithAWarning | planned |
@@ -526,7 +529,7 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
 ## Consumer impact
 
 - **WordPress products built on middag-io/wordpress:**
-  - declare `final class Kernel extends WpKernel` with `WpProductOptions`, the facade, hook facade and Model bases, the messenger options, the module directories and `wire()`; call `Kernel::init` on `plugins_loaded`, `Kernel::activate` and `Kernel::deactivate` as the lifecycle hooks and `Kernel::uninstall()` in `uninstall.php`; register the Composer autoloader in the main file;
+  - declare `final class Kernel extends WpKernel` with `WpProductOptions`, the facade, hook facade and Model bases, the messenger options, the module directories and `wire()`; call `Kernel::init` on `plugins_loaded`, `Kernel::activate` and `Kernel::deactivate` as the lifecycle hooks and `Kernel::uninstall()` in `uninstall.php`; move container-free activation and uninstall steps to the static `onActivate()` and `onUninstall()`; register the Composer autoloader in the main file;
   - declare `ProductFacade`, `ProductHookFacade` and `ProductModel` with `OwnsModelSlot`, and let every model extend `ProductModel`;
   - pass the capability map in `WpProductOptions`, mapping each domain capability to the plugin's own WordPress capability;
   - move hook classes to `HookRegisterInterface`, delete the hook registrar, and read services in callbacks through the facade or `Kernel::get()`;

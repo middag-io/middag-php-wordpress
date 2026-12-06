@@ -1,0 +1,428 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Runtime;
+
+use Closure;
+use LogicException;
+use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Kernel\Contract\HostKernelInterface;
+use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Support\HookSupport;
+use Middag\WordPress\Support\ShortcodeSupport;
+use Psr\Container\ContainerInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Throwable;
+
+/**
+ * The adapter's base kernel. Each plugin declares one
+ * `final class Kernel extends WpKernel` and supplies its values through
+ * {@see product()}; the base owns the boot, the entries and the lifecycle.
+ *
+ * One instance per product class: the instance map is keyed by `static::class`,
+ * so two product kernels never read each other's instance or container. A
+ * static entry called on `WpKernel` itself throws {@see LogicException}.
+ *
+ * The adapter's static state is a closed list of properties of this class,
+ * all cleared by {@see resetAll()}.
+ *
+ * @experimental the framework's host kernel port is class E
+ */
+abstract class WpKernel implements HostKernelInterface
+{
+    private const string ADMIN_ENTRY_ACTION = 'admin_init';
+
+    private const string FRONT_ENTRY_ACTION = 'template_redirect';
+
+    /** @var array<class-string<WpKernel>, KernelBootException|WpKernel> an instance or a remembered boot failure per product class */
+    private static array $kernels = [];
+
+    private ?ContainerInterface $container = null;
+
+    private ?WpComponentContext $component = null;
+
+    /** @var list<array{string, Closure, int}> hooks added by on(), removed when the boot fails */
+    private array $wiredHooks = [];
+
+    /** @var list<string> shortcode tags added by shortcode(), removed when the boot fails */
+    private array $wiredShortcodes = [];
+
+    final protected function __construct() {}
+
+    // ------------------------------------------------------------------
+    // Static entries (HostKernelInterface), always on the product's class
+    // ------------------------------------------------------------------
+
+    /**
+     * Boot the product once per process. A later call returns; a boot failure
+     * is caught and remembered, so the plugin stays inert and no later call
+     * boots again. It never throws for a product kernel.
+     *
+     * @throws LogicException when called on WpKernel itself
+     */
+    final public static function init(): void
+    {
+        $class = self::productClass();
+
+        if (isset(self::$kernels[$class])) {
+            return;
+        }
+
+        $kernel = new static();
+
+        try {
+            $kernel->boot();
+            self::$kernels[$class] = $kernel;
+        } catch (Throwable $throwable) {
+            $kernel->unwire();
+            self::$kernels[$class] = KernelBootException::failed($class, $throwable);
+        }
+    }
+
+    /**
+     * Run the product's entry for the current WordPress action: the admin
+     * early entry on `admin_init`, the front entry on `template_redirect`.
+     *
+     * @throws LogicException      on any other action
+     * @throws KernelBootException before a boot or after a failed one
+     */
+    final public static function handle(): void
+    {
+        $action = HookSupport::currentAction();
+
+        match ($action) {
+            self::ADMIN_ENTRY_ACTION => self::service(AdminRouteRegistrar::class)->handleInertiaRequest(),
+            self::FRONT_ENTRY_ACTION => self::service(PublicRouteRegistrar::class)->dispatch(),
+            default => throw new LogicException(sprintf(
+                '%s::handle() runs on "%s" or "%s", not on "%s".',
+                self::productClass(),
+                self::ADMIN_ENTRY_ACTION,
+                self::FRONT_ENTRY_ACTION,
+                $action === false ? 'no action' : $action,
+            )),
+        };
+    }
+
+    /**
+     * The product's container.
+     *
+     * @throws KernelBootException before a boot or after a failed one
+     * @throws LogicException      when called on WpKernel itself
+     */
+    final public static function container(): ContainerInterface
+    {
+        $class = self::productClass();
+        $kernel = self::$kernels[$class] ?? null;
+
+        if ($kernel instanceof KernelBootException) {
+            throw $kernel;
+        }
+
+        if (!$kernel instanceof self || !$kernel->container instanceof ContainerInterface) {
+            throw KernelBootException::notBooted($class);
+        }
+
+        return $kernel->container;
+    }
+
+    /**
+     * Dispatch an event through the product's event dispatcher, with the
+     * signature of Symfony's dispatcher. A listener exception reaches the
+     * caller unwrapped.
+     */
+    final public static function dispatch(object $event, ?string $eventName = null): object
+    {
+        return EventDispatcherRegistrar::resolve(self::container())->dispatch($event, $eventName);
+    }
+
+    // ------------------------------------------------------------------
+    // Adapter entries, same rule
+    // ------------------------------------------------------------------
+
+    /**
+     * A service of the product's container, read by id. Never null; the
+     * container's own exception reaches the caller.
+     *
+     * @throws KernelBootException before a boot or after a failed one
+     */
+    final public static function get(string $id): object
+    {
+        $service = self::container()->get($id);
+
+        if (!\is_object($service)) {
+            throw new LogicException(sprintf('The service "%s" of %s is not an object.', $id, self::productClass()));
+        }
+
+        return $service;
+    }
+
+    /**
+     * Replace a facade accessor's instance for the resolutions to come, in
+     * this product's container only.
+     *
+     * @throws LogicException      when `$id` is not a facade accessor
+     * @throws KernelBootException before a boot or after a failed one
+     */
+    final public static function swap(string $id, object $instance): void
+    {
+        self::service(FacadeSwapRegistry::class, 'middag.facade_swaps')->swap($id, $instance);
+    }
+
+    /**
+     * Activation. It never boots: WordPress includes the plugin file after
+     * `plugins_loaded` in the activation request. It brings the schema up to
+     * date, deletes the rewrite fingerprint so the next `init` flushes the
+     * product's rules, then runs the product's {@see onActivate()}.
+     */
+    final public static function activate(): void
+    {
+        $options = self::productOptions();
+
+        if ($options->schemaVersion > 0) {
+            $upgrader = WpSchemaUpgrader::forProduct($options, static::schemaClasses());
+
+            if ($upgrader->isBehind()) {
+                $upgrader->run();
+            }
+        }
+
+        delete_option(self::rewriteFingerprintOption($options));
+
+        static::onActivate();
+    }
+
+    /**
+     * Deactivation. It reads no container: it deletes the rewrite fingerprint
+     * and the `rewrite_rules` option, so WordPress rebuilds its rules without
+     * the product's on the next request.
+     */
+    final public static function deactivate(): void
+    {
+        $options = self::productOptions();
+
+        delete_option(self::rewriteFingerprintOption($options));
+        delete_option('rewrite_rules');
+    }
+
+    /**
+     * Uninstall. It runs the cleanup that needs no container, then the
+     * product's {@see onUninstall()}.
+     */
+    final public static function uninstall(): void
+    {
+        $options = self::productOptions();
+
+        delete_option(self::rewriteFingerprintOption($options));
+
+        static::onUninstall();
+    }
+
+    /**
+     * Clear the adapter's static state. Tests only.
+     */
+    final public static function resetAll(): void
+    {
+        self::$kernels = [];
+    }
+
+    /**
+     * The product's component context.
+     *
+     * @throws KernelBootException before the boot built it
+     */
+    final public function component(): HostComponentContextInterface
+    {
+        return $this->component ?? throw KernelBootException::notBooted(static::class);
+    }
+
+    // ------------------------------------------------------------------
+    // What the product supplies
+    // ------------------------------------------------------------------
+
+    abstract protected static function product(): WpProductOptions;
+
+    /**
+     * @return class-string the product's facade base, with its own facade slot
+     */
+    abstract protected static function facadeBase(): string;
+
+    /**
+     * @return class-string the product's hook facade, in the facade base slot
+     */
+    abstract protected static function hookFacade(): string;
+
+    /**
+     * @return class-string the product's Model base, which owns its Model slot
+     */
+    abstract protected static function modelBase(): string;
+
+    abstract protected static function messengerOptions(): MessengerOptions;
+
+    /**
+     * @return list<array{0: string, 1: string}> root directory and namespace of each module row
+     */
+    abstract protected static function moduleDirectories(): array;
+
+    /**
+     * The product's entry hooks. Runs once, after a good boot; every hook goes
+     * through {@see on()} or {@see shortcode()}, so a failure here leaves none.
+     */
+    abstract protected function wire(): void;
+
+    /**
+     * @return list<class-string> classes carrying the schema attributes
+     */
+    protected static function schemaClasses(): array
+    {
+        return [];
+    }
+
+    /**
+     * @return list<string> the product's ids read by id
+     */
+    protected static function hostEntries(): array
+    {
+        return [];
+    }
+
+    /**
+     * The product's explicit definitions.
+     */
+    protected static function services(ContainerBuilder $builder): void {}
+
+    /**
+     * The product's activation step. It runs after the schema upgrade, with
+     * plain objects only: the container does not exist in the activation
+     * request.
+     */
+    protected static function onActivate(): void {}
+
+    /**
+     * The product's uninstall step, with plain objects only, after the
+     * library's own cleanup.
+     */
+    protected static function onUninstall(): void {}
+
+    // ------------------------------------------------------------------
+    // Used by wire()
+    // ------------------------------------------------------------------
+
+    final protected function on(string $hook, Closure $callback, int $priority = 10, int $acceptedArgs = 1): void
+    {
+        HookSupport::addAction($hook, $callback, $priority, $acceptedArgs);
+        $this->wiredHooks[] = [$hook, $callback, $priority];
+    }
+
+    final protected function shortcode(string $tag, Closure $callback): void
+    {
+        ShortcodeSupport::add($tag, $callback);
+        $this->wiredShortcodes[] = $tag;
+    }
+
+    // ------------------------------------------------------------------
+    // Boot
+    // ------------------------------------------------------------------
+
+    private function boot(): void
+    {
+        $options = self::productOptions();
+        $this->component = new WpComponentContext(
+            $options->componentName,
+            $this->pluginVersion($options->pluginFile),
+            \dirname($options->pluginFile),
+        );
+
+        $builder = new ContainerBuilder();
+        $builder->register(self::class)->setSynthetic(true)->setPublic(true);
+        static::services($builder);
+        $builder->compile();
+        $builder->set(self::class, $this);
+
+        $this->container = $builder;
+        $this->wire();
+    }
+
+    /**
+     * Remove every hook and shortcode {@see wire()} added.
+     */
+    private function unwire(): void
+    {
+        foreach ($this->wiredHooks as [$hook, $callback, $priority]) {
+            HookSupport::removeAction($hook, $callback, $priority);
+        }
+
+        foreach ($this->wiredShortcodes as $tag) {
+            ShortcodeSupport::remove($tag);
+        }
+
+        $this->wiredHooks = [];
+        $this->wiredShortcodes = [];
+        $this->container = null;
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     *
+     * @return T
+     */
+    private static function service(string $class, ?string $id = null): object
+    {
+        $service = self::get($id ?? $class);
+
+        if (!$service instanceof $class) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', $id ?? $class, self::productClass(), $class));
+        }
+
+        return $service;
+    }
+
+    private static function productOptions(): WpProductOptions
+    {
+        self::productClass();
+
+        return static::product();
+    }
+
+    /**
+     * @return class-string<WpKernel>
+     *
+     * @throws LogicException when the entry is called on WpKernel itself
+     */
+    private static function productClass(): string
+    {
+        if (static::class === self::class) {
+            throw new LogicException(sprintf('%s has no instance: call the entry on the product kernel class that extends it.', self::class));
+        }
+
+        return static::class;
+    }
+
+    private static function rewriteFingerprintOption(WpProductOptions $options): string
+    {
+        return $options->componentName . '_rewrite_fingerprint';
+    }
+
+    private function pluginVersion(string $pluginFile): string
+    {
+        $version = get_file_data($pluginFile, ['Version' => 'Version'])['Version'] ?? '';
+
+        return \is_string($version) && $version !== '' ? $version : '0';
+    }
+}

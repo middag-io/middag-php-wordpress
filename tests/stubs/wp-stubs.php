@@ -1427,3 +1427,28 @@ if (!class_exists('WP_CLI')) {
         }
     }
 }
+
+// Stubbed current_action() — reads global $__wp_test_current_action.
+if (!function_exists('current_action')) {
+    function current_action(): false|string
+    {
+        return $GLOBALS['__wp_test_current_action'] ?? false;
+    }
+}
+
+// Stubbed get_file_data() — reads the headers asked for from the file, as WordPress does.
+if (!function_exists('get_file_data')) {
+    function get_file_data(string $file, array $default_headers, string $context = ''): array
+    {
+        $data = is_file($file) ? (string) file_get_contents($file, false, null, 0, 8192) : '';
+        $headers = [];
+
+        foreach ($default_headers as $field => $regex) {
+            $headers[$field] = preg_match('/^(?:[ \t]*<\?php)?[ \t\/*#@]*' . preg_quote($regex, '/') . ':(.*)$/mi', $data, $match) === 1
+                ? trim($match[1])
+                : '';
+        }
+
+        return $headers;
+    }
+}

@@ -12,36 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Diagnostics\Fixture;
 
-use Middag\WordPress\Runtime\Kernel;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
+use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Tests\Runtime\Fixture\FixtureProductKernel;
 
 /**
  * Kernel subclass the diagnostics tests boot or leave unbooted.
  *
  * @internal
  */
-final class DiagnosticsKernel extends Kernel
+final class DiagnosticsKernel extends FixtureProductKernel
 {
-    private static ?self $kernel = null;
-
-    protected static function kernel(): static
+    protected static function product(): WpProductOptions
     {
-        return self::$kernel ??= new self();
-    }
-
-    protected function buildContainer(): ContainerInterface
-    {
-        return new class implements ContainerInterface {
-            public function get(string $id): object
-            {
-                throw new RuntimeException('Not bound: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return false;
-            }
-        };
+        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'diagnostics', tablePrefix: 'diagnostics_');
     }
 }

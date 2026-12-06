@@ -13,6 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Database\Schema;
 
 use InvalidArgumentException;
+use LogicException;
+use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Runtime\WpProductOptions;
+use wpdb;
 
 /**
  * Brings the plugin's tables to a target schema version.
@@ -43,6 +49,36 @@ final readonly class WpSchemaUpgrader
         if ($targetVersion < 1) {
             throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
         }
+    }
+
+    /**
+     * Builds the whole chain of the product with plain objects and no
+     * container: the table names, the schema of `$schemaClasses`, the
+     * `dbDelta()` adapter, the version tracker and the runner. It is what the
+     * activation and the boot run, so neither needs the container.
+     *
+     * @param list<class-string> $schemaClasses classes carrying the schema attributes
+     *
+     * @throws LogicException           when `$wpdb` is not loaded
+     * @throws InvalidArgumentException when the product has no tables (`schemaVersion` 0)
+     */
+    public static function forProduct(WpProductOptions $options, array $schemaClasses): self
+    {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+
+        if (!$wpdb instanceof wpdb) {
+            throw new LogicException('The schema upgrader needs the global $wpdb.');
+        }
+
+        $tables = new WpTableNames($wpdb, $options->tablePrefix);
+        $builder = (new SchemaBuilder())->loadFromClasses($schemaClasses);
+        $runner = WpMigrationRunner::make(
+            $builder,
+            new WpDbDeltaSchemaBuilderAdapter($wpdb, $tables, $builder),
+            new VersionTracker($options->versionOption()),
+        );
+
+        return new self($runner, $options->schemaVersion);
     }
 
     /**

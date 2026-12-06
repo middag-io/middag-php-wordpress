@@ -118,7 +118,7 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 
 | # | Framework port | WordPress end | Mark | Proof | Owner |
 |---|---|---|---|---|---|
-| 44 | `KernelInterface` | `Runtime\WpKernel`, the abstract base of each product's `final class Kernel`, with the static entries keyed by `static::class` | `@experimental` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance` | WP-011 |
+| 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each product's `final class Kernel`, with the static entries keyed by `static::class` | `@experimental` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance` | WP-011 |
 | 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@experimental` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
 | 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@experimental` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
 
@@ -210,7 +210,7 @@ The list is closed. A test fails when the list and the tags in `src/` differ.
 | `Database\WpTransactionManager` | implements `TransactionManagerInterface` | the framework promotes it |
 | `Runtime\WpComponentNameResolver` | implements `ComponentNameResolverInterface` | the framework promotes it |
 | `Runtime\WpFacadeLoader` | implements `FacadeLoaderInterface` | the framework promotes it |
-| `Runtime\WpKernel` | implements `KernelInterface` | the framework promotes it |
+| `Runtime\WpKernel` | implements `HostKernelInterface` | the framework promotes it |
 
 A type enters the list only if it has never been `@api` in a stable release, and the CHANGELOG
 says so. A type leaves it, and becomes `@api`, in a MINOR.
@@ -306,7 +306,7 @@ WordPress 6.9.4 host references (`/wp-includes` unless the path says otherwise):
 | `ModuleLoaderInterface` has no WordPress class. | The framework's `ModuleLoader` takes the rows the consumer builds. A WordPress loader would copy it. |
 | Class C ports of rows 24 to 27 stay on the framework default. | WordPress offers no better answer than the default for a hasher, a webhook signature check, an error reporter and a profiler. The documentation says what it offers instead. |
 | Eleven ports are proved by a test of this package and not by a kit piece. | FW-024 ships no kit piece for them (rule 5). The rows name the tests, and a kit piece that arrives replaces the test in the next MINOR. |
-| Four types are `@experimental` in a package that otherwise carries the full promise. | Three are the one-ended class B ends and one implements the class E `KernelInterface`. Each has a WordPress class and a test, so no type is experimental for want of an implementation (rule 2). |
+| Four types are `@experimental` in a package that otherwise carries the full promise. | Three are the one-ended class B ends and one implements the class E `HostKernelInterface`. Each has a WordPress class and a test, so no type is experimental for want of an implementation (rule 2). |
 | The host HTTP client is `GuardedHttpClient` over Symfony's client, so the filters `pre_http_request`, `http_request_args` and `http_response` do not fire. Discarded alternative: a client over `WP_Http` that keeps those filters. | `WP_Http::request()` blocks and returns the whole response, streams only to a file, and offers no concurrent response objects (`class-wp-http.php:169`, `:230`, `:310`, `:355`). The alternative loses streaming and concurrency, and a decorator over it checks an address that the transport can then replace by resolving again. A plugin test suite uses `MockHttpClient` in place of the filter. |
 | The nonce action is built from the plugin's component name and the token id, except on REST, where the action is `wp_rest`. | Two plugins that both use the default token id would accept each other's nonce for the same user. The prefix keeps the check per plugin, so a nonce of one plugin never validates in another. |
 | `WpTransactionManager::executeGraceful()` rethrows from a nested boundary, although savepoints could neutralise the failure. | The contract of the interface says a nested boundary rethrows. A caller that holds the outer boundary decides. |
@@ -380,7 +380,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 38: the schema upgrade runs once under a lock, keeps the version on failure, builds physical names per site and checks the schema against the domain | tests/Database/Schema/WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure, tests/Database/Schema/WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter, tests/Database/WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog, tests/Database/Schema/Conformance/FixtureDomainSchemaTest | planned |
 | Row 42: the version notice is the WordPress channel of the guard | tests/Runtime/WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice (WP-011) | planned |
 | Row 43: no host CSRF attribute exists | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard (WP-004) | planned |
-| Row 44: the base kernel implements `KernelInterface` and keeps one instance per product class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance (WP-011) | planned |
+| Row 44: the base kernel implements `HostKernelInterface` and keeps one instance per product class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance (WP-011) | coded |
 | Row 45: the build loads module rows of a plugin directory through the framework loader | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder | planned |
 | Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | planned |
 | Rule 6: the package's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList (WP-011) | planned |

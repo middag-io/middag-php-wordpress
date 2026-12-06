@@ -44,9 +44,10 @@ use Middag\WordPress\Mail\EmailTemplate;
 use Middag\WordPress\Persistence\PostQueryBuilder;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
-use Middag\WordPress\Runtime\PluginLifecycle;
 use Middag\WordPress\Runtime\WpBootstrap;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
+use Middag\WordPress\Runtime\WpProductOptions;
 use Middag\WordPress\Settings\SettingDefinition;
 use Middag\WordPress\Settings\SettingsRegistrar;
 use Middag\WordPress\Translation\WpTranslator;
@@ -89,7 +90,8 @@ final class ClassLoadabilityTest extends TestCase
             'WpConfigResolver' => [WpConfigResolver::class],
             'CronHandler' => [CronHandler::class],
             'CronRegistrar' => [CronRegistrar::class],
-            'PluginLifecycle' => [PluginLifecycle::class],
+            'WpKernel' => [WpKernel::class],
+            'WpProductOptions' => [WpProductOptions::class],
             'EmailSender' => [EmailSender::class],
             'EmailTemplate' => [EmailTemplate::class],
             'RequestAuthenticatorInterface' => [RequestAuthenticatorInterface::class],

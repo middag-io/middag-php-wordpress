@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Runtime;
+
+use Closure;
+use InvalidArgumentException;
+use Middag\WordPress\Database\WpSqlIdentifier;
+use Middag\WordPress\Security\WpCapabilityMap;
+
+/**
+ * The product's values, carried to the base kernel, to {@see WpBootstrap} and
+ * to the lifecycle.
+ *
+ * The constructor validates every value. The default capability map is empty
+ * and denies every key: it grants nothing.
+ *
+ * @api
+ */
+final readonly class WpProductOptions
+{
+    private const string COMPONENT_PATTERN = '/^[a-z][a-z0-9_-]{0,39}$/D';
+
+    private const string PREFIX_PATTERN = '/^[a-z0-9_]+$/D';
+
+    private const string IDENTIFIER_PATTERN = '/^[a-z0-9_]+$/D';
+
+    public string $cacheGroup;
+
+    public string $textDomain;
+
+    /**
+     * @param string       $pluginFile         the main file: its header gives the version, its directory the base path
+     * @param string       $componentName      ^[a-z][a-z0-9_-]{0,39}$
+     * @param string       $tablePrefix        prefix of the product's tables after the site prefix: ^[a-z0-9_]+$, never empty
+     * @param int          $schemaVersion      0 means the product has no tables
+     * @param null|string  $cacheGroup         the component name with '-' as '_' when null
+     * @param null|string  $textDomain         the component name when null
+     * @param null|string  $failureTable       the durable failure table; null when nothing is async
+     * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
+     * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
+     * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
+     *
+     * @throws InvalidArgumentException when a value does not match its pattern
+     */
+    public function __construct(
+        public string $pluginFile,
+        public string $componentName,
+        public string $tablePrefix,
+        public int $schemaVersion = 0,
+        public WpCapabilityMap $capabilities = new WpCapabilityMap([], []),
+        ?string $cacheGroup = null,
+        ?string $textDomain = null,
+        public ?string $failureTable = null,
+        public ?Closure $bearerTokenCheck = null,
+        public ?string $vendorDirectory = null,
+        public ?string $containerDirectory = null,
+    ) {
+        if ($pluginFile === '' || !str_ends_with($pluginFile, '.php')) {
+            throw new InvalidArgumentException('The plugin file must be the path of the plugin main PHP file.');
+        }
+
+        if (preg_match(self::COMPONENT_PATTERN, $componentName) !== 1) {
+            throw new InvalidArgumentException(sprintf('The component name must match ^[a-z][a-z0-9_-]{0,39}$, "%s" given.', WpSqlIdentifier::excerpt($componentName)));
+        }
+
+        if (preg_match(self::PREFIX_PATTERN, $tablePrefix) !== 1) {
+            throw new InvalidArgumentException(sprintf('The product table prefix must match [a-z0-9_]+ and not be empty, "%s" given.', WpSqlIdentifier::excerpt($tablePrefix)));
+        }
+
+        if ($schemaVersion < 0) {
+            throw new InvalidArgumentException(sprintf('The schema version must be 0 or more, %d given.', $schemaVersion));
+        }
+
+        $this->cacheGroup = $cacheGroup ?? str_replace('-', '_', $componentName);
+        $this->textDomain = $textDomain ?? $componentName;
+
+        if (preg_match(self::IDENTIFIER_PATTERN, $this->cacheGroup) !== 1) {
+            throw new InvalidArgumentException(sprintf('The cache group must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($this->cacheGroup)));
+        }
+
+        if (preg_match(self::COMPONENT_PATTERN, $this->textDomain) !== 1) {
+            throw new InvalidArgumentException(sprintf('The text domain must match ^[a-z][a-z0-9_-]{0,39}$, "%s" given.', WpSqlIdentifier::excerpt($this->textDomain)));
+        }
+
+        if ($failureTable !== null && preg_match(self::IDENTIFIER_PATTERN, $failureTable) !== 1) {
+            throw new InvalidArgumentException(sprintf('The failure table must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($failureTable)));
+        }
+
+        foreach (['vendorDirectory' => $vendorDirectory, 'containerDirectory' => $containerDirectory] as $name => $directory) {
+            if ($directory === '') {
+                throw new InvalidArgumentException(sprintf('The %s must be null or a path, an empty string given.', $name));
+            }
+        }
+    }
+
+    /**
+     * Name of the option that holds the product's schema version.
+     */
+    public function versionOption(): string
+    {
+        return $this->tablePrefix . 'schema_version';
+    }
+}

@@ -12,20 +12,19 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
-use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
-use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Translation\WpTranslator;
@@ -50,24 +49,15 @@ use wpdb;
 final readonly class WpBootstrap implements BootstrapInterface
 {
     /**
-     * @param string $tablePrefix prefix of the product's own tables, after the
-     *                            site's `$wpdb->prefix` (for example `acme_`):
-     *                            `[a-z0-9_]+`, never empty, so the product's
-     *                            tables never share a name with the site's or
-     *                            another plugin's
-     *
-     * @throws InvalidArgumentException when the prefix is empty or malformed
+     * @param HostComponentContextInterface $component the product's component context
+     * @param WpProductOptions              $options   the product's values; the table
+     *                                                 prefix comes from them, already
+     *                                                 validated as `[a-z0-9_]+`, never empty
      */
     public function __construct(
-        private string $tablePrefix,
-    ) {
-        if (preg_match('/^[a-z0-9_]+$/D', $tablePrefix) !== 1) {
-            throw new InvalidArgumentException(sprintf(
-                'The product table prefix must match [a-z0-9_]+ and not be empty, "%s" given.',
-                WpSqlIdentifier::excerpt($tablePrefix),
-            ));
-        }
-    }
+        private HostComponentContextInterface $component,
+        private WpProductOptions $options,
+    ) {}
 
     public function configure(ContainerBuilder $builder): void
     {
@@ -87,7 +77,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // it and builds its dialect from it; SqlDialectInterface resolves to that
         // same dialect, so callers share one table-name mapping.
         $builder->register(WpTableNames::class, WpTableNames::class)
-            ->setArguments([new Reference('wordpress.wpdb'), $this->tablePrefix])
+            ->setArguments([new Reference('wordpress.wpdb'), $this->options->tablePrefix])
             ->setPublic(true);
         $builder->register(ConnectionAdapterInterface::class, WpdbConnectionAdapter::class)
             ->setArguments([new Reference('wordpress.wpdb'), new Reference(WpTableNames::class)])
@@ -107,9 +97,12 @@ final readonly class WpBootstrap implements BootstrapInterface
         return 'wordpress';
     }
 
+    /**
+     * The plugin directory.
+     */
     public function getProjectRoot(): string
     {
-        return '';
+        return $this->component->basePath() ?? \dirname($this->options->pluginFile);
     }
 
     public function getOptions(): array
