@@ -229,6 +229,48 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('adapterSavepointNames')]
+    public function aSavepointWithAnAdapterNameIsRefusedInsideABoundary(string $sql): void
+    {
+        // A SAVEPOINT that reuses a name of the adapter replaces its
+        // savepoint: the rollback of a failed nested boundary would then
+        // undo only the work after it, and keep the work before it.
+        $wpdb = new wpdb();
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        try {
+            $adapter->transaction(static function (WpdbConnectionAdapter $connection) use ($sql): void {
+                $connection->execute($sql);
+            });
+            self::fail('A savepoint with a name of the adapter ran inside a boundary.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('reserved by the adapter', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function adapterSavepointNames(): iterable
+    {
+        yield 'the outermost savepoint' => ['SAVEPOINT wp_adapter_sp_0'];
+
+        yield 'a nested savepoint' => ['SAVEPOINT wp_adapter_sp_1'];
+
+        yield 'in another case' => ['savepoint WP_ADAPTER_SP_2'];
+
+        yield 'in backticks' => ['SAVEPOINT `wp_adapter_sp_1`'];
+
+        yield 'in double quotes (ANSI_QUOTES)' => ['SAVEPOINT "wp_adapter_sp_1"'];
+
+        yield 'after a comment' => ['/* x */ SAVEPOINT wp_adapter_sp_1'];
+
+        yield 'after a version-gated comment the server skips' => ['/*!99999 SELECT 1 */ SAVEPOINT wp_adapter_sp_1'];
+    }
+
+    #[Test]
     #[DataProvider('doesNotEndTheTransaction')]
     public function aStatementThatDoesNotEndTheTransactionRunsInsideABoundary(string $sql): void
     {
@@ -281,6 +323,10 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'a write after a version-gated comment' => ['/*!50000 SET @a = 1 */ UPDATE wp_t SET a = 1'];
 
         yield 'a shift in a write' => ['UPDATE wp_t SET a = a << 1'];
+
+        yield 'a savepoint of the work' => ['SAVEPOINT mine'];
+
+        yield "a savepoint named like the adapter's" => ['SAVEPOINT wp_adapter_sp_1b'];
     }
 
     #[Test]

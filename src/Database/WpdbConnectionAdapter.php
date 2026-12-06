@@ -199,7 +199,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * transaction control, the statements the server commits the open
      * transaction before, such as `LOCK TABLES`, `OPTIMIZE`, `CHECK TABLE`
      * or `GRANT`, and a compound statement, `CALL` or `EXECUTE`, whose body
-     * is not read) are refused before they are sent. Only `execute()` is
+     * is not read) are refused before they are sent, and so is a
+     * `SAVEPOINT` with a name the adapter reserves (see
+     * {@see setsAdapterSavepoint()}). Only `execute()` is
      * guarded: {@see fetch()} and {@see fetchAll()} are reads and send what
      * they are given, so a statement that ends the transaction sent through
      * them is caught only by the savepoint the outermost boundary holds
@@ -219,6 +221,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         if ($this->transactionState->depth > 0 && ($this->endsTransaction($statements, $words) || $this->endsTransaction($skipped, $this->withoutGatedComments($words)))) {
             throw new WordPressDatabaseException('A statement that ends the open transaction, or may end it, is refused inside a transaction boundary: transaction control, one the server commits the open transaction before (such as LOCK TABLES, OPTIMIZE, CHECK TABLE or GRANT), or a compound statement, CALL or EXECUTE, whose body the adapter does not read. Run it outside the boundary.');
+        }
+
+        if ($this->transactionState->depth > 0 && ($this->setsAdapterSavepoint($words) || $this->setsAdapterSavepoint($this->withoutGatedComments($words)))) {
+            throw new WordPressDatabaseException("A SAVEPOINT named like the adapter's own (wp_adapter_sp_<n>) is refused inside a transaction boundary: the name is reserved by the adapter, and reusing it would replace the savepoint a failed boundary rolls back to. Use another name.");
         }
 
         $this->beforeWrite();
@@ -574,8 +580,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * known false positive that fails closed. Only the first statement is
      * read: a drop-in that runs several statements per query would run a
      * second one unread. A `SAVEPOINT` that reuses an adapter savepoint
-     * name (`wp_adapter_sp_<n>`) is not refused and replaces it. A statement
-     * sent straight through `$wpdb`, past the adapter, is not read at all; the savepoint
+     * name (`wp_adapter_sp_<n>`) is refused by {@see setsAdapterSavepoint()}.
+     * A statement sent straight through `$wpdb`, past the adapter, is not
+     * read at all; the savepoint
      * the outermost boundary holds makes it fail instead of committing (see
      * {@see transaction()}).
      */
@@ -589,6 +596,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             // blanked, which leaves the colon first.
             || preg_match('~\A' . $gap . '*(?:[\w$]+' . $gap . '*|([`"])[\w$]+\1' . $gap . '*)?:~is', $words) === 1
             || preg_match('~\A' . $gap . '*SET(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
+    }
+
+    /**
+     * Whether the statement sets a savepoint with a name the adapter
+     * reserves (`wp_adapter_sp_<n>`), bare or quoted, in any case. The
+     * server would replace the adapter's savepoint of that name, so the
+     * rollback of a failed boundary would undo only the work after it.
+     * Read from `$words`, where a quoted name of one word is kept.
+     */
+    private function setsAdapterSavepoint(string $words): bool
+    {
+        $gap = '(?>' . self::GAP . ')';
+
+        return preg_match('~\A' . $gap . '*SAVEPOINT' . $gap . '+([`"]?)wp_adapter_sp_\d+\1(?![\w$])~is', $words) === 1;
     }
 
     /**
