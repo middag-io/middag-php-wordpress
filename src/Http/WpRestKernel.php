@@ -80,6 +80,9 @@ final class WpRestKernel
     /** @var WeakMap<WP_REST_Response, true> the preflight answers of this kernel */
     private WeakMap $preflights;
 
+    /** @var WeakMap<WP_REST_Request, WP_REST_Response> the dispatched response of each served request, before any envelope */
+    private WeakMap $dispatched;
+
     /** @var Closure(string): void */
     private readonly Closure $removeHeader;
 
@@ -106,6 +109,7 @@ final class WpRestKernel
         $this->converted = new WeakMap();
         $this->kept = new WeakMap();
         $this->preflights = new WeakMap();
+        $this->dispatched = new WeakMap();
         $this->token = new stdClass();
         $this->removeHeader = $removeHeader ?? static function (string $name): void {
             if (!headers_sent()) {
@@ -251,6 +255,22 @@ final class WpRestKernel
     }
 
     /**
+     * `rest_post_dispatch`, last: the response the request was dispatched
+     * to, kept so {@see cors()} decides on it even when WordPress wraps it in
+     * a new response for `?_envelope`.
+     *
+     * @internal hooked by the kernel
+     */
+    public function dispatched(mixed $response, mixed $server = null, mixed $request = null): mixed
+    {
+        if ($response instanceof WP_REST_Response && $request instanceof WP_REST_Request) {
+            $this->dispatched[$request] = $response;
+        }
+
+        return $response;
+    }
+
+    /**
      * `rest_pre_dispatch`, before WordPress's `OPTIONS` handler: the CORS
      * preflight of a route of this kernel (an `OPTIONS` with `Origin` and
      * `Access-Control-Request-Method`) answers 204 with the headers of the
@@ -310,7 +330,9 @@ final class WpRestKernel
      * framework kernel's CORS listener set, or, for a refusal of the
      * permission callback, the policy's own. An `OPTIONS` on a route of this
      * kernel that is no preflight gets none. Another plugin's response is left
-     * as WordPress sends it.
+     * as WordPress sends it. The decision reads the response the request was
+     * dispatched to, so a `?_envelope` wrapper, which carries no matched
+     * handler, gets the same headers as the response it wraps.
      *
      * @internal hooked by the kernel
      */
@@ -319,6 +341,8 @@ final class WpRestKernel
         if (!$result instanceof WP_REST_Response || !$request instanceof WP_REST_Request) {
             return $served;
         }
+
+        $result = $this->dispatched[$request] ?? $result;
 
         $names = array_map(strtolower(...), WpRestCors::HEADERS);
         $own = [];
@@ -413,6 +437,7 @@ final class WpRestKernel
 
         HookSupport::addFilter('rest_pre_dispatch', $this->preflight(...), 9, 3);
         HookSupport::addFilter('rest_post_dispatch', $this->challenge(...), 10, 1);
+        HookSupport::addFilter('rest_post_dispatch', $this->dispatched(...), PHP_INT_MAX, 3);
         HookSupport::addFilter('rest_pre_serve_request', $this->cors(...), 11, 4);
         HookSupport::addFilter('rest_pre_serve_request', $this->serve(...), 11, 2);
     }

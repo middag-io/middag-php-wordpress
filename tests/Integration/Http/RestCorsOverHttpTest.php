@@ -133,6 +133,30 @@ final class RestCorsOverHttpTest extends TestCase
     }
 
     #[Test]
+    public function anEnvelopedResponseCarriesOnlyThePolicyOfTheRoute(): void
+    {
+        foreach (['/ping', '/items/1', '/cors', '/cors/items'] as $path) {
+            [$status, $headers] = $this->request('GET', self::NS . $path, ['Origin: https://evil.example'], '&_envelope=1');
+
+            self::assertSame(200, $status, $path);
+            self::assertSame([], $this->cors($headers), $path);
+        }
+
+        [, $good] = $this->request('GET', self::NS . '/cors', ['Origin: https://good.example'], '&_envelope=1');
+        self::assertSame(['access-control-allow-origin' => 'https://good.example'], $this->cors($good));
+
+        [, $refused] = $this->request('GET', self::NS . '/cors/items', ['Origin: https://good.example'], '&_envelope=1');
+        self::assertSame(['access-control-allow-origin' => 'https://good.example', 'access-control-allow-credentials' => 'true'], $this->cors($refused));
+
+        [, $preflight] = $this->request('OPTIONS', self::NS . '/cors', ['Origin: https://good.example', 'Access-Control-Request-Method: GET'], '&_envelope=1');
+        self::assertSame([
+            'access-control-allow-origin' => 'https://good.example',
+            'access-control-allow-methods' => 'GET',
+            'access-control-allow-headers' => 'X-WP-Nonce',
+        ], $this->cors($preflight));
+    }
+
+    #[Test]
     public function aRouteOfWordPressKeepsTheHeadersOfWordPress(): void
     {
         [$status, $headers] = $this->request('GET', '/', ['Origin: https://evil.example']);
@@ -146,7 +170,7 @@ final class RestCorsOverHttpTest extends TestCase
      *
      * @return array{0: int, 1: array<string, string>, 2: string}
      */
-    private function request(string $method, string $route, array $headers): array
+    private function request(string $method, string $route, array $headers, string $query = ''): array
     {
         $context = stream_context_create(['http' => [
             'method' => $method,
@@ -156,7 +180,7 @@ final class RestCorsOverHttpTest extends TestCase
             'timeout' => 20,
         ]]);
 
-        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route), false, $context);
+        $body = file_get_contents('http://127.0.0.1:' . self::$port . '/?rest_route=' . rawurlencode($route) . $query, false, $context);
         $lines = \function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
         self::assertNotSame([], $lines, 'No response from the php -S server.');
 
