@@ -622,11 +622,19 @@ What a product built on this adapter does when it moves to the kernel:
 - type-hint `TransactionManagerInterface` for the transaction boundaries:
   the container binds `Database\WpTransactionManager` (`@experimental`) over
   the connection adapter. Inside an open boundary a failure rethrows and
-  undoes only the inner work; the outer boundary decides. `executeGraceful()`
+  undoes only the inner work; the outer boundary decides. The transaction
+  belongs to the `$wpdb` connection: a boundary another product opens inside
+  yours is a savepoint and commits with yours. `executeGraceful()`
   refuses an operation that returns a `Throwable` with a `LogicException`. When
-  the server ends the transaction (a deadlock, a lock wait timeout or DDL),
-  the adapter throws `WordPressDatabaseException` and never reports a commit.
-  A rollback does not undo a write to a table without transactions (MyISAM).
+  the server ends the transaction (a deadlock, DDL, a lock wait timeout when
+  `innodb_rollback_on_timeout` is ON, or a session it dropped and wpdb
+  replaced), the adapter throws `WordPressDatabaseException`, refuses every
+  further write in the boundary and never reports a commit; work before and
+  after that point may be committed. A failed nested boundary then throws
+  that exception, with the original as its previous. With InnoDB's default,
+  a lock wait timeout rolls back only its statement. `execute()` refuses DDL
+  inside a boundary. A rollback does not undo a write to a table without
+  transactions (MyISAM).
   `WpdbConnectionAdapter::transactionDepth()` and the nullable
   `WpProductOptions::$privateDirectory` are new and additive;
 - expect the plugin schema SQL to quote every name and to carry the integer
