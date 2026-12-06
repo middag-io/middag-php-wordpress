@@ -47,6 +47,8 @@ public function __construct(
     ?Closure $headersSent = null,   // headers_sent() when null
     ?Closure $sendHeader = null,    // header('Set-Cookie: ...', false) when null
 );
+// $sapi, $headersSent and $sendHeader are internal test seams, outside the
+// compatibility promise: a later MINOR may rename, reorder or remove them.
 
 public function hostSessionActive(): bool;
 public function supportsRegenerate(): bool;   // false

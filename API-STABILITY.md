@@ -78,7 +78,10 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   wrap.
 - **Parameter names.** Parameter names of `@api` methods are part of the
   contract: callers may pass named arguments, so renaming a parameter is a
-  breaking change.
+  breaking change. The one exception is a parameter its docblock marks as an
+  internal test seam (the last three of `Http\Session\WpSessionStorage`'s
+  constructor): it may change in a MINOR, and a product leaves it at its
+  default.
 
 ## The product kernel and process state
 

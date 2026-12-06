@@ -113,9 +113,13 @@ final class WpSessionStorage implements HostSessionStorage
      * @param int                           $anonymousMaxLifetime     seconds an anonymous record lives at most
      * @param int                           $maxPayloadBytes          the size limit of a record
      * @param int                           $maxAnonymousPayloadBytes the smaller limit of an anonymous record
-     * @param null|string                   $sapi                     the SAPI name; `PHP_SAPI` when null
-     * @param null|Closure(): bool          $headersSent              probe of `headers_sent()`, for tests
-     * @param null|Closure(string): void    $sendHeader               sends one `Set-Cookie` line, for tests
+     * @param null|string                   $sapi                     the SAPI name; `PHP_SAPI` when null; @internal test seam
+     * @param null|Closure(): bool          $headersSent              probe of `headers_sent()`; @internal test seam
+     * @param null|Closure(string): void    $sendHeader               sends one `Set-Cookie` line; @internal test seam
+     *
+     * `$sapi`, `$headersSent` and `$sendHeader` are test seams outside the
+     * compatibility promise: they may be renamed, reordered or removed in a
+     * MINOR. A product leaves them at their defaults.
      */
     public function __construct(
         private readonly HostComponentContextInterface $component,
