@@ -190,7 +190,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     public function execute(string $sql, array $params = []): int
     {
-        $result = $this->wpdb->query($this->finalSql($sql, $params, $statements));
+        $final = $this->finalSql($sql, $params, $statements);
+        $this->beforeWrite();
+        $result = $this->wpdb->query($final);
+        $this->afterWrite();
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
@@ -270,9 +273,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new WordPressDatabaseException('The transaction was ended by the server; no boundary opens in it.');
         }
 
-        $this->control($depth === 0 ? 'START TRANSACTION' : 'SAVEPOINT ' . $savepoint);
         if ($depth === 0) {
+            $this->control('START TRANSACTION');
             $state->ended = false;
+            $state->session = $this->sessionId();
+        } else {
+            $this->control('SAVEPOINT ' . $savepoint, null, true);
         }
 
         ++$state->depth;
@@ -281,7 +287,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $result = $work($this);
         } catch (Throwable $throwable) {
             $state->depth = $depth;
-            $this->control($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint, $throwable);
+            $this->control($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint, $throwable, true);
 
             throw $throwable;
         }
@@ -294,7 +300,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new WordPressDatabaseException('The transaction was ended by the server inside a nested boundary; it was rolled back, not committed.');
         }
 
-        $this->control($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint);
+        $this->control($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint, null, true);
 
         return $result;
     }
@@ -304,7 +310,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $physical = $this->physicalTable($table);
         $this->assertColumns($record);
 
+        $this->beforeWrite();
         $result = $this->wpdb->insert($physical, $record);
+        $this->afterWrite();
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error));
@@ -325,7 +333,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $id = $record['id'];
         unset($record['id']);
 
+        $this->beforeWrite();
         $result = $this->wpdb->update($physical, $record, ['id' => $id]);
+        $this->afterWrite();
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error));
@@ -343,7 +353,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new MiddagPersistenceException(sprintf('wpdb delete from [%s] refused: empty conditions would delete every row.', $table));
         }
 
+        $this->beforeWrite();
         $result = $this->wpdb->delete($physical, $conditions);
+        $this->afterWrite();
 
         if ($result === false) {
             throw new WordPressDatabaseException(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error));
@@ -857,10 +869,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private function mysqli(): ?mysqli
     {
-        $read = Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class);
-        $connection = $read instanceof Closure ? $read($this->wpdb) : null;
+        $connection = $this->handle();
 
         return $connection instanceof mysqli ? $connection : null;
+    }
+
+    /**
+     * The handle in the protected property `$dbh` of `$wpdb`, whatever it
+     * is, or null when there is none.
+     */
+    private function handle(): mixed
+    {
+        $read = Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class);
+
+        return $read instanceof Closure ? $read($this->wpdb) : null;
     }
 
     private function multibyteRefusal(): WordPressDatabaseException
@@ -976,19 +998,106 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Checks a write in an open transaction before it is sent.
+     */
+    private function beforeWrite(): void
+    {
+        if ($this->transactionState->depth > 0) {
+            $this->assertSession();
+        }
+    }
+
+    /**
+     * Checks a write in an open transaction after it ran, failed or not: wpdb
+     * may have run it again on a new session.
+     */
+    private function afterWrite(): void
+    {
+        if ($this->transactionState->depth > 0) {
+            $this->assertSession();
+        }
+    }
+
+    /**
      * Runs a transaction control statement. Inside an open transaction a
      * failure means the server ended it, which marks it so the outermost
-     * call cannot commit.
+     * call cannot commit. With `$inSession`, the statement belongs to the
+     * open transaction: the session is checked before it and after it (see
+     * {@see assertSession()}).
      */
-    private function control(string $sql, ?Throwable $previous = null): void
+    private function control(string $sql, ?Throwable $previous = null, bool $inSession = false): void
     {
-        if ($this->wpdb->query($sql) !== false) {
+        if ($inSession) {
+            $this->assertSession($previous);
+        }
+
+        if ($this->wpdb->query($sql) === false) {
+            $this->transactionState->ended = $this->transactionState->depth > 0;
+
+            throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
+        }
+
+        if ($inSession) {
+            $this->assertSession($previous);
+        }
+    }
+
+    /**
+     * Throws when the statements of the open transaction no longer run on
+     * the session that started it, and marks the transaction ended.
+     *
+     * `wpdb::query()` reconnects on its own when the server dropped the
+     * session (error 2006, or an empty handle: a `wait_timeout` passed
+     * during a slow call, a restart, a failover, a `KILL`) and runs the
+     * statement again on the new session. The server rolled the transaction
+     * back with the old session, and the new one runs in autocommit: a write
+     * there is committed at once, and a `COMMIT` there succeeds and commits
+     * nothing. The session recorded at `START TRANSACTION` is compared before
+     * and after each savepoint statement and the `COMMIT`, and before and
+     * after each write while a transaction is open: a local call
+     * (`mysqli_thread_id()`) on the mysqli handle of `$wpdb`. A drop-in that
+     * keeps another handle there is asked `SELECT CONNECTION_ID()`, a query
+     * per check; one that cannot answer it, or keeps no handle, is not
+     * checked.
+     */
+    private function assertSession(?Throwable $previous = null): void
+    {
+        $state = $this->transactionState;
+        $session = $state->session ?? null;
+
+        if (!\is_int($session) || $this->sessionId() === $session) {
             return;
         }
 
-        $this->transactionState->ended = $this->transactionState->depth > 0;
+        $state->ended = true;
 
-        throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
+        throw new WordPressDatabaseException('The database session changed inside the transaction (wpdb reconnected after the server dropped it): the transaction was ended by the server, and work before and after that point may be committed.', 0, $previous);
+    }
+
+    /**
+     * The id of the database session `$wpdb` holds, or null when it is not
+     * known.
+     */
+    private function sessionId(): ?int
+    {
+        $handle = $this->handle();
+
+        if ($handle instanceof mysqli) {
+            try {
+                return mysqli_thread_id($handle);
+            } catch (Error) {
+                // A connection that is not open (closed, or never connected).
+                return null;
+            }
+        }
+
+        if (!\is_object($handle)) {
+            return null;
+        }
+
+        $id = $this->wpdb->get_var('SELECT CONNECTION_ID()');
+
+        return \is_numeric($id) ? (int) $id : null;
     }
 
     private function assertNoError(): void

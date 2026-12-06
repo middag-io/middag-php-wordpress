@@ -179,6 +179,33 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aSessionTheServerDroppedIsNeverReportedAsCommitted(): void
+    {
+        // wpdb reconnects on its own after the server dropped the session and
+        // runs the statement again on the new one, in autocommit.
+        $manager = new WpTransactionManager($this->connection);
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $manager->executeAtomic(function (): void {
+                $this->connection->insert('items', ['label' => 'before']);
+                $this->killThisSession();
+                $this->connection->insert('items', ['label' => 'after']);
+            });
+            self::fail('A transaction whose session the server dropped was reported as committed.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        // The server rolled back the work before the drop; the write after it
+        // ran on the new session, in autocommit, as the message warns.
+        self::assertSame(['after'], $this->labels());
+        self::assertSame(0, $this->connection->transactionDepth());
+    }
+
+    #[Test]
     public function aRollbackDoesNotUndoAWriteToATableWithoutTransactions(): void
     {
         // The documented limit: MyISAM has no transactions, so its write
@@ -210,6 +237,22 @@ final class WpTransactionManagerIntegrationTest extends TestCase
             self::assertSame(['outer', 'nested'], array_map('strval', $this->wpdb->get_col("SELECT label FROM {$legacy} ORDER BY id")));
         } finally {
             $this->wpdb->query("DROP TABLE IF EXISTS {$legacy}");
+        }
+    }
+
+    /**
+     * Ends the session of `$wpdb` from a second connection, as a restart,
+     * a failover or a `wait_timeout` would.
+     */
+    private function killThisSession(): void
+    {
+        $id = (int) $this->wpdb->get_var('SELECT CONNECTION_ID()');
+        $second = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+
+        try {
+            self::assertNotFalse($second->query('KILL ' . $id));
+        } finally {
+            $second->close();
         }
     }
 
