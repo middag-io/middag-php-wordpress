@@ -21,6 +21,7 @@ use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Fixture\Orders\OrderService;
 use Middag\WordPress\Tests\Fixture\Orders\Widget;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
+use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -59,7 +60,8 @@ final class HostVisibilityTest extends TestCase
         self::assertInstanceOf(ContainerBuilder::class, $container);
 
         foreach ($container->getDefinitions() as $id => $definition) {
-            if (!$definition->isPublic() || \in_array($id, self::FRAMEWORK_LISTED, true)) {
+            // A facade accessor is public by design: the swap pass decorates its id and the visibility pass publishes it.
+            if (!$definition->isPublic() || \in_array($id, [...self::FRAMEWORK_LISTED, FixtureHookFacade::getFacadeAccessor()], true)) {
                 continue;
             }
 

@@ -17,7 +17,7 @@ Every type carries a class-level annotation that states its stability:
 | Annotation | Meaning |
 |---|---|
 | `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
-| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpKernel`. |
+| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has no annotation, treat it as `@internal`. Every type in `src/`
@@ -120,6 +120,23 @@ tagged `middag.capability_definition`. An id outside its locator is an error,
 never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
 exists, and a container parameter outside the closed list of
 `WpDumpParametersPass` fails the compile.
+
+### Facades, swap and the Model slot
+
+The library ships no facade base and no concrete facade. A product declares
+`facadeBase()` (an abstract facade with its own `facadeSlot()`), `hookFacade()`
+(a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
+that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
+at the cold build and returns each once, the hook facade included. The boot
+binds the product's facade slot to its container and sets its Model slot (a lazy
+connection from the container, the container as cast resolver, the event
+dispatcher); a slot another container holds is replaced with the framework's
+warning, never refused. `Kernel::swap($id, $instance)` rebinds every later
+resolution of a facade accessor in that product (the facade root, `Kernel::get()`,
+an action argument, a service built after the swap); an object built before the
+swap keeps what it received, a non-accessor id throws `LogicException` and a
+wrong type `InvalidArgumentException`. `Kernel::dispatch($event, $eventName)`
+has the signature of Symfony's dispatcher and wraps nothing.
 
 ### Hook classes
 
@@ -439,6 +456,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
 - `Middag\WordPress\Runtime\WpDebug`
+- `Middag\WordPress\Runtime\WpFacadeLoader` (`@experimental`)
 - `Middag\WordPress\Runtime\WpKernel` (`@experimental`)
 - `Middag\WordPress\Runtime\WpProductOptions`
 

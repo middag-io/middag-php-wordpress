@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Tests\Fixture\Acme\GreeterConsumer;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -33,9 +34,29 @@ final class AcmeKernel extends FixtureProductKernel
         return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'acme', tablePrefix: 'acme_');
     }
 
+    protected static function facadeBase(): string
+    {
+        return AcmeFacade::class;
+    }
+
+    protected static function hookFacade(): string
+    {
+        return AcmeHookFacade::class;
+    }
+
+    protected static function modelBase(): string
+    {
+        return AcmeModel::class;
+    }
+
+    protected static function moduleDirectories(): array
+    {
+        return [[__DIR__ . '/modules/acme', 'Middag\WordPress\Tests\Fixture\Acme\\']];
+    }
+
     protected static function hostEntries(): array
     {
-        return [AcmeKernel::MARKER];
+        return [self::MARKER, GreeterConsumer::class];
     }
 
     protected static function services(ContainerBuilder $builder): void

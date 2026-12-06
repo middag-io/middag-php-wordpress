@@ -28,6 +28,21 @@ final class OtherKernel extends FixtureProductKernel
         return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'other', tablePrefix: 'other_');
     }
 
+    protected static function facadeBase(): string
+    {
+        return OtherFacade::class;
+    }
+
+    protected static function hookFacade(): string
+    {
+        return OtherHookFacade::class;
+    }
+
+    protected static function modelBase(): string
+    {
+        return OtherModel::class;
+    }
+
     protected static function hostEntries(): array
     {
         return [AcmeKernel::MARKER];

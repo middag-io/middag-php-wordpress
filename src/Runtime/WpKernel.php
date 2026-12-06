@@ -17,14 +17,19 @@ use LogicException;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
+use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
@@ -62,6 +67,8 @@ abstract class WpKernel implements HostKernelInterface
     private ?ContainerInterface $container = null;
 
     private ?WpComponentContext $component = null;
+
+    private bool $slotsBound = false;
 
     /** @var list<array{string, Closure, int}> hooks added by on(), removed when the boot fails */
     private array $wiredHooks = [];
@@ -187,7 +194,11 @@ abstract class WpKernel implements HostKernelInterface
      */
     final public static function swap(string $id, object $instance): void
     {
-        self::service(FacadeSwapRegistry::class, 'middag.facade_swaps')->swap($id, $instance);
+        self::service(FacadeSwapRegistry::class, FacadeSwapPass::REGISTRY_ID)->swap($id, $instance);
+
+        // The facade slot caches what it resolved: drop it, so the facade root
+        // reads the swapped instance too.
+        static::facadeBase()::clearResolvedInstance($id);
     }
 
     /**
@@ -234,10 +245,17 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Clear the adapter's static state. Tests only.
+     * Clear the adapter's static state and unbind every booted product's
+     * facade and Model slots. Tests only.
      */
     final public static function resetAll(): void
     {
+        foreach (self::$kernels as $kernel) {
+            if ($kernel instanceof self) {
+                $kernel->unbindSlots();
+            }
+        }
+
         self::$kernels = [];
     }
 
@@ -258,17 +276,17 @@ abstract class WpKernel implements HostKernelInterface
     abstract protected static function product(): WpProductOptions;
 
     /**
-     * @return class-string the product's facade base, with its own facade slot
+     * @return class-string<AbstractFacade> the product's facade base, with its own facade slot
      */
     abstract protected static function facadeBase(): string;
 
     /**
-     * @return class-string the product's hook facade, in the facade base slot
+     * @return class-string<HookFacade> the product's hook facade, in the facade base slot
      */
     abstract protected static function hookFacade(): string;
 
     /**
-     * @return class-string the product's Model base, which owns its Model slot
+     * @return class-string<Model> the product's Model base, which owns its Model slot
      */
     abstract protected static function modelBase(): string;
 
@@ -374,7 +392,8 @@ abstract class WpKernel implements HostKernelInterface
 
         $this->container = $container;
 
-        // 5. The product's facade and Model slots are bound here (WP-011, "Facades").
+        // 5. The product's facade slot and Model slot, each its own.
+        $this->bindSlots($container);
 
         // 6. Hook classes.
         $hookRegisters = $container->get(WpHookRegisters::class);
@@ -437,7 +456,8 @@ abstract class WpKernel implements HostKernelInterface
             $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
 
-        // 9. The facade check runs here (WP-011, "Facades").
+        // 9. The facade check: every facade class, the hook facade included.
+        $facades = (new WpFacadeLoader(static::class, static::facadeBase(), static::hookFacade(), $facades))->getDefinitions();
 
         // 10. The framework passes and the event dispatcher, last before the compile.
         KernelPasses::register($builder, $facades);
@@ -446,6 +466,47 @@ abstract class WpKernel implements HostKernelInterface
         $builder->compile();
 
         return $builder;
+    }
+
+    /**
+     * Bind the product's facade slot to its container and set its Model slot:
+     * the connection, the cast resolver and the event dispatcher. An occupied
+     * slot is replaced with a warning by the framework, never refused.
+     */
+    private function bindSlots(ContainerInterface $container): void
+    {
+        $facadeBase = static::facadeBase();
+        $modelBase = static::modelBase();
+
+        $facadeBase::setFacadeContainer($container);
+        $this->slotsBound = true;
+
+        $modelBase::setConnectionResolver(new WpModelConnectionResolver(static function () use ($container): ConnectionAdapterInterface {
+            $connection = $container->get(ConnectionAdapterInterface::class);
+
+            if (!$connection instanceof ConnectionAdapterInterface) {
+                throw new LogicException(sprintf('The service "%s" is not a %s.', ConnectionAdapterInterface::class, ConnectionAdapterInterface::class));
+            }
+
+            return $connection;
+        }));
+        $modelBase::setCastResolver($container);
+        $modelBase::setEventDispatcher(EventDispatcherRegistrar::resolve($container));
+    }
+
+    /**
+     * Unbind what {@see bindSlots()} set, so a failed boot leaves no slot.
+     */
+    private function unbindSlots(): void
+    {
+        if (!$this->slotsBound) {
+            return;
+        }
+
+        static::facadeBase()::clearResolvedInstances();
+        static::facadeBase()::setFacadeContainer(null);
+        static::modelBase()::resetSlot();
+        $this->slotsBound = false;
     }
 
     private static function upgradeSchema(WpProductOptions $options): void
@@ -476,6 +537,7 @@ abstract class WpKernel implements HostKernelInterface
 
         $this->wiredHooks = [];
         $this->wiredShortcodes = [];
+        $this->unbindSlots();
         $this->container = null;
     }
 

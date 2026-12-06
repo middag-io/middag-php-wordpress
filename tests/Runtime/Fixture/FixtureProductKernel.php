@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\WordPress\Runtime\WpKernel;
-use stdClass;
 
 /**
  * Shared fixture base: the slots and options a test product does not care about.
@@ -27,17 +26,17 @@ abstract class FixtureProductKernel extends WpKernel
 
     protected static function facadeBase(): string
     {
-        return stdClass::class;
+        return FixtureFacade::class;
     }
 
     protected static function hookFacade(): string
     {
-        return stdClass::class;
+        return FixtureHookFacade::class;
     }
 
     protected static function modelBase(): string
     {
-        return stdClass::class;
+        return FixtureModel::class;
     }
 
     protected static function messengerOptions(): MessengerOptions
