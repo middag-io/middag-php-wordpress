@@ -57,9 +57,11 @@ use WP_REST_Server;
  *   argument resolver, never from `get_param()`.
  * - **CORS only with `#[Cors]`.** {@see preflight()} answers the CORS
  *   preflight of a route of this kernel before WordPress's `OPTIONS` handler
- *   and before any authentication, and {@see cors()} replaces the headers
- *   WordPress core sends on every REST response with the ones of the route's
- *   `#[Cors]` ({@see WpRestCors}); a route without it gets none.
+ *   and before the gate, and {@see cors()} replaces the headers WordPress
+ *   core sends on every REST response of this kernel, a `?_envelope` one
+ *   included, with the ones of the route's `#[Cors]` ({@see WpRestCors}); a
+ *   route without it, or a path of this kernel no endpoint answered, gets
+ *   none.
  *
  * @api
  */
@@ -279,8 +281,10 @@ final class WpRestKernel
      * preflight of a route of this kernel (an `OPTIONS` with `Origin` and
      * `Access-Control-Request-Method`) answers 204 with the headers of the
      * `#[Cors]` of the action the requested method reaches, and none without
-     * it. No authentication, permission callback or action runs for it, and
-     * its body never lists the route. A preflight of another plugin's route,
+     * it. The gate does not decide it and no action runs for it, and its body
+     * never lists the route. WordPress's own authentication check runs before
+     * this filter, and WordPress calls the permission callback, which has no
+     * side effect, for the `Allow` header of the answer. A preflight of another plugin's route,
      * or an `OPTIONS` that is no preflight, is left to WordPress.
      *
      * @internal hooked by the kernel

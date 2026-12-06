@@ -601,15 +601,22 @@ Each guarantee names the tests that prove it; a test under
   `Integration\Http\RestEntryIntegrationTest::anAnonymousCallerWithAnInvalidBodyGets401Never422`,
   `Admin\AdminPayloadAccessTest::anAnonymousXhrWithAnInvalidBodyGets401Never422`,
   `Integration\Http\WpRestKernelAuthorizeTest::theCallbackIsSideEffectFreeAndRepeatable`.
-- **CORS only with `#[Cors]`, the preflight before authentication.** A REST
+- **CORS only with `#[Cors]`, the preflight before the gate.** A REST
   route of the kernel sends `Access-Control-*` headers only from its
   `#[Cors]`: WordPress core's own (any `Origin`, with credentials) are removed
-  from its responses. Its preflight answers 204 with the route policy before
-  any authentication and never lists the route's methods.
+  from its responses, a `?_envelope` response included. A response on a path
+  of the kernel that no endpoint answered (a 404 in one of its namespaces, a
+  refusal of WordPress's authentication before dispatch) carries none. Its
+  preflight answers 204 with the route policy before the gate decides and
+  before any action runs, and never lists the route's methods; WordPress's
+  own authentication check still runs before it, and the permission
+  callback, which has no side effect, still decides the `Allow` header.
   `Integration\Http\RestCorsOverHttpTest::aRouteWithoutCorsSendsNoCorsHeaderToAForeignOrigin`,
   `Integration\Http\RestCorsOverHttpTest::thePreflightOfAProtectedRouteGetsNoCorsHeader`,
   `Integration\Http\RestCorsOverHttpTest::aCorsRouteAnswersOnlyItsOriginsWithItsCredentialsFlag`,
   `Integration\Http\RestCorsOverHttpTest::aRefusalOfTheGateCarriesThePolicyOfTheRoute`,
+  `Integration\Http\RestCorsOverHttpTest::anEnvelopedResponseCarriesOnlyThePolicyOfTheRoute`,
+  `Integration\Http\RestCorsOverHttpTest::aKernelPathNoEndpointAnsweredGetsNoCorsHeader`,
   `Integration\Http\RestCorsPreflightTest::aPreflightIsAnsweredBeforeAuthenticationWithThePolicyOfTheRoute`.
 
 WordPress-native behaviour that stays: the REST server matches the route and
@@ -618,8 +625,15 @@ callback, with the route's methods in the body, as the namespace index lists
 them (the callback still decides each method of the `Allow` header); it
 refuses a body that is not JSON with its own 400 `rest_invalid_json` before
 the permission callback; it calls the permission callback more than once per
-request; and a route of WordPress or of another plugin keeps WordPress's CORS
-headers (`rest_send_cors_headers()`).
+request; a route of WordPress or of another plugin keeps WordPress's CORS
+headers (`rest_send_cors_headers()`); and WordPress serves JSONP
+(`?_jsonp=callback`, on while `rest_jsonp_enabled` is) on every route, so any
+page can read a public route of the kernel as a script whatever its `#[Cors]`
+says. `#[Cors]` restricts which origins a browser lets read a response, not
+who can read a public route: a JSONP request carries no `wp_rest` nonce, so a
+cookie does not log it in and a route that requires login answers 401. A
+product that must not expose a public route to JSONP turns it off with
+`rest_jsonp_enabled`.
 
 ## Database
 
