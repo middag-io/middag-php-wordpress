@@ -71,6 +71,34 @@ final class HookSupport
     }
 
     /**
+     * Remove a previously registered filter or action callback at a priority.
+     */
+    public static function removeFilter(string $hook, callable $callback, int $priority = 10): bool
+    {
+        if (!function_exists('remove_filter')) {
+            // @codeCoverageIgnoreStart
+            return false;
+            // @codeCoverageIgnoreEnd
+        }
+
+        return remove_filter($hook, $callback, $priority);
+    }
+
+    /**
+     * The action or filter WordPress is running, or false outside one.
+     */
+    public static function currentAction(): false|string
+    {
+        if (!function_exists('current_action')) {
+            // @codeCoverageIgnoreStart
+            return false;
+            // @codeCoverageIgnoreEnd
+        }
+
+        return current_action();
+    }
+
+    /**
      * Register a filter callback.
      */
     public static function addFilter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void

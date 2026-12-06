@@ -23,8 +23,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use WP_Error;
 use WP_REST_Request;
@@ -85,7 +85,7 @@ final class WpRestKernelAuthorizeFailClosedTest extends TestCase
                 && $context['action'] === 'throwingDefinitionClassAction'),
         );
 
-        $result = $this->kernelFor(new WP_User(7), $this->containerWithLogger($logger))
+        $result = $this->kernelFor(new WP_User(7), $logger)
             ->authorize(FailClosedTestController::class, 'throwingDefinitionClassAction', $this->request());
 
         $this->assertDenied($result, 'forbidden', 403);
@@ -100,7 +100,7 @@ final class WpRestKernelAuthorizeFailClosedTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('error');
 
-        $result = $this->kernelFor(new WP_User(7), $this->containerWithLogger($logger))
+        $result = $this->kernelFor(new WP_User(7), $logger)
             ->authorize(FailClosedTestController::class, 'throwingDefinitionObjectAction', $this->request());
 
         $this->assertDenied($result, 'forbidden', 403);
@@ -112,7 +112,7 @@ final class WpRestKernelAuthorizeFailClosedTest extends TestCase
         $logger = $this->createStub(LoggerInterface::class);
         $logger->method('error')->willThrowException(new RuntimeException('log sink down'));
 
-        $result = $this->kernelFor(new WP_User(7), $this->containerWithLogger($logger))
+        $result = $this->kernelFor(new WP_User(7), $logger)
             ->authorize(FailClosedTestController::class, 'throwingDefinitionClassAction', $this->request());
 
         $this->assertDenied($result, 'forbidden', 403);
@@ -194,21 +194,12 @@ final class WpRestKernelAuthorizeFailClosedTest extends TestCase
         self::assertSame($status, $result->get_error_data()['status']);
     }
 
-    private function kernelFor(WP_User $user, ?ContainerInterface $container = null): WpRestKernel
+    private function kernelFor(WP_User $user, LoggerInterface $logger = new NullLogger()): WpRestKernel
     {
         $authenticator = $this->createStub(RequestAuthenticatorInterface::class);
         $authenticator->method('resolveUser')->willReturn($user);
 
-        return new WpRestKernel($container ?? $this->createStub(ContainerInterface::class), $authenticator);
-    }
-
-    private function containerWithLogger(LoggerInterface $logger): ContainerInterface
-    {
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnCallback(static fn (string $id): bool => $id === LoggerInterface::class);
-        $container->method('get')->willReturn($logger);
-
-        return $container;
+        return RestKernelFixture::kernel($authenticator, logger: $logger);
     }
 
     private function request(): WP_REST_Request

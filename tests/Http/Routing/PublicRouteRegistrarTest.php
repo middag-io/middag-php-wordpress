@@ -52,7 +52,7 @@ final class PublicRouteRegistrarTest extends TestCase
     }
 
     #[Test]
-    public function registerWiresQueryVarFilterAndTemplateRedirectAction(): void
+    public function registerWiresTheQueryVarFilterAndNoTemplateRedirectAction(): void
     {
         $registrar = $this->makeRegistrar();
         $registrar->register();
@@ -63,11 +63,8 @@ final class PublicRouteRegistrarTest extends TestCase
             $GLOBALS['__wp_test_filters']['query_vars'][0]['callback'],
         );
 
-        self::assertArrayHasKey('template_redirect', $GLOBALS['__wp_test_actions']);
-        self::assertSame(
-            [$registrar, 'dispatch'],
-            $GLOBALS['__wp_test_actions']['template_redirect'][0]['callback'],
-        );
+        // The product kernel's handle() is the only front dispatcher.
+        self::assertArrayNotHasKey('template_redirect', $GLOBALS['__wp_test_actions'] ?? []);
     }
 
     #[Test]

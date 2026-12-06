@@ -12,94 +12,235 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
-use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\VersionTrackerInterface;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
+use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Kernel\Version\LibraryVersionGuard;
+use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Translation\TranslationProbeInterface;
+use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
-use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\CapabilityDefinitionLocator;
+use Middag\WordPress\Http\Contract\RestControllerInterface;
+use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
+use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Mail\EmailTemplateBuilder;
+use Middag\WordPress\Mail\WpMailTransport;
+use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
+use Middag\WordPress\Security\WpCapabilityChecker;
+use Middag\WordPress\Security\WpCapabilityMap;
+use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Translation\WpTranslator;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
 /**
  * WordPress platform bootstrap.
  *
- * Configures the DI container with WordPress-specific synthetic services and the
- * platform adapter bindings for the framework's host-bridge contracts. Called by
- * the framework ContainerFactory during init.
+ * Binds the WordPress implementations of the framework's host ports. Every
+ * binding is private: the framework's `HostVisibilityPass` publishes only the
+ * ids tagged `middag.host_entry`, which this class adds to the library ids
+ * that WordPress code or the base kernel reads by id. `\wpdb` is a runtime
+ * factory ({@see WpGlobals::wpdb()}), so the dump holds the call and never a
+ * handle, and {@see WpDumpParametersPass} keeps every site value out of the
+ * container parameters.
  *
- * Scope is the minimum-viable OSS adapter surface: config, user context,
- * translation, maintenance gate, connection/dialect, and the native hookfile
- * loader. Governed concerns (signal/outbox, async job dispatch, Item EAV) are
- * NOT wired here — they live in a non-OSS MIDDAG layer, never in the OSS adapter.
+ * Governed concerns (signal/outbox, async job dispatch, Item EAV) are not
+ * wired here: they live in a non-OSS MIDDAG layer, never in the OSS adapter.
  *
  * @api
  */
 final readonly class WpBootstrap implements BootstrapInterface
 {
+    /** The tag of the classic REST controllers, read by `RestRouteRegistrar` through its locator. */
+    public const string REST_CONTROLLER_TAG = 'middag.rest_controller';
+
+    /** The tag of the capability definitions, read through a locator; a definition outside it is unknown and denied. */
+    public const string CAPABILITY_DEFINITION_TAG = 'middag.capability_definition';
+
+    /** The framework's tag of route middleware, read through `middag.route_middleware_locator`. */
+    public const string ROUTE_MIDDLEWARE_TAG = 'middag.route_middleware';
+
+    /** The id of the `\wpdb` factory. */
+    public const string WPDB_ID = 'wpdb';
+
     /**
-     * @param string $tablePrefix prefix of the product's own tables, after the
-     *                            site's `$wpdb->prefix` (for example `acme_`):
-     *                            `[a-z0-9_]+`, never empty, so the product's
-     *                            tables never share a name with the site's or
-     *                            another plugin's
+     * The library ids that WordPress code or the base kernel reads by id.
      *
-     * @throws InvalidArgumentException when the prefix is empty or malformed
+     * @var list<string>
+     */
+    private const array HOST_ENTRIES = [
+        ConnectionAdapterInterface::class,
+        WpHookRegisters::class,
+        LibraryVersionGuard::class,
+        PublicRouteRegistrar::class,
+    ];
+
+    /**
+     * @param HostComponentContextInterface $component the product's component context
+     * @param WpProductOptions              $options   the product's values; the table
+     *                                                 prefix comes from them, already
+     *                                                 validated as `[a-z0-9_]+`, never empty
      */
     public function __construct(
-        private string $tablePrefix,
-    ) {
-        if (preg_match('/^[a-z0-9_]+$/D', $tablePrefix) !== 1) {
-            throw new InvalidArgumentException(sprintf(
-                'The product table prefix must match [a-z0-9_]+ and not be empty, "%s" given.',
-                WpSqlIdentifier::excerpt($tablePrefix),
-            ));
-        }
-    }
+        private HostComponentContextInterface $component,
+        private WpProductOptions $options,
+    ) {}
 
     public function configure(ContainerBuilder $builder): void
     {
-        // Synthetic services — injected at runtime from WordPress globals.
-        $builder->register('wordpress.wpdb', wpdb::class)->setSynthetic(true);
+        // Platform adapters for the framework's host-bridge contracts.
+        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class);
+        $builder->register(UserContextResolverInterface::class, WpUserContext::class);
+        $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class);
+        $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class);
 
-        // Platform adapters → framework host-bridge contracts.
-        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)->setPublic(true);
-        $builder->register(UserContextResolverInterface::class, WpUserContext::class)->setPublic(true);
-        $builder->register(TranslatorInterface::class, WpTranslator::class)->setPublic(true);
-        $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class)->setPublic(true);
-
-        // Database seam — $wpdb behind ConnectionAdapterInterface + dialect.
+        // Database seam: $wpdb behind ConnectionAdapterInterface and its dialect.
         // WpTableNames is the one place that maps a logical table to its physical
-        // name (site prefix + the product prefix of this bootstrap, read on each
-        // call). The adapter takes
-        // it and builds its dialect from it; SqlDialectInterface resolves to that
-        // same dialect, so callers share one table-name mapping.
+        // name (site prefix and the product prefix); the dialect is the adapter's.
+        $builder->register(self::WPDB_ID, wpdb::class)->setFactory([WpGlobals::class, 'wpdb']);
         $builder->register(WpTableNames::class, WpTableNames::class)
-            ->setArguments([new Reference('wordpress.wpdb'), $this->tablePrefix])
-            ->setPublic(true);
+            ->setArguments([new Reference(self::WPDB_ID), $this->options->tablePrefix]);
         $builder->register(ConnectionAdapterInterface::class, WpdbConnectionAdapter::class)
-            ->setArguments([new Reference('wordpress.wpdb'), new Reference(WpTableNames::class)])
-            ->setPublic(true);
+            ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
-            ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect'])
-            ->setPublic(true);
+            ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
 
-        // Native hookfile loader (discovers + loads the hookfiles across
-        // content/theme/plugins).
-        $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
-            ->setPublic(true);
+        // Infrastructure ends that already exist. Each takes the identity of the
+        // product from its options, so two plugins never share a prefix, a group,
+        // a version option or an uploads directory.
+        // WordPress is the host and the plugin is the component: the context is
+        // built from the product's component name and its plugin file (the
+        // directory is the base path); the asset version is the plugin's own.
+        $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
+            ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
+
+        // The translator reads only the product's text domain; the framework
+        // hands it to the Validator and to the violation key map (WP-012 rule 36).
+        $builder->register(TranslatorInterface::class, WpTranslator::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class), $this->options->textDomain]);
+        $builder->setAlias(TranslationProbeInterface::class, TranslatorInterface::class);
+
+        // Mail: the framework binds Symfony's Mailer over this transport (WP-012 rule 4).
+        $builder->register(TransportInterface::class, WpMailTransport::class)
+            ->setArguments([
+                new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+        $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+
+        // Inertia has one writer (WP-011): the framework's InertiaRequestListener
+        // writes this configuration on the main request; it is built at run
+        // time, so the dump holds the call and no closure. Shared props are
+        // SharedPropsProviderInterface services, autoconfigured by the framework.
+        $builder->register(InertiaConfiguration::class, InertiaConfiguration::class)
+            ->setFactory([WpInertiaConfiguration::class, 'create'])
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+        $builder->register(InertiaAdapter::class, InertiaAdapter::class)
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                new Reference(HttpKernelFactory::REQUEST_STACK_ID),
+                new Reference(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID),
+            ]);
+
+        $builder->register(HostEventBridgeInterface::class, WpHostEventBridge::class)
+            ->setArguments([$this->component->componentName() . '/']);
+        $builder->register(VersionTrackerInterface::class, VersionTracker::class)
+            ->setArguments([$this->options->versionOption()]);
+        $builder->register(FilesystemInterface::class, WpUploadsFilesystem::class)
+            ->setArguments([$this->component->componentName()]);
+        $builder->register(CacheBindings::SERVICE_ID, WpObjectCacheAdapter::class)
+            ->setArguments([$this->options->cacheGroup]);
+
+        // The string-hook registry behind the product's hook facade; the
+        // framework defaults return the facade once it is bound.
+        $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true);
+
+        // The channel of the version guard; the base kernel runs the guard at
+        // boot step 2 with its own instances, the container holds the same pair.
+        $builder->register(LibraryVersionNoticeInterface::class, WpLibraryVersionNotice::class)
+            ->setArguments([$this->component->componentName(), $this->options->vendorPath()]);
+        $builder->register(LibraryVersionGuard::class, LibraryVersionGuard::class)
+            ->setArguments([new Definition(ErrorLogFallbackLogger::class), new Reference(LibraryVersionNoticeInterface::class)]);
+
+        $builder->register(CapabilityDefinitionLocator::class, CapabilityDefinitionLocator::class)->setAutowired(true);
+
+        // Access (WP-008, rule 2): the framework's gate decides login and
+        // capability over these two ports; binding the authenticator makes the
+        // default "login required". The map is the product's, dumped as data.
+        $map = $this->options->capabilities;
+        $builder->register(WpCapabilityMap::class, WpCapabilityMap::class)
+            ->setArguments([
+                $map->all(),
+                array_values($map->all()),
+                array_values(array_filter(array_keys($map->all()), $map->isObjectScoped(...))),
+            ]);
+        $builder->register(WpAuthenticator::class, WpAuthenticator::class)
+            ->setArguments([null, new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+        $builder->setAlias(AuthenticatorInterface::class, WpAuthenticator::class);
+        $builder->register(CsrfTokenVerifierInterface::class, WpNonceVerifier::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class), new Reference(WpAuthenticator::class)]);
+        $builder->register(CapabilityCheckerInterface::class, WpCapabilityChecker::class)
+            ->setArguments([
+                new Reference(WpCapabilityMap::class),
+                new Reference(CapabilityDefinitionLocator::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+
+        // The front routing surface: the product adds its routes and calls
+        // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.
+        $builder->register(PublicRouteRegistrar::class, PublicRouteRegistrar::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+
+        // Boot step 6: every discovered HookRegisterInterface class.
+        $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
+
+        // Lookups by id go through locators built from these tags.
+        $builder->registerForAutoconfiguration(RestControllerInterface::class)->addTag(self::REST_CONTROLLER_TAG);
+        $builder->registerForAutoconfiguration(RestRouteMiddlewareInterface::class)->addTag(self::ROUTE_MIDDLEWARE_TAG);
+        $builder->registerForAutoconfiguration(CapabilityDefinitionInterface::class)->addTag(self::CAPABILITY_DEFINITION_TAG);
+
+        foreach (self::HOST_ENTRIES as $id) {
+            $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        }
+
+        $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING);
     }
 
     public function platform(): string
@@ -107,13 +248,29 @@ final readonly class WpBootstrap implements BootstrapInterface
         return 'wordpress';
     }
 
+    /**
+     * The plugin directory.
+     */
     public function getProjectRoot(): string
     {
-        return '';
+        return $this->component->basePath() ?? \dirname($this->options->pluginFile);
     }
 
+    /**
+     * The product's values and the debug flag, read at call time: the flag is
+     * never compiled into a container definition.
+     *
+     * @return array{componentName: string, tablePrefix: string, cacheGroup: string, textDomain: string, failureTable: ?string, debug: bool}
+     */
     public function getOptions(): array
     {
-        return [];
+        return [
+            'componentName' => $this->options->componentName,
+            'tablePrefix' => $this->options->tablePrefix,
+            'cacheGroup' => $this->options->cacheGroup,
+            'textDomain' => $this->options->textDomain,
+            'failureTable' => $this->options->failureTable,
+            'debug' => WpDebug::fromConstants()->enabled,
+        ];
     }
 }

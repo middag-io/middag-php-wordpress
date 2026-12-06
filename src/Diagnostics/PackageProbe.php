@@ -14,7 +14,7 @@ namespace Middag\WordPress\Diagnostics;
 
 use InvalidArgumentException;
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
-use Middag\WordPress\Runtime\Kernel;
+use Middag\WordPress\Runtime\WpKernel;
 
 /**
  * A package's declaration to the boot report.
@@ -29,8 +29,8 @@ use Middag\WordPress\Runtime\Kernel;
  *   whose bootstrap chooses between autoloaders (its own `vendor/` or a shared
  *   one) passes the chosen path as `autoloaderPath`; the check reports it and
  *   fails when that file does not exist;
- * - `kernel`: the kernel subclass reports {@see Kernel::isBooted()} (read-only:
- *   it never boots the kernel);
+ * - `kernel`: the product kernel answers {@see WpKernel::container()} (read-only:
+ *   it never boots the kernel; a failed boot is reported with its cause class);
  * - `version`: the package declared a version.
  *
  * Any further {@see DiagnosticCheckInterface} runs after them, in order.
@@ -52,7 +52,7 @@ final readonly class PackageProbe
      * @param string                         $name           stable package identifier, matched by the
      *                                                       command's expected-package list
      * @param string                         $version        declared package version; empty is a warning
-     * @param null|class-string<Kernel>      $kernelClass    the package's kernel subclass, when it has one
+     * @param null|class-string<WpKernel>    $kernelClass    the package's kernel subclass, when it has one
      * @param null|class-string              $entryClass     class proving the autoloader resolved the
      *                                                       package; defaults to the kernel class
      * @param list<DiagnosticCheckInterface> $checks         further package or host checks

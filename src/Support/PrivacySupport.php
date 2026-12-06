@@ -35,13 +35,7 @@ final class PrivacySupport
      */
     public static function registerExporters(callable $callback, int $priority = 10): void
     {
-        if (!function_exists('add_filter')) {
-            // @codeCoverageIgnoreStart
-            return;
-            // @codeCoverageIgnoreEnd
-        }
-
-        add_filter('wp_privacy_personal_data_exporters', $callback, $priority, 1);
+        HookSupport::addFilter('wp_privacy_personal_data_exporters', $callback, $priority, 1);
     }
 
     /**
@@ -52,13 +46,7 @@ final class PrivacySupport
      */
     public static function registerErasers(callable $callback, int $priority = 10): void
     {
-        if (!function_exists('add_filter')) {
-            // @codeCoverageIgnoreStart
-            return;
-            // @codeCoverageIgnoreEnd
-        }
-
-        add_filter('wp_privacy_personal_data_erasers', $callback, $priority, 1);
+        HookSupport::addFilter('wp_privacy_personal_data_erasers', $callback, $priority, 1);
     }
 
     /**

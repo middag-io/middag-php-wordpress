@@ -19,7 +19,7 @@ use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
  * Production {@see ResponseEmitterInterface}: the single home for the native
  * PHP/WordPress output primitives (`http_response_code`, `header`,
  * `wp_redirect`, `echo`, `exit`) that the adapter's HTTP pipeline used to inline
- * across InertiaAdapter and CsrfGuard. The `headers_sent()` guard lives here
+ * across InertiaAdapter and AdminRouteRegistrar. The `headers_sent()` guard lives here
  * once, so no caller repeats it.
  *
  * Use one instance per request: it remembers the header names it already sent,

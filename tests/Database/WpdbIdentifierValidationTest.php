@@ -92,6 +92,34 @@ final class WpdbIdentifierValidationTest extends TestCase
         yield 'insert table over 64 characters' => [static fn (WpdbConnectionAdapter $a): int => $a->insert(str_repeat('t', 65), ['a' => 1])];
 
         yield 'insert table whose physical name is over 64 characters' => [static fn (WpdbConnectionAdapter $a): int => $a->insert(str_repeat('t', 62), ['a' => 1])];
+
+        // A name that closes the backtick quoting and appends a statement.
+        $breakout = 'x` = 1; DROP TABLE y; --';
+
+        foreach (self::recordCalls() as $method => $call) {
+            yield $method . ' backtick breakout key' => [static fn (WpdbConnectionAdapter $a): mixed => $call($a, 't', $breakout)];
+
+            yield $method . ' backtick breakout table' => [static fn (WpdbConnectionAdapter $a): mixed => $call($a, $breakout, 'a')];
+        }
+    }
+
+    #[Test]
+    public function aCheckedNameIsQuotedInTheSqlTheAdapterWrites(): void
+    {
+        $wpdb = new wpdb();
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        $adapter->find('order', ['order' => 1, 'select' => 'x']);
+        $adapter->findAll('order', ['group' => 2]);
+
+        $sql = array_values(array_filter(array_map(
+            static fn (array $call): mixed => \in_array($call['method'], ['get_row', 'get_results'], true) ? $call['args'][0] : null,
+            $wpdb->calls,
+        )));
+        self::assertSame([
+            "SELECT * FROM `wp_order` WHERE `order` = 1 AND `select` = 'x' LIMIT 1",
+            'SELECT * FROM `wp_order` WHERE `group` = 2',
+        ], $sql);
     }
 
     #[Test]
@@ -144,6 +172,11 @@ final class WpdbIdentifierValidationTest extends TestCase
                 return $column;
             }
 
+            public function quoteIdentifier(string $segment): string
+            {
+                return $segment;
+            }
+
             public function limitOffset(?int $limit, ?int $offset): string
             {
                 return '';
@@ -167,5 +200,21 @@ final class WpdbIdentifierValidationTest extends TestCase
         } finally {
             self::assertSame([], $wpdb->calls);
         }
+    }
+
+    /**
+     * Each record method, called with one table and one record or condition key.
+     *
+     * @return array<string, callable(WpdbConnectionAdapter, string, string): mixed>
+     */
+    private static function recordCalls(): array
+    {
+        return [
+            'insert' => static fn (WpdbConnectionAdapter $a, string $table, string $key): int => $a->insert($table, [$key => 1]),
+            'update' => static fn (WpdbConnectionAdapter $a, string $table, string $key) => $a->update($table, ['id' => 1, $key => 1]),
+            'delete' => static fn (WpdbConnectionAdapter $a, string $table, string $key) => $a->delete($table, [$key => 1]),
+            'find' => static fn (WpdbConnectionAdapter $a, string $table, string $key): ?array => $a->find($table, [$key => 1]),
+            'findAll' => static fn (WpdbConnectionAdapter $a, string $table, string $key): array => $a->findAll($table, [$key => 1]),
+        ];
     }
 }

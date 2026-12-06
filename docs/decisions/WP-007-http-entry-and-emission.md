@@ -47,12 +47,12 @@ Rejected alternatives:
    | Line | Hook | Runs | Builds a `Request` |
    |---|---|---|---|
    | boot | `plugins_loaded` (`wp-settings.php:593`) | `Kernel::init()` (WP-011) | no |
-   | front routes | `init`, priority 5 | `PublicRouteRegistrar::register()` | no |
+   | front routes | `init`, priority 5 | `PublicRouteRegistrar::register()` adds the rewrite rules and the query variable; it hooks nothing on `template_redirect` | no |
    | REST | `rest_api_init` (`wp-includes/rest-api.php:636`) | `RestRouteRegistrar::register()` and `RestRouteAttributeRegistrar::register()`, which call `register_rest_route()` through `WpRestKernel::registerRoute()` only | at dispatch, `WpRestKernel` |
    | admin menu | `admin_menu` | `AdminRouteRegistrar::register()` adds the menu pages | no |
    | admin page request | `admin_init` (`wp-admin/admin.php:180`) | `Kernel::handle()`, which calls `AdminRouteRegistrar::handleEarlyRequest()` for every request of the product's page, safe or not. It acts only when `$pagenow` is `admin.php` and `page` is a slug this product registered (WP-008 rule 23); in `admin-post.php`, `admin-ajax.php` and every other admin script it does nothing | yes, `WpRequestFactory` |
    | admin page render | the `add_menu_page()` callback | `AdminRouteRegistrar::renderApp()` emits the body that `handleEarlyRequest()` kept; status, headers and cookies already left on `admin_init`; it calls no kernel | no |
-   | front | `template_redirect` (`wp-includes/template-loader.php:23`) | `Kernel::handle()`, which calls `PublicRouteRegistrar::dispatch()` | yes, `WpRequestFactory` |
+   | front | `template_redirect` (`wp-includes/template-loader.php:23`) | `Kernel::handle()`, which calls `PublicRouteRegistrar::dispatch()`; it is the only front dispatcher, so a matched route runs once | yes, `WpRequestFactory` |
    | end | `shutdown` (`wp-settings.php:164`, `wp-includes/load.php:1302`) | `HttpKernel::terminate()`, armed by the entry that handled the main request | no |
 
    Signatures: `AdminRouteRegistrar::register(MenuPage $main, array $subPages): void`, `AdminRouteRegistrar::handleEarlyRequest(): void`, `AdminRouteRegistrar::renderApp(): void`, `PublicRouteRegistrar::register(): void`, `PublicRouteRegistrar::dispatch(): void`, `WpRouter::initializeContext(): void`.
@@ -209,7 +209,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 | Only the factory reads a superglobal for a request or calls `createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsOutsideTheFactoryTest::onlyTheFactoryReadsSuperglobalsForARequest | planned |
 | The admin registrar, the router and the Inertia adapter take the request from the factory | tests/Admin/AdminRouteRegistrarEntryTest::usesTheFactoryOncePerEntry, tests/Http/Routing/WpRouterContextTest::contextComesFromTheFactory, tests/Http/Inertia/InertiaSharedPropsRequestTest::sharedPropsReadTheRequestFromTheFactory | planned |
 | Inertia detection reads the header bag; the static array form does not exist | tests/Http/Inertia/InertiaSharedPropsRequestTest::inertiaDetectionReadsTheHeaderBag | planned |
-| The adapter ships no kernel subclass and no `HttpKernel`, `HttpKernelInterface` or `WpHttpKernel` class | tests/Architecture/NoKernelSubclassTest::noClassExtendsOrReimplementsTheKernel | planned |
+| The adapter ships no kernel subclass and no `HttpKernel`, `HttpKernelInterface` or `WpHttpKernel` class | tests/Architecture/NoKernelSubclassTest::noClassExtendsOrReimplementsTheKernel | coded |
 | Every request goes through the product's framework kernel; `WpRestKernel` has no argument resolution, middleware chain or invocation of its own | tests/Http/WpRestKernelHandleTest::handleBuildsTheRequestAndRunsTheProductKernel, ::argumentsComeFromTheArgumentResolver, ::noOwnMiddlewareChainOrInvocationExists | planned |
 | `WpRestKernel::handle()` sets `_controller` and `RouterListener` does not match again | tests/Http/WpRestKernelHandleTest::controllerAttributeSkipsTheRouter | planned |
 | A `WP_REST_Request` argument is resolved from the attribute | tests/Http/WpRestRequestValueResolverTest::resolvesTheWordPressObjectFromTheAttribute | planned |

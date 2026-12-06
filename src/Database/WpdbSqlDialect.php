@@ -42,6 +42,23 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
         return $this->tables->physical($logicalName);
     }
 
+    /**
+     * Quote one identifier segment, never a dotted path, as the framework
+     * `MysqlSqlDialect` does: the whole segment is wrapped in backticks with
+     * an inner backtick doubled, so `a.b` is one name. A NUL byte has no safe
+     * encoding and is refused.
+     *
+     * @throws InvalidArgumentException when the segment holds a NUL byte
+     */
+    public function quoteIdentifier(string $segment): string
+    {
+        if (str_contains($segment, "\0")) {
+            throw new InvalidArgumentException('An identifier must not contain a NUL byte.');
+        }
+
+        return '`' . str_replace('`', '``', $segment) . '`';
+    }
+
     public function inClause(array $values, string $prefix = 'p'): array
     {
         if ($values === []) {
@@ -109,13 +126,13 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
 
         if ($update === []) {
             // "DO NOTHING": no-op assignment keyed to the first conflicting col.
-            $col = $uniqueBy[0] ?? 'id';
+            $col = $this->quoteIdentifier($uniqueBy[0] ?? 'id');
 
             return sprintf(' ON DUPLICATE KEY UPDATE %s = %s', $col, $col);
         }
 
         $assignments = array_map(
-            static fn (string $column): string => sprintf('%s = VALUES(%s)', $column, $column),
+            fn (string $column): string => sprintf('%1$s = VALUES(%1$s)', $this->quoteIdentifier($column)),
             $update,
         );
 

@@ -55,14 +55,16 @@ final class ApiStabilityListTest extends TestCase
 
         foreach ($this->declarationsInSrc() as $declaration) {
             ++$inspected;
-            $tags = (int) (1 === preg_match('/@api\b/', $declaration['doc'])) + (int) (1 === preg_match('/@internal\b/', $declaration['doc']));
+            $tags = (int) (1 === preg_match('/@api\b/', $declaration['doc']))
+                + (int) (1 === preg_match('/@experimental\b/', $declaration['doc']))
+                + (int) (1 === preg_match('/@internal\b/', $declaration['doc']));
             if (1 !== $tags) {
-                $violations[] = $declaration['type'] . (0 === $tags ? ' (no tag)' : ' (both tags)');
+                $violations[] = $declaration['type'] . (0 === $tags ? ' (no tag)' : ' (several tags)');
             }
         }
 
         self::assertGreaterThan(0, $inspected, 'no type found: the scan is broken');
-        self::assertSame([], $violations, 'types in src/ must carry exactly one of @api / @internal');
+        self::assertSame([], $violations, 'types in src/ must carry exactly one of @api / @experimental / @internal');
     }
 
     #[Test]

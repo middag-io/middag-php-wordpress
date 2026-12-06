@@ -14,10 +14,6 @@ namespace Middag\WordPress\Http;
 
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
-use Psr\Container\ContainerInterface;
-use ReflectionClass;
-use ReflectionMethod;
-use Throwable;
 
 /**
  * Resolves what a WordPress capability check needs from a rich #[Auth]
@@ -35,11 +31,13 @@ final class RequirementResolver
     private const string INSTANCE = 'instanceid';
 
     /**
-     * The requirement's definition object, else one built from its definition
-     * class through the container (or a zero-argument `new` when the container
-     * does not hold it). Null when there is none or it cannot be built.
+     * The requirement's definition object, else the service of its definition
+     * class in the locator of capability definitions (the services tagged
+     * `middag.capability_definition`). A definition the locator does not hold
+     * is unknown: null, which the caller denies. Nothing builds a definition
+     * class with `new`.
      */
-    public static function definitionOf(CapabilityRequirement $requirement, ?ContainerInterface $container): ?CapabilityDefinitionInterface
+    public static function definitionOf(CapabilityRequirement $requirement, ?CapabilityDefinitionLocator $definitions): ?CapabilityDefinitionInterface
     {
         if ($requirement->definition instanceof CapabilityDefinitionInterface) {
             return $requirement->definition;
@@ -47,19 +45,11 @@ final class RequirementResolver
 
         $class = $requirement->definitionClass;
 
-        if ($class === null || !is_a($class, CapabilityDefinitionInterface::class, true)) {
+        if ($class === null || !$definitions instanceof CapabilityDefinitionLocator) {
             return null;
         }
 
-        try {
-            $definition = $container instanceof ContainerInterface && $container->has($class)
-                ? $container->get($class)
-                : self::instantiateWithoutArguments($class);
-        } catch (Throwable) {
-            return null;
-        }
-
-        return $definition instanceof CapabilityDefinitionInterface ? $definition : null;
+        return $definitions->find($class);
     }
 
     /**
@@ -105,20 +95,5 @@ final class RequirementResolver
         $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
 
         return is_int($id) ? $id : null;
-    }
-
-    /**
-     * @param class-string<CapabilityDefinitionInterface> $class
-     */
-    private static function instantiateWithoutArguments(string $class): ?object
-    {
-        $reflection = new ReflectionClass($class);
-        $constructor = $reflection->getConstructor();
-
-        if (!$reflection->isInstantiable() || ($constructor instanceof ReflectionMethod && $constructor->getNumberOfRequiredParameters() > 0)) {
-            return null;
-        }
-
-        return $reflection->newInstance();
     }
 }

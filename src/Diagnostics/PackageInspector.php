@@ -13,7 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Diagnostics;
 
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
-use Middag\WordPress\Runtime\Kernel;
+use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Runtime\WpKernel;
 use ReflectionClass;
 use Throwable;
 
@@ -86,13 +87,19 @@ final readonly class PackageInspector
             return CheckResult::fail('kernel', sprintf('%s does not resolve through the autoloader', $class));
         }
 
-        if (!is_subclass_of($class, Kernel::class)) {
-            return CheckResult::fail('kernel', sprintf('%s does not extend %s', $class, Kernel::class));
+        if (!is_subclass_of($class, WpKernel::class)) {
+            return CheckResult::fail('kernel', sprintf('%s does not extend %s', $class, WpKernel::class));
         }
 
-        return $class::isBooted()
-            ? CheckResult::pass('kernel', sprintf('%s booted', $class))
-            : CheckResult::fail('kernel', sprintf('%s is not booted', $class));
+        try {
+            $class::container();
+        } catch (KernelBootException $kernelBootException) {
+            return $kernelBootException->getPrevious() instanceof Throwable
+                ? CheckResult::fail('kernel', sprintf('%s failed to boot (%s)', $class, $kernelBootException->getPrevious()::class))
+                : CheckResult::fail('kernel', sprintf('%s is not booted', $class));
+        }
+
+        return CheckResult::pass('kernel', sprintf('%s booted', $class));
     }
 
     private function version(PackageProbe $probe): CheckResult

@@ -38,7 +38,7 @@ composition root that wires it in.
 |---|---|
 | PHP | `^8.3`: 8.3 to 8.6, with `ext-json` |
 | Symfony | `^7.4 \|\| ^8.1` for every Symfony component it requires. PHP 8.3 resolves Symfony 7.4; PHP 8.4 to 8.6 can resolve 8.x |
-| `middag-io/framework` | `>=2.0.0-rc.4 <2.0.0-rc.10` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
+| `middag-io/framework` | `^2.0.0-rc.12` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
 | WordPress | 7.0 and 7.1: the latest major and the previous one. The previous major leaves 6 months after the new major ships; a courtesy backport by WordPress does not extend that. Within the PHP versions each one supports |
 | Database | MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4 (the LTS series of each), as `$wpdb` reaches them |
 
@@ -65,16 +65,36 @@ frontend toolkit that backs this adapter's Inertia frontend glue.
 
 ## Host integration
 
-A WordPress plugin owns the composition root that wires the adapter in. The
-adapter ships an abstract kernel that formalizes it: subclass
-`Middag\WordPress\Runtime\Kernel`, provide the singleton storage and the
-compiled container (see the class docblock for the two-method contract), and
-call `YourKernel::init()` on `plugins_loaded`. Boot wires `HookRegistrar` and
-`CronRegistrar` (`init`, priority 5) and `RestRouteRegistrar`
-(`rest_api_init`) whenever your container binds them — everything
-product-specific goes in your `onBoot()` override. The kernel holds no static
-state; the singleton lives on YOUR subclass, so two plugins built on the
-adapter never share a kernel in one request.
+A WordPress plugin declares one kernel class,
+`final class Kernel extends \Middag\WordPress\Runtime\WpKernel`, and returns
+its values from `product()` as a `WpProductOptions` (plugin file, component
+name, table prefix, schema version, capability map). The main file calls
+`Kernel::init()` on `plugins_loaded` and registers `Kernel::activate()` and
+`Kernel::deactivate()` with WordPress; `uninstall.php` calls
+`Kernel::uninstall()`. The base kernel keeps one instance per product class,
+so two plugins built on the adapter never share a kernel or a container in one
+request. Activation never boots: it upgrades the schema with plain objects and
+runs your static `onActivate()`. See
+[WP-011](docs/decisions/WP-011-runtime-container-events-and-facades.md).
+
+**Hook the front entry.** The kernel's `wire()` registers the entry hooks.
+`PublicRouteRegistrar::register()` on `init` adds the rewrite rules and the
+query variable and hooks nothing else, so the only front dispatcher is
+`Kernel::handle()` on `template_redirect`. Without that hook no front route is
+served:
+
+```php
+protected function wire(): void
+{
+    $this->on('init', static fn () => static::get(PublicRouteRegistrar::class)->register(), 5);
+    $this->on('template_redirect', static fn () => static::handle());   // front entry
+}
+```
+
+Do not hook `handle()` on `admin_init` yet: the admin early entry is not wired
+in this release, and `handle()` throws a `LogicException` there ("admin entry
+wiring lands in a later release"), as it does on any action other than
+`template_redirect`.
 
 **One copy of the library per PHP process.** Every plugin on a site loads the
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first
@@ -90,7 +110,7 @@ What the host must still do at boot:
   bind it in your own container as the framework
   `HostComponentContextInterface`, so the services that need it (the REST,
   admin and public routing registrars, `CronRegistrar`, `InertiaAdapter`,
-  `EmailSender`) receive it by injection. Do **not** register it with the
+  `EmailTemplateBuilder`) receive it by injection. Do **not** register it with the
   framework's `HostContext::set()`: that slot is one per PHP process, and with
   several plugins in one request the last plugin to boot would win.
 - **Pass your own names.** Every adapter default uses the neutral `middaglib`
@@ -102,7 +122,7 @@ What the host must still do at boot:
   | `WpConfigResolver` | `MIDDAGLIB_` / `middaglib_` | `$envPrefix`, `$optionPrefix` |
   | `WpHostEventBridge` | hook prefix `middaglib/` | `$hookPrefix` |
   | `WpHookfileLoader` | filter `middaglib_hookfiles`, file `middaglib_hooks.php` | `$filterName`, `$hookfileName` |
-  | `WpTranslator` | text domain `middaglib` | `$defaultDomain` |
+  | `WpTranslator` | text domain = the component name | `$textDomain` |
   | `CacheSupportPsr16` | `wp_cache` group `middaglib_{area}` | `$groupPrefix` |
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
@@ -148,11 +168,9 @@ See [WP-002](docs/decisions/WP-002-config-resolver-neutral-default-prefix.md),
 and [Routing Surfaces](https://docs.middag.dev/framework/reference/adapters/wordpress/routing-surfaces)
 for the details.
 
-Logging needs no priming: the adapter's operational sites (cron dispatch,
-email send/render) resolve their PSR-3 logger per call through
-`Middag\WordPress\Support\LogSupport::resolve($container)` — an explicit
-`Psr\Log\LoggerInterface` binding wins, then the framework's channel
-`LoggerFactory`, then the `error_log()` fallback.
+Logging needs no priming: a class of the adapter that logs takes
+`Psr\Log\LoggerInterface` by constructor, and the container injects the
+product's logger.
 
 ### Boot diagnostics
 
