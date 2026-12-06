@@ -30,6 +30,12 @@ use Throwable;
  * failure of the outer boundary rolls back everything, the work of a nested
  * boundary that succeeded included.
  *
+ * Atomicity holds only for tables whose engine has transactions (InnoDB). A
+ * write to a MyISAM table, as on old installs, is not undone by a rollback,
+ * at depth 0 or to a savepoint: the server only warns (1196). The adapter
+ * does not check the engine of the tables it writes; a product's own tables
+ * take the server's default engine, InnoDB unless the site changed it.
+ *
  * @experimental the framework port is experimental; its shape may change in a MINOR
  */
 final readonly class WpTransactionManager implements TransactionManagerInterface

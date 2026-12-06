@@ -237,6 +237,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         return $this->transactionState->depth;
     }
 
+    /**
+     * Runs the work in a transaction, or in a savepoint when one is open: a
+     * failure rolls back its own work and is rethrown, and an outer
+     * transaction is not doomed by it. A write to a table whose engine has no
+     * transactions (MyISAM, on old installs) is not undone by the rollback.
+     */
     public function transaction(callable $work): mixed
     {
         // The outermost call owns the real transaction; a nested call runs in a

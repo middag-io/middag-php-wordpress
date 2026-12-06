@@ -137,6 +137,41 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         self::assertSame(0, $this->rowCount());
     }
 
+    #[Test]
+    public function aRollbackDoesNotUndoAWriteToATableWithoutTransactions(): void
+    {
+        // The documented limit: MyISAM has no transactions, so its write
+        // stays after the rollback, at depth 0 and in a savepoint alike.
+        $legacy = $this->wpdb->prefix . 'acme_tx_legacy';
+        $this->wpdb->query("CREATE TABLE {$legacy} (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, label VARCHAR(20) NOT NULL) ENGINE=MyISAM");
+
+        try {
+            $manager = new WpTransactionManager($this->connection);
+            $returned = $manager->executeGraceful(function () use ($manager): never {
+                $this->connection->insert('items', ['label' => 'innodb']);
+                $this->connection->insert('legacy', ['label' => 'outer']);
+
+                try {
+                    $manager->executeAtomic(function (): never {
+                        $this->connection->insert('legacy', ['label' => 'nested']);
+
+                        throw new RuntimeException('nested');
+                    });
+                } catch (RuntimeException) {
+                    // Rolled back to its savepoint, the MyISAM row stays.
+                }
+
+                throw new RuntimeException('outer');
+            });
+
+            self::assertInstanceOf(RuntimeException::class, $returned);
+            self::assertSame(0, $this->rowCount());
+            self::assertSame(['outer', 'nested'], array_map('strval', $this->wpdb->get_col("SELECT label FROM {$legacy} ORDER BY id")));
+        } finally {
+            $this->wpdb->query("DROP TABLE IF EXISTS {$legacy}");
+        }
+    }
+
     private function rowCount(): int
     {
         return (int) $this->wpdb->get_var("SELECT COUNT(*) FROM {$this->table()}");
