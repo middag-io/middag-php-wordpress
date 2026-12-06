@@ -16,6 +16,7 @@ use Closure;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpNonceVerifier;
@@ -123,6 +124,15 @@ final class WpCallbackGateTest extends FrontEntryTestCase
         $this->logIn('orders.view');
         $GLOBALS['wp_rest_application_password_status'] = new WP_Error('acme_token_revoked', 'Revoked.');
         self::assertSame(500, $this->fire('admin_post_acme_approve', 'POST', ...$post));
+
+        // decide() has no outcome for it: it throws, and the caller fails closed.
+        try {
+            $this->gate()->decide(CallbackActions::class, 'approve', WpSurface::Admin, ['POST']);
+            self::fail('decide() answered an outcome under an unknown host state.');
+        } catch (WordPressAdapterException) {
+            $this->addToAssertionCount(1);
+        }
+
         unset($GLOBALS['wp_rest_application_password_status']);
 
         self::assertSame([], $this->ran);

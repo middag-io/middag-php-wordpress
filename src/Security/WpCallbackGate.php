@@ -20,6 +20,7 @@ use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Http\Security\SafeRequest;
+use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
@@ -70,8 +71,9 @@ final readonly class WpCallbackGate
     /**
      * @param list<string> $methods the HTTP methods the callback accepts
      *
-     * @throws InvalidArgumentException for an empty method list or the REST surface
-     * @throws LogicException           when the action requires login and declares no capability, or its access cannot be read
+     * @throws InvalidArgumentException  for an empty method list or the REST surface
+     * @throws LogicException            when the action requires login and declares no capability, or its access cannot be read
+     * @throws WordPressAdapterException for an unknown host state (WP-008, rule 7): no outcome stands for it, so the caller fails closed
      */
     public function decide(object|string $controller, string $action, WpSurface $surface, array $methods, bool $nonceOnSafeMethod = false): AccessOutcome
     {
