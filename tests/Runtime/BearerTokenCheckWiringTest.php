@@ -99,19 +99,23 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
     }
 
     #[Test]
-    public function aCheckThatAnswersFalseOrThrowsIsCookieBased(): void
+    public function aCheckThatAnswersFalseOrThrowsIsCookieBasedAndNeedsTheNonce(): void
     {
         DumpKernel::$bearerTokenCheck = static fn (): bool => false;
         DumpKernel::init();
-        [$authenticator] = $this->ports();
-        self::assertFalse($authenticator->isStateless($this->adoptedRequest($authenticator)));
+        [$authenticator, $verifier] = $this->ports();
+        $request = $this->adoptedRequest($authenticator);
+        self::assertFalse($authenticator->isStateless($request));
+        self::assertFalse($verifier->isRequestValid($request, 'orders'), 'A bearer the check refuses needs the nonce.');
 
         WpKernel::resetAll();
         DumpKernel::$bearerTokenCheck = static fn (): bool => throw new RuntimeException('token plugin down');
         DumpKernel::$directory = null;
         DumpKernel::init();
-        [$authenticator] = $this->ports();
-        self::assertFalse($authenticator->isStateless($this->adoptedRequest($authenticator)));
+        [$authenticator, $verifier] = $this->ports();
+        $request = $this->adoptedRequest($authenticator);
+        self::assertFalse($authenticator->isStateless($request));
+        self::assertFalse($verifier->isRequestValid($request, 'orders'), 'A bearer whose check throws needs the nonce.');
     }
 
     #[Test]
