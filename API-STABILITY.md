@@ -157,12 +157,13 @@ The file name and the dumped class carry a key: an HMAC under the site's
 environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
 and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
-directory is refused when it is a symbolic link, has a mode bit outside `0750`
-(the group can write it, or others have any access), is under an ancestor
+directory is refused when it is a symbolic link, the group can write it or
+others have any access to it (`& 0027`; the setuid, setgid and sticky bits are
+not judged, so a setgid `02750` directory is accepted), is under an ancestor
 others can write without the sticky bit, or is owned by another user than the
 PHP process (checked where the posix functions exist). A dump file, or its
-`.meta` file, that the group or others can write or that another user owns is
-never included. The place rules apply to the configured path and to the path
+`.meta` or `.meta.json` file, that is a symbolic link, that the group or others
+can write or that another user owns is never included. The place rules apply to the configured path and to the path
 it resolves to, and the dump is read, written and cleared through the resolved
 path that was checked. The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.
@@ -384,7 +385,9 @@ What a product built on this adapter does when it moves to the kernel:
   and the single-byte charsets), a byte above 0x7F outside a quoted string
   (a backtick identifier included); bind such text as a value. Without parameters, SQL with a `'` or
   `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
-  so a statement that the server may read as `SET STATEMENT` is refused;
+  so a statement that the server may read as `SET STATEMENT` is refused,
+  and so is one whose two words are apart by an executable comment marker
+  (`SET/*!STATEMENT`) or a byte above 0x7F (latin1 reads 0xA0 as a space);
 - declare REST routes through `RestControllerInterface::routes()` (a list of
   `RestRoute`, each a path, one method and an action) or `#[Route]`, and
   access through `#[Auth]`: `registerRoutes()`, the base's `route()`,
@@ -426,6 +429,43 @@ What a product built on this adapter does when it moves to the kernel:
   authentication error code outside the closed list of `WpAuthenticator`
   (`WpAuthenticator::NOT_AUTHENTICATED_CODES`) now refuses the REST request
   with a logged 403;
+- read the count of `WpdbConnectionAdapter::execute()` as the number of
+  rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
+  `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
+  copying `ALTER TABLE` and `CREATE TABLE ... SELECT` included, and so does
+  DDL that wpdb answers with a number (a leading comment, `ALTER/**/TABLE`,
+  an executable comment, a byte above 0x7F before the keyword), and a DML
+  statement that starts with a comment (`/* note */ UPDATE ...`) returns its
+  affected rows, where it returned 0. `Capability::AffectedRows` is removed
+  from the framework: delete any check of it. On a site whose
+  `wp-config.php` sets `MYSQLI_CLIENT_FOUND_ROWS` in `MYSQL_CLIENT_FLAGS`, an
+  `UPDATE` count is the rows matched, not the rows changed, and behind a
+  drop-in that answers `query()` without running the statement on the
+  connection in `$wpdb->dbh` (a query cache, a router that ran it on another
+  handle) the count is the previous statement's (see [Database](#database));
+- expect the charset check of SQL with parameters to read the charset of the
+  mysqli connection (`mysqli_character_set_name()`) as well as
+  `$wpdb->charset`: after `$wpdb->set_charset()` to an unsafe charset, which
+  leaves the property as configured, SQL with parameters and a byte above
+  0x7F outside a quoted string was sent and is now refused. Change the
+  connection charset with `$wpdb->set_charset()`, never with a raw
+  `SET NAMES`, which neither this check nor the escape of a bound value can
+  see. Under a multi-connection drop-in the check reads the handle last
+  used, so every handle must be opened with a safe charset;
+- expect `WpdbConnectionAdapter::execute()`, `fetch()`, `fetchAll()` and
+  `cursor()` to refuse, with `WordPressDatabaseException` and before `$wpdb`
+  is called, SQL with or without parameters that changes the connection
+  charset in a statement-level `SET`: `SET NAMES`, `SET CHARACTER SET`,
+  `SET CHARSET`, or an assignment to `character_set_client`,
+  `character_set_connection`, `character_set_results` or
+  `collation_connection` in any scope, alone or in a list, the name bare,
+  backticked or double-quoted (an identifier under `ANSI_QUOTES`), and with
+  a byte above 0x7F read as whitespace between the tokens (latin1 reads 0xA0
+  so). Such SQL was sent
+  and left mysqli escaping bound values for the old charset. Change the
+  charset with `$wpdb->set_charset()` or `DB_CHARSET` instead. An `UPDATE`
+  whose `SET` clause writes a column named `names` or `character_set_client`,
+  and a read such as `SELECT @@character_set_client`, are sent as before;
 
 ## Lifecycle
 
@@ -648,6 +688,44 @@ in the SQL `find()` and `findAll()` write, and by `$wpdb` itself in
 a column that is not a bare name in either list and quotes each one. `delete()` with empty conditions is refused with
 `Middag\Framework\Exception\MiddagPersistenceException`. The tests are
 `WpdbIdentifierValidationTest` and `WpdbDeleteRefusesEmptyConditionsTest`.
+
+`WpdbConnectionAdapter::execute()` returns the number of rows the statement
+affected, read from the mysqli connection of `$wpdb`: 0 when no row matched or
+changed, and 0 for DDL, whose `true` from `$wpdb->query()` is 0 even when the
+server counted the rows a copying `ALTER TABLE` or a `CREATE TABLE ... SELECT`
+copied. DDL is told by its first keyword (`CREATE`, `ALTER`,
+`TRUNCATE`, `DROP` or `RENAME`) after whitespace, comments and executable
+comment markers, so DDL that wpdb answers with a number is 0 too. It passes the framework's connection and dialect kit
+on MySQL 8.0 and 8.4 and MariaDB 10.11 and 11.4. MySQL and MariaDB count
+changed rows: an `UPDATE` that writes the values a row already holds affects
+0 rows. A site that sets `MYSQLI_CLIENT_FOUND_ROWS` in the `MYSQL_CLIENT_FLAGS`
+constant gets the matched rows instead; the adapter passes that through as a
+host configuration limit (mysqli exposes no client flag to detect it). A
+guarded claim (`UPDATE ... WHERE ... IS NULL`) and `updateOrInsert()` work in
+both modes; code that reads an `UPDATE` count of 0 as "the row already held
+these values" does not, on such a site. The tests are
+`WpdbConnectionDialectConformanceTest` and `WpdbAffectedRowsIntegrationTest`.
+
+SQL given to `execute()`, `fetch()`, `fetchAll()` and `cursor()` (and so
+`find()` and `findAll()`), with or without parameters, is refused with
+`WordPressDatabaseException` before `$wpdb` is called when it holds, outside
+its literals and comments, `SET STATEMENT` or a statement-level `SET` that
+changes the connection charset (`SET NAMES`, `SET CHARACTER SET`,
+`SET CHARSET`, or `character_set_client`, `character_set_connection`,
+`character_set_results` or `collation_connection` assigned in any scope,
+the name bare, backticked or double-quoted, as `ANSI_QUOTES` reads it;
+a byte above 0x7F between the tokens counts as whitespace, as latin1 reads
+0xA0). Both change how the server reads the next bound value without telling
+mysqli, which escapes it. The charset is changed with `$wpdb->set_charset()`
+or `DB_CHARSET`, which go through `mysqli_set_charset()`. A raw
+`$wpdb->query()` outside the adapter, a `PREPARE` of such text, MariaDB's
+`EXECUTE IMMEDIATE 'SET NAMES gbk'` (one query) and a stored routine or
+trigger body (`CREATE PROCEDURE p() SET NAMES gbk`, whose `CALL` leaves
+`character_set_results` changed) are host limits the adapter cannot see. The
+list after a statement-level `SET` is read to the end of the SQL, so a `;`
+inside an executable comment the server skips (`SET @a = 1 /*M!999999 ;*/,
+NAMES gbk`) does not end it. The tests are
+`WpdbSetStatementTest` and `WpdbCharsetChangeTest`.
 
 ## Shortcode output
 

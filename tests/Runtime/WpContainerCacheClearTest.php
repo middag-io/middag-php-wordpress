@@ -233,6 +233,36 @@ final class WpContainerCacheClearTest extends DumpTestCase
         self::assertFileDoesNotExist($legacy . '.meta');
     }
 
+    #[Test]
+    public function aDirectoryNamedLikeAGlobPatternTouchesNoNeighbourDump(): void
+    {
+        // As a glob pattern, `site[1]` matches `site1`: the dumps of the
+        // neighbour would be pruned, cleared and removed outside the checked
+        // directory.
+        $patterned = new WpContainerCache(new WpComponentContext('shop', '1.0.0'), $this->root . '/site[1]', '1111111111111111', false);
+        $neighbour = new WpContainerCache(new WpComponentContext('shop', '1.0.0'), $this->root . '/site1', '2222222222222222', false);
+        self::assertTrue($patterned->ensureDirectory());
+        self::assertTrue($neighbour->ensureDirectory());
+
+        file_put_contents((string) $patterned->path(), '<?php');
+        file_put_contents((string) $neighbour->path(), '<?php');
+        file_put_contents($neighbour->path() . '.meta', '');
+
+        $patterned->prune();
+        self::assertFileExists((string) $patterned->path());
+        self::assertFileExists((string) $neighbour->path(), 'prune() keeps the neighbour dump');
+
+        $patterned->clear();
+        self::assertFileDoesNotExist((string) $patterned->path());
+        self::assertFileExists((string) $neighbour->path(), 'clear() keeps the neighbour dump');
+        self::assertFileExists($neighbour->path() . '.meta');
+
+        $patterned->remove();
+        self::assertDirectoryDoesNotExist($this->root . '/site[1]', 'no neighbour dump holds the directory back');
+        self::assertFileExists((string) $neighbour->path(), 'remove() keeps the neighbour dump');
+        self::assertFileExists($neighbour->path() . '.meta');
+    }
+
     private function cache(string $component, string $key): WpContainerCache
     {
         return new WpContainerCache(new WpComponentContext($component, '1.0.0'), $this->directory, $key, false);

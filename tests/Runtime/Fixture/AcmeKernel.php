@@ -27,6 +27,9 @@ final class AcmeKernel extends FixtureProductKernel
 {
     public const string MARKER = 'fixture.marker';
 
+    /** A host entry whose own dependency is missing when it is built. */
+    public const string BROKEN_ENTRY = 'fixture.broken_entry';
+
     /** The plugin file of the product's own plugin directory, used when {@see $ownPlugin} is set. */
     public const string OWN_PLUGIN_FILE = __DIR__ . '/plugins/acme/acme.php';
 
@@ -72,12 +75,13 @@ final class AcmeKernel extends FixtureProductKernel
 
     protected static function hostEntries(): array
     {
-        return [self::MARKER, GreeterConsumer::class, HostEventBridgeInterface::class];
+        return [self::MARKER, self::BROKEN_ENTRY, GreeterConsumer::class, HostEventBridgeInterface::class];
     }
 
     protected static function services(ContainerBuilder $builder): void
     {
         $builder->register(self::MARKER, stdClass::class)->setProperty('product', 'acme');
+        $builder->register(self::BROKEN_ENTRY, stdClass::class)->setFactory([MissingDependencyFactory::class, 'create']);
     }
 
     protected function wire(): void

@@ -276,6 +276,7 @@ final class TwoPluginsOneRequestTest extends TestCase
 
             @rmdir($directory);
             @rmdir($root);
+            DumpTestCase::releaseBase();
         }
     }
 
