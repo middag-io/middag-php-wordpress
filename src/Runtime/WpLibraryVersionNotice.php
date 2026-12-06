@@ -36,7 +36,7 @@ use Middag\WordPress\Support\HookSupport;
 final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
 {
     /** The site transient that holds the stored results, keyed by fingerprint. */
-    public const string TRANSIENT = 'middag_library_versions';
+    public const string TRANSIENT = 'middaglib_library_versions';
 
     private const string OUTSIDE = "a copy outside the site's plugins";
 
