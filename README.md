@@ -28,8 +28,10 @@ composition root that wires it in.
 - No dependency on a MIDDAG package other than the OSS `middag-io/framework`
   and `middag-io/ui`. The `AdapterPluginIsolationTest` guard test (part of
   `composer test`) allows only the OSS MIDDAG namespaces in `src/`.
-- No bearer-token or JWT code: a consumer that accepts tokens injects its own
-  `RequestAuthenticatorInterface`.
+- No bearer-token or JWT code: a token plugin authenticates the request through
+  WordPress's `determine_current_user`, and a product that accepts its bearer
+  tokens confirms them with the `bearerTokenCheck` closure of
+  `WpProductOptions`, which the kernel hands to `WpAuthenticator` at run time.
 - No bundled WordPress plugin. You wire the adapter into your own plugin.
 
 ## Requirements

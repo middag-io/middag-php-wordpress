@@ -28,9 +28,14 @@ use Symfony\Component\Config\Resource\ResourceInterface;
  * controls hold: the file starts with the `ABSPATH` guard; the directory holds
  * three deny files (`index.php`, `.htaccess`, `web.config`) and the nginx rule
  * is documented; the dump holds no secret (`WpDumpParametersPass`);
- * directories are `0750`, files `0640`, and a symbolic link or a directory
- * writable by others is refused; the key is an HMAC under the site's
- * `wp_salt('auth')`.
+ * directories are `0750`, files `0640`, and a directory is refused when it
+ * is a symbolic link, writable by others, under an ancestor others can write
+ * without the sticky bit, under a system temporary directory, or owned by
+ * another user than the PHP process; the key is an HMAC under the site's
+ * `wp_salt('auth')`. The place rules hold for the configured path and for
+ * the path it resolves to, and the dump is read and written through the
+ * resolved path that was checked, so a symbolic link in the configured path
+ * swapped after the check changes nothing.
  *
  * @api
  */
@@ -78,19 +83,25 @@ final readonly class WpContainerCache
 
     private string $className;
 
+    private WpDumpDirectoryProbe $probe;
+
     /**
-     * @param string $key   {@see keyFor()} of the six values
-     * @param bool   $debug turns resource tracking on: the dump refreshes when a tracked source changes
+     * @param string                    $key   {@see keyFor()} of the six values
+     * @param bool                      $debug turns resource tracking on: the dump refreshes when a tracked source changes
+     * @param null|WpDumpDirectoryProbe $probe what the system answers about a directory; the system itself when null (tests only)
      */
     public function __construct(
         private HostComponentContextInterface $component,
         private ?string $directory,
         string $key,
         private bool $debug,
+        ?WpDumpDirectoryProbe $probe = null,
     ) {
         if (preg_match(self::KEY_PATTERN, $key) !== 1) {
             throw new InvalidArgumentException('The container dump key must be 16 lowercase hex characters, from WpContainerCache::keyFor().');
         }
+
+        $this->probe = $probe ?? new WpDumpDirectoryProbe();
 
         $this->className = self::CLASS_PREFIX . $this->componentPart($component->componentName()) . '_' . $key;
     }
@@ -138,14 +149,7 @@ final readonly class WpContainerCache
             return null;
         }
 
-        $forbidden = self::pluginRoots();
-        $temporary = realpath(sys_get_temp_dir());
-
-        if ($temporary !== false) {
-            $forbidden[] = $temporary;
-        }
-
-        if (self::isUnder($real, $forbidden)) {
+        if (self::isUnder($real, [...self::pluginRoots(), ...(new WpDumpDirectoryProbe())->temporaryDirectories()])) {
             return null;
         }
 
@@ -175,9 +179,15 @@ final readonly class WpContainerCache
      */
     public function load(): ?ContainerInterface
     {
-        $path = $this->path();
+        $directory = $this->checkedDirectory();
 
-        if ($path === null || !$this->usable() || !is_file($path) || is_link($path)) {
+        if ($directory === null) {
+            return null;
+        }
+
+        $path = $this->fileIn($directory);
+
+        if (!is_file($path) || is_link($path)) {
             return null;
         }
 
@@ -206,11 +216,13 @@ final readonly class WpContainerCache
      */
     public function write(string $php, array $resources): void
     {
-        $path = $this->path();
+        $directory = $this->preparedDirectory();
 
-        if ($path === null || !$this->ensureDirectory()) {
+        if ($directory === null) {
             throw new RuntimeException('The container dump directory is missing or refused; call ensureDirectory() first.');
         }
+
+        $path = $this->fileIn($directory);
 
         if (!str_starts_with($php, '<?php')) {
             throw new InvalidArgumentException('The dumped container must start with the PHP opening tag.');
@@ -237,59 +249,15 @@ final readonly class WpContainerCache
     /**
      * Create the directory (`0750`) and its three deny files (`0640`). False
      * when there is no directory, or it is a symbolic link, writable by
-     * others, inside a plugins directory, or cannot be created.
+     * others, under an ancestor others can write without the sticky bit,
+     * inside a plugins directory or a system temporary directory, owned by
+     * another user than the PHP process, or cannot be created. The default
+     * directory and the product's override are held to the same rules, on
+     * the configured path and on the path it resolves to.
      */
     public function ensureDirectory(): bool
     {
-        if ($this->directory === null || $this->directory === '') {
-            return false;
-        }
-
-        $directory = rtrim($this->directory, '/');
-        $roots = self::pluginRoots();
-        $basePath = $this->component->basePath();
-
-        if ($basePath !== null && $basePath !== '') {
-            $roots[] = $basePath;
-        }
-
-        if (self::isUnder($this->nearestReal($directory), $roots)) {
-            return false;
-        }
-
-        if (!is_dir($directory) && !is_link($directory)) {
-            $umask = umask(0o027);
-
-            try {
-                if (!@mkdir($directory, self::DIRECTORY_MODE, true) && !is_dir($directory)) {
-                    return false;
-                }
-            } finally {
-                umask($umask);
-            }
-        }
-
-        if (!$this->usable() || !is_writable($directory)) {
-            return false;
-        }
-
-        foreach (['index.php' => "<?php\n", '.htaccess' => self::HTACCESS, 'web.config' => self::WEB_CONFIG] as $name => $content) {
-            $file = $directory . '/' . $name;
-
-            if (is_link($file)) {
-                return false;
-            }
-
-            if (!is_file($file)) {
-                if (file_put_contents($file, $content, LOCK_EX) === false) {
-                    return false;
-                }
-
-                chmod($file, self::FILE_MODE);
-            }
-        }
-
-        return true;
+        return $this->preparedDirectory() !== null;
     }
 
     /**
@@ -341,19 +309,154 @@ final readonly class WpContainerCache
     }
 
     /**
-     * The directory exists, is a real directory and is not writable by others.
+     * Create the directory and its deny files and return the resolved path
+     * that passed every check, or null when it is refused.
      */
-    private function usable(): bool
+    private function preparedDirectory(): ?string
+    {
+        if ($this->directory === null || $this->directory === '') {
+            return null;
+        }
+
+        $directory = rtrim($this->directory, '/');
+        $roots = self::pluginRoots();
+        $basePath = $this->component->basePath();
+
+        if ($basePath !== null && $basePath !== '') {
+            $roots[] = $basePath;
+        }
+
+        $refused = [...$roots, ...$this->probe->temporaryDirectories()];
+
+        foreach ([$this->absolute($directory), $this->nearestReal($directory)] as $place) {
+            if (self::isUnder($place, $refused) || $this->underOpenAncestor($place)) {
+                return null;
+            }
+        }
+
+        if (!is_dir($directory) && !is_link($directory)) {
+            $umask = umask(0o027);
+
+            try {
+                if (!@mkdir($directory, self::DIRECTORY_MODE, true) && !is_dir($directory)) {
+                    return null;
+                }
+            } finally {
+                umask($umask);
+            }
+        }
+
+        $real = $this->checkedDirectory();
+
+        if ($real === null || !is_writable($real)) {
+            return null;
+        }
+
+        foreach (['index.php' => "<?php\n", '.htaccess' => self::HTACCESS, 'web.config' => self::WEB_CONFIG] as $name => $content) {
+            $file = $real . '/' . $name;
+
+            if (is_link($file)) {
+                return null;
+            }
+
+            if (!is_file($file)) {
+                if (file_put_contents($file, $content, LOCK_EX) === false) {
+                    return null;
+                }
+
+                chmod($file, self::FILE_MODE);
+            }
+        }
+
+        return $real;
+    }
+
+    /**
+     * The resolved path of the directory when it exists, is a real
+     * directory, is not writable by others, sits under no ancestor others
+     * can write without the sticky bit and under no system temporary
+     * directory (both checked on the configured path and on the resolved
+     * one), and is owned by the user the PHP process runs as (when the posix
+     * functions can tell); null otherwise. The dump is read and written
+     * through this path only.
+     */
+    private function checkedDirectory(): ?string
     {
         $directory = $this->directory === null ? '' : rtrim($this->directory, '/');
 
         if ($directory === '' || is_link($directory) || !is_dir($directory)) {
-            return false;
+            return null;
         }
 
-        $perms = fileperms($directory);
+        $real = realpath($directory);
 
-        return $perms !== false && ($perms & 0o002) === 0;
+        if ($real === false || !is_dir($real) || is_link($real)) {
+            return null;
+        }
+
+        $perms = fileperms($real);
+
+        if ($perms === false || ($perms & 0o002) !== 0) {
+            return null;
+        }
+
+        $temporary = $this->probe->temporaryDirectories();
+
+        foreach ([$this->absolute($directory), $real] as $place) {
+            if (self::isUnder($place, $temporary) || $this->underOpenAncestor($place)) {
+                return null;
+            }
+        }
+
+        $user = $this->probe->processUser();
+
+        return $user === null || $this->probe->ownerOf($real) === $user ? $real : null;
+    }
+
+    private function fileIn(string $directory): string
+    {
+        return $directory . '/' . $this->className . '.php';
+    }
+
+    /**
+     * The path made absolute against the working directory, without
+     * resolving any symbolic link: the configured path as PHP will walk it.
+     */
+    private function absolute(string $path): string
+    {
+        if (str_starts_with($path, '/') || preg_match('#^[A-Za-z]:[\\\/]#', $path) === 1) {
+            return $path;
+        }
+
+        $cwd = getcwd();
+
+        return ($cwd === false ? '' : rtrim($cwd, '/')) . '/' . $path;
+    }
+
+    /**
+     * Whether an ancestor of the path is writable by others without the
+     * sticky bit: another local user could rename the directory away and put
+     * their own in its place.
+     */
+    private function underOpenAncestor(string $path): bool
+    {
+        $parent = \dirname($path);
+
+        while (true) {
+            $perms = @fileperms($parent);
+
+            if ($perms !== false && ($perms & 0o002) !== 0 && ($perms & 0o1000) === 0) {
+                return true;
+            }
+
+            $next = \dirname($parent);
+
+            if ($next === $parent) {
+                return false;
+            }
+
+            $parent = $next;
+        }
     }
 
     /**
@@ -421,11 +524,13 @@ final readonly class WpContainerCache
     private static function isUnder(string $path, array $roots): bool
     {
         foreach ($roots as $root) {
+            // The root as named and as resolved: the path checked may be either.
             $real = realpath($root);
-            $root = rtrim($real === false ? $root : $real, '/');
 
-            if ($root !== '' && ($path === $root || str_starts_with($path, $root . '/'))) {
-                return true;
+            foreach (array_unique([rtrim($root, '/'), rtrim($real === false ? $root : $real, '/')]) as $form) {
+                if ($form !== '' && ($path === $form || str_starts_with($path, $form . '/'))) {
+                    return true;
+                }
             }
         }
 

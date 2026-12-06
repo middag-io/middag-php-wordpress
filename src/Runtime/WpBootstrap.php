@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
+use Closure;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -34,6 +35,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
@@ -49,6 +51,7 @@ use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Filesystem\WpUploadsFilesystem;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
@@ -115,7 +118,9 @@ final readonly class WpBootstrap implements BootstrapInterface
     private const array HOST_ENTRIES = [
         AdminRouteRegistrar::class,
         ConnectionAdapterInterface::class,
+        WpBearerTokenCheck::class,
         WpHookRegisters::class,
+        WpModules::class,
         LibraryVersionGuard::class,
         PublicRouteRegistrar::class,
         WpRouter::class,
@@ -221,8 +226,18 @@ final readonly class WpBootstrap implements BootstrapInterface
                 array_values($map->all()),
                 array_values(array_filter(array_keys($map->all()), $map->isObjectScoped(...))),
             ]);
+        // The product's bearerTokenCheck is a closure, which a dump cannot
+        // hold: the authenticator gets a closure over the holder, a call the
+        // dump expresses, and the base kernel binds the product's closure at
+        // run time (WP-008, rule 7).
+        $builder->register(WpBearerTokenCheck::class, WpBearerTokenCheck::class);
         $builder->register(WpAuthenticator::class, WpAuthenticator::class)
-            ->setArguments([null, new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+            ->setArguments([
+                (new Definition(Closure::class))
+                    ->setFactory([Closure::class, 'fromCallable'])
+                    ->setArguments([new Reference(WpBearerTokenCheck::class)]),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
         $builder->setAlias(AuthenticatorInterface::class, WpAuthenticator::class);
         $builder->register(CsrfTokenVerifierInterface::class, WpNonceVerifier::class)
             ->setArguments([new Reference(HostComponentContextInterface::class), new Reference(WpAuthenticator::class)]);
@@ -269,7 +284,13 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(PublicRouteRegistrar::class, PublicRouteRegistrar::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
-        // Boot step 6: every discovered HookRegisterInterface class.
+        // Boot step 6: the modules, in the order the module loader wrote at
+        // build step 5 (none until it runs), then every discovered
+        // HookRegisterInterface class no discovered module lists in HOOKS.
+        $builder->setParameter(ModuleLoader::ENABLED_PARAMETER, []);
+        $builder->setParameter(WpModules::DISCOVERED_PARAMETER, []);
+        $builder->register(WpModules::class, WpModules::class)
+            ->setArguments(['%' . ModuleLoader::ENABLED_PARAMETER . '%', '%' . WpModules::DISCOVERED_PARAMETER . '%']);
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
 
         // Lookups by id go through locators built from these tags.

@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpContainerCacheNotice;
+use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -30,6 +31,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  */
 #[CoversClass(WpContainerCache::class)]
 #[CoversClass(WpContainerCacheNotice::class)]
+#[CoversClass(WpDumpDirectoryProbe::class)]
 #[CoversClass(WpKernel::class)]
 final class WpContainerCacheLocationTest extends DumpTestCase
 {
@@ -78,9 +80,15 @@ final class WpContainerCacheLocationTest extends DumpTestCase
     #[Test]
     public function neverUnderThePluginOrTemporaryDirectory(): void
     {
-        mkdir($this->root . '/uploads', 0o750, true);
-        $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $this->root . '/uploads', 'baseurl' => 'http://example.test/uploads'];
-        self::assertNull(WpContainerCache::defaultDirectory('fixture'));
+        $temporary = sys_get_temp_dir() . '/middag-uploads-' . bin2hex(random_bytes(6));
+        mkdir($temporary, 0o750, true);
+
+        try {
+            $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $temporary, 'baseurl' => 'http://example.test/uploads'];
+            self::assertNull(WpContainerCache::defaultDirectory('fixture'));
+        } finally {
+            rmdir($temporary);
+        }
 
         $GLOBALS['__wp_test_upload_dir'] = ['basedir' => $this->uploads . '/missing', 'baseurl' => 'http://example.test/uploads'];
         self::assertNull(WpContainerCache::defaultDirectory('fixture'));
@@ -117,6 +125,34 @@ final class WpContainerCacheLocationTest extends DumpTestCase
         self::assertStringContainsString('containerDirectory', $html);
         self::assertStringNotContainsString($this->uploads, $html);
         self::assertStringNotContainsString(\dirname(DumpKernel::PLUGIN_FILE), $html);
+    }
+
+    #[Test]
+    public function anOverrideUnderTheTemporaryDirectoryIsRefused(): void
+    {
+        $temporary = sys_get_temp_dir() . '/middag-override-' . bin2hex(random_bytes(6));
+        DumpKernel::$directory = $temporary . '/container';
+
+        try {
+            DumpKernel::init();
+
+            self::assertInstanceOf(ContainerBuilder::class, DumpKernel::container());
+            self::assertDirectoryDoesNotExist($temporary);
+            self::assertSame(1, substr_count($this->log(), 'compiles its container on every request'));
+            self::assertNotSame([], $GLOBALS['__wp_test_actions']['admin_notices'] ?? []);
+        } finally {
+            self::removeTree($temporary);
+        }
+
+        // The rule holds for any directory the probe names as temporary.
+        $cache = $this->cache($this->directory, new WpDumpDirectoryProbe(temporaryDirectories: fn (): array => [$this->root]));
+        self::assertFalse($cache->ensureDirectory());
+        self::assertDirectoryDoesNotExist($this->directory);
+    }
+
+    private function cache(string $directory, ?WpDumpDirectoryProbe $probe = null): WpContainerCache
+    {
+        return new WpContainerCache(new WpComponentContext('dumped', '1.0.0', \dirname(DumpKernel::PLUGIN_FILE)), $directory, str_repeat('a', 16), false, $probe);
     }
 
     private function renderNotices(): string

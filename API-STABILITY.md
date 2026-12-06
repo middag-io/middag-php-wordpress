@@ -112,7 +112,12 @@ the facade accessors and the ids tagged `middag.host_entry`. A product lists
 the ids its WordPress callbacks read by id in `hostEntries()`; any other id
 throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
 rows are `[root, namespace]`, with the optional keys `exclude` and
-`sourceDirectory` handed to the framework's `ServiceDiscovery`.
+`sourceDirectory` handed to the framework's `ServiceDiscovery`. Every concrete
+`AbstractModule` that discovery finds under the rows is a module: the
+framework's `ModuleLoader` composes it at build step 5 (its extension, then
+its `build()`), and boot step 6 runs every enabled module's `register()`, then
+every `boot()`, in dependency order, before the hook classes. A dependency
+cycle, a missing dependency or a module that throws is a boot failure.
 
 `Kernel::handle()` is the product's entry for the current WordPress action.
 On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
@@ -140,8 +145,9 @@ The cold build dumps the compiled container through `Runtime\WpContainerCache`
 (`@api`) into `<uploads basedir>/middaglib-cache/<plugin-slug>/container`, or into
 the directory the product passes as `WpProductOptions::$containerDirectory`
 (set it from a constant, above the document root where one exists). The dump
-is never written inside a plugins directory and never falls back to the system
-temporary directory. Without a usable directory, or when the product's
+is never written inside a plugins directory or under a system temporary
+directory (`sys_get_temp_dir()`, `/tmp`, `/var/tmp`, `/dev/shm`), the product's
+override included, and never falls back to one. Without a usable directory, or when the product's
 `vendor/composer/installed.php` cannot be read, the kernel compiles in memory
 on every request, logs one `warning` and shows administrators a notice naming
 the setting.
@@ -151,7 +157,11 @@ The file name and the dumped class carry a key: an HMAC under the site's
 environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
 and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
-symbolic link or a directory writable by others is refused. The directory holds
+directory is refused when it is a symbolic link, writable by others, under an
+ancestor others can write without the sticky bit, or owned by another user than
+the PHP process (checked where the posix functions exist). The place rules
+apply to the configured path and to the path it resolves to, and the dump is
+read and written through the resolved path that was checked. The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.
 Nginx reads neither, so add this rule to the site's `server` block:
 
@@ -282,6 +292,41 @@ What a product built on this adapter does when it moves to the kernel:
   unreachable through that page (404). A main page on `/` does not reach a
   sub-page's routes. Two pages on the same route base under different keys
   fail the registration.
+- keep the container directory out of the system temporary directory and owned
+  by the user PHP runs as: an override under `sys_get_temp_dir()`, `/tmp`,
+  `/var/tmp` or `/dev/shm`, a directory another user owns, or one under an
+  ancestor others can write without the sticky bit was accepted before and is
+  now refused, so the plugin compiles in memory with the administrator notice.
+  The rule reads the configured path as well as the resolved one: a symbolic
+  link under a temporary directory or inside such an ancestor is refused even
+  when it points to a safe place.
+  `WpContainerCache::__construct()` takes an optional fifth argument, the
+  internal directory probe, which a product never passes;
+- expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
+  container used to build `WpAuthenticator` without it. The kernel now hands
+  the product's closure to the authenticator at run time (the dump holds no
+  closure), so the authenticator's stateless verdict (WP-008 rule 7) sees it.
+  No request outcome changes yet: the nonce exemption that verdict leads to
+  (WP-004 rule 7) takes effect only once the session storage of WP-013
+  (`WpSessionStorage`) is wired as the verifier's host session storage. Until
+  then a `Bearer` request the closure confirms still needs `X-WP-Nonce` like
+  any other write, so a bearer client keeps sending the nonce;
+- expect every concrete `AbstractModule` under the `moduleDirectories()` rows
+  to run: the kernel now composes it through the framework's `ModuleLoader`
+  and calls its `register()` and `boot()` at boot step 6, where it was only a
+  discovered service before. A module with a dependency cycle or a missing
+  dependency, or one that throws, now fails the boot (the plugin is inert, one
+  `critical` line, the administrator notice). A hook class a module lists in
+  `HOOKS` is registered by that module only, once, and never when the module
+  is not enabled or depends on a module that is not: a product that turns a
+  module off through `isEnabled()` no longer gets its hook classes. The
+  discovered services a module left out owns (its namespace and the ones
+  below it) are removed before the compile, so a class of it that needs a
+  service only its extension defines no longer fails the boot. Enabled code
+  that used a service of a module that is off now fails the compile: bind the
+  service in `services()` or keep the module enabled. A module that shares its
+  namespace with an enabled one keeps its classes, except the hook classes it
+  lists in `HOOKS`;
 
 ## Lifecycle
 

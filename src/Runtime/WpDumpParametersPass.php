@@ -20,7 +20,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * Keeps site values out of the dumped container.
  *
  * A container parameter is written into the dump. Only the parameters of a
- * closed list may exist: `kernel.debug` and the framework's own names. Any
+ * closed list may exist: `kernel.debug` and the framework's own names (the
+ * module loader's `middag.modules` and the adapter's
+ * `middag.modules.discovered` hold class names, never a site value). Any
  * other parameter fails the compile and names itself, so no value of
  * `wp-config.php` or of an option reaches the file. A product reads its
  * configuration at run time through `ConfigResolverInterface`.
@@ -39,6 +41,8 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.messenger.failure_transport',
         'middag.messenger.routing',
         'middag.messenger.transports',
+        'middag.modules',
+        'middag.modules.discovered',
         'middag.session.csrf_namespace',
         'middag.session.errors_key',
         'middag.session.flash_key',

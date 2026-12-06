@@ -41,15 +41,17 @@ use WeakMap;
  */
 final readonly class WpAuthenticator implements AuthenticatorInterface
 {
-    /**
-     * @param null|Closure(): bool $bearerTokenCheck the product's answer to "a token plugin authenticated this request"
-     */
     /** @var WeakMap<Request, true> the requests the factory built from the physical request */
     private WeakMap $adopted;
 
     /** @var ArrayObject<string, bool> the verdict of the physical request, computed at the first question */
     private ArrayObject $verdict;
 
+    /**
+     * @param null|Closure(): bool $bearerTokenCheck the product's answer to "a token plugin authenticated this request";
+     *                                               the container passes a closure over `WpBearerTokenCheck`, which reads
+     *                                               `WpProductOptions::$bearerTokenCheck` at run time
+     */
     public function __construct(
         private ?Closure $bearerTokenCheck = null,
         private ?LoggerInterface $logger = null,
