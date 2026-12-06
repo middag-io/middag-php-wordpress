@@ -17,6 +17,7 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * Runs the product's modules at boot step 6 (WP-011, "Boot sequence").
@@ -28,6 +29,11 @@ use ReflectionClass;
  * a boot from the dumped container builds nothing and runs the same modules
  * in the same order. {@see run()} calls every module's `register()` with the
  * product's container, then every module's `boot()`, both in that order.
+ *
+ * Build step 5 then removes, with {@see removeLeftOut()}, the discovered
+ * definitions a module left out owns (the framework's standalone runtime does
+ * the same): the module's own classes never compile, so a class that needs a
+ * service only the module's extension defines does not fail the boot.
  *
  * Build step 5 also writes every discovered module class, enabled or not, to
  * {@see self::DISCOVERED_PARAMETER}. The hook classes any of them lists in
@@ -116,9 +122,82 @@ final readonly class WpModules
      */
     public function hookRegisters(): array
     {
+        return self::hooksOf(array_values(array_unique([...$this->modules, ...$this->discovered])));
+    }
+
+    /**
+     * Build step 5: remove each discovered definition a module left out owns,
+     * and each alias to it.
+     *
+     * A class belongs to the module with the deepest namespace that contains
+     * it. A namespace that a left-out module shares with an enabled one stays:
+     * the classes there cannot be told apart, so only the hook registers the
+     * left-out module lists in `HOOKS` are removed. A hook register an enabled
+     * module lists is never removed.
+     *
+     * @param array<string, null|string>         $discovered discovered definition id => class
+     * @param list<class-string<AbstractModule>> $modules    every discovered module
+     * @param list<class-string<AbstractModule>> $enabled    the modules the loader enabled
+     *
+     * @return list<string> the ids removed
+     */
+    public static function removeLeftOut(ContainerBuilder $builder, array $discovered, array $modules, array $enabled): array
+    {
+        $isEnabled = array_fill_keys($enabled, true);
+        $leftOut = array_values(array_filter($modules, static fn (string $module): bool => !isset($isEnabled[$module])));
+
+        if ($leftOut === []) {
+            return [];
+        }
+
+        // Namespace => true when every module of it is left out.
+        $namespaces = [];
+
+        foreach ($modules as $module) {
+            $namespace = self::namespaceOf($module);
+            $namespaces[$namespace] = ($namespaces[$namespace] ?? true) && !isset($isEnabled[$module]);
+        }
+
+        $kept = array_fill_keys(self::hooksOf($enabled), true);
+        $listed = array_fill_keys(self::hooksOf($leftOut), true);
+        $removed = [];
+
+        foreach (array_keys($discovered) as $id) {
+            $class = $builder->hasDefinition($id) ? $builder->getDefinition($id)->getClass() : null;
+
+            if ($class === null || isset($kept[$class])) {
+                continue;
+            }
+
+            $owner = self::ownerOf($class, array_keys($namespaces));
+
+            if (isset($listed[$class]) || ($owner !== null && $namespaces[$owner])) {
+                $builder->removeDefinition($id);
+                $removed[$id] = true;
+            }
+        }
+
+        foreach ($builder->getAliases() as $alias => $target) {
+            if (isset($removed[(string) $target])) {
+                $builder->removeAlias($alias);
+            }
+        }
+
+        return array_keys($removed);
+    }
+
+    /**
+     * The hook registers the given modules list in their `HOOKS` constant.
+     *
+     * @param list<string> $modules
+     *
+     * @return list<string>
+     */
+    private static function hooksOf(array $modules): array
+    {
         $hooks = [];
 
-        foreach (array_unique([...$this->modules, ...$this->discovered]) as $class) {
+        foreach ($modules as $class) {
             $listed = class_exists($class) ? (new ReflectionClass($class))->getConstant('HOOKS') : [];
 
             foreach (\is_array($listed) ? $listed : [] as $hook) {
@@ -129,5 +208,33 @@ final readonly class WpModules
         }
 
         return array_values($hooks);
+    }
+
+    /**
+     * The deepest of the namespaces that contains the class, or null.
+     *
+     * @param list<string> $namespaces each with its trailing separator
+     */
+    private static function ownerOf(string $class, array $namespaces): ?string
+    {
+        $owner = null;
+
+        foreach ($namespaces as $namespace) {
+            if ($namespace !== '' && str_starts_with($class, $namespace) && \strlen($namespace) > \strlen($owner ?? '')) {
+                $owner = $namespace;
+            }
+        }
+
+        return $owner;
+    }
+
+    /**
+     * The namespace of a class with its trailing separator.
+     */
+    private static function namespaceOf(string $class): string
+    {
+        $position = strrpos($class, '\\');
+
+        return $position === false ? '' : substr($class, 0, $position + 1);
     }
 }

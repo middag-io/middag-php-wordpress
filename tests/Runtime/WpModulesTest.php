@@ -22,9 +22,17 @@ use Middag\WordPress\Runtime\WpModules;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\AlphaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\BetaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\DeltaHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\DeltaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\EpsilonModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\FreeHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\GammaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Eta\EtaHooks;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Eta\EtaModule;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\OwnedFreeHooks;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Zeta\ZetaExtraHooks;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Zeta\ZetaHooks;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Owned\Zeta\ZetaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModulesKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -165,6 +173,74 @@ final class WpModulesTest extends TestCase
         $hookRegisters->register($modules->hookRegisters());
 
         self::assertSame(['register:beta', 'register:alpha', 'register:gamma', 'boot:beta', 'boot:alpha', 'boot:gamma', 'hooks:gamma', 'hooks:free'], ModuleRecorder::$events);
+    }
+
+    #[Test]
+    public function aDisabledModuleWhoseHookNeedsItsExtensionStillBoots(): void
+    {
+        // DeltaHooks shares its namespace with enabled modules and needs
+        // `delta.client`, which only the disabled DeltaModule's extension
+        // defines: it stays out of the compile, so the product boots.
+        ModulesKernel::init();
+        $container = ModulesKernel::container();
+        self::assertInstanceOf(ContainerBuilder::class, $container);
+
+        self::assertFalse($container->has(DeltaHooks::class));
+        self::assertFalse($container->has('delta.client'));
+        self::assertContains('hooks:gamma', ModuleRecorder::$events);
+    }
+
+    #[Test]
+    public function theClassesOfADisabledModuleNamespaceStayOutOfTheCompile(): void
+    {
+        ModulesKernel::$set = ModulesKernel::OWNED;
+
+        ModulesKernel::init();
+        $container = ModulesKernel::container();
+        self::assertInstanceOf(ContainerBuilder::class, $container);
+
+        // ZetaHooks (in HOOKS) and ZetaExtraHooks (not in HOOKS) both need
+        // the service only the disabled ZetaModule's extension defines.
+        self::assertSame(['build:eta', 'register:eta', 'boot:eta', 'hooks:eta', 'hooks:owned-free'], ModuleRecorder::$events);
+        self::assertFalse($container->has(ZetaHooks::class));
+        self::assertFalse($container->has(ZetaExtraHooks::class));
+        self::assertTrue($container->has(EtaHooks::class));
+        self::assertSame([EtaModule::class], $container->getParameter(ModuleLoader::ENABLED_PARAMETER));
+    }
+
+    #[Test]
+    public function aModuleOwnsTheDeepestNamespaceAndASharedOneOnlyKeepsItsListedHooksOut(): void
+    {
+        $builder = new ContainerBuilder();
+        $discovered = [
+            'zeta.hooks' => ZetaHooks::class,
+            'eta.hooks' => EtaHooks::class,
+            'owned.free' => OwnedFreeHooks::class,
+            'delta.hooks' => DeltaHooks::class,
+            'free.hooks' => FreeHooks::class,
+            'no.class' => null,
+        ];
+
+        foreach ($discovered as $id => $class) {
+            $builder->register($id, $class);
+        }
+
+        $builder->setAlias('zeta.alias', 'zeta.hooks');
+        $builder->setAlias('eta.alias', 'eta.hooks');
+
+        $removed = WpModules::removeLeftOut(
+            $builder,
+            $discovered,
+            [EtaModule::class, ZetaModule::class, AlphaModule::class, DeltaModule::class],
+            [EtaModule::class, AlphaModule::class],
+        );
+
+        self::assertSame(['zeta.hooks', 'delta.hooks'], $removed);
+        self::assertFalse($builder->hasAlias('zeta.alias'));
+        self::assertTrue($builder->hasAlias('eta.alias'));
+        self::assertTrue($builder->hasDefinition('free.hooks'), 'A namespace an enabled module shares keeps its unlisted classes.');
+        self::assertTrue($builder->hasDefinition('owned.free'));
+        self::assertTrue($builder->hasDefinition('no.class'));
     }
 
     #[Test]

@@ -13,9 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered;
 
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\RecordingModule;
+use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 
 /**
- * A module that is not enabled: its hook class never registers.
+ * A module that is not enabled: its hook class never registers, and the
+ * class stays out of the compile although it needs a service only this
+ * module's extension defines.
  *
  * @internal
  */
@@ -26,6 +29,11 @@ final class DeltaModule extends RecordingModule
     protected const REQUIRES = [];
 
     protected const HOOKS = [DeltaHooks::class];
+
+    public function getContainerExtension(): ExtensionInterface
+    {
+        return new DeltaExtension();
+    }
 
     public function isEnabled(): bool
     {

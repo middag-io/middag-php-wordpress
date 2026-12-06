@@ -29,6 +29,8 @@ final class ModulesKernel extends FixtureProductKernel
 
     public const string THROWING = 'Throwing';
 
+    public const string OWNED = 'Owned';
+
     public static string $set = self::ORDERED;
 
     protected static function product(): WpProductOptions

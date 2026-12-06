@@ -316,7 +316,14 @@ What a product built on this adapter does when it moves to the kernel:
   `critical` line, the administrator notice). A hook class a module lists in
   `HOOKS` is registered by that module only, once, and never when the module
   is not enabled or depends on a module that is not: a product that turns a
-  module off through `isEnabled()` no longer gets its hook classes;
+  module off through `isEnabled()` no longer gets its hook classes. The
+  discovered services a module left out owns (its namespace and the ones
+  below it) are removed before the compile, so a class of it that needs a
+  service only its extension defines no longer fails the boot. Enabled code
+  that used a service of a module that is off now fails the compile: bind the
+  service in `services()` or keep the module enabled. A module that shares its
+  namespace with an enabled one keeps its classes, except the hook classes it
+  lists in `HOOKS`;
 
 ## Lifecycle
 

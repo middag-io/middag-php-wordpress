@@ -28,6 +28,7 @@ use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
@@ -510,10 +511,13 @@ abstract class WpKernel implements HostKernelInterface
             static fn (Definition $definition): ?string => $definition->getClass(),
             array_diff_key($builder->getDefinitions(), $before),
         );
-        //    Every discovered module is written too, enabled or not, so the
-        //    HOOKS of a module left out never register.
+        //    The discovered definitions a module left out owns are removed,
+        //    so its classes never compile without its extension. Every
+        //    discovered module is written too, enabled or not, so the HOOKS
+        //    of a module left out never register.
         $modules = WpModules::discovered($discovered);
-        (new ModuleLoader($modules))->applyTo($builder);
+        $enabled = (new ModuleLoader($modules))->applyTo($builder);
+        WpModules::removeLeftOut($builder, $discovered, $modules, array_map(static fn (AbstractModule $module): string => $module::class, $enabled));
         $builder->setParameter(WpModules::DISCOVERED_PARAMETER, $modules);
 
         // 6. The product's explicit definitions win over discovery.
