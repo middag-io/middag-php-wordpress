@@ -28,13 +28,16 @@
     "psr/simple-cache": "^2.0 || ^3.0",
     "symfony/cache": "^7.4 || ^8.1",
     "symfony/config": "^7.4 || ^8.1",
+    "symfony/console": "^7.4 || ^8.1",
     "symfony/dependency-injection": "^7.4 || ^8.1",
     "symfony/event-dispatcher": "^7.4 || ^8.1",
     "symfony/http-foundation": "^7.4 || ^8.1",
     "symfony/http-kernel": "^7.4 || ^8.1",
     "symfony/mailer": "^7.4 || ^8.1",
+    "symfony/messenger": "^7.4 || ^8.1",
     "symfony/mime": "^7.4 || ^8.1",
     "symfony/routing": "^7.4 || ^8.1",
+    "symfony/scheduler": "^7.4 || ^8.1",
     "symfony/translation-contracts": "^3.0"
   },
   "require-dev": {
@@ -46,6 +49,9 @@
     "phpunit/phpunit": "^11.0",
     "rector/rector": "^2.4",
     "symfony/expression-language": "^7.4 || ^8.1"
+  },
+  "suggest": {
+    "woocommerce/action-scheduler": "Runs the queued messages and the cron and calendar recurring commands of WP-010; without it, queued messages use WP-Cron single events"
   },
   "autoload": {
     "psr-4": {
