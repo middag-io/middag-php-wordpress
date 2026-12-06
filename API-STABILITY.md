@@ -429,6 +429,31 @@ What a product built on this adapter does when it moves to the kernel:
   authentication error code outside the closed list of `WpAuthenticator`
   (`WpAuthenticator::NOT_AUTHENTICATED_CODES`) now refuses the REST request
   with a logged 403;
+- read the session through `$request->getSession()` or the injected
+  `Session` (a `HostSession` over `WpSessionStorage`), flash with
+  `AbstractController::flash()` or the `FlashBag`, and empty it with
+  `Session::clear()`: `invalidate()`, `migrate()` and `regenerate()` throw
+  `HostSessionOwnedException`, because WordPress owns the id and rotates it at
+  login and logout;
+- store only JSON values in the session (no object, no resource) and keep it
+  under 64 KiB (8 KiB for an anonymous visitor): a larger or non-JSON record
+  throws `WpSessionPayloadException` at `save()`; keep large data in a table of
+  the product and its key in the session;
+- expect no session in a stateless entry (WP-Cron, Action Scheduler, WP-CLI,
+  an Application Password or confirmed bearer request): a write there throws
+  `HostSessionInactiveException`, and a stateless REST write no longer needs a
+  nonce;
+- expect an anonymous visitor who stores session data to get the HttpOnly,
+  SameSite=Lax cookie `_middaglib_sid_<hash>` (Secure on https), and that data
+  to be dropped, not migrated, at the login; an anonymous session under an
+  external object cache is best-effort;
+- expect the page to share `csrfToken` (the product's nonce), every response
+  that used the session or took a token to leave with
+  `Cache-Control: private, must-revalidate, max-age=0`, and a flash message to
+  be consumed only by a response that shows a page; choose
+  `AutoExpireFlashBag` with `WpProductOptions::$flashBag`;
+- call `Kernel::activate()` and `Kernel::deactivate()` from the plugin's
+  lifecycle hooks, so the daily session sweep is scheduled and cleared;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
@@ -674,6 +699,66 @@ who can read a public route: a JSONP request carries no `wp_rest` nonce, so a
 cookie does not log it in and a route that requires login answers 401. A
 product that must not expose a public route to JSONP turns it off with
 `rest_jsonp_enabled`.
+
+## Session and flash guarantees
+
+Each guarantee names the tests that prove it; the tests under
+`tests/Integration/Http/Session/` run on a real WordPress and a real
+database, and the ones that extend `SessionHttpTestCase` go through a
+`php -S` server, so the cookies and headers they read are the ones PHP sent.
+
+- **No PHP session.** `WpSessionStorage` implements the framework's
+  `HostSessionStorage` over user meta (a logged-in user, keyed by the
+  component and the WordPress session token) and a transient (an anonymous
+  visitor, keyed by the component and the id of a signed cookie); nothing in
+  `src/` calls `session_start()` or reads `$_SESSION`. The framework's session
+  kit passes for both kinds of record.
+  `Architecture\NoNativeSessionTest::noSourceFileCallsANativeSessionFunction`,
+  `Integration\Http\Session\WpSessionStorageConformanceTest`,
+  `Integration\Http\Session\WpAnonymousSessionStorageConformanceTest`.
+- **WordPress decides whether a session exists.** No request, the CLI,
+  WP-Cron, an Action Scheduler run, a request the authenticator calls
+  stateless (an Application Password, a confirmed bearer) and a token
+  WordPress does not know have no session: a write there throws
+  `HostSessionInactiveException`, and the CSRF verifier consults its stateless
+  hook only then. No request attribute or header decides.
+  `Integration\Http\Session\WpSessionActiveTest::noRequestAttributeDecides`,
+  `Integration\Http\Session\WpStatelessEntriesTest::anApplicationPasswordRequestTouchesNoSession`,
+  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`.
+- **The anonymous cookie cannot be forged or downgraded.** Its value is an id
+  of 20 random bytes the server issued and an HMAC under `wp_salt('nonce')`
+  with a purpose label, compared with `hash_equals()`; a bad value is ignored
+  and a new id issued. It is `HttpOnly`, `SameSite=Lax`, and `Secure` when
+  `is_ssl()` or the configured home URL is https, whatever the Host or a
+  forwarded header says.
+  `Integration\Http\Session\WpAnonymousCookieTest::theComparisonIsConstantTime`,
+  `Integration\Http\Session\WpAnonymousCookieTest::aForgedHostHeaderNeverLowersSecure`,
+  `Integration\Http\Session\WpAnonymousCookieTest::aBadSignatureIsIgnoredAndANewIdIsIssued`.
+- **A login rotates the session.** `wp_login` and `set_logged_in_cookie`
+  expire the anonymous cookie and `wp_logout` deletes the row of the session
+  that ended; the anonymous data never crosses into the login, so a cookie
+  planted before the login is useless after it.
+  `Integration\Http\Session\WpSessionFixationTest::aPlantedAnonymousIdIsUselessAfterLogin`,
+  `Integration\Http\Session\WpSessionHooksTest::anonymousDataIsNotMigrated`.
+- **The record is bounded JSON.** No PHP serialization is written or read; an
+  object or a resource fails `save()`; a record over 64 KiB (8 KiB for an
+  anonymous one) fails `save()` and writes nothing.
+  `Integration\Http\Session\WpSessionPayloadTest::anObjectIsRefused`,
+  `Integration\Http\Session\WpSessionPayloadTest::aRefusedSaveWritesNothing`.
+- **Flash and validation errors survive the 303.** The Symfony `FlashBag` is
+  the flash, the `flash` prop is a list per level, and a message is consumed
+  by the response that shows a page: two `add('success')` in consecutive
+  posts reach the next page as `{success: [a, b]}`. The Inertia error bag of a
+  failed post is shown once on the next page, logged in and anonymous.
+  `Integration\Http\Session\WpFlashTest::twoAddsInConsecutiveRequestsArriveAsOneList`,
+  `Integration\Http\Session\WpInertiaValidationRedirectTest::theBagIsShownOnce`.
+- **A response that used the session is private**, with exactly one
+  `Cache-Control` leaving PHP; the opt-out header of the framework is honoured.
+  `Integration\Http\Session\WpSessionCacheControlTest::oneCacheControlHeaderLeavesPhp`.
+- **Two plugins never share a session**: each has its own records, cookie,
+  hooks and sweep. `Integration\Runtime\TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix`,
+  `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,
+  `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOneProductIsNotConsumedByTheOther`.
 
 ## Database
 
