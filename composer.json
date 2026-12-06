@@ -29,6 +29,7 @@
     "psr/log": "^3.0",
     "psr/simple-cache": "^2.0 || ^3.0",
     "symfony/cache": "^7.4 || ^8.1",
+    "symfony/config": "^7.4 || ^8.1",
     "symfony/dependency-injection": "^7.4 || ^8.1",
     "symfony/event-dispatcher-contracts": "^3.0",
     "symfony/http-foundation": "^7.4 || ^8.1",

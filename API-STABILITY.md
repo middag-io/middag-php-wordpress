@@ -121,6 +121,37 @@ never a `new`. `\wpdb` is the runtime factory `wpdb`; no `wordpress.*` service
 exists, and a container parameter outside the closed list of
 `WpDumpParametersPass` fails the compile.
 
+### Container dump
+
+The cold build dumps the compiled container through `Runtime\WpContainerCache`
+(`@api`) into `<uploads basedir>/middaglib-cache/<plugin-slug>/container`, or into
+the directory the product passes as `WpProductOptions::$containerDirectory`
+(set it from a constant, above the document root where one exists). The dump
+is never written inside a plugins directory and never falls back to the system
+temporary directory. Without a usable directory, or when the product's
+`vendor/composer/installed.php` cannot be read, the kernel compiles in memory
+on every request, logs one `warning` and shows administrators a notice naming
+the setting.
+
+The file name and the dumped class carry a key: an HMAC under the site's
+`wp_salt('auth')` over the component name, the plugin version, the framework
+environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
+and the library fingerprint. Each file starts with
+`defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
+symbolic link or a directory writable by others is refused. The directory holds
+an `index.php`, an `.htaccess` and a `web.config` that deny every request.
+Nginx reads neither, so add this rule to the site's `server` block:
+
+```nginx
+location ~* /wp-content/uploads/middaglib-cache/ {
+    deny all;
+    return 403;
+}
+```
+
+`deactivate()` removes the dump files and `uninstall()` the directory; a site
+owner can delete the directory at any time.
+
 ### Facades, swap and the Model slot
 
 The library ships no facade base and no concrete facade. A product declares
@@ -455,6 +486,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
+- `Middag\WordPress\Runtime\WpContainerCache`
 - `Middag\WordPress\Runtime\WpDebug`
 - `Middag\WordPress\Runtime\WpFacadeLoader` (`@experimental`)
 - `Middag\WordPress\Runtime\WpKernel` (`@experimental`)

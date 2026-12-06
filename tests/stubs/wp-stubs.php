@@ -1255,7 +1255,7 @@ if (!function_exists('get_query_var')) {
 
 // Stubbed wp_upload_dir() — configurable via $__wp_test_upload_dir.
 if (!function_exists('wp_upload_dir')) {
-    function wp_upload_dir(): array
+    function wp_upload_dir(?string $time = null, bool $create_dir = true, bool $refresh_cache = false): array
     {
         return $GLOBALS['__wp_test_upload_dir'] ?? [
             'basedir' => sys_get_temp_dir() . '/middag-test-uploads',
@@ -1536,6 +1536,16 @@ if (!function_exists('get_file_data')) {
         }
 
         return $headers;
+    }
+}
+
+// Stubbed wp_salt() — a fixed per-scheme value, or the one a test sets in $__wp_test_salt.
+if (!function_exists('wp_salt')) {
+    function wp_salt(string $scheme = 'auth'): string
+    {
+        $salt = $GLOBALS['__wp_test_salt'][$scheme] ?? null;
+
+        return is_string($salt) ? $salt : 'test-salt-' . $scheme;
     }
 }
 

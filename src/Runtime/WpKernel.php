@@ -40,6 +40,8 @@ use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Throwable;
 
 /**
@@ -217,25 +219,29 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Deactivation. It reads no container: it deletes the rewrite fingerprint
-     * and the `rewrite_rules` option, so WordPress rebuilds its rules without
-     * the product's on the next request.
+     * Deactivation. It reads no container: it clears the container dump,
+     * deletes the rewrite fingerprint and the `rewrite_rules` option, so
+     * WordPress rebuilds its rules without the product's on the next request.
      */
     final public static function deactivate(): void
     {
         $options = self::productOptions();
+
+        self::lifecycleCache($options)?->clear();
 
         delete_option(self::rewriteFingerprintOption($options));
         delete_option('rewrite_rules');
     }
 
     /**
-     * Uninstall. It runs the cleanup that needs no container, then the
-     * product's {@see onUninstall()}.
+     * Uninstall. It runs the cleanup that needs no container (the dump
+     * directory included), then the product's {@see onUninstall()}.
      */
     final public static function uninstall(): void
     {
         $options = self::productOptions();
+
+        self::lifecycleCache($options)?->remove();
 
         delete_option(self::rewriteFingerprintOption($options));
 
@@ -384,7 +390,18 @@ abstract class WpKernel implements HostKernelInterface
             \dirname($options->pluginFile),
         );
 
-        $container = $this->build($this->component, $options);
+        $debug = WpDebug::fromConstants()->enabled;
+        $cache = $this->containerCache($this->component, $options, $debug);
+        $container = $cache instanceof WpContainerCache ? $cache->load() : null;
+
+        if (!$container instanceof SymfonyContainerInterface) {
+            $container = $this->build($this->component, $options, $cache instanceof WpContainerCache && $debug);
+
+            if ($cache instanceof WpContainerCache) {
+                $this->dump($container, $cache, $debug);
+            }
+        }
+
         $container->set(self::class, $this);
 
         $this->container = $container;
@@ -409,14 +426,20 @@ abstract class WpKernel implements HostKernelInterface
 
         // 8. Entries.
         $this->wire();
+
+        // A product without a dump says so once, after a good boot.
+        if (!$cache instanceof WpContainerCache) {
+            $this->warnInMemory($options);
+        }
     }
 
     /**
      * The cold build, in the documented order (WP-011, "Build order").
      */
-    private function build(WpComponentContext $component, WpProductOptions $options): ContainerBuilder
+    private function build(WpComponentContext $component, WpProductOptions $options, bool $trackResources): ContainerBuilder
     {
         $builder = new ContainerBuilder();
+        $builder->setResourceTracking($trackResources);
 
         // 1. The kernel is the only synthetic id.
         $builder->register(self::class)
@@ -467,6 +490,96 @@ abstract class WpKernel implements HostKernelInterface
         $builder->compile();
 
         return $builder;
+    }
+
+    /**
+     * The dump of this product, or null when it compiles in memory: no
+     * usable directory, or a library fingerprint that cannot be computed.
+     */
+    private function containerCache(WpComponentContext $component, WpProductOptions $options, bool $debug): ?WpContainerCache
+    {
+        $fingerprint = WpLibraryFingerprint::of($this->vendorDirectory($options));
+        $basePath = realpath(\dirname($options->pluginFile));
+
+        if ($fingerprint === null || $basePath === false) {
+            return null;
+        }
+
+        $cache = new WpContainerCache(
+            $component,
+            self::containerDirectory($options),
+            WpContainerCache::keyFor($component->componentName(), $component->assetVersion(), Environment::getEnvironment(), $debug, $basePath, $fingerprint),
+            $debug,
+        );
+
+        return $cache->ensureDirectory() ? $cache : null;
+    }
+
+    /**
+     * Dump the compiled container, then prune the other keys. A dump that
+     * fails leaves the compiled container serving this request.
+     */
+    private function dump(ContainerBuilder $builder, WpContainerCache $cache, bool $debug): void
+    {
+        try {
+            $code = (new PhpDumper($builder))->dump(['class' => $cache->className(), 'debug' => $debug]);
+            $cache->write(\is_string($code) ? $code : '', $builder->getResources());
+            $cache->prune();
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->warning('The product {product} could not dump its container and compiles it on every request: {exception}', [
+                'product' => static::class,
+                'exception' => $throwable::class,
+            ]);
+        }
+    }
+
+    /**
+     * One `warning` per process (the boot runs once) and, without a
+     * directory, the administrator notice that names the setting.
+     */
+    private function warnInMemory(WpProductOptions $options): void
+    {
+        (new ErrorLogFallbackLogger())->warning('The product {product} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
+            'product' => static::class,
+        ]);
+
+        (new WpContainerCacheNotice($options->componentName))->register();
+    }
+
+    /**
+     * The dump for clear() and remove(): the key does not matter, both act on
+     * every dump file of the directory.
+     */
+    private static function lifecycleCache(WpProductOptions $options): ?WpContainerCache
+    {
+        $directory = self::containerDirectory($options);
+
+        if ($directory === null) {
+            return null;
+        }
+
+        return new WpContainerCache(
+            new WpComponentContext($options->componentName, '0', \dirname($options->pluginFile)),
+            $directory,
+            str_repeat('0', 16),
+            false,
+        );
+    }
+
+    private static function containerDirectory(WpProductOptions $options): ?string
+    {
+        if ($options->containerDirectory !== null) {
+            return $options->containerDirectory;
+        }
+
+        $slug = (string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower(basename(\dirname($options->pluginFile))));
+
+        return WpContainerCache::defaultDirectory(ltrim($slug, '-_') === '' ? 'plugin' : ltrim($slug, '-_'));
+    }
+
+    private function vendorDirectory(WpProductOptions $options): string
+    {
+        return $options->vendorDirectory ?? \dirname($options->pluginFile) . '/vendor';
     }
 
     /**
