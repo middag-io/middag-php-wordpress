@@ -41,14 +41,27 @@ use ReflectionClass;
  * reconfigure the web server or PHP for its directory) and a segment named
  * `web.config` or `index.php` are refused, so no write can lift the deny
  * files. So is a segment that ends with a space or a dot or holds a colon,
- * which Windows would trim or read as a stream into another name. A segment with an extension a web server may run (`php`, `php5`,
- * `phtml`, `phar`, `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) or a
- * browser may render as a page of the site (`html`, `htm`, `xhtml`,
- * `xht`, `svg`, `svgz`, `xml`, `xsl`), in any position (`a.php.txt`), is
- * refused, so a server that skips the deny rule still has no script to
- * run and no page to serve. A symbolic link anywhere under the store, a file the group or others
- * can write and a file another user owns are refused. A write goes to a
- * temporary file in the same directory and is renamed into place.
+ * which Windows would trim or read as a stream into another name.
+ *
+ * A name is stored only when it has an extension and every one of its
+ * extensions, in any segment and in any position (`a.php.txt`,
+ * `page.html.gz`, which Apache's `mod_mime` maps too), is on an inert list:
+ * `txt`, `log`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`,
+ * `tar`, `gz` and `bin`. Each of them is mapped by the stock types of
+ * Apache, nginx and IIS to a type a browser shows as text, an image, a PDF
+ * or a download, never as a page of the site, and to no script handler. A
+ * name without an extension and any other extension are refused: Apache
+ * sends no Content-Type for a name it cannot map, which the browser sniffs
+ * as HTML; it sends `application/*+xml` for `xslt`, `rdf`, `atom`,
+ * `mathml`, `wsdl` or `kml`, whose XHTML elements run script; and a site
+ * may map `php`, `phtml`, `pl`, `py`, `cgi`, `jsp`, `asp` and the like to
+ * a handler. So a server that skips the deny rule still has no script to
+ * run and no same-origin page to serve. Where the server reads the deny
+ * files and has the module, they also send `X-Content-Type-Options:
+ * nosniff` and `Content-Disposition: attachment`. A symbolic link anywhere
+ * under the store, a file the group or others can write and a file another
+ * user owns are refused. A write goes to a temporary file in the same
+ * directory and is renamed into place.
  *
  * The store gives no confidentiality or integrity beyond the web
  * server's denial and the file modes: nothing is encrypted and nothing
@@ -75,10 +88,14 @@ final class WpPrivateFilesystem implements FilesystemInterface
     private const string SEGMENT_PATTERN = '/^[a-f0-9]{32}$/D';
 
     /**
-     * An extension a web server may run as a script (PHP, CGI, SSI, ASP) or
-     * a browser may render as a page of the site (HTML, XHTML, SVG, XML).
+     * The inert extensions: each is mapped by the stock types of Apache
+     * (`mime.types`, and `AddType application/x-gzip .gz` in the stock
+     * `httpd.conf`), nginx and IIS to text, an image, a PDF, an archive or
+     * `application/octet-stream`, which a browser never renders as a page
+     * of the site, and to no handler. Any other extension, and a name
+     * without one, is refused.
      */
-    private const string REFUSED_EXTENSION = '/^(?:php\d*|phtml|pht|phps|phar|cgi|shtml|asp|aspx|html?|xhtml?|xht|svgz?|xml|xsl)$/';
+    private const array STORED_EXTENSIONS = ['txt', 'log', 'csv', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'zip', 'tar', 'gz', 'bin'];
 
     // Set once, by initialize(), from the constructor or from withProbe().
     private string $pluginSlug;
@@ -311,8 +328,8 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
             // Every extension, not only the last: Apache's mod_mime maps an inner one too.
             foreach (\array_slice(explode('.', $lower), 1) as $extension) {
-                if (preg_match(self::REFUSED_EXTENSION, $extension) === 1) {
-                    throw new MiddagInfrastructureException(sprintf('Path "%s" names a file a web server could run or a browser could render as a page (".%s"), which the protected store refuses.', $path, $extension));
+                if (!\in_array($extension, self::STORED_EXTENSIONS, true)) {
+                    throw new MiddagInfrastructureException(sprintf('Path "%s" has the extension ".%s", which is not on the inert list of the protected store (%s): a web server could run it or a browser could render it as a page.', $path, $extension, implode(', ', self::STORED_EXTENSIONS)));
                 }
             }
 
@@ -321,6 +338,11 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
         if ($segments === []) {
             throw new MiddagInfrastructureException('A path of the protected store is empty.');
+        }
+
+        // Apache sends no Content-Type for a name it cannot map, and the browser sniffs it.
+        if (!str_contains($segments[array_key_last($segments)], '.')) {
+            throw new MiddagInfrastructureException(sprintf('Path "%s" names a file without an extension, which the protected store refuses: a server could send it without a type for the browser to sniff as a page.', $path));
         }
 
         return $segments;

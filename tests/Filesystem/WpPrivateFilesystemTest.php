@@ -266,9 +266,9 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         }
 
         $store->write('a b.txt', 'x');
-        $store->write('v1.2.txt', 'x');
+        $store->write('v1-2.txt', 'x');
         self::assertTrue($store->exists('a b.txt'));
-        self::assertSame(['a b.txt', 'index.php', 'v1.2.txt', 'web.config'], array_values(array_filter(scandir($this->root . '/store') ?: [], static fn (string $name): bool => !str_starts_with($name, '.'))));
+        self::assertSame(['a b.txt', 'index.php', 'v1-2.txt', 'web.config'], array_values(array_filter(scandir($this->root . '/store') ?: [], static fn (string $name): bool => !str_starts_with($name, '.'))));
     }
 
     #[Test]
@@ -282,10 +282,58 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
             $this->assertRefused(static fn () => $store->write($path, '<script>alert(1)</script>'), $path);
         }
 
-        $store->write('notes.md', 'x');
         $store->write('htmlish.txt', 'x');
         self::assertFileDoesNotExist($this->root . '/store/page.html');
         self::assertFileDoesNotExist($this->root . '/store/image.svg');
+    }
+
+    #[Test]
+    public function onlyANameWhoseEveryExtensionIsOnTheInertListIsStored(): void
+    {
+        // A server that skips the deny rule serves a stored file by its
+        // extension: Apache sends application/*+xml for xslt, rdf, atom,
+        // mathml, wsdl or kml (an XHTML element in it runs script), and no
+        // Content-Type at all for a name without an extension or with one it
+        // does not know, which the browser sniffs as HTML. A `pl`, `py` or
+        // `jsp` may be mapped to a handler. Only the inert list is stored.
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+
+        foreach ([
+            'report.xslt', 'feed.rdf', 'a.atom', 'x.mathml', 's.wsdl', 'm.kml', 'f.rss', 'u.xul', 'p.xspf', 'page', 'sub/page', 'page.foo',
+            'notes.md', 'key.pem', 'a.webp', 'a.pl', 'a.py', 'a.jsp', 'a.js', 'a.css', 'a.swf', 'page.html.gz', 'image.svg.gz', 'a.foo.txt',
+            'v1.2.txt', 'a.TXT.xslt', 'dir.d/a.txt',
+        ] as $path) {
+            $this->assertRefused(static fn () => $store->write($path, '<html><script>alert(1)</script>'), $path);
+        }
+
+        foreach (['a.txt', 'a.log', 'a.csv', 'a.json', 'a.pdf', 'a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.zip', 'a.tar', 'a.gz', 'a.bin', 'a.tar.gz', 'a.json.gz', 'A.TXT', 'sub/b.Json'] as $path) {
+            $store->write($path, 'x');
+            self::assertSame('x', $store->read($path), $path);
+        }
+
+        self::assertFileDoesNotExist($this->root . '/store/page');
+        self::assertFileDoesNotExist($this->root . '/store/report.xslt');
+    }
+
+    #[Test]
+    public function theDenyFilesAlsoForbidSniffingAndInlineRendering(): void
+    {
+        // Where the server reads them and has the module, a file that is
+        // served anyway is a download with its declared type, never a page.
+        (new WpPrivateFilesystem('acme', $this->root . '/store'))->write('a.txt', 'x');
+
+        $htaccess = (string) file_get_contents($this->root . '/store/.htaccess');
+        self::assertMatchesRegularExpression('/<IfModule mod_headers\.c>\s+Header always set X-Content-Type-Options "nosniff"\s+Header always set Content-Disposition "attachment"\s+<\/IfModule>/', $htaccess);
+
+        $webConfig = simplexml_load_string((string) file_get_contents($this->root . '/store/web.config'));
+        self::assertNotFalse($webConfig);
+        $headers = [];
+
+        foreach ($webConfig->xpath('/configuration/system.webServer/httpProtocol/customHeaders/add') ?: [] as $header) {
+            $headers[(string) $header['name']] = (string) $header['value'];
+        }
+
+        self::assertSame(['X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'attachment'], $headers);
     }
 
     private function assertRefused(Closure $call, string $label = ''): void

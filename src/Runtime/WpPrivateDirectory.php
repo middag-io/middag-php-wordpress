@@ -24,8 +24,11 @@ use Middag\WordPress\Filesystem\WpPrivateFilesystem;
  *
  * Control b: the directory holds three deny files, an empty `index.php`, an
  * `.htaccess` that denies every request (Apache 2.4 and 2.2) and a
- * `web.config` that denies every request (IIS); an existing deny file is
- * kept, and nginx needs the `location` rule the documentation lists.
+ * `web.config` that denies every request (IIS); both also send
+ * `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`
+ * (on Apache with `mod_headers`), so a file served anyway is a download. An
+ * existing deny file is kept, and nginx needs the `location` rule the
+ * documentation lists.
  *
  * Control d: the directory is created `0750` and its files `0640`. A
  * directory is refused when it is a symbolic link, when the group can write
@@ -66,6 +69,11 @@ final readonly class WpPrivateDirectory
             Order allow,deny
             Deny from all
         </IfModule>
+        # A file served anyway is a download of its declared type, never a page.
+        <IfModule mod_headers.c>
+            Header always set X-Content-Type-Options "nosniff"
+            Header always set Content-Disposition "attachment"
+        </IfModule>
 
         TXT;
 
@@ -80,6 +88,12 @@ final readonly class WpPrivateDirectory
                         <add accessType="Deny" users="*" />
                     </authorization>
                 </security>
+                <httpProtocol>
+                    <customHeaders>
+                        <add name="X-Content-Type-Options" value="nosniff" />
+                        <add name="Content-Disposition" value="attachment" />
+                    </customHeaders>
+                </httpProtocol>
             </system.webServer>
         </configuration>
 
