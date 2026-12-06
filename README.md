@@ -15,8 +15,11 @@ on docs.middag.dev.
 `middag-io/wordpress` is the WordPress host adapter for the MIDDAG framework. It
 provides the WordPress-side implementations of the framework's adapter contracts:
 `$wpdb` connection and SQL dialect, REST controllers, hooks, wp-cron, config and
-user context, translation, Inertia frontend glue, `wp_mail` email, and native
-post/user persistence.
+user context, translation, Inertia frontend glue, `wp_mail` email, an outgoing
+HTTP client guarded against private destinations (the framework's guarded
+client with a WordPress destination guard), a cache pool over the
+object cache or transients, a protected file store, transaction boundaries, and
+native post/user persistence.
 
 It binds the framework to a WordPress site. A WordPress plugin provides the
 composition root that wires it in.
@@ -248,6 +251,16 @@ What the host must still do at boot:
 
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
+- **Keep the protected store and the container dump out of the web.** Both
+  live under the uploads directory by default
+  (`middaglib-private/<plugin-slug>` and `middaglib-cache/<plugin-slug>`) with
+  deny files for Apache and IIS; on nginx add the two `location` rules of
+  [API-STABILITY.md](API-STABILITY.md#protected-store), or point
+  `WpProductOptions::$privateDirectory` and `$containerDirectory` outside the
+  web root.
+- **Reach an internal service on purpose.** The HTTP client refuses a private
+  destination; allow the host through WordPress's
+  `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.
 
 REST routes have one authorization model on both registrars: a
 `RestControllerInterface` controller lists its routes (`routes()`, a list of

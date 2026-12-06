@@ -578,6 +578,47 @@ What a product built on this adapter does when it moves to the kernel:
   charset with `$wpdb->set_charset()` or `DB_CHARSET` instead. An `UPDATE`
   whose `SET` clause writes a column named `names` or `character_set_client`,
   and a read such as `SELECT @@character_set_client`, are sent as before;
+- replace `Http\Client\HttpClient` and `HttpResponse`, removed with no
+  alias, with Symfony's `HttpClientInterface` (or the PSR-18
+  `ClientInterface`) the container binds: `request()` returns a
+  `ResponseInterface`, a refused destination and a transport failure throw
+  `TransportExceptionInterface`, and a 4xx or 5xx throws when the content is
+  read unless `getContent(false)` is used. The certificate arguments
+  `certPath`, `certPassword` and `keyPath` become the request options
+  `local_cert`, `passphrase` and `local_pk`. Test with `MockHttpClient`;
+- expect the HTTP client to refuse, before it connects, a destination any of
+  whose A or AAAA addresses is not public (loopback, private, link-local and
+  cloud metadata, CGNAT, every private IPv6 range and every IPv6 form that
+  embeds an IPv4 address), an IPv6 literal URL, a scheme other than http and
+  https, a port outside `http_allowed_safe_ports`, and such a destination on
+  any redirect hop. A site reaches an internal service by allowing its host
+  through `http_request_host_is_external`. The client reads its proxy from
+  `WP_PROXY_*`, never from the environment variables;
+- replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
+  `Psr16Cache` over the `cache.app` pool the container binds over
+  `WpProductOptions::$cacheGroup`. The transient backend of
+  `WpObjectCacheAdapter` stores its values in a new form, so the entries it
+  wrote before read as misses once;
+- replace `Filesystem\WpUploadsFilesystem`, removed with no alias, with the
+  `FilesystemInterface` the container binds, the protected store
+  `Filesystem\WpPrivateFilesystem`: the files move from
+  `<uploads basedir>/<component>` to
+  `<uploads basedir>/middaglib-private/<plugin-slug>`, or to the directory the
+  product passes as `WpProductOptions::$privateDirectory` (set it from a
+  constant, above the document root where one exists); a stored file is not
+  served by its URL, and a path with a dot segment, `web.config` or
+  `index.php` is refused. Add the nginx rule of
+  [Protected store](#protected-store). Keep files that must be public in the
+  media library;
+- type-hint `TransactionManagerInterface` for the transaction boundaries:
+  the container binds `Database\WpTransactionManager` (`@experimental`) over
+  the connection adapter;
+- expect the plugin schema SQL to quote every name and to carry the integer
+  display width MariaDB reports (`BIGINT(20)`), so on MariaDB an upgrade no
+  longer reports a type change for the integer columns, and a reserved word
+  is a usable key or column name; run
+  `Database\Schema\Conformance\PluginSchemaConformanceTestCase` in the
+  product's integration suite over its schema classes;
 
 ## Lifecycle
 
@@ -976,6 +1017,102 @@ list after a statement-level `SET` is read to the end of the SQL, so a `;`
 inside an executable comment the server skips (`SET @a = 1 /*M!999999 ;*/,
 NAMES gbk`) does not end it. The tests are
 `WpdbSetStatementTest` and `WpdbCharsetChangeTest`.
+
+## Outgoing HTTP (S11)
+
+The container binds Symfony's `HttpClientInterface` (and the framework the
+PSR-18 `ClientInterface` over it) to the framework's `GuardedHttpClient`
+with the WordPress destination guard, built at run time by
+`Http\Client\WpHttpClientFactory`, so the dump holds the call and no option.
+The options come from `Http\Client\WpHttpOptions` (`@api`): the CA bundle
+WordPress ships, `https_ssl_verify`, WordPress's 5-second timeout and 5
+redirects, and the proxy of `WP_PROXY_HOST`, `WP_PROXY_PORT`,
+`WP_PROXY_USERNAME`, `WP_PROXY_PASSWORD` and `WP_PROXY_BYPASS_HOSTS`; without
+a WordPress proxy the environment's proxy variables are not read.
+
+Before the first request and before every redirect hop the guard asks
+`wp_http_validate_url()` (scheme http or https, no user info, a port of
+`http_allowed_safe_ports`, no local IPv4 address, no IPv6 literal), then
+`WP_Http::block_request()` (`WP_HTTP_BLOCK_EXTERNAL`, `WP_ACCESSIBLE_HOSTS`,
+`block_local_requests`), then checks every A and AAAA address of the host
+against the framework's public ranges, which refuse loopback, private,
+link-local and cloud-metadata addresses, CGNAT, multicast, reserved and
+documentation ranges, `::1`, `fc00::/7`, `fe80::/10` and every IPv6 form that
+embeds an IPv4 address. The address it checked is the one the connection
+uses (the `resolve` pin), so a DNS answer given after the check is never
+connected to, and the address the transport reports is checked again. With a
+proxy the destination is checked the same way and only the proxy's own
+addresses are accepted as the connected one; a client and a guard that
+disagree fail closed. `http_request_host_is_external` is the one switch, as
+for any WordPress request; WordPress core uses it to allow the site's own
+host and the `allowed_redirect_hosts`. No option, constant or other filter
+turns the guard off.
+
+The proof runs on a real WordPress with real curl, with no WordPress
+function stubbed: `WpDestinationGuardRangesTest`, `WpDestinationGuardPinTest`
+(pin on every hop, rebinding, a redirect to a private address or to `file`,
+`gopher`, `ftp` or `dict`), `WpDestinationGuardAssertConnectedTest`,
+`WpDestinationGuardProxyTest`, `WpDestinationGuardBlockRequestTest`,
+`WpDestinationGuardValidateUrlTest`, `WpDestinationGuardSiteHostTest`,
+`WpDestinationGuardNoSwitchTest`, `WpHttpFailureRulesTest` and
+`WpHttpOptionsTest` under `tests/Integration/Http/Client`, and the framework's
+decorator kit (`WpHttpClientDecoratorConformanceTest`).
+
+Deviations from Symfony and from `WP_Http`: the client is Symfony's, so
+`pre_http_request`, `http_request_args`, `http_response` and
+`pre_http_send_through_proxy` do not fire (a test uses `MockHttpClient`);
+`https_ssl_verify` is applied once per client, with an empty URL; an IPv6
+literal URL is refused because `wp_http_validate_url()` refuses it.
+
+## Cache
+
+`cache.app` is a `Cache\WpObjectCacheAdapter` over the product's cache group.
+The backend is chosen once per pool and per installation: the object cache
+when a persistent drop-in is loaded, transients otherwise, never the
+per-request object cache. `clear()` bumps a namespace version and never
+flushes a group. PSR-16 is Symfony's `Psr16Cache` over the pool. The
+framework's cache kit runs on both backends and on the transient backend of
+a real WordPress (`WpObjectCacheAdapterConformanceTest`,
+`WpTransientCacheAdapterConformanceTest`,
+`WpTransientCacheAdapterOnWordPressTest`). `Support\CacheSupport` and
+`Support\TransientSupport` stay as host seams of the support layer.
+
+## Protected store
+
+The `FilesystemInterface` of a product is `Filesystem\WpPrivateFilesystem`,
+in `<uploads basedir>/middaglib-private/<plugin-slug>` or in the directory the
+product passes as `WpProductOptions::$privateDirectory`. It has the controls
+of the container dump: the directory holds an `index.php`, an `.htaccess`
+and a `web.config` that deny every request; directories are `0750` and files
+`0640`; a symbolic link anywhere in the store, a directory the group can
+write or others can access, a file the group or others can write, and a
+directory or file another user owns are refused; the store is never in a
+plugins directory, the plugin's own directory or a system temporary
+directory, and never falls back to one. A path with a `..` segment, a NUL
+byte, a segment that starts with a dot, or a segment named `web.config` or
+`index.php` is refused, so no write lifts a deny file. Nginx reads no deny
+file, so add this rule to the site's `server` block:
+
+```nginx
+location ~* /wp-content/uploads/middaglib-private/ {
+    deny all;
+    return 403;
+}
+```
+
+The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
+(`WpFilesystemConformanceTest`).
+
+## Plugin schema test case
+
+`Database\Schema\Conformance\PluginSchemaConformanceTestCase` (`@api`)
+checks a product's schema classes against the columns its domain uses, on a
+real database: every table and column is declared, installing creates every
+table under the site and product prefixes with its columns and keys, a
+second `dbDelta()` reports no change, a new column is added by the upgrade,
+a type change is refused with the column named, and two prefixes never
+touch each other. A product extends it in its integration suite. It imports
+PHPUnit, which that suite installs.
 
 ## Shortcode output
 
