@@ -127,6 +127,32 @@ final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
     }
 
     #[Test]
+    public function aWordPressOptionGroupIsRefused(): void
+    {
+        // options.php checks only option_page_capability_<group> before it
+        // saves the group: lowering a core group would let the product's
+        // capability write users_can_register and default_role ('general'),
+        // or any option listed in page_options ('options').
+        foreach (SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS as $group) {
+            try {
+                $this->settingsPages()->register('acme', $group, $this->tabs(), 'orders.view');
+                self::fail('register() accepted the WordPress option group ' . $group);
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('"' . $group . '"', $logicException->getMessage());
+            }
+
+            self::assertArrayNotHasKey('option_page_capability_' . $group, $GLOBALS['__wp_test_filters']);
+        }
+
+        self::assertSame([], $GLOBALS['__wp_test_settings']);
+        self::assertSame([], $GLOBALS['__wp_test_settings_sections']);
+
+        foreach (['general', 'options', 'reading', 'discussion', 'writing', 'media', 'privacy', 'misc', 'permalink'] as $group) {
+            self::assertContains($group, SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS);
+        }
+    }
+
+    #[Test]
     public function thePageCallbackIsGated(): void
     {
         $rendered = 0;

@@ -37,7 +37,9 @@ use Middag\WordPress\Support\SettingsSupport;
  *
  * Access (WP-008, rule 23, "Settings screens"): {@see register()} takes a
  * domain capability key of the product's {@see WpCapabilityMap}, with no
- * default; an unmapped key is a `LogicException`. The mapped capability is
+ * default; an unmapped key is a `LogicException`, and so is one of
+ * WordPress's own option groups ({@see self::WORDPRESS_OPTION_GROUPS}), whose
+ * save must stay at `manage_options`. The mapped capability is
  * the one every setting's save rechecks, and the registrar filters
  * `option_page_capability_<optionGroup>` to it, so WordPress's own
  * `options.php` checks the product's capability instead of
@@ -60,6 +62,18 @@ use Middag\WordPress\Support\SettingsSupport;
  */
 final readonly class SettingsPageRegistrar
 {
+    /**
+     * The option groups of WordPress's own settings screens
+     * (`wp-admin/options.php`), which {@see register()} refuses: `options.php`
+     * checks only `option_page_capability_<group>` before it saves a group, so
+     * lowering one of these would let the product's capability write core
+     * options (`users_can_register` and `default_role` in `general`, any option
+     * listed in `page_options` in `options`).
+     *
+     * @var list<non-empty-string>
+     */
+    public const array WORDPRESS_OPTION_GROUPS = ['general', 'discussion', 'media', 'reading', 'writing', 'misc', 'options', 'privacy', 'permalink'];
+
     public function __construct(
         private WpCapabilityMap $capabilities,
         private WpCallbackGate $gate,
@@ -76,11 +90,19 @@ final readonly class SettingsPageRegistrar
      * @param list<Tab>        $tabs
      * @param string           $capabilityKey the domain capability key that may write the options, mapped through the product's capability map
      *
-     * @throws LogicException for a key the capability map does not hold
+     * @throws LogicException for a key the capability map does not hold, or for one of WordPress's own option groups ({@see self::WORDPRESS_OPTION_GROUPS})
      */
     public function register(string $page, string $optionGroup, array $tabs, string $capabilityKey): void
     {
         $capability = $this->capability($capabilityKey, $page);
+
+        if (\in_array($optionGroup, self::WORDPRESS_OPTION_GROUPS, true)) {
+            throw new LogicException(sprintf(
+                'The settings page "%s" names the option group "%s", which is one of WordPress\'s own settings screens; its save capability stays manage_options, so use a group of the product.',
+                $page,
+                $optionGroup,
+            ));
+        }
 
         foreach ($tabs as $tab) {
             $tabPage = $this->tabPage($page, $tab);

@@ -188,7 +188,10 @@ erasure fails and reports nothing done. `SettingsPageRegistrar`
 map, with no default, for `register()` and `addPage()`: the `options.php`
 save checks the mapped capability (`option_page_capability_<group>`), the
 menu carries it, and the page callback calls `enforce()` with
-`['GET', 'HEAD']` and `nonceOnSafeMethod: false` before it renders:
+`['GET', 'HEAD']` and `nonceOnSafeMethod: false` before it renders. The
+option group is the product's own: `register()` refuses WordPress's groups
+(`general`, `reading`, `options` and the rest of `options.php`), whose save
+must stay at `manage_options`:
 
 ```php
 $this->on('admin_init', static fn () => static::get(SettingsPageRegistrar::class)
