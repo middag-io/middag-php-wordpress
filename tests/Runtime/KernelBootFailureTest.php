@@ -14,6 +14,8 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use ArrayObject;
 use InvalidArgumentException;
+use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpBootFailureNotice;
 use Middag\WordPress\Runtime\WpHookSnapshot;
@@ -299,6 +301,45 @@ final class KernelBootFailureTest extends TestCase
         // Acme's wire() hook on init stays; the broken plugin's is gone.
         self::assertCount(1, array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)));
         self::assertNotNull(WpHookSnapshot::fileOf(array_values(array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)))[0]['function']));
+    }
+
+    #[Test]
+    public function theTaskHookRethrowsOnActionScheduler(): void
+    {
+        FaultyKernel::$failAt = FaultyKernel::BUILD;
+        FaultyKernel::init();
+
+        try {
+            do_action(WpMessengerHooks::hookFor('faulty'), ['id' => 'a1', 'origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'transport' => 'async', 'redelivery' => 0]);
+            self::fail('The task hook of a product that did not boot must rethrow on Action Scheduler.');
+        } catch (KernelBootException $kernelBootException) {
+            self::assertSame($this->failure(), $kernelBootException, 'the remembered failure, so Action Scheduler marks the action failed with the boot cause');
+        }
+    }
+
+    #[Test]
+    public function theTaskHookReschedulesOnWpCron(): void
+    {
+        $GLOBALS['__wp_test_cron'] = [];
+        $GLOBALS['__wp_test_scheduled_events'] = [];
+        FaultyKernel::$failAt = FaultyKernel::BUILD;
+        FaultyKernel::init();
+        $hook = WpMessengerHooks::hookFor('faulty');
+        $argument = ['id' => 'a1', 'origin' => WpActionSchedulerTransport::ORIGIN_WP_CRON, 'body' => '{}', 'headers' => [], 'transport' => 'async', 'redelivery' => 2];
+
+        do_action($hook, $argument);
+
+        self::assertCount(1, $GLOBALS['__wp_test_scheduled_events'], 'WP-Cron removed the event before it ran: it is scheduled again');
+        self::assertSame(['redelivery' => 3] + $argument, $GLOBALS['__wp_test_scheduled_events'][0]['args'][0]);
+        self::assertEqualsWithDelta(time() + 300, $GLOBALS['__wp_test_scheduled_events'][0]['timestamp'], 2);
+
+        // With a lease of the same message pending, the lease is the redelivery.
+        $GLOBALS['__wp_test_cron'] = [time() + 60 => [$hook => ['k' => ['schedule' => false, 'args' => [['id' => 'b2', 'lease' => 'x'] + $argument]]]]];
+        $GLOBALS['__wp_test_scheduled_events'] = [];
+        do_action($hook, ['id' => 'b2'] + $argument);
+        self::assertSame([], $GLOBALS['__wp_test_scheduled_events']);
+
+        unset($GLOBALS['__wp_test_cron'], $GLOBALS['__wp_test_scheduled_events']);
     }
 
     #[Test]

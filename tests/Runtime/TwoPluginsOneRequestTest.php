@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Closure;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
@@ -26,6 +27,7 @@ use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
 use Middag\Framework\Persistence\Model;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
@@ -50,6 +52,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
+use ReflectionFunction;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -121,6 +124,24 @@ final class TwoPluginsOneRequestTest extends TestCase
         self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->plugin);
         self::assertSame('acme', AcmeKernel::get(WpKernel::class)->component()->componentName());
         self::assertSame('other', OtherKernel::get(WpKernel::class)->component()->componentName());
+    }
+
+    #[Test]
+    public function eachPluginRunsOnlyItsOwnActions(): void
+    {
+        AcmeKernel::init();
+        OtherKernel::init();
+
+        foreach (['acme', 'other'] as $component) {
+            $callbacks = $GLOBALS['__wp_test_actions'][WpMessengerHooks::hookFor($component)] ?? [];
+
+            self::assertCount(1, $callbacks, $component . ' attaches one task callback to its own hook');
+            $owner = (new ReflectionFunction(Closure::fromCallable($callbacks[0]['callback'])))->getClosureThis();
+            self::assertInstanceOf(WpMessengerHooks::class, $owner);
+            self::assertSame(WpMessengerHooks::hookFor($component), $owner->hook(), 'the callback on the hook of ' . $component . ' is its own');
+        }
+
+        self::assertNotSame(AcmeKernel::get(WpMessengerHooks::class), OtherKernel::get(WpMessengerHooks::class));
     }
 
     #[Test]
