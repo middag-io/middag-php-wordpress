@@ -32,9 +32,10 @@ use WP_Error;
  * To, Cc or Bcc, no CR or LF in a header). This transport then refuses, before
  * `wp_mail()` is called, an inline part, an attachment that is not readable or
  * whose path has `..` or a NUL byte, more than one From address, an address
- * that `wp_mail()` would split or reparse, and a `Sender` or envelope sender
- * that differs from the From address, because `wp_mail()` cannot honour any
- * of them on every supported core.
+ * that `wp_mail()` would split or reparse, a From display name with `<`, `>`
+ * or `"`, a `Return-Path` or `Resent-*` header, and a `Sender` or envelope
+ * sender that differs from the From address, because `wp_mail()` cannot
+ * honour any of them on every supported core.
  *
  * Nothing is partly sent, and every hook it adds for the call is removed in a
  * `finally`.
@@ -257,7 +258,12 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         foreach ($email->getHeaders()->all() as $header) {
-            if (!\in_array(strtolower($header->getName()), self::OWN_HEADERS, true)) {
+            $name = strtolower($header->getName());
+            if ($name === 'return-path' || str_starts_with($name, 'resent-')) {
+                throw new TransportException(sprintf('wp_mail() cannot send the %s header: a sendmail -t delivery may take the return path or the recipients from it.', $header->getName()));
+            }
+
+            if (!\in_array($name, self::OWN_HEADERS, true)) {
                 $lines[] = $header->getName() . ': ' . $header->getBodyAsString();
             }
         }
@@ -270,8 +276,10 @@ final class WpMailTransport extends AbstractHostTransport
      * with an inner quote or backslash escaped. `wp_mail()` splits Reply-To,
      * Cc and Bcc on every comma and ignores quoting (`pluggable.php:367-374`),
      * so a comma in one of those names would add a recipient beyond the
-     * envelope: it is refused. CR, LF and NUL have no safe encoding and are
-     * refused in every name.
+     * envelope: it is refused. `wp_mail()` reads the From name up to the
+     * first `<` and strips every `"` (`pluggable.php:330-341`), so `<`, `>` and
+     * `"` in the From name are refused. CR, LF and NUL have no safe encoding
+     * and are refused in every name.
      *
      * @throws TransportException when the display name cannot be sent safely
      */
@@ -285,6 +293,10 @@ final class WpMailTransport extends AbstractHostTransport
 
         if (strpbrk($displayName, "\r\n\0") !== false) {
             throw new TransportException(sprintf('The %s display name must not contain CR, LF or NUL.', $header));
+        }
+
+        if ($header === 'From' && strpbrk($displayName, '<>"') !== false) {
+            throw new TransportException(sprintf('The From display name "%s" contains <, > or ", which wp_mail() cannot parse in the From header.', $displayName));
         }
 
         if ($header !== 'From' && str_contains($displayName, ',')) {

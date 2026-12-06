@@ -2,7 +2,7 @@
 title: 'Infrastructure ports on WordPress: mail transport, guarded HTTP client, object cache adapter, translator, plugin schema'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [wordpress, infrastructure, mail, http, cache, translation, persistence, schema]
 deciders: [leadership]
@@ -64,8 +64,10 @@ WordPress facts that shape the adapters:
    - more than one From address, because `wp_mail()` keeps the last `From` line while the sender check reads the first;
    - an address of From, To, Cc, Bcc or Reply-To whose addr-spec contains `,`, `"`, `[`, `]`, `(`, `)`, `<`, `>`, `;`, `\`, whitespace or a control character, because `wp_mail()` splits those headers on every comma and ignores quoting (`pluggable.php:367-374`): a quoted local part (`"x,eve@evil.test,y"@example.com`) or a domain literal (`a@[x,eve@evil.test,y]`) that Symfony accepts would add a recipient beyond the envelope and drop the approved one;
    - a `Sender` header, or an envelope sender, that differs from the From address, because `wp_mail()` has no return-path argument (`setFrom(..., false)`, `pluggable.php:447`).
+   - a From display name that contains `<`, `>` or `"`, because `wp_mail()` reads the From name up to the first `<` and strips every `"` (`pluggable.php:330-341`), so the name or the From address it reads would not be the one given;
+   - a header named `Return-Path` or starting with `Resent-` (`Resent-To`, `Resent-Cc`, `Resent-Bcc`, `Resent-From`, `Resent-Sender`, ...), compared case-insensitively, even when its address is the From address, because `wp_mail()` hands it to PHPMailer as a custom header (`pluggable.php:542-552`) and a `sendmail -t` delivery may take the return path or the recipients from it, beyond the envelope.
 7. **Body.** An `Email` with an HTML body sends `Content-Type: text/html; charset=UTF-8` and the HTML as the message. When it also has a text body, the transport sets `AltBody` to it: it registers one `phpmailer_init` action immediately before the `wp_mail()` call and unregisters it in a `finally`; the action acts only while that call runs and only on the PHPMailer whose `Body` equals the HTML it was given, so mail another plugin sends from a filter during the call is untouched. An `Email` with only a text body sends `text/plain; charset=UTF-8`.
-8. **Headers.** `From`, `Reply-To`, `Cc` and `Bcc` go as RFC header lines. Every other header of the `Email` except `To`, `Subject`, `Date`, `Message-ID`, `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` goes through unchanged as a `Name: value` line, so `List-Unsubscribe` and `X-` headers survive. The framework has already refused CR and LF in names and values. An address goes as one RFC 5322 mailbox: a display name is a quoted string with an inner `"` or `\` escaped, and an address without one goes bare. `wp_mail()` splits `Reply-To`, `Cc` and `Bcc` on every comma and ignores quoting (`pluggable.php:367-374`), so a comma in one of those display names would add a recipient beyond the envelope: it throws `TransportException` before `wp_mail()` is called. A CR, LF or NUL in any display name throws too.
+8. **Headers.** `From`, `Reply-To`, `Cc` and `Bcc` go as RFC header lines. Every other header of the `Email` except `To`, `Subject`, `Date`, `Message-ID`, `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` (and `Return-Path` and `Resent-*`, refused by rule 6) goes through unchanged as a `Name: value` line, so `List-Unsubscribe` and `X-` headers survive. The framework has already refused CR and LF in names and values. An address goes as one RFC 5322 mailbox: a display name is a quoted string with an inner `"` or `\` escaped, and an address without one goes bare. `wp_mail()` splits `Reply-To`, `Cc` and `Bcc` on every comma and ignores quoting (`pluggable.php:367-374`), so a comma in one of those display names would add a recipient beyond the envelope: it throws `TransportException` before `wp_mail()` is called. A CR, LF or NUL in any display name throws too.
 9. **Attachments.** A part backed by a file goes by its path with its file name as the array key. A part whose body is in memory is written to a file made by `wp_tempnam()` in `get_temp_dir()` and deleted in a `finally`.
 10. **Failure.** The transport registers a `wp_mail_failed` listener for the call and removes it in a `finally`. A `false` return throws `TransportException` naming the recipients and the message of the captured `WP_Error` (`pluggable.php:453`, `:661`). Nothing is partly sent: one `wp_mail()` call carries the whole message.
 11. **Templates.** `Middag\WordPress\Mail\EmailTemplateBuilder` (`final readonly`, `@api`) builds an `Email` from a template file; it sends nothing:
@@ -244,6 +246,7 @@ WordPress host facts, 6.9.4 (paths under the WordPress root):
 | Fact | File | Line |
 |---|---|---|
 | `wp_mail()` signature with `$embeds` (since 6.9); `wp_mail` and `pre_wp_mail` filters | `wp-includes/pluggable.php` | :189, :176; :208, :231 |
+| `From` header parsing: name up to the first `<`, every `"` stripped | same | :330-341 |
 | Header parsing (`cc`, `bcc`, `reply-to`, other headers); `AltBody` reset; `setFrom(..., false)`; custom headers; attachments skipped on exception | same | :365-373; :389; :447; :542-552; :555-563 |
 | `phpmailer_init`; `wp_mail_failed` and `false` return | same | :619; :453, :661-663 |
 | `wp_http_validate_url()`: checks, `gethostbyname()`, `http_request_host_is_external`, `http_allowed_safe_ports`, same-host exemption | `wp-includes/http.php` | :563-585; :595; :618; :643; :588, :591 |
