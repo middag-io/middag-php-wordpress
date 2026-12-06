@@ -254,7 +254,8 @@ What the host must still do at boot:
 - **Keep the protected store and the container dump out of the web.** Both
   live under the uploads directory by default
   (`middaglib-private/<plugin-slug>` and `middaglib-cache/<plugin-slug>`) with
-  deny files for Apache and IIS; on nginx add the two `location` rules of
+  deny files for Apache (read only when AllowOverride allows AuthConfig)
+  and IIS; on nginx add the two `location` rules of
   [API-STABILITY.md](API-STABILITY.md#protected-store), or point
   `WpProductOptions::$privateDirectory` and `$containerDirectory` outside the
   web root.

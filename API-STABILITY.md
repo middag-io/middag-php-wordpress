@@ -609,7 +609,9 @@ What a product built on this adapter does when it moves to the kernel:
   product passes as `WpProductOptions::$privateDirectory` (set it from a
   constant, above the document root where one exists); a stored file is not
   served by its URL, and a path with a dot segment, `web.config` or
-  `index.php` is refused. Add the nginx rule of
+  `index.php`, or with a script extension (`php`, `php5`, `phtml`, `phar`,
+  `pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`) anywhere in a name
+  (`a.php.txt` too), is refused. Add the nginx rule of
   [Protected store](#protected-store). Keep files that must be public in the
   media library;
 - type-hint `TransactionManagerInterface` for the transaction boundaries:
@@ -1095,8 +1097,16 @@ directory or file another user owns are refused; the store is never in a
 plugins directory, the plugin's own directory or a system temporary
 directory, and never falls back to one. A path with a `..` segment, a NUL
 byte, a segment that starts with a dot, or a segment named `web.config` or
-`index.php` is refused, so no write lifts a deny file. Nginx reads no deny
-file, so add this rule to the site's `server` block:
+`index.php` is refused, so no write lifts a deny file. A name with an
+extension a web server may run as a script (`php`, `php5`, `phtml`, `phar`,
+`pht`, `phps`, `cgi`, `shtml`, `asp`, `aspx`), in any position (`a.php.txt`,
+which Apache's `mod_mime` also maps), is refused, so a server that skips the
+deny rule has no script to run. Apache reads the `.htaccess` only when the
+uploads directory allows `AllowOverride AuthConfig` (or `All`); with
+`AllowOverride None` it serves a stored file, so add a server-level
+`<Directory>` with `Require all denied` for the store, or set
+`privateDirectory` outside the web root. Nginx reads no deny file, so add
+this rule to the site's `server` block:
 
 ```nginx
 location ~* /wp-content/uploads/middaglib-private/ {
