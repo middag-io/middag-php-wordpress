@@ -23,9 +23,9 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 /**
- * WP-012 rules 19 and 20: the options that choose the proxy (`proxy` and
- * `no_proxy`) are refused, in a request and in withOptions(), before the
- * inner client is asked.
+ * WP-012 rules 19 and 20: the options that choose where a request connects
+ * (`proxy`, `no_proxy` and `bindto`) are refused, in a request and in
+ * withOptions(), before the inner client is asked.
  *
  * @internal
  */
@@ -66,6 +66,10 @@ final class WpSiteProxyHttpClientTest extends TestCase
         yield 'no_proxy wildcard' => ['no_proxy', '*'];
 
         yield 'null proxy' => ['proxy', null];
+
+        yield 'bindto socket' => ['bindto', '/var/run/docker.sock'];
+
+        yield 'bindto interface' => ['bindto', '127.0.0.1:0'];
     }
 
     #[Test]

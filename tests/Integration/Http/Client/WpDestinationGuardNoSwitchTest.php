@@ -105,4 +105,30 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
 
         self::assertSame([], $this->hits());
     }
+
+    #[Test]
+    public function aBindtoOfTheCallerIsRefusedBeforeAnyConnection(): void
+    {
+        // A bindto that names a file is a unix socket curl connects to
+        // instead of the destination. The listener here would get that
+        // connection; the option is refused before it, in a request and in
+        // withOptions().
+        $path = '/tmp/middag-wp-bindto-' . getmypid() . '.sock';
+        @unlink($path);
+        $listener = stream_socket_server('unix://' . $path, $errno, $error);
+        self::assertIsResource($listener, $error);
+
+        try {
+            $client = $this->client([self::HOME => ['93.184.215.14']], timeout: 1.0);
+
+            $this->assertRefused(fn (): int => $client->request('GET', $this->url(self::HOME, '/x'), ['bindto' => $path])->getStatusCode(), 'bindto option', '"bindto" option is refused');
+            $this->assertRefused(fn (): int => $client->withOptions(['bindto' => $path])->request('GET', $this->url(self::HOME, '/x'))->getStatusCode(), 'withOptions bindto', '"bindto" option is refused');
+
+            stream_set_blocking($listener, false);
+            self::assertFalse(@stream_socket_accept($listener, 0), 'The unix socket got a connection.');
+        } finally {
+            fclose($listener);
+            @unlink($path);
+        }
+    }
 }

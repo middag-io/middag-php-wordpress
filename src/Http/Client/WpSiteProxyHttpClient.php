@@ -31,20 +31,22 @@ use Symfony\Contracts\HttpClient\ResponseStreamInterface;
  * from {@see WpHttpOptions}; a `proxy` or `no_proxy` option in a request or
  * in {@see self::withOptions()} is refused with an
  * {@see InvalidArgumentException} (a `TransportExceptionInterface`) before
- * any connection.
+ * any connection. So is `bindto`: a path there is a unix socket curl
+ * connects to instead of the destination, which the guarded client would
+ * only refuse once connected.
  *
  * @internal built by {@see WpHttpClientFactory}
  */
 final class WpSiteProxyHttpClient implements HttpClientInterface
 {
-    /** The options that choose the proxy. */
-    private const array PROXY_OPTIONS = ['proxy', 'no_proxy'];
+    /** The options that choose the proxy or the socket a request connects through. */
+    private const array REFUSED_OPTIONS = ['proxy', 'no_proxy', 'bindto'];
 
     public function __construct(private HttpClientInterface $client) {}
 
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
-        $this->refuseProxyOptions($options);
+        $this->refuseConnectionOptions($options);
 
         return $this->client->request($method, $url, $options);
     }
@@ -56,7 +58,7 @@ final class WpSiteProxyHttpClient implements HttpClientInterface
 
     public function withOptions(array $options): static
     {
-        $this->refuseProxyOptions($options);
+        $this->refuseConnectionOptions($options);
 
         $clone = clone $this;
         $clone->client = $this->client->withOptions($options);
@@ -67,11 +69,11 @@ final class WpSiteProxyHttpClient implements HttpClientInterface
     /**
      * @param array<array-key, mixed> $options
      */
-    private function refuseProxyOptions(array $options): void
+    private function refuseConnectionOptions(array $options): void
     {
-        foreach (self::PROXY_OPTIONS as $name) {
+        foreach (self::REFUSED_OPTIONS as $name) {
             if (\array_key_exists($name, $options)) {
-                throw new InvalidArgumentException(\sprintf('The "%s" option is refused: a WordPress request uses only the proxy of WP_PROXY_HOST and WP_PROXY_PORT.', $name));
+                throw new InvalidArgumentException(\sprintf('The "%s" option is refused: a WordPress request connects only to its destination or to the proxy of WP_PROXY_HOST and WP_PROXY_PORT.', $name));
             }
         }
     }
