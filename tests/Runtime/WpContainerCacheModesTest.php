@@ -219,6 +219,8 @@ final class WpContainerCacheModesTest extends DumpTestCase
         self::assertDirectoryDoesNotExist($this->root . '/missing');
         self::assertDirectoryDoesNotExist($this->root . '/made');
         self::assertSame([], glob($this->root . '/*') ?: []);
+        // On a POSIX system the backslash form is one name beside the root.
+        self::assertFileDoesNotExist($this->root . '\missing\..\made');
     }
 
     #[Test]
