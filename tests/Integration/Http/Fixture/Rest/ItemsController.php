@@ -19,11 +19,13 @@ use Middag\WordPress\Tests\Integration\Http\Fixture\ItemInput;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
+use WP_REST_Request;
 
 /**
  * Attribute REST routes of the fixture product: a read and a delete with
  * their own capabilities, a write that maps its payload, public routes, a
- * route without methods, and two routes with a CORS policy.
+ * route without methods, an action that takes WordPress's request, and two
+ * routes with a CORS policy.
  *
  * @internal
  */
@@ -31,6 +33,9 @@ final class ItemsController
 {
     /** @var list<string> each action that ran, in order */
     public static array $ran = [];
+
+    /** The `WP_REST_Request` the `rest` action received. */
+    public static ?WP_REST_Request $received = null;
 
     /**
      * @return array{id: string, query: mixed}
@@ -103,6 +108,19 @@ final class ItemsController
         self::$ran[] = 'any';
 
         return ['method' => $request->getMethod()];
+    }
+
+    /**
+     * @return array{route: string, id: string}
+     */
+    #[Route('/rest/{id}', requirements: ['id' => '\d+'], methods: ['GET'])]
+    #[Auth(capabilities: ['items.view'])]
+    public function rest(WP_REST_Request $wordpress, string $id): array
+    {
+        self::$ran[] = 'rest';
+        self::$received = $wordpress;
+
+        return ['route' => $wordpress->get_route(), 'id' => $id];
     }
 
     /**

@@ -403,7 +403,8 @@ What a product built on this adapter does when it moves to the kernel:
   `RestControllerInterface` is tagged for you; tag an attribute-routed one in
   `services()`). An action reads the converted request (`Request`, its
   captures as named arguments, `#[MapRequestPayload]`), never
-  `WP_REST_Request::get_param()`; the payload readers of
+  `WP_REST_Request::get_param()`; an action that needs WordPress's object
+  still types `WP_REST_Request` and gets the one the route callback received; the payload readers of
   `AbstractWpRestController` take a `Request` and read the body only, and the
   base has no constructor. An action's array result is the JSON body itself,
   without a `data` envelope;

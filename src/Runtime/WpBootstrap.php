@@ -67,6 +67,7 @@ use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\Security\WpXsrfCookieGuard;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -313,6 +314,11 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(WpAuthenticator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+        // An action that types WP_REST_Request gets WordPress's object, read
+        // from the converted request by the framework's argument resolver
+        // (WP-007, rule 8).
+        $builder->register(WpRestRequestValueResolver::class, WpRestRequestValueResolver::class)
+            ->addTag(WpRestRequestValueResolver::TAG, ['priority' => WpRestRequestValueResolver::PRIORITY, 'name' => WpRestRequestValueResolver::class]);
         $builder->register(RestRouteRegistrar::class, RestRouteRegistrar::class)->setAutowired(true)
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
         $builder->register(RestRouteAttributeRegistrar::class, RestRouteAttributeRegistrar::class)->setAutowired(true)

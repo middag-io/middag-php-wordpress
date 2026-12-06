@@ -18,6 +18,7 @@ use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use WP_REST_Request;
 
 /**
  * The REST entry of a composed product on a real WordPress: both registrars
@@ -105,5 +106,33 @@ final class RestEntryIntegrationTest extends RestFixtureTestCase
         self::assertSame(['pong' => true], $this->dispatch('GET', '/ping')->get_data());
         self::assertSame(['received' => true], $this->dispatch('POST', '/hook', [], ['event' => 'x'])->get_data());
         self::assertSame(['ping', 'hook'], ItemsController::$ran);
+    }
+
+    #[Test]
+    public function aRestActionDeclaringWpRestRequestReceivesTheObjectOfTheRouteCallback(): void
+    {
+        $this->as('viewer');
+
+        $callbackRequest = null;
+        $spy = static function (mixed $response, mixed $handler, mixed $request) use (&$callbackRequest): mixed {
+            $callbackRequest = $request;
+
+            return $response;
+        };
+        add_filter('rest_request_before_callbacks', $spy, 10, 3);
+
+        try {
+            $request = new WP_REST_Request('GET', self::NS . '/rest/9');
+            $server = rest_get_server();
+            $response = rest_ensure_response($server->dispatch($request));
+        } finally {
+            remove_filter('rest_request_before_callbacks', $spy, 10);
+        }
+
+        self::assertSame(200, $response->get_status(), (string) wp_json_encode($response->get_data()));
+        self::assertSame(['route' => self::NS . '/rest/9', 'id' => '9'], $response->get_data());
+        self::assertSame(['rest'], ItemsController::$ran);
+        self::assertSame($request, $callbackRequest, 'WordPress hands the dispatched request to the route callback.');
+        self::assertSame($callbackRequest, ItemsController::$received, 'The action gets the very WP_REST_Request of the route callback.');
     }
 }
