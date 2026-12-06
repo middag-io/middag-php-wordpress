@@ -193,7 +193,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 
 | Clause | Test | State |
 |---|---|---|
-| The kernel, the boot, the build order, the dump and the two-products cases are WP-011's tests; this record adds the entries | tests/Runtime/KernelTest, tests/Runtime/TwoPluginsOneRequestTest (WP-011) | planned |
+| The kernel, the boot, the build order, the dump and the two-products cases are WP-011's tests; this record adds the entries | tests/Runtime/KernelTest, tests/Runtime/TwoPluginsOneRequestTest (WP-011) | coded |
 | Only the serving product's entry handles a main request; another product's handling is a sub-request with the session and writes no Inertia state | tests/Runtime/ServingProductTest::onlyTheServingEntryHandlesAMainRequest, ::anotherProductInsideThePageIsASubRequestWithTheSession (WP-011) | planned |
 | The origin, scheme included, comes from the stored `home` option on front and REST and from the stored `siteurl` on admin, not from `is_ssl()`; a forged `Host` changes nothing; `siteurl` different from `home` gives each surface its own URL; no trusted proxy is set | tests/Http/WpRequestFactoryTest::theOriginIsTheSiteUrlPerSurface, ::aForgedHostHeaderChangesNothing, ::siteurlDifferentFromHomeGivesEachSurfaceItsUrl, ::aTlsProxyWithIsSslFalseKeepsTheStoredScheme, ::noTrustedProxyIsSet | coded |
 | `fromRestRequest()` carries the cookies and the server bag, with `REQUEST_METHOD` from `get_method()`; a GET with `_method=DELETE` is unsafe for the gate | tests/Http/WpRequestFactoryRestTest::cookiesAndServerAreCarried, ::aMethodOverrideIsTheRealMethod | coded |

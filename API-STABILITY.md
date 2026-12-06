@@ -385,6 +385,42 @@ What a product built on this adapter does when it moves to the kernel:
   (a backtick identifier included); bind such text as a value. Without parameters, SQL with a `'` or
   `"` run holding a backslash is now scanned for `SET STATEMENT` to its end,
   so a statement that the server may read as `SET STATEMENT` is refused;
+- declare REST routes through `RestControllerInterface::routes()` (a list of
+  `RestRoute`, each a path, one method and an action) or `#[Route]`, and
+  access through `#[Auth]`: `registerRoutes()`, the base's `route()`,
+  `permissionCheck()`, `adminPermissionCheck()`, `publicPermissionCheck()`
+  and `getUser()` are removed, and so are `RequestAuthenticatorInterface`,
+  `WpSessionAuthenticator` and `RestRouteMiddlewareInterface`, with no alias.
+  A route that used `publicPermissionCheck()` declares `#[Auth(login: false)]`;
+  one that used `adminPermissionCheck()` declares a capability of the map; a
+  `#[Middleware]` runs through the framework's route middleware. Read both
+  registrars and the REST kernel through `Kernel::get()`: their constructors
+  now take the REST kernel and the tagged controller locator, and every REST
+  controller is a service tagged `middag.rest_controller` (a
+  `RestControllerInterface` is tagged for you; tag an attribute-routed one in
+  `services()`). An action reads the converted request (`Request`, its
+  captures as named arguments, `#[MapRequestPayload]`), never
+  `WP_REST_Request::get_param()`; the payload readers of
+  `AbstractWpRestController` take a `Request` and read the body only, and the
+  base has no constructor. An action's array result is the JSON body itself,
+  without a `data` envelope;
+- expect REST access to change: a REST route without `#[Auth]` requires login
+  (on the imperative registrar it was whatever permission callback the controller passed), a REST route that requires login
+  and declares no capability fails the compile, a refusal is 401
+  `unauthorized` (with `WWW-Authenticate: Session`), 403 `forbidden` or 403
+  `csrf_token_mismatch`, an unsafe request with a cookie needs the `wp_rest`
+  nonce in `X-WP-Nonce` or `_wpnonce` and a same-origin `Origin`, `OPTIONS`
+  no longer passes the permission callback, and the `Allow` header lists only
+  the methods the caller is granted. A `#[Route]` without `methods` now takes
+  every method (`WP_REST_Server::ALLMETHODS`, it took `GET`), and a `#[Route]`
+  with `host`, `schemes`, `condition`, `options`, `locale`, `format`,
+  `stateless` or `alias` fails the registration;
+- expect a failed CSRF check to answer 403 with `csrf_token_mismatch` on every
+  surface, never 419, and no `XSRF-TOKEN` cookie on any response: read the
+  token from the `csrfToken` prop or the `X-WP-Nonce` header. A host
+  authentication error code outside the closed list of `WpAuthenticator`
+  (`WpAuthenticator::NOT_AUTHENTICATED_CODES`) now refuses the REST request
+  with a logged 403;
 
 ## Lifecycle
 
@@ -521,6 +557,49 @@ plain Symfony router:
 - **A route name does not generate a REST URL.** Use `rest_url()` for a REST
   endpoint; `generate()` covers admin routes.
 - **Admin.** A trailing slash on the request path is trimmed before matching.
+
+## Access and CSRF guarantees
+
+Each guarantee names the tests that prove it; a test under
+`tests/Integration/` runs on a real WordPress and a real database.
+
+- **Login is required by default on every surface.** A route with no
+  `#[Auth]` requires login on an admin page, a front route the kernel
+  handles and a REST route; only `#[Auth(login: false)]` in the concrete
+  controller body makes a route public, and a REST route that requires login
+  and declares no capability fails the compile.
+  `AccessDefaultMatrixTest::everySurfaceRequiresLoginByDefault`,
+  `Integration\Http\RestAccessMatrixTest::bothRegistrarsGiveTheSameAnswerForEachDeclaration`,
+  `PublicOptOutTest::onlyTheConcreteBodyOptsOut`,
+  `PublicOptOutTest::anAncestorTraitOrInheritedOptOutIsIgnored`,
+  `Architecture\NoPublicRouteWithoutAttributeTest::onlyTheAttributeMakesARoutePublic`,
+  `Http\DependencyInjection\WpAccessPassTest::aLoginOnlyRouteFailsTheCompile`.
+- **The nonce is the host's CSRF token.** An unsafe request needs the nonce
+  of `<component>:<tokenId>` on pages and `wp_rest` on REST, from a
+  same-origin page of the stored site URL; a failure is 403
+  `csrf_token_mismatch` on every surface, and no `XSRF-TOKEN` cookie is sent.
+  `Security\WpNonceVerifierTest::aForeignOriginIsRefusedEvenWithAValidToken`,
+  `CsrfFailureRendersForbiddenTest::everySurfaceAnswers403CsrfTokenMismatch`,
+  `Integration\Http\WpRestKernelAuthorizeTest::csrfRejectedIs403CsrfTokenMismatch`,
+  `Http\Security\WpXsrfCookieGuardTest::theCookieIsRemovedFromEveryResponse`,
+  `Security\RestNonceTest::aClientCannotClaimStatelessness`.
+- **A capability the host cannot evaluate answers 403**, never 200 and never
+  500. `Security\WpCapabilityCheckerTest::anUnmappedKeyIsDenied`,
+  `Integration\Http\WpRestKernelAuthorizeTest::capabilityDeniedIs403Forbidden`,
+  `Integration\Http\WpRestKernelAuthorizeTest::anUnlistedHostErrorCodeIsALogged403`.
+- **Login, capability and CSRF are decided before anything of the action
+  runs**: no argument is resolved for a refused caller, so an anonymous body
+  that the payload mapper would refuse answers 401, never 422.
+  `Integration\Http\RestEntryIntegrationTest::anAnonymousCallerWithAnInvalidBodyGets401Never422`,
+  `Admin\AdminPayloadAccessTest::anAnonymousXhrWithAnInvalidBodyGets401Never422`,
+  `Integration\Http\WpRestKernelAuthorizeTest::theCallbackIsSideEffectFreeAndRepeatable`.
+
+WordPress-native behaviour that stays: the REST server matches the route and
+answers `OPTIONS` itself, before any permission callback (the callback still
+decides each method of the `Allow` header); it refuses a body that is not
+JSON with its own 400 `rest_invalid_json` before the permission callback; it
+calls the permission callback more than once per request; and its own CORS
+headers (`rest_send_cors_headers()`) are sent on every REST response.
 
 ## Database
 

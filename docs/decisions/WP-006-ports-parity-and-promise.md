@@ -347,8 +347,8 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: the access kit with REST requests | tests/Conformance/WpRestAccessConformanceTest::theKitRunsWithRestRequests | planned |
 | Row 10: the permission callback and the kernel's listener give the same outcome | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | planned |
 | Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | planned |
-| Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | planned |
-| Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | planned |
+| Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | coded |
+| Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |
 | Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | coded |
 | Row 11: on REST the verified action is `wp_rest`; on a page it is built from the component and the token id | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, tests/Security/WpNonceVerifierTest::theActionIsTheComponentAndTheTokenIdOnPages | planned |
 | Row 11: an application-password request is stateless and skips CSRF, a login cookie with an `Authorization` header does not | tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, tests/Security/RestNonceTest::aLoginCookieWithAnAuthorizationHeaderNeedsTheNonce | planned |
@@ -356,7 +356,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | coded |
 | Row 14: translator kit | tests/Translation/WpTranslatorConformanceTest::createTranslator | coded |
 | Row 15: cache adapter kit on both backends, `persistsAcrossInstances()` true | tests/Cache/WpObjectCacheAdapterConformanceTest::createAdapter, tests/Cache/WpTransientCacheAdapterConformanceTest::createAdapter | planned |
-| Row 15: an empty group throws and there is no default group | tests/Cache/WpObjectCacheAdapterConstructionTest::requiresAGroupAndIsBoundByTheConsumer | planned |
+| Row 15: an empty group throws and there is no default group | tests/Cache/WpObjectCacheAdapterConstructionTest::requiresAGroupAndIsBoundByTheConsumer | coded |
 | Row 16: HTTP decorator kit through the DNS seam | tests/Http/Client/WpHttpClientDecoratorConformanceTest::createDecoratedClient | planned |
 | Row 17: host events are native WordPress actions | tests/Bus/WpHostEventBridgeTest::dispatchBroadcastsANativePrefixedAction | coded |
 | Row 18: conditions compile to named placeholders | tests/Persistence/Query/WpdbConditionCompilerTest::equalityEmitsANamedPlaceholder | coded |
@@ -377,22 +377,22 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 33: host task failure semantics kit | tests/Bus/WpHostTaskFailureSemanticsTest::runTask | planned |
 | Row 34: the plan refuses what Action Scheduler cannot express | tests/Bus/WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros, tests/Bus/WpMessengerHooksTest::bootAssertsForACronDeclaration | planned |
 | Row 35: router common surface kit | tests/Conformance/WpRouterSignatureConformanceTest::createRouter | coded |
-| Row 36: no second authentication contract and no WordPress object outside the authenticator | tests/Http/Auth/WpAuthenticatorTest::implementsTheFrameworkInterface, tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard | planned |
+| Row 36: no second authentication contract and no WordPress object outside the authenticator | tests/Http/Auth/WpAuthenticatorTest::implementsTheFrameworkInterface, tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard | coded |
 | Rows 37, 39 to 41: class D ends keep their own tests | tests/Security/CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole, tests/Settings/FieldRendererTest, tests/Privacy/PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd | coded |
 | Row 38: the schema upgrade runs once under a lock, keeps the version on failure, builds physical names per site and checks the schema against the domain | tests/Database/Schema/WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure, tests/Database/Schema/WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter, tests/Database/WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog, tests/Database/Schema/Conformance/FixtureDomainSchemaTest | planned |
 | Row 42: the version notice is the WordPress channel of the guard | tests/Runtime/WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice (WP-011) | coded |
-| Row 43: no host CSRF attribute exists | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard (WP-004) | planned |
+| Row 43: no host CSRF attribute exists | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard (WP-004) | coded |
 | Row 44: the base kernel implements `HostKernelInterface` and keeps one instance per product class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance (WP-011) | coded |
-| Row 45: the build loads module rows of a plugin directory through the framework loader | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder | planned |
+| Row 45: the build loads module rows of a plugin directory through the framework loader | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder | coded |
 | Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | planned |
-| Rule 6: the package's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList (WP-011) | planned |
-| Rule 6: two plugins in one request each resolve their own container | tests/Runtime/TwoPluginsOneRequestTest::eachPluginResolvesItsOwnContainer (WP-011) | planned |
-| Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | planned |
+| Rule 6: the package's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList (WP-011) | coded |
+| Rule 6: two plugins in one request each resolve their own container | tests/Runtime/TwoPluginsOneRequestTest::eachPluginResolvesItsOwnContainer (WP-011) | coded |
+| Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | coded |
 | Rule 6: cache groups, session keys and text domains do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix (WP-011), tests/Runtime/TwoProductsInfrastructureTest::eachProductReadsOnlyItsOwnValues | planned |
 | Rule 6: capability maps and facade slots do not cross-read | tests/Runtime/TwoPluginsOneRequestTest::eachProductDecidesWithItsOwnMapAndNonce, ::facadeSlotsDoNotCrossRead (WP-011) | planned |
 | Rule 7: `configure()` binds every port of classes A to C by interface id, all private except host entries | tests/Runtime/WpBootstrapTest::bindsEveryPort, tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault (WP-011) | coded |
 | Rule 7: `configure()` binds `cache.app` over the group option and the translator over the text-domain option, the component name when null | tests/Runtime/WpBootstrapInfrastructureBindingsTest::bindsTheHostPiecesAndTheCacheOverTheGroupOption | planned |
-| Rule 7: no `wordpress.*` synthetic service and no binding reads a WordPress global | tests/Runtime/ContainerDumpHoldsNoConfigTest::onlyTheKernelIsSynthetic, ::noDefinitionArgumentHoldsAWordPressValue (WP-011) | planned |
+| Rule 7: no `wordpress.*` synthetic service and no binding reads a WordPress global | tests/Runtime/ContainerDumpHoldsNoConfigTest::onlyTheKernelIsSynthetic, ::noDefinitionArgumentHoldsAWordPressValue (WP-011) | coded |
 | Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | coded |
 | Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | coded |
 | Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
