@@ -17,6 +17,7 @@ use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpComponentContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use WP_Session_Tokens;
 
 /**
  * The sweep of a component's expired records (WP-013, "Expiry and garbage
@@ -112,6 +113,26 @@ final class WpSessionGarbageCollectorTest extends SessionTestCase
         self::assertSame('kept', get_user_meta(self::$users['bob'], '_middaglib_session_unrelated', true));
 
         self::assertSame(2, (new WpSessionGarbageCollector(new WpComponentContext('session-other', '1.0.0')))->collect());
+    }
+
+    #[Test]
+    public function aRowOfASessionEndedInBulkGoesOnceItsTokenExpiryPasses(): void
+    {
+        $user = self::$users['bob'];
+        $manager = WP_Session_Tokens::get_instance($user);
+        $token = $manager->create(time() + 3600);
+        $this->row($user, self::COMPONENT, $token, time() + 3600);
+        $key = WpSessionStorage::metaKey(self::COMPONENT, $token);
+
+        // WordPress keeps only a hash of each token, so the sweep cannot tell
+        // which rows belong to the tokens it ended: the row waits for its exp.
+        $manager->destroy_all();
+        self::assertSame(0, $this->collector()->collect());
+        self::assertContains($key, $this->keys($user, self::COMPONENT));
+
+        update_user_meta($user, $key, wp_slash((string) json_encode(['v' => 1, 'exp' => time() - 1, 'created' => time() - 100, 'data' => []])));
+        self::assertSame(1, $this->collector()->collect());
+        self::assertNotContains($key, $this->keys($user, self::COMPONENT));
     }
 
     #[Test]
