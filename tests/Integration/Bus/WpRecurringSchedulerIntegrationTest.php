@@ -38,6 +38,9 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
     /** @var list<object> */
     private array $dispatched = [];
 
+    /** @var list<int> the current user at each dispatch */
+    private array $dispatchedAs = [];
+
     protected function tearDown(): void
     {
         WpRecurringScheduler::clear(self::GROUP);
@@ -124,6 +127,20 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
     }
 
     #[Test]
+    public function aTickRunsWithNoUserWhoeverLoadedTheRunnerRequest(): void
+    {
+        $scheduler = $this->scheduler($this->interval());
+        [$interval] = $scheduler->plan();
+        // The async-request runner and ALTERNATE_WP_CRON carry the cookies of the admin who loaded the page.
+        wp_set_current_user(1);
+
+        $scheduler->tick($interval->fingerprint);
+
+        self::assertSame([0], $this->dispatchedAs, 'a recurring command is a system callback: an inline handler sees no user');
+        self::assertSame(1, get_current_user_id(), 'the user of the request is restored');
+    }
+
+    #[Test]
     public function clearDeletesTheStateOption(): void
     {
         $scheduler = $this->scheduler($this->cron(), $this->interval());
@@ -162,15 +179,18 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
         $catalog = new RecurringCommandCatalog(array_values($declarations));
         $plan = WpRecurringProjection::plan($catalog, self::GROUP);
         $dispatched = &$this->dispatched;
-        $bus = new class($dispatched) implements MessageBusInterface {
+        $dispatchedAs = &$this->dispatchedAs;
+        $bus = new class($dispatched, $dispatchedAs) implements MessageBusInterface {
             /**
              * @param list<object> $dispatched
+             * @param list<int>    $dispatchedAs
              */
-            public function __construct(private array &$dispatched) {}
+            public function __construct(private array &$dispatched, private array &$dispatchedAs) {}
 
             public function dispatch(object $message, array $stamps = []): Envelope
             {
                 $this->dispatched[] = $message;
+                $this->dispatchedAs[] = get_current_user_id();
 
                 return new Envelope($message);
             }
