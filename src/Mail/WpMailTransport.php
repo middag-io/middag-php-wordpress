@@ -216,7 +216,7 @@ final class WpMailTransport extends AbstractHostTransport
 
         foreach (['From' => $email->getFrom(), 'Reply-To' => $email->getReplyTo(), 'Cc' => $email->getCc(), 'Bcc' => $email->getBcc()] as $name => $addresses) {
             foreach ($addresses as $address) {
-                $lines[] = $name . ': ' . $address->toString();
+                $lines[] = $name . ': ' . $this->formatAddress($name, $address);
             }
         }
 
@@ -227,6 +227,35 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         return $lines;
+    }
+
+    /**
+     * An address as one RFC 5322 mailbox: the display name in a quoted string,
+     * with an inner quote or backslash escaped. `wp_mail()` splits Reply-To,
+     * Cc and Bcc on every comma and ignores quoting (`pluggable.php:367-374`),
+     * so a comma in one of those names would add a recipient beyond the
+     * envelope: it is refused. CR, LF and NUL have no safe encoding and are
+     * refused in every name.
+     *
+     * @throws TransportException when the display name cannot be sent safely
+     */
+    private function formatAddress(string $header, Address $address): string
+    {
+        $displayName = $address->getName();
+
+        if ($displayName === '') {
+            return $address->getAddress();
+        }
+
+        if (strpbrk($displayName, "\r\n\0") !== false) {
+            throw new TransportException(sprintf('The %s display name must not contain CR, LF or NUL.', $header));
+        }
+
+        if ($header !== 'From' && str_contains($displayName, ',')) {
+            throw new TransportException(sprintf('The %s display name "%s" contains a comma, which wp_mail() would read as a second address.', $header, $displayName));
+        }
+
+        return '"' . addcslashes($displayName, '"\\') . '" <' . $address->getAddress() . '>';
     }
 
     /**

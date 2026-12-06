@@ -14,10 +14,13 @@ namespace Middag\WordPress\Tests\Mail;
 
 use Middag\WordPress\Mail\WpMailTransport;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Exception\TransportException;
+use ReflectionProperty;
 use Symfony\Component\Mime\Address;
+use Symfony\Component\Mime\Email;
 
 /**
  * WP-012, item 8.
@@ -52,6 +55,98 @@ final class WpMailTransportHeadersTest extends TestCase
             self::fail('A CR or LF in a header must be refused.');
         } catch (TransportException) {
             self::assertCount(1, $this->sent());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function splitHeaders(): iterable
+    {
+        yield 'Reply-To' => ['replyTo'];
+        yield 'Cc' => ['cc'];
+        yield 'Bcc' => ['bcc'];
+    }
+
+    #[Test]
+    #[DataProvider('splitHeaders')]
+    public function aCommaInADisplayNameAddsNoRecipient(string $method): void
+    {
+        $email = $this->email()->{$method}(new Address('visitor@example.com', 'Ann,attacker@evil.test,x'));
+
+        try {
+            $this->transport()->send($email);
+            self::fail('A comma in a display name must be refused.');
+        } catch (TransportException $e) {
+            self::assertStringContainsString('comma', $e->getMessage());
+            self::assertCount(0, $this->sent());
+        }
+    }
+
+    #[Test]
+    public function aCommaInTheFromNameIsQuotedAndSent(): void
+    {
+        $email = $this->email()->from(new Address('shop@example.com', 'Shop, Inc'));
+
+        $this->transport()->send($email);
+
+        self::assertContains('From: "Shop, Inc" <shop@example.com>', $this->sent()[0]['headers']);
+    }
+
+    #[Test]
+    public function aQuoteOrBackslashInADisplayNameIsEscaped(): void
+    {
+        $email = $this->email()->cc(new Address('ann@example.com', 'Ann "the \\ boss" Lee'));
+
+        $this->transport()->send($email);
+
+        self::assertContains('Cc: "Ann \\"the \\\\ boss\\" Lee" <ann@example.com>', $this->sent()[0]['headers']);
+    }
+
+    #[Test]
+    public function anAddressWithoutADisplayNameIsBare(): void
+    {
+        $this->transport()->send($this->email()->bcc('audit@example.com'));
+
+        self::assertContains('Bcc: audit@example.com', $this->sent()[0]['headers']);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function lineBreaks(): iterable
+    {
+        foreach (['CR' => "\r", 'LF' => "\n", 'CRLF' => "\r\n"] as $label => $break) {
+            yield 'From ' . $label => ['from', $break];
+            yield 'Reply-To ' . $label => ['replyTo', $break];
+            yield 'Cc ' . $label => ['cc', $break];
+            yield 'Bcc ' . $label => ['bcc', $break];
+        }
+    }
+
+    /**
+     * Symfony strips CR and LF from a name it is given; the transport still
+     * refuses one that reaches it, so the guard does not rest on that.
+     */
+    #[Test]
+    #[DataProvider('lineBreaks')]
+    public function aLineBreakInADisplayNameIsRefused(string $method, string $break): void
+    {
+        $address = new Address('eve@example.com', 'Eve');
+        (new ReflectionProperty(Address::class, 'name'))->setValue($address, 'Eve' . $break . 'Bcc: x@evil.test');
+
+        $email = $this->email();
+        if ($method === 'from') {
+            $email = (new Email())->from($address)->to('buyer@example.com')->subject('Hi')->text('Body');
+        } else {
+            $email->{$method}($address);
+        }
+
+        try {
+            $this->transport()->send($email);
+            self::fail('A line break in a display name must be refused.');
+        } catch (TransportException) {
+            self::assertCount(0, $this->sent());
         }
     }
 }
