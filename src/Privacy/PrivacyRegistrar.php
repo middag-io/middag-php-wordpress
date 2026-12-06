@@ -12,8 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Privacy;
 
+use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Support\PrivacySupport;
+use WP_Error;
 
 /**
  * Wires host-supplied {@see PersonalDataProviderInterface} providers into the
@@ -26,6 +29,18 @@ use Middag\WordPress\Support\PrivacySupport;
  * provider logic stays fully pluggable and OSS-clean — product packages
  * register against the contract without importing anything beyond this contract.
  *
+ * An exporter and an eraser are user callbacks (WP-008, rule 24): the
+ * provider's `export()` and `erase()` are the named domain actions, each with
+ * its own `#[Auth(capabilities: [...])]`, and the registrar asks
+ * {@see WpCallbackGate::isGranted()} before it calls them. WordPress already
+ * checks its own privacy capability and nonce before it calls the callback;
+ * the gate adds the product's capability. On a refusal the exporter and the
+ * eraser return a `WP_Error`, which WordPress sends as the error of the
+ * request: the export fails visibly instead of looking complete without the
+ * provider's data, and the eraser removes nothing and never reports a page
+ * done. A provider method without
+ * a capability is the gate's `LogicException` at every call.
+ *
  * @api
  */
 final class PrivacyRegistrar
@@ -34,6 +49,10 @@ final class PrivacyRegistrar
      * @var array<string, PersonalDataProviderInterface> indexed by provider key
      */
     private array $providers = [];
+
+    public function __construct(
+        private readonly WpCallbackGate $gate,
+    ) {}
 
     /**
      * Register a provider. Later registrations under the same key win, keeping
@@ -80,6 +99,10 @@ final class PrivacyRegistrar
      * Filter callback for `wp_privacy_personal_data_exporters`: append one
      * exporter entry per registered provider.
      *
+     * The entry's callback runs the provider's export only on a grant of its
+     * `export` action and returns a `WP_Error` otherwise, so the export fails
+     * visibly instead of completing without the provider's data.
+     *
      * @param array<string, array{exporter_friendly_name: string, callback: callable}> $exporters
      *
      * @return array<string, array{exporter_friendly_name: string, callback: callable}>
@@ -89,7 +112,9 @@ final class PrivacyRegistrar
         foreach ($this->providers as $key => $provider) {
             $exporters[$key] = [
                 'exporter_friendly_name' => $provider->label(),
-                'callback' => fn (string $email, int $page = 1): array => $provider->export($email, $page),
+                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'export', WpSurface::Admin)
+                    ? $provider->export($email, $page)
+                    : new WP_Error('forbidden', 'Sorry, you are not allowed to export this personal data.', ['status' => 403]),
             ];
         }
 
@@ -100,6 +125,10 @@ final class PrivacyRegistrar
      * Filter callback for `wp_privacy_personal_data_erasers`: append one eraser
      * entry per registered provider.
      *
+     * The entry's callback runs the provider's erase only on a grant of its
+     * `erase` action and returns a `WP_Error` otherwise, so the erasure fails
+     * closed instead of reporting a page done.
+     *
      * @param array<string, array{eraser_friendly_name: string, callback: callable}> $erasers
      *
      * @return array<string, array{eraser_friendly_name: string, callback: callable}>
@@ -109,7 +138,9 @@ final class PrivacyRegistrar
         foreach ($this->providers as $key => $provider) {
             $erasers[$key] = [
                 'eraser_friendly_name' => $provider->label(),
-                'callback' => fn (string $email, int $page = 1): array => $provider->erase($email, $page),
+                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'erase', WpSurface::Admin)
+                    ? $provider->erase($email, $page)
+                    : new WP_Error('forbidden', 'Sorry, you are not allowed to erase this personal data.', ['status' => 403]),
             ];
         }
 

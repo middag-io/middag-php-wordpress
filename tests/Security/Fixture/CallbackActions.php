@@ -40,4 +40,8 @@ final class CallbackActions
     #[Auth(capabilities: ['orders.view'])]
     #[Csrf(disabled: true)]
     public function exemptRead(): void {}
+
+    /** The named action of a Settings page. */
+    #[Auth(capabilities: ['orders.view'])]
+    public function settingsPage(): void {}
 }

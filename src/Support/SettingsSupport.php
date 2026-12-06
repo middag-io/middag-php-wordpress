@@ -47,6 +47,20 @@ final class SettingsSupport
     }
 
     /**
+     * The option group a setting is registered under, or null when no group
+     * registered it (`get_registered_settings()`, `$wp_registered_settings`).
+     */
+    public static function registeredGroup(string $optionName): ?string
+    {
+        // get_registered_settings() returns this global (wp-includes/option.php).
+        $settings = $GLOBALS['wp_registered_settings'] ?? null;
+        $setting = \is_array($settings) ? ($settings[$optionName] ?? null) : null;
+        $group = \is_array($setting) ? ($setting['group'] ?? null) : null;
+
+        return \is_string($group) ? $group : null;
+    }
+
+    /**
      * Add a settings section to an admin page.
      *
      * @param callable             $callback renders the section's intro markup

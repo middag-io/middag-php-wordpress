@@ -1453,7 +1453,7 @@ if (!function_exists('add_menu_page')) {
 if (!function_exists('add_submenu_page')) {
     function add_submenu_page(string $parent_slug, string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = ''): string
     {
-        $GLOBALS['__wp_test_admin_submenus'][$menu_slug] = ['parent_slug' => $parent_slug, 'page_title' => $page_title, 'menu_title' => $menu_title, 'capability' => $capability];
+        $GLOBALS['__wp_test_admin_submenus'][$menu_slug] = ['parent_slug' => $parent_slug, 'page_title' => $page_title, 'menu_title' => $menu_title, 'capability' => $capability, 'callback' => $callback];
 
         return $parent_slug . '_page_' . $menu_slug;
     }

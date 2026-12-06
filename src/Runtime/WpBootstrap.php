@@ -80,11 +80,13 @@ use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
+use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Translation\WpTranslator;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
@@ -138,6 +140,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         ConnectionAdapterInterface::class,
         WpBearerTokenCheck::class,
         WpCallbackGate::class,
+        PrivacyRegistrar::class,
+        SettingsPageRegistrar::class,
         WpHookRegisters::class,
         WpModules::class,
         LibraryVersionGuard::class,
@@ -365,6 +369,14 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpAuthenticator::class),
             ]);
+
+        // The registrars of the user callbacks the library adds for a product
+        // (WP-008, rule 24): privacy exporters and erasers, Settings screens.
+        // Both ask the callback gate; the product reads them by id.
+        $builder->register(PrivacyRegistrar::class, PrivacyRegistrar::class)
+            ->setArguments([new Reference(WpCallbackGate::class)]);
+        $builder->register(SettingsPageRegistrar::class, SettingsPageRegistrar::class)
+            ->setArguments([new Reference(WpCapabilityMap::class), new Reference(WpCallbackGate::class)]);
 
         // The front entry (WP-008 rules 20 to 22): the product adds its routes
         // and calls register() on `init`; WpKernel::handle() dispatches on
