@@ -346,7 +346,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: the access kit against the kernel container | tests/Conformance/WpKernelAccessConformanceTest::theKitRunsAgainstTheKernelContainer | coded |
 | Row 10: the access kit with REST requests | tests/Conformance/WpRestAccessConformanceTest::theKitRunsWithRestRequests | coded |
 | Row 10: the access kit on a real WordPress, with real users, capabilities and nonces, for admin and REST requests | tests/Integration/Conformance/WpKernelAccessOnWordPressTest::theKitRunsOnARealWordPress, tests/Integration/Conformance/WpRestAccessOnWordPressTest::theKitRunsWithRealRestRequests | coded |
-| Row 10: the permission callback and the kernel's listener give the same outcome | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | coded |
+| Row 10: the permission callback and the kernel's listener give the same outcome (shown on the stubs; each decider runs on a real WordPress in the row above and in WP-008's `RestAccessMatrixTest`) | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | coded |
 | Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | planned |
 | Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | coded |
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |

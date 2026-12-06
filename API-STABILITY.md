@@ -436,14 +436,21 @@ What a product built on this adapter does when it moves to the kernel:
   WordPress matches no rewrite rule, so no front route runs. An
   `addRoute()` after `register()`, a second `register()` and a second front
   route on the same path (WordPress keeps one rewrite rule per regex) throw
-  `LogicException`: one route lists every method of its path.
+  `LogicException`: one route lists every method of its path. The front
+  entry serves the route `addRoute()` built, never a later route of the
+  router with the same name.
   `getRegisteredRoutes()` returns the rule regex the registrar derives from
   the path and the requirements;
 - gate every `admin_post_*`, `wp_ajax_*` and menu callback with
   `WpCallbackGate::enforce()` and the methods it accepts (`['POST']` when it
   changes state), a shortcode or a filter that returns domain data with
   `isGranted()`, and a GET action link with `WpNonceVerifier::actionUrl()`
-  and `nonceOnSafeMethod`; every callback action declares a capability.
+  and `nonceOnSafeMethod: true`; every callback action declares a capability.
+  A method list with a safe method (`GET`, `HEAD`, `OPTIONS`, `TRACE`,
+  `QUERY`) for an action that is not `#[Csrf(disabled: true)]` passes
+  `nonceOnSafeMethod` explicitly (`false` for a page that only renders, a
+  Settings page callback included); without it `decide()` and `enforce()`
+  throw `LogicException`.
   `enforce()` ends a refusal with `exit` after `wp_die()`, even when a
   `wp_die_handler` returns. A
   method of a class read by id that carries `#[Auth]` and no capability now
@@ -452,8 +459,13 @@ What a product built on this adapter does when it moves to the kernel:
   `WpAuthenticator` to answer 500 on an admin page and a front route, and
   the `middag:routes:access` command to list the admin, front and REST routes
   with the names prefixed `admin:`, `front:` and `rest:`
-  (`WpRouteAccessReport`). The command reads the routes when it is created,
-  so register the routes before the console builds it; an admin row shows
+  (`WpRouteAccessReport`, whose constructor takes the `WpRestKernel`, so a
+  REST route registered directly through `WpRestKernel::registerRoute()` is
+  listed too). The command reads the routes when it is created,
+  so register the routes before the console builds it: WP-CLI fires no
+  `admin_menu`, so load the admin routes from the function that hook calls,
+  and make a direct `registerRoute()` call from the function your
+  `rest_api_init` hook calls; an admin row shows
   the action's own requirement, not the page capability the admin entry
   joins to it;
 - expect a failed CSRF check to answer 403 with `csrf_token_mismatch` on every

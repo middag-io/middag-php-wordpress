@@ -174,8 +174,13 @@ a refusal with `wp_die()` (401, 403), then `exit` if the site's `wp_die()`
 handler returns; `isGranted()` answers false so the
 callback returns its empty value. A GET action link is built with
 `WpNonceVerifier::actionUrl()` and enforced with `nonceOnSafeMethod: true`.
+`enforce()` with a safe method in its list for an action that checks CSRF
+needs `nonceOnSafeMethod` spelled out (`false` for a page that only renders),
+or it throws `LogicException`.
 `WpRouteAccessReport::rows()` lists the access of every admin, front and REST
-route.
+route registered when it runs, a direct `WpRestKernel::registerRoute()` call
+included. WP-CLI fires no `admin_menu`: before a console lists the routes,
+call the function that loads the admin routes (`scanAnnotations()`) there too.
 
 **One copy of the library per PHP process.** Every plugin on a site loads the
 same `middag-io/wordpress` classes, and PHP keeps the copy of the first
