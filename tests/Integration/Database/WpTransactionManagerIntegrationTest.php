@@ -374,6 +374,31 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function aStatementThatEndsTheTransactionIsRefusedThroughTheAdapterInsideABoundary(): void
+    {
+        // The refused ROLLBACK never reaches the server: the work before it
+        // stays in the transaction and commits with the work after it.
+        $manager = new WpTransactionManager($this->connection);
+        $refused = null;
+
+        $manager->executeAtomic(function () use (&$refused): void {
+            $this->connection->insert('items', ['label' => 'w1']);
+
+            try {
+                $this->connection->execute('ROLLBACK');
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                $refused = $wordPressDatabaseException;
+            }
+
+            $this->connection->insert('items', ['label' => 'w2']);
+        });
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $refused);
+        self::assertSame(['w1', 'w2'], $this->labels());
+        self::assertSame(2, $this->countOnASecondConnection());
+    }
+
+    #[Test]
     public function aRollbackDoesNotUndoAWriteToATableWithoutTransactions(): void
     {
         // The documented limit: MyISAM has no transactions, so its write

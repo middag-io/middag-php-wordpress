@@ -187,6 +187,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * with {@see fetchAll()} to read it. Through `execute()` they return
      * what the driver reports for that result set, as the framework's PDO
      * adapter does on MySQL.
+     *
+     * Inside a {@see transaction()} call, DDL and every statement that ends
+     * the open transaction (see {@see endsTransaction()}: transaction
+     * control, and `LOCK TABLES`, `OPTIMIZE`, `ANALYZE`, `REPAIR`, `GRANT`
+     * and the other statements the server commits the open transaction
+     * before) are refused before they are sent.
      */
     public function execute(string $sql, array $params = []): int
     {
@@ -196,6 +202,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
         }
 
+        if ($this->transactionState->depth > 0 && $this->endsTransaction($statements)) {
+            throw new WordPressDatabaseException('A statement that ends the open transaction (transaction control, or one the server commits the open transaction before, such as LOCK TABLES, OPTIMIZE or GRANT) is refused inside a transaction boundary. Run it outside the boundary.');
+        }
 
         $this->beforeWrite();
         $result = $this->wpdb->query($final);
@@ -273,10 +282,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * {@see WordPressDatabaseException}, no nested call opens, and the
      * outermost call rolls back and throws instead of committing. A deadlock
      * or such a timeout that the work catches, from a statement this adapter
-     * sent, is recorded too. `execute()` refuses DDL inside a call, and
-     * every write (`execute()`, `insert()`, `update()`, `delete()`) is
-     * refused once the transaction is known to be ended, since it would run
-     * in autocommit.
+     * sent, is recorded too. `execute()` refuses DDL and every statement
+     * that ends the open transaction inside a call, and every write
+     * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
+     * transaction is known to be ended, since it would run in autocommit.
      *
      * The outermost call holds a savepoint of its own (`wp_adapter_sp_0`)
      * and releases it before the `COMMIT`. A transaction the server ended
@@ -493,6 +502,29 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private function isDdl(string $statements): bool
     {
         return preg_match('~\A(?>' . self::GAP . ')*(?:CREATE|ALTER|TRUNCATE|DROP|RENAME)(?![\w$])~is', $statements) === 1;
+    }
+
+    /**
+     * Whether the statement ends the open transaction and is not DDL: a
+     * transaction control statement (`COMMIT`, `ROLLBACK`, `BEGIN`, `START`,
+     * `RELEASE`, `XA`), or one the server commits the open transaction
+     * implicitly before (`LOCK`, `UNLOCK`, `OPTIMIZE`, `ANALYZE`, `REPAIR`,
+     * `FLUSH`, `GRANT`, `REVOKE`, `RESET`, `INSTALL`, `UNINSTALL`,
+     * `LOAD INDEX`, `CACHE INDEX`, `SET PASSWORD`, and a `SET` that names
+     * `autocommit`), by its first keyword as {@see isDdl()} reads it. A
+     * `GRANT` or `FLUSH` the server then refuses for lack of privilege has
+     * committed already. `ROLLBACK TO` and `RELEASE` a savepoint are refused
+     * too: the adapter's own savepoints are on the same connection. A
+     * `PREPARE`d statement run with `EXECUTE` is not read here; the
+     * savepoint the outermost boundary holds makes it fail instead of
+     * committing (see {@see transaction()}).
+     */
+    private function endsTransaction(string $statements): bool
+    {
+        $gap = '(?>' . self::GAP . ')';
+
+        return preg_match('~\A' . $gap . '*(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])~is', $statements) === 1
+            || preg_match('~\A' . $gap . '*SET(?![\w$]).*?(?:(?<![\w$@.])|(?<=@@)|(?<=@@session\.)|(?<=@@local\.)|(?<=@@global\.))autocommit(?![\w$])~is', $statements) === 1;
     }
 
     /**

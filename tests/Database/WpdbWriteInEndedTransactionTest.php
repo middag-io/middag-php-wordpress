@@ -71,6 +71,134 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('endsTheTransaction')]
+    public function aStatementThatEndsTheTransactionIsRefusedInsideABoundary(string $sql): void
+    {
+        // Transaction control and the statements the server commits the open
+        // transaction before: run inside a boundary, the work before them
+        // would be committed or rolled back behind the boundary's back.
+        $wpdb = new wpdb();
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        try {
+            $adapter->transaction(static function (WpdbConnectionAdapter $connection) use ($sql): void {
+                $connection->execute($sql);
+            });
+            self::fail('A statement that ends the transaction ran inside a boundary.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ends the open transaction', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function endsTheTransaction(): iterable
+    {
+        yield 'commit' => ['COMMIT'];
+
+        yield 'commit work' => ['commit work'];
+
+        yield 'rollback' => ['ROLLBACK'];
+
+        yield 'rollback to a savepoint' => ['ROLLBACK TO SAVEPOINT wp_adapter_sp_0'];
+
+        yield 'release a savepoint' => ['RELEASE SAVEPOINT wp_adapter_sp_0'];
+
+        yield 'begin' => ['BEGIN'];
+
+        yield 'start transaction' => ['START TRANSACTION'];
+
+        yield 'xa' => ["XA START 'x'"];
+
+        yield 'set autocommit' => ['SET autocommit = 1'];
+
+        yield 'set session autocommit' => ['SET @@session.autocommit = 1'];
+
+        yield 'set autocommit after another variable' => ['SET @a = 1, autocommit = 1'];
+
+        yield 'set password' => ["SET PASSWORD = 'x'"];
+
+        yield 'lock tables' => ['LOCK TABLES wp_t WRITE'];
+
+        yield 'unlock tables' => ['UNLOCK TABLES'];
+
+        yield 'optimize' => ['OPTIMIZE TABLE wp_t'];
+
+        yield 'analyze' => ['ANALYZE TABLE wp_t'];
+
+        yield 'repair' => ['REPAIR TABLE wp_t'];
+
+        yield 'flush' => ['FLUSH TABLES'];
+
+        yield 'grant' => ['GRANT SELECT ON wp_t TO x'];
+
+        yield 'revoke' => ['REVOKE SELECT ON wp_t FROM x'];
+
+        yield 'reset' => ['RESET QUERY CACHE'];
+
+        yield 'load index' => ['LOAD INDEX INTO CACHE wp_t'];
+
+        yield 'cache index' => ['CACHE INDEX wp_t IN hot'];
+
+        yield 'install' => ["INSTALL PLUGIN x SONAME 'x.so'"];
+
+        yield 'uninstall' => ['UNINSTALL PLUGIN x'];
+
+        yield 'after a comment' => ['/* note */ rollback'];
+
+        yield 'in an executable comment' => ['/*!50000 COMMIT */'];
+    }
+
+    #[Test]
+    #[DataProvider('doesNotEndTheTransaction')]
+    public function aStatementThatDoesNotEndTheTransactionRunsInsideABoundary(string $sql): void
+    {
+        $wpdb = new wpdb();
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        $adapter->transaction(static function (WpdbConnectionAdapter $connection) use ($sql): void {
+            $connection->execute($sql);
+        });
+
+        self::assertContains($sql, $wpdb->sent);
+        self::assertSame('COMMIT', $wpdb->sent[array_key_last($wpdb->sent)]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function doesNotEndTheTransaction(): iterable
+    {
+        yield 'a word that starts with a keyword' => ['UPDATE wp_t SET a = 1 WHERE committed = 0'];
+
+        yield 'a column named like a keyword' => ['UPDATE wp_t SET commit = 1'];
+
+        yield 'a variable' => ['SET @a = 1'];
+
+        yield 'a variable named like autocommit' => ['SET @autocommit_note = 1'];
+
+        yield 'load data' => ["LOAD DATA INFILE 'x' INTO TABLE wp_t"];
+
+        yield 'check table' => ['CHECK TABLE wp_t'];
+
+        yield 'a keyword after a dash comment' => ["-- ROLLBACK\nUPDATE wp_t SET a = 1"];
+    }
+
+    #[Test]
+    public function aStatementThatEndsTheTransactionRunsOutsideABoundary(): void
+    {
+        $wpdb = new wpdb();
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        $adapter->execute('OPTIMIZE TABLE wp_t');
+
+        self::assertSame(['OPTIMIZE TABLE wp_t'], $wpdb->sent);
+    }
+
+    #[Test]
     public function ddlRunsOutsideABoundary(): void
     {
         $wpdb = new wpdb();
