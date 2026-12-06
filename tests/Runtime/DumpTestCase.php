@@ -20,8 +20,9 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * A fresh dump directory per test, under the system temporary directory,
- * set as the product's container directory.
+ * A fresh dump directory per test, under the repository's gitignored
+ * `.cache/` (the dump refuses the system temporary directory), set as the
+ * product's container directory.
  *
  * @internal
  */
@@ -37,7 +38,8 @@ abstract class DumpTestCase extends TestCase
     {
         WpKernel::resetAll();
         $GLOBALS['__wp_test_actions'] = [];
-        $this->root = sys_get_temp_dir() . '/middag-dump-' . bin2hex(random_bytes(6));
+        $this->root = \dirname(__DIR__, 2) . '/.cache/middag-dump-' . bin2hex(random_bytes(6));
+        @mkdir(\dirname($this->root), 0o750, true);
         $this->directory = $this->root . '/container';
         DumpKernel::$directory = $this->directory;
         $this->originalLog = ini_set('error_log', $this->root . '.log');

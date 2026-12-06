@@ -145,8 +145,9 @@ The cold build dumps the compiled container through `Runtime\WpContainerCache`
 (`@api`) into `<uploads basedir>/middaglib-cache/<plugin-slug>/container`, or into
 the directory the product passes as `WpProductOptions::$containerDirectory`
 (set it from a constant, above the document root where one exists). The dump
-is never written inside a plugins directory and never falls back to the system
-temporary directory. Without a usable directory, or when the product's
+is never written inside a plugins directory or under a system temporary
+directory (`sys_get_temp_dir()`, `/tmp`, `/var/tmp`, `/dev/shm`), the product's
+override included, and never falls back to one. Without a usable directory, or when the product's
 `vendor/composer/installed.php` cannot be read, the kernel compiles in memory
 on every request, logs one `warning` and shows administrators a notice naming
 the setting.
@@ -156,7 +157,9 @@ The file name and the dumped class carry a key: an HMAC under the site's
 environment, the debug flag (`WP_DEBUG === true`), the real plugin directory
 and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
-symbolic link or a directory writable by others is refused. The directory holds
+directory is refused when it is a symbolic link, writable by others, under an
+ancestor others can write without the sticky bit, or owned by another user than
+the PHP process (checked where the posix functions exist). The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.
 Nginx reads neither, so add this rule to the site's `server` block:
 
@@ -287,6 +290,13 @@ What a product built on this adapter does when it moves to the kernel:
   unreachable through that page (404). A main page on `/` does not reach a
   sub-page's routes. Two pages on the same route base under different keys
   fail the registration.
+- keep the container directory out of the system temporary directory and owned
+  by the user PHP runs as: an override under `sys_get_temp_dir()`, `/tmp`,
+  `/var/tmp` or `/dev/shm`, a directory another user owns, or one under an
+  ancestor others can write without the sticky bit was accepted before and is
+  now refused, so the plugin compiles in memory with the administrator notice.
+  `WpContainerCache::__construct()` takes an optional fifth argument, the
+  internal directory probe, which a product never passes;
 - expect `WpProductOptions::$bearerTokenCheck` to take effect: the container
   used to build `WpAuthenticator` without it, so a `Bearer` request was never
   stateless. The kernel now hands the product's closure to the authenticator at

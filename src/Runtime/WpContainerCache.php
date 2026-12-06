@@ -28,8 +28,10 @@ use Symfony\Component\Config\Resource\ResourceInterface;
  * controls hold: the file starts with the `ABSPATH` guard; the directory holds
  * three deny files (`index.php`, `.htaccess`, `web.config`) and the nginx rule
  * is documented; the dump holds no secret (`WpDumpParametersPass`);
- * directories are `0750`, files `0640`, and a symbolic link or a directory
- * writable by others is refused; the key is an HMAC under the site's
+ * directories are `0750`, files `0640`, and a directory is refused when it
+ * is a symbolic link, writable by others, under an ancestor others can write
+ * without the sticky bit, under a system temporary directory, or owned by
+ * another user than the PHP process; the key is an HMAC under the site's
  * `wp_salt('auth')`.
  *
  * @api
@@ -78,19 +80,25 @@ final readonly class WpContainerCache
 
     private string $className;
 
+    private WpDumpDirectoryProbe $probe;
+
     /**
-     * @param string $key   {@see keyFor()} of the six values
-     * @param bool   $debug turns resource tracking on: the dump refreshes when a tracked source changes
+     * @param string                    $key   {@see keyFor()} of the six values
+     * @param bool                      $debug turns resource tracking on: the dump refreshes when a tracked source changes
+     * @param null|WpDumpDirectoryProbe $probe what the system answers about a directory; the system itself when null (tests only)
      */
     public function __construct(
         private HostComponentContextInterface $component,
         private ?string $directory,
         string $key,
         private bool $debug,
+        ?WpDumpDirectoryProbe $probe = null,
     ) {
         if (preg_match(self::KEY_PATTERN, $key) !== 1) {
             throw new InvalidArgumentException('The container dump key must be 16 lowercase hex characters, from WpContainerCache::keyFor().');
         }
+
+        $this->probe = $probe ?? new WpDumpDirectoryProbe();
 
         $this->className = self::CLASS_PREFIX . $this->componentPart($component->componentName()) . '_' . $key;
     }
@@ -138,14 +146,7 @@ final readonly class WpContainerCache
             return null;
         }
 
-        $forbidden = self::pluginRoots();
-        $temporary = realpath(sys_get_temp_dir());
-
-        if ($temporary !== false) {
-            $forbidden[] = $temporary;
-        }
-
-        if (self::isUnder($real, $forbidden)) {
+        if (self::isUnder($real, [...self::pluginRoots(), ...(new WpDumpDirectoryProbe())->temporaryDirectories()])) {
             return null;
         }
 
@@ -237,7 +238,10 @@ final readonly class WpContainerCache
     /**
      * Create the directory (`0750`) and its three deny files (`0640`). False
      * when there is no directory, or it is a symbolic link, writable by
-     * others, inside a plugins directory, or cannot be created.
+     * others, under an ancestor others can write without the sticky bit,
+     * inside a plugins directory or a system temporary directory, owned by
+     * another user than the PHP process, or cannot be created. The default
+     * directory and the product's override are held to the same rules.
      */
     public function ensureDirectory(): bool
     {
@@ -253,7 +257,9 @@ final readonly class WpContainerCache
             $roots[] = $basePath;
         }
 
-        if (self::isUnder($this->nearestReal($directory), $roots)) {
+        $nearest = $this->nearestReal($directory);
+
+        if (self::isUnder($nearest, [...$roots, ...$this->probe->temporaryDirectories()]) || $this->underOpenAncestor($nearest)) {
             return false;
         }
 
@@ -341,7 +347,10 @@ final readonly class WpContainerCache
     }
 
     /**
-     * The directory exists, is a real directory and is not writable by others.
+     * The directory exists, is a real directory, is not writable by others,
+     * sits under no ancestor others can write without the sticky bit and
+     * under no system temporary directory, and is owned by the user the PHP
+     * process runs as (when the posix functions can tell).
      */
     private function usable(): bool
     {
@@ -352,8 +361,45 @@ final readonly class WpContainerCache
         }
 
         $perms = fileperms($directory);
+        $real = realpath($directory);
 
-        return $perms !== false && ($perms & 0o002) === 0;
+        if ($perms === false || ($perms & 0o002) !== 0 || $real === false) {
+            return false;
+        }
+
+        if (self::isUnder($real, $this->probe->temporaryDirectories()) || $this->underOpenAncestor($real)) {
+            return false;
+        }
+
+        $user = $this->probe->processUser();
+
+        return $user === null || $this->probe->ownerOf($real) === $user;
+    }
+
+    /**
+     * Whether an ancestor of the path is writable by others without the
+     * sticky bit: another local user could rename the directory away and put
+     * their own in its place.
+     */
+    private function underOpenAncestor(string $path): bool
+    {
+        $parent = \dirname($path);
+
+        while (true) {
+            $perms = @fileperms($parent);
+
+            if ($perms !== false && ($perms & 0o002) !== 0 && ($perms & 0o1000) === 0) {
+                return true;
+            }
+
+            $next = \dirname($parent);
+
+            if ($next === $parent) {
+                return false;
+            }
+
+            $parent = $next;
+        }
     }
 
     /**
