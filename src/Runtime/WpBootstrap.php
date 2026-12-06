@@ -28,6 +28,9 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Kernel\Version\LibraryVersionGuard;
+use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -43,6 +46,7 @@ use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use wpdb;
 
@@ -84,6 +88,7 @@ final readonly class WpBootstrap implements BootstrapInterface
     private const array HOST_ENTRIES = [
         ConnectionAdapterInterface::class,
         WpHookRegisters::class,
+        LibraryVersionGuard::class,
     ];
 
     /**
@@ -131,6 +136,13 @@ final readonly class WpBootstrap implements BootstrapInterface
         // The string-hook registry behind the product's hook facade; the
         // framework defaults return the facade once it is bound.
         $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true);
+
+        // The channel of the version guard; the base kernel runs the guard at
+        // boot step 2 with its own instances, the container holds the same pair.
+        $builder->register(LibraryVersionNoticeInterface::class, WpLibraryVersionNotice::class)
+            ->setArguments([$this->component->componentName(), $this->options->vendorPath()]);
+        $builder->register(LibraryVersionGuard::class, LibraryVersionGuard::class)
+            ->setArguments([new Definition(ErrorLogFallbackLogger::class), new Reference(LibraryVersionNoticeInterface::class)]);
 
         $builder->register(CapabilityDefinitionLocator::class, CapabilityDefinitionLocator::class)->setAutowired(true);
 

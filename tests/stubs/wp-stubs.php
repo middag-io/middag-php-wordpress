@@ -1065,6 +1065,39 @@ if (!function_exists('delete_transient')) {
     }
 }
 
+// Stubbed site transients — backed by global $__wp_test_site_transients.
+// $__wp_test_site_transient_fails makes set_site_transient() report failure.
+if (!function_exists('get_site_transient')) {
+    function get_site_transient(string $transient): mixed
+    {
+        return $GLOBALS['__wp_test_site_transients'][$transient] ?? false;
+    }
+}
+
+if (!function_exists('set_site_transient')) {
+    function set_site_transient(string $transient, mixed $value, int $expiration = 0): bool
+    {
+        if ($GLOBALS['__wp_test_site_transient_fails'] ?? false) {
+            return false;
+        }
+
+        $GLOBALS['__wp_test_site_transients'][$transient] = $value;
+        $GLOBALS['__wp_test_site_transient_expiry'][$transient] = $expiration;
+
+        return true;
+    }
+}
+
+if (!function_exists('delete_site_transient')) {
+    function delete_site_transient(string $transient): bool
+    {
+        $existed = isset($GLOBALS['__wp_test_site_transients'][$transient]);
+        unset($GLOBALS['__wp_test_site_transients'][$transient]);
+
+        return $existed;
+    }
+}
+
 // Stubbed Object Cache API — backed by global $__wp_test_object_cache.
 if (!function_exists('wp_cache_get')) {
     function wp_cache_get(string $key, string $group = '', bool $force = false, ?bool &$found = null): mixed

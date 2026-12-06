@@ -25,6 +25,7 @@ use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
@@ -254,7 +255,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, WpHookRegisters::class], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, WpHookRegisters::class], $tagged);
     }
 
     #[Test]

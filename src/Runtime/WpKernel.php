@@ -29,6 +29,7 @@ use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
@@ -374,11 +375,15 @@ abstract class WpKernel implements HostKernelInterface
         // 1. The environment hint, raw, before any build.
         Environment::reportHostHint(WpEnvironment::hint());
 
-        // 2. The library version guard runs here, before the container (WP-011,
-        //    "Library versions across products").
-
         $options = self::productOptions();
         $this->options = $options;
+
+        // 2. The library version guard, before the container (WP-011,
+        //    "Library versions across products"): the notice hook is added now,
+        //    so a failed boot still shows it. The guard never throws.
+        $notice = new WpLibraryVersionNotice($options->componentName, $this->vendorDirectory($options));
+        $notice->register();
+        $notice->reconcile((new LibraryVersionGuard(new ErrorLogFallbackLogger(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
         // 3. Schema upgrade, before any hook is added.
         self::upgradeSchema($options);
@@ -579,7 +584,7 @@ abstract class WpKernel implements HostKernelInterface
 
     private function vendorDirectory(WpProductOptions $options): string
     {
-        return $options->vendorDirectory ?? \dirname($options->pluginFile) . '/vendor';
+        return $options->vendorPath();
     }
 
     /**
