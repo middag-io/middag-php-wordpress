@@ -38,7 +38,7 @@ use WP_User;
 /**
  * Dispatch kernel for attribute-routed WordPress REST controllers.
  *
- * The counterpart of the admin {@see WpHttpKernel} for the REST surface. WP
+ * The REST surface's dispatch. WP
  * splits a route into a `permission_callback` (a boolean gate) and a `callback`
  * (the handler); this kernel supplies both from the controller's PHP 8
  * attributes:

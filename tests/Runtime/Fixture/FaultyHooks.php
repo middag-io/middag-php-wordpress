@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\WordPress\Support\HookSupport;
 use RuntimeException;
@@ -26,7 +27,7 @@ final class FaultyHooks implements HookRegisterInterface
 {
     public function __invoke(): void {}
 
-    public static function register(): void
+    public function register(HookManagerInterface $hooks): void
     {
         HookSupport::addAction('save_post', [self::class, 'onSave'], 11);
         HookSupport::addFilter('the_title', 'Middag\WordPress\Tests\Runtime\Fixture\faulty_title');

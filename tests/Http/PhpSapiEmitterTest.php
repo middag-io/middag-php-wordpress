@@ -21,7 +21,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Direct coverage of {@see PhpSapiEmitter}, the production
  * {@see ResponseEmitterInterface}. Other tests
- * (InertiaAdapter, CsrfGuard, AdminRouteRegistrar, ...) exercise the pipeline
+ * (InertiaAdapter, AdminRouteRegistrar, ...) exercise the pipeline
  * classes that consume this seam through the {@see RecordingEmitter} test
  * double instead, so this concrete implementation itself had no direct
  * coverage. `terminate()` calls the real `exit`, which would kill the whole

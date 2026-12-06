@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Cron\Enum;
 
 use Middag\WordPress\Cron\Enum\CronInterval;
+use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,11 +29,12 @@ final class CronIntervalTest extends TestCase
     protected function setUp(): void
     {
         $GLOBALS['__wp_test_translations'] = [];
+        $GLOBALS['__wp_test_did_action']['init'] = 1;
     }
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_translations']);
+        unset($GLOBALS['__wp_test_translations'], $GLOBALS['__wp_test_did_action']['init']);
     }
 
     #[Test]
@@ -55,15 +57,15 @@ final class CronIntervalTest extends TestCase
     public function labelFallsBackToTheEnglishSource(CronInterval $interval, string $value, int $seconds, string $label): void
     {
         // No translation loaded → WpTranslator passes the source string through.
-        self::assertSame($label, $interval->label(new WpTranslator()));
+        self::assertSame($label, $interval->label(new WpTranslator(new WpComponentContext('acme', '5.0.0'))));
     }
 
     #[Test]
     public function labelIsTranslatedWhenTheDomainProvidesIt(): void
     {
-        $GLOBALS['__wp_test_translations']['middaglib']['Every hour'] = 'A cada hora';
+        $GLOBALS['__wp_test_translations']['acme']['Every hour'] = 'A cada hora';
 
-        self::assertSame('A cada hora', CronInterval::Hourly->label(new WpTranslator()));
+        self::assertSame('A cada hora', CronInterval::Hourly->label(new WpTranslator(new WpComponentContext('acme', '5.0.0'))));
     }
 
     #[Test]

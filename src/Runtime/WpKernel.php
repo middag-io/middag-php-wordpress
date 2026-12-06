@@ -33,7 +33,6 @@ use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -110,10 +109,15 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Run the product's entry for the current WordPress action: the admin
-     * early entry on `admin_init`, the front entry on `template_redirect`.
+     * Run the product's entry for the current WordPress action: the front
+     * entry ({@see PublicRouteRegistrar::dispatch()}) on `template_redirect`.
      *
-     * @throws LogicException      on any other action
+     * The admin early entry on `admin_init` is not wired yet: its registrar
+     * needs a product-supplied fallback that has no binding today, so the
+     * call throws a `LogicException` saying so instead of an unknown-service
+     * error. Do not hook `handle()` on `admin_init` in this release (WP-011).
+     *
+     * @throws LogicException      on `admin_init` (not wired yet) and on any other action
      * @throws KernelBootException before a boot or after a failed one
      */
     final public static function handle(): void
@@ -121,7 +125,11 @@ abstract class WpKernel implements HostKernelInterface
         $action = HookSupport::currentAction();
 
         match ($action) {
-            self::ADMIN_ENTRY_ACTION => self::service(AdminRouteRegistrar::class)->handleInertiaRequest(),
+            self::ADMIN_ENTRY_ACTION => throw new LogicException(sprintf(
+                '%s::handle() on "%s": admin entry wiring lands in a later release.',
+                self::productClass(),
+                self::ADMIN_ENTRY_ACTION,
+            )),
             self::FRONT_ENTRY_ACTION => self::service(PublicRouteRegistrar::class)->dispatch(),
             default => throw new LogicException(sprintf(
                 '%s::handle() runs on "%s" or "%s", not on "%s".',
@@ -478,7 +486,7 @@ abstract class WpKernel implements HostKernelInterface
         static::services($builder);
 
         // 7. The framework defaults, each guarded so a binding above wins.
-        array_push($facades, ...FrameworkDefaults::register($builder));
+        array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
 
         // 8. The product's host entries.
         foreach (static::hostEntries() as $id) {
@@ -490,9 +498,14 @@ abstract class WpKernel implements HostKernelInterface
 
         // 10. The framework passes and the event dispatcher, last before the compile.
         KernelPasses::register($builder, $facades);
+        WpAccessCheck::publish($builder);
 
         // 11. Compile; the dump follows (WP-011, "Compiled container and its dump").
         $builder->compile();
+
+        // 12. The access check reads the compiled container, after every
+        //     compiler pass: no product pass can rewrite the gate after it.
+        WpAccessCheck::verify($builder);
 
         return $builder;
     }

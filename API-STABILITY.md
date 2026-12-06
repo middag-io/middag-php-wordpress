@@ -114,6 +114,17 @@ throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
 rows are `[root, namespace]`, with the optional keys `exclude` and
 `sourceDirectory` handed to the framework's `ServiceDiscovery`.
 
+`Kernel::handle()` is the product's entry for the current WordPress action.
+On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
+registrar is a library host entry, so `Kernel::get(PublicRouteRegistrar::class)`
+reads it to add routes and call `register()` on `init`. `register()` adds the
+rewrite rules and the query variable and hooks nothing on `template_redirect`:
+`handle()` is the only front dispatcher, so a matched route runs once. The admin early entry
+is not wired in this release: on `admin_init`, `handle()` throws
+`LogicException` with the message "admin entry wiring lands in a later
+release", so do not hook it there yet. On any other action it throws
+`LogicException`.
+
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
 `middag.route_middleware_locator`, classic REST controllers from the services
@@ -160,7 +171,8 @@ The library ships no facade base and no concrete facade. A product declares
 `facadeBase()` (an abstract facade with its own `facadeSlot()`), `hookFacade()`
 (a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
 that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
-at the cold build and returns each once, the hook facade included. The boot
+at the cold build and returns each once, keyed by its short name, the hook
+facade included; two facades with one short name are refused. The boot
 binds the product's facade slot to its container and sets its Model slot (a lazy
 connection from the container, the container as cast resolver, the event
 dispatcher); a slot another container holds is replaced with the framework's
@@ -176,7 +188,7 @@ has the signature of Symfony's dispatcher and wraps nothing.
 A class that adds WordPress actions and filters implements the framework's
 `Middag\Framework\Kernel\Contract\HookRegisterInterface`. Discovery makes it a
 service, autoconfiguration tags it `middag.hook_register`, and boot step 6
-calls its static `register()`. The adapter's former hook registrar and hook
+calls its `register(HookManagerInterface $hooks)` with the product's hook manager. The adapter's former hook registrar and hook
 interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
 the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
 `apply_filters()`; a product calls those functions in its own hook classes or
@@ -328,7 +340,7 @@ declared in `middag-io/framework`. Depend on the **framework**
 | `ConfigResolverInterface` | `Middag\WordPress\Config\WpConfigResolver` | `@api` |
 | `UserContextResolverInterface` | `Middag\WordPress\Bus\WpUserContext` | `@api` |
 | `ConditionCompilerInterface` | `Middag\WordPress\Persistence\Query\WpdbConditionCompiler` | `@api` |
-| `TranslatorInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
+| Symfony `TranslatorInterface` and `TranslationProbeInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
 | `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
 
@@ -383,7 +395,10 @@ untrusted input. `WpdbConnectionAdapter` refuses, with
 `InvalidArgumentException` and before any query, a table or column identifier
 that does not match `[A-Za-z_][A-Za-z0-9_]*` (for `insert()`, `update()`,
 `delete()`, `find()` and `findAll()`). It never escapes a bad name into a
-query. `delete()` with empty conditions is refused with
+query. A checked name is quoted: through `WpdbSqlDialect::quoteIdentifier()`
+in the SQL `find()` and `findAll()` write, and by `$wpdb` itself in
+`insert()`, `update()` and `delete()`. `WpdbSqlDialect::upsertClause()` refuses
+a column that is not a bare name in either list and quotes each one. `delete()` with empty conditions is refused with
 `Middag\Framework\Exception\MiddagPersistenceException`. The tests are
 `WpdbIdentifierValidationTest` and `WpdbDeleteRefusesEmptyConditionsTest`.
 
@@ -498,6 +513,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Http
 
+- `Middag\WordPress\Http\Auth\WpAuthenticator`
 - `Middag\WordPress\Http\Auth\WpSessionAuthenticator`
 - `Middag\WordPress\Http\Client\HttpClient`
 - `Middag\WordPress\Http\Client\HttpResponse`
@@ -514,8 +530,6 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar`
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
 - `Middag\WordPress\Http\Routing\WpRouter`
-- `Middag\WordPress\Http\Security\CsrfGuard`
-- `Middag\WordPress\Http\WpHttpKernel`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpRestKernel`
 - `Middag\WordPress\Http\WpSurface`
@@ -526,9 +540,8 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Mail
 
-- `Middag\WordPress\Mail\EmailSender`
-- `Middag\WordPress\Mail\EmailTemplate`
-- `Middag\WordPress\Mail\WpMailer`
+- `Middag\WordPress\Mail\EmailTemplateBuilder`
+- `Middag\WordPress\Mail\WpMailTransport`
 
 ### Persistence
 
@@ -554,12 +567,13 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Security
 
-- `Middag\WordPress\Security\Attribute\Nonce`
 - `Middag\WordPress\Security\CapabilityRegistrar`
 - `Middag\WordPress\Security\Enum\CapabilityEnumInterface`
 - `Middag\WordPress\Security\Enum\WooCommerceCapability`
 - `Middag\WordPress\Security\Enum\WpCapability`
+- `Middag\WordPress\Security\WpCapabilityChecker`
 - `Middag\WordPress\Security\WpCapabilityMap`
+- `Middag\WordPress\Security\WpNonceVerifier`
 
 ### Settings
 

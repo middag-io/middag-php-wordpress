@@ -31,14 +31,16 @@ class FakeSchemaWpdb extends wpdb
     {
         $this->calls[] = ['method' => 'get_var', 'args' => [$query, $x, $y]];
 
+        // The stub prepare() quotes and slashes a value as wpdb does: unquote,
+        // unslash the literal, then unslash the esc_like() pattern.
         if (preg_match('/^SHOW TABLES LIKE (\S+)$/', $query, $m) === 1) {
-            $name = stripslashes($m[1]);
+            $name = stripslashes(stripslashes(trim($m[1], "'")));
 
             return isset($this->tables[$name]) ? $name : null;
         }
 
         if (preg_match('/^SHOW COLUMNS FROM `([^`]+)` LIKE (\S+)$/', $query, $m) === 1) {
-            $column = stripslashes($m[2]);
+            $column = stripslashes(stripslashes(trim($m[2], "'")));
 
             return in_array($column, $this->tables[$m[1]]['columns'] ?? [], true) ? $column : null;
         }

@@ -225,6 +225,12 @@ if (!class_exists('wpdb')) {
         /** @var array<int, array{method: string, args: array<int, mixed>}> Recorded calls */
         public array $calls = [];
 
+        /** @var list<string> SQL each query method sent to the database, after the `query` filter */
+        public array $sent = [];
+
+        /** @var list<mixed> Each value passed to _real_escape() */
+        public array $escaped = [];
+
         private string $charset_collate = 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';
 
         public function get_charset_collate(): string
@@ -232,33 +238,111 @@ if (!class_exists('wpdb')) {
             return $this->charset_collate;
         }
 
+        /**
+         * Mirrors `wpdb::_real_escape()`: `mysqli_real_escape_string()`
+         * (backslash before NUL, LF, CR, backslash, quotes and Ctrl-Z) and then
+         * `add_placeholder_escape()`, which swaps every `%` for the
+         * placeholder-escape string.
+         */
+        public function _real_escape(mixed $data): string
+        {
+            $this->escaped[] = $data;
+
+            if (!is_scalar($data)) {
+                return '';
+            }
+
+            $escaped = strtr((string) $data, [
+                "\0" => '\0',
+                "\n" => '\n',
+                "\r" => '\r',
+                '\\' => '\\\\',
+                "'" => "\\'",
+                '"' => '\"',
+                "\x1a" => '\Z',
+            ]);
+
+            return $this->add_placeholder_escape($escaped);
+        }
+
+        /**
+         * Mirrors `wpdb::placeholder_escape()`: a fixed `{hash}` here (random per
+         * request in WordPress), and it adds remove_placeholder_escape() to the
+         * `query` filter at priority 0 when it is not there, in `$wp_filter`,
+         * where `remove_filter()` can take it out again.
+         */
+        public function placeholder_escape(): string
+        {
+            if (!$this->placeholderFilterAdded()) {
+                __wp_test_wp_filter_add('query', [$this, 'remove_placeholder_escape'], 0, 1);
+            }
+
+            return '{' . hash('sha256', 'wpdb-stub-placeholder-escape') . '}';
+        }
+
+        public function add_placeholder_escape(string $query): string
+        {
+            return str_replace('%', $this->placeholder_escape(), $query);
+        }
+
+        public function remove_placeholder_escape(string $query): string
+        {
+            return str_replace($this->placeholder_escape(), '%', $query);
+        }
+
         public function esc_like(string $text): string
         {
             return addcslashes($text, '_%\\');
         }
 
+        /**
+         * Reads `%` as the real `wpdb::prepare()` does with its defaults
+         * (`allow_unsafe_unquoted_parameters` true, `class-wpdb.php` 6.2+):
+         * `%%` is one literal `%`, a `%` that starts no placeholder is literal,
+         * a bare `%s` is quoted and escaped (an existing `'%s'` or `"%s"` is
+         * unquoted first), a numbered `%N$s` goes unquoted, `%d` is an int and
+         * `%f` a float. Placeholders are read inside quoted runs too.
+         */
         public function prepare(string $query, mixed ...$args): string
         {
             $this->calls[] = ['method' => 'prepare', 'args' => func_get_args()];
 
-            // Simple sprintf-style substitution for testing
-            $query = str_replace(['%d', '%s', '%f'], ['%s', '%s', '%s'], $query);
-
-            if ($args !== []) {
-                // Flatten nested arrays
-                $flat = [];
-                foreach ($args as $arg) {
-                    if (is_array($arg)) {
-                        $flat = array_merge($flat, $arg);
-                    } else {
-                        $flat[] = $arg;
-                    }
-                }
-
-                return @vsprintf($query, array_map(fn ($v): string => is_null($v) ? 'NULL' : (string) $v, $flat)) ?: $query;
+            if ($args === []) {
+                return $query;
             }
 
-            return $query;
+            $flat = [];
+            foreach ($args as $arg) {
+                if (is_array($arg)) {
+                    $flat = array_merge($flat, $arg);
+                } else {
+                    $flat[] = $arg;
+                }
+            }
+
+            $query = str_replace(["'%s'", '"%s"'], '%s', $query);
+            $next = 0;
+
+            return (string) preg_replace_callback(
+                '/%%|%(?:([1-9][0-9]*)\$)?([sdfF])|%/',
+                static function (array $match) use ($flat, &$next): string {
+                    if (!isset($match[2])) {
+                        return '%';
+                    }
+
+                    $index = ($match[1] ?? '') !== '' ? (int) $match[1] - 1 : $next++;
+                    $value = $flat[$index] ?? null;
+
+                    return match ($match[2]) {
+                        'd' => (string) (int) $value,
+                        'f', 'F' => sprintf('%F', (float) $value),
+                        default => $value === null
+                            ? 'NULL'
+                            : (($match[1] ?? '') !== '' ? (string) $value : "'" . addslashes((string) $value) . "'"),
+                    };
+                },
+                $query,
+            );
         }
 
         public function insert(string $table, array $data, mixed $format = null): false|int
@@ -285,6 +369,7 @@ if (!class_exists('wpdb')) {
         public function get_row(?string $query = null, string $output = 'OBJECT', int $y = 0): mixed
         {
             $this->calls[] = ['method' => 'get_row', 'args' => [$query, $output, $y]];
+            $this->send($query);
 
             return $this->mock_row;
         }
@@ -292,6 +377,7 @@ if (!class_exists('wpdb')) {
         public function get_results(?string $query = null, string $output = 'OBJECT'): ?array
         {
             $this->calls[] = ['method' => 'get_results', 'args' => [$query, $output]];
+            $this->send($query);
 
             return $this->mock_results;
         }
@@ -299,6 +385,7 @@ if (!class_exists('wpdb')) {
         public function get_var(?string $query = null, int $x = 0, int $y = 0): ?string
         {
             $this->calls[] = ['method' => 'get_var', 'args' => [$query, $x, $y]];
+            $this->send($query);
 
             return $this->mock_var;
         }
@@ -306,8 +393,35 @@ if (!class_exists('wpdb')) {
         public function query(string $query): bool|int
         {
             $this->calls[] = ['method' => 'query', 'args' => [$query]];
+            $this->send($query);
 
             return 1;
+        }
+
+        /**
+         * Mirrors `wpdb::query()`, which `get_row()`, `get_results()` and
+         * `get_var()` call: the SQL runs through the `query` filter, where
+         * remove_placeholder_escape() (priority 0), unless it was removed,
+         * restores every `%`.
+         */
+        private function send(?string $query): void
+        {
+            if ($query === null) {
+                return;
+            }
+
+            if ($this->placeholderFilterAdded()) {
+                $query = $this->remove_placeholder_escape($query);
+            }
+
+            $this->sent[] = (string) apply_filters('query', $query);
+        }
+
+        private function placeholderFilterAdded(): bool
+        {
+            $id = (string) _wp_filter_build_unique_id('query', [$this, 'remove_placeholder_escape'], 0);
+
+            return isset($GLOBALS['wp_filter']['query']->callbacks[0][$id]);
         }
     }
 }
@@ -486,6 +600,14 @@ if (!class_exists('WP_User')) {
 
         public int $ID = 0;
 
+        public string $user_login = '';
+
+        public string $display_name = '';
+
+        public string $user_email = '';
+
+        public string $user_pass = '';
+
         public function __construct(int $id = 0)
         {
             if (0 !== $id) {
@@ -519,7 +641,7 @@ if (!function_exists('_wp_filter_build_unique_id')) {
         }
 
         if (is_object($callback[0])) {
-            return spl_object_hash($callback[0]) . $callback[1];
+            return spl_object_id($callback[0]) . $callback[1];
         }
 
         if (is_string($callback[0])) {
@@ -646,15 +768,56 @@ if (!function_exists('is_multisite')) {
 if (!function_exists('wp_mail')) {
     function wp_mail(array|string $to, string $subject, string $message, array|string $headers = '', array $attachments = []): bool
     {
+        // A callable another plugin runs during the call (a nested mail).
+        if (isset($GLOBALS['__wp_test_mail_during']) && is_callable($GLOBALS['__wp_test_mail_during'])) {
+            $during = $GLOBALS['__wp_test_mail_during'];
+            unset($GLOBALS['__wp_test_mail_during']);
+            $during();
+        }
+
+        // The PHPMailer stand-in: phpmailer_init sees the message as Body.
+        $phpmailer = new stdClass();
+        $phpmailer->Body = $message;
+        $phpmailer->AltBody = '';
+
+        $attachmentsExisted = array_map('is_file', $attachments);
+        do_action('phpmailer_init', $phpmailer);
+
         $GLOBALS['__wp_test_mail'][] = [
             'to' => $to,
             'subject' => $subject,
             'message' => $message,
             'headers' => $headers,
             'attachments' => $attachments,
+            'attachments_existed' => $attachmentsExisted,
+            'alt_body' => $phpmailer->AltBody,
         ];
 
-        return (bool) ($GLOBALS['__wp_test_mail_result'] ?? true);
+        $result = (bool) ($GLOBALS['__wp_test_mail_result'] ?? true);
+
+        if (!$result) {
+            do_action('wp_mail_failed', new WP_Error('wp_mail_failed', (string) ($GLOBALS['__wp_test_mail_error'] ?? 'Could not instantiate mail function.')));
+        }
+
+        return $result;
+    }
+}
+
+// Stubbed get_temp_dir(): $__wp_test_temp_dir, default the system temp dir.
+if (!function_exists('get_temp_dir')) {
+    function get_temp_dir(): string
+    {
+        return rtrim((string) ($GLOBALS['__wp_test_temp_dir'] ?? sys_get_temp_dir()), '/') . '/';
+    }
+}
+
+// Stubbed wp_tempnam(): a real empty file in the given directory.
+if (!function_exists('wp_tempnam')) {
+    function wp_tempnam(string $filename = '', string $dir = ''): string
+    {
+        $path = tempnam($dir !== '' ? $dir : get_temp_dir(), 'wpt');
+
+        return is_string($path) ? $path : '';
     }
 }
 
@@ -1323,6 +1486,263 @@ if (!function_exists('_n')) {
     }
 }
 
+// Stubbed did_action(): reads $__wp_test_did_action (hook => count); the same
+// stub as in wp-request-stubs.php, so either file may load first.
+if (!function_exists('did_action')) {
+    function did_action(string $hook_name): int
+    {
+        return $GLOBALS['__wp_test_did_action'][$hook_name] ?? 0;
+    }
+}
+
+// Stubbed determine_locale(): $__wp_test_locale, default en_US.
+if (!function_exists('determine_locale')) {
+    function determine_locale(): string
+    {
+        return $GLOBALS['__wp_test_locale'] ?? 'en_US';
+    }
+}
+
+// Stubbed switch_to_locale(): a locale listed in $__wp_test_locale_catalogues
+// is installed; switching swaps $__wp_test_translations for its catalogues and
+// pushes the previous state, which restore_previous_locale() pops. Every call
+// is recorded in $__wp_test_locale_switches.
+if (!function_exists('switch_to_locale')) {
+    function switch_to_locale(string $locale): bool
+    {
+        $GLOBALS['__wp_test_locale_switches'][] = 'switch:' . $locale;
+
+        if (!isset($GLOBALS['__wp_test_locale_catalogues'][$locale])) {
+            return false;
+        }
+
+        $GLOBALS['__wp_test_locale_stack'][] = [determine_locale(), $GLOBALS['__wp_test_translations'] ?? []];
+        $GLOBALS['__wp_test_locale'] = $locale;
+        $GLOBALS['__wp_test_translations'] = $GLOBALS['__wp_test_locale_catalogues'][$locale];
+
+        return true;
+    }
+}
+
+if (!function_exists('restore_previous_locale')) {
+    function restore_previous_locale(): false|string
+    {
+        $GLOBALS['__wp_test_locale_switches'][] = 'restore';
+        $previous = array_pop($GLOBALS['__wp_test_locale_stack']);
+
+        if (!is_array($previous)) {
+            return false;
+        }
+
+        [$GLOBALS['__wp_test_locale'], $GLOBALS['__wp_test_translations']] = $previous;
+
+        return $GLOBALS['__wp_test_locale'];
+    }
+}
+
+if (!class_exists('Translation_Entry')) {
+    class Translation_Entry
+    {
+        public ?string $singular = null;
+
+        /** @param array<string, mixed> $args */
+        public function __construct(array $args = [])
+        {
+            $this->singular = isset($args['singular']) && is_string($args['singular']) ? $args['singular'] : null;
+        }
+    }
+}
+
+// Catalogue of the stubs: $__wp_test_translations[domain][key], where key is a
+// singular (value: its translation) or "single|plural" (value: [singular
+// translation, plural translation]).
+//
+// __wp_test_catalogue_entry() finds the forms of one key exactly, as the l10n
+// files of WordPress 6.5+ do ("single\0plural" or "single").
+if (!function_exists('__wp_test_catalogue_entry')) {
+    /** @return null|list<string> */
+    function __wp_test_catalogue_entry(string $domain, string $key): ?array
+    {
+        $value = $GLOBALS['__wp_test_translations'][$domain][$key] ?? null;
+
+        return match (true) {
+            is_string($value) => [$value],
+            is_array($value) => array_values(array_map('strval', $value)),
+            default => null,
+        };
+    }
+}
+
+// __wp_test_catalogue_by_singular() finds the forms of the entry whose singular
+// msgid is $singular, as the legacy Translations object keys its entries.
+if (!function_exists('__wp_test_catalogue_by_singular')) {
+    /** @return null|list<string> */
+    function __wp_test_catalogue_by_singular(string $domain, string $singular): ?array
+    {
+        foreach (array_keys($GLOBALS['__wp_test_translations'][$domain] ?? []) as $key) {
+            if (explode('|', (string) $key, 2)[0] === $singular) {
+                return __wp_test_catalogue_entry($domain, (string) $key);
+            }
+        }
+
+        return null;
+    }
+}
+
+// The legacy gettext object (Translations, the parent of MO), with the public
+// surface of wp-includes/pomo/translations.php: translate() and
+// translate_plural() give the source back for a miss.
+if (!class_exists('Translations')) {
+    class Translations
+    {
+        public function __construct(private readonly string $domain = 'default') {}
+
+        public function translate_entry(Translation_Entry &$entry): false|Translation_Entry
+        {
+            return $entry->singular !== null && __wp_test_catalogue_by_singular($this->domain, $entry->singular) !== null ? $entry : false;
+        }
+
+        public function translate(?string $singular, ?string $context = null): ?string
+        {
+            if ($singular === null) {
+                return null;
+            }
+
+            return __wp_test_catalogue_by_singular($this->domain, $singular)[0] ?? $singular;
+        }
+
+        public function translate_plural(?string $singular, ?string $plural, float|int $count, ?string $context = null): ?string
+        {
+            $forms = $singular === null ? null : __wp_test_catalogue_by_singular($this->domain, $singular);
+
+            if ($forms === null) {
+                return (int) $count === 1 ? $singular : $plural;
+            }
+
+            return (int) $count === 1 ? $forms[0] : ($forms[1] ?? $forms[0]);
+        }
+    }
+}
+
+// The catalogue of a domain with nothing loaded (wp-includes/pomo/translations.php).
+if (!class_exists('NOOP_Translations')) {
+    class NOOP_Translations
+    {
+        public function translate_entry(Translation_Entry &$entry): false
+        {
+            return false;
+        }
+
+        public function translate(?string $singular, ?string $context = null): ?string
+        {
+            return $singular;
+        }
+
+        public function translate_plural(?string $singular, ?string $plural, float|int $count, ?string $context = null): ?string
+        {
+            return (int) $count === 1 ? $singular : $plural;
+        }
+    }
+}
+
+// The WordPress 6.5+ l10n controller (wp-includes/l10n/class-wp-translation-
+// controller.php): translate() and translate_plural() give false for a miss;
+// translate_plural() tries "single\0plural", then the singular alone.
+if (!class_exists('WP_Translation_Controller')) {
+    final class WP_Translation_Controller
+    {
+        private static ?self $instance = null;
+
+        public static function get_instance(): self
+        {
+            return self::$instance ??= new self();
+        }
+
+        public function translate(string $text, string $context = '', string $textdomain = 'default', ?string $locale = null): false|string
+        {
+            return __wp_test_catalogue_entry($textdomain, $text)[0] ?? false;
+        }
+
+        /** @param array{0: string, 1: string} $plurals */
+        public function translate_plural(array $plurals, int $number, string $context = '', string $textdomain = 'default', ?string $locale = null): false|string
+        {
+            $forms = __wp_test_catalogue_entry($textdomain, $plurals[0] . '|' . $plurals[1])
+                ?? __wp_test_catalogue_entry($textdomain, $plurals[0]);
+
+            if ($forms === null) {
+                return false;
+            }
+
+            return $number === 1 ? $forms[0] : ($forms[1] ?? $forms[0]);
+        }
+    }
+}
+
+// WP_Translations (wp-includes/l10n/class-wp-translations.php), the view of the
+// controller that get_translations_for_domain() returns for a domain loaded by
+// it: translate(), translate_plural(), make_entry() and __get() only; it has
+// no translate_entry().
+if (!class_exists('WP_Translations')) {
+    class WP_Translations
+    {
+        public function __construct(private readonly WP_Translation_Controller $controller, private readonly string $textdomain = 'default') {}
+
+        public function __get(string $name): mixed
+        {
+            return $name === 'entries' || $name === 'headers' ? [] : null;
+        }
+
+        /** @return array{0: Translation_Entry, 1: string} */
+        public function make_entry(string $original, string $translations): array
+        {
+            return [new Translation_Entry(['singular' => $original]), $translations];
+        }
+
+        public function translate(?string $singular, ?string $context = ''): ?string
+        {
+            if ($singular === null) {
+                return null;
+            }
+
+            $translation = $this->controller->translate($singular, (string) $context, $this->textdomain);
+
+            return $translation !== false ? $translation : $singular;
+        }
+
+        public function translate_plural(?string $singular, ?string $plural, float|int $count = 1, ?string $context = ''): ?string
+        {
+            if ($singular === null || $plural === null) {
+                return $singular;
+            }
+
+            $translation = $this->controller->translate_plural([$singular, $plural], (int) $count, (string) $context, $this->textdomain);
+
+            if ($translation !== false) {
+                return $translation;
+            }
+
+            return (int) $count === 1 ? $singular : $plural;
+        }
+    }
+}
+
+// Stubbed get_translations_for_domain(): by $__wp_test_translations_format,
+// 'l10n' (the default) gives a WP_Translations, as a domain loaded by WordPress
+// 6.5+ does; 'mo' a legacy Translations; 'noop' a NOOP_Translations, as a
+// domain with nothing loaded. Calls are counted in $__wp_test_catalogue_reads.
+if (!function_exists('get_translations_for_domain')) {
+    function get_translations_for_domain(string $domain): object
+    {
+        $GLOBALS['__wp_test_catalogue_reads'] = ($GLOBALS['__wp_test_catalogue_reads'] ?? 0) + 1;
+
+        return match ($GLOBALS['__wp_test_translations_format'] ?? 'l10n') {
+            'mo' => new Translations($domain),
+            'noop' => new NOOP_Translations(),
+            default => new WP_Translations(WP_Translation_Controller::get_instance(), $domain),
+        };
+    }
+}
+
 // ─── Users API stubs (mirror-test batch B) ───────────────────────────────────
 
 // Stubbed get_user_by() — resolves from $__wp_test_users_by[field][value]
@@ -1483,6 +1903,31 @@ if (!function_exists('is_user_logged_in')) {
     function is_user_logged_in(): bool
     {
         return (bool) ($GLOBALS['__wp_test_logged_in'] ?? false);
+    }
+}
+
+// Stubbed is_super_admin(): reads $__wp_test_super_admins (list of ids).
+if (!function_exists('is_super_admin')) {
+    function is_super_admin(false|int $user_id = false): bool
+    {
+        return in_array($user_id === false ? get_current_user_id() : $user_id, $GLOBALS['__wp_test_super_admins'] ?? [], true);
+    }
+}
+
+// Stubbed is_user_member_of_blog(): reads $__wp_test_blog_members (list of
+// ids); every user is a member when the list is not set.
+if (!function_exists('is_user_member_of_blog')) {
+    function is_user_member_of_blog(int $user_id = 0, int $blog_id = 0): bool
+    {
+        return !isset($GLOBALS['__wp_test_blog_members']) || in_array($user_id, $GLOBALS['__wp_test_blog_members'], true);
+    }
+}
+
+// Stubbed wp_login_url().
+if (!function_exists('wp_login_url')) {
+    function wp_login_url(string $redirect = '', bool $force_reauth = false): string
+    {
+        return 'http://example.test/wp-login.php';
     }
 }
 

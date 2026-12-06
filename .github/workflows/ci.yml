@@ -23,16 +23,29 @@ concurrency:
 
 # The runtime allowlist of the OSS purity check, shared by the purity job and
 # by the red-fixture job, so both read one list. The packages are the runtime
-# closure of composer.json. WordPress's own classes and functions are global
-# names, which the check never reads, so no host namespace is listed.
+# closure of composer.json: the direct requirements and what
+# middag-io/framework requires at run time (the cron expression parser, the
+# email validator with its lexer, and the docblock reader with its type
+# resolver, phpdoc parser, assertion and deprecation helpers). WordPress's own
+# classes and functions are global names, which the check never reads, so no
+# host namespace is listed.
 env:
   PURITY_ALLOWED_PACKAGES: |
+    doctrine/deprecations
+    doctrine/lexer
+    dragonmantank/cron-expression
+    egulias/email-validator
     middag-io/framework
     middag-io/ui
     monolog/monolog
     nyholm/psr7
+    phpdocumentor/reflection-common
+    phpdocumentor/reflection-docblock
+    phpdocumentor/type-resolver
+    phpstan/phpdoc-parser
     psr/*
     symfony/*
+    webmozart/assert
 
 jobs:
   # The reusable CI of the library family (php-library-ci of

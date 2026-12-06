@@ -89,7 +89,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     #[Test]
-    public function namedAndPositionalParametersAreBoundByWpdbPrepare(): void
+    public function namedAndPositionalParametersAreBoundAsLiterals(): void
     {
         $this->seed();
 
@@ -104,6 +104,383 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
 
         self::assertSame(['code' => 'b'], $named);
         self::assertSame([['code' => 'b']], $positional);
+    }
+
+    #[Test]
+    public function aPercentInAQuotedIdentifierOrALiteralReachesTheDatabaseAsWritten(): void
+    {
+        $this->seed();
+        $dialect = $this->adapter->dialect();
+        $value = '` OR 1=1 OR `x';
+
+        $named = $this->adapter->fetchAll(
+            sprintf(
+                "SELECT code AS %s, label AS %s FROM %s WHERE label LIKE 'B%%' AND code <> :v",
+                $dialect->quoteIdentifier('c%1$s'),
+                $dialect->quoteIdentifier('l%%'),
+                $this->table,
+            ),
+            ['v' => $value],
+        );
+        $positional = $this->adapter->fetchAll(
+            sprintf('SELECT code AS %s FROM %s WHERE code = ? OR label = ?', $dialect->quoteIdentifier('c%1$s'), $this->table),
+            ['b', $value],
+        );
+
+        self::assertSame([['c%1$s' => 'b', 'l%%' => 'Beta']], $named);
+        self::assertSame([['c%1$s' => 'b']], $positional);
+    }
+
+    #[Test]
+    public function aValueCannotCloseACommentItWasNeverBoundIn(): void
+    {
+        $this->seed();
+        $payload = '*/ OR 1=1 #';
+
+        self::assertSame([], $this->adapter->fetchAll(
+            sprintf('SELECT code FROM %s WHERE label = ? /* right? */ AND code = ?', $this->table),
+            ['Alpha', $payload],
+        ));
+        self::assertSame([], $this->adapter->fetchAll(
+            sprintf('SELECT code FROM %s WHERE label = :l /* :s */ AND code = :s', $this->table),
+            ['l' => 'Alpha', 's' => $payload],
+        ));
+    }
+
+    #[Test]
+    public function aQuoteInALineCommentDoesNotShiftTheBindingsAfterIt(): void
+    {
+        $this->seed();
+
+        self::assertSame([['code' => 'a']], $this->adapter->fetchAll(
+            sprintf("SELECT code FROM %s WHERE label = ? -- don't\nAND label <> 'x?y' AND code = ?", $this->table),
+            ['Alpha', 'a'],
+        ));
+        self::assertSame([['code' => 'b']], $this->adapter->fetchAll(
+            sprintf("SELECT code FROM %s WHERE label = :l # it's :c\nAND label <> 'x:c' AND code = :c", $this->table),
+            ['l' => 'Beta', 'c' => 'b'],
+        ));
+    }
+
+    /**
+     * A placeholder written between two literals reaches the database as one
+     * literal of its own: MySQL concatenates the adjacent literals and the row
+     * has one column.
+     */
+    #[Test]
+    public function aPlaceholderBetweenTwoLiteralsStaysOneBoundValue(): void
+    {
+        $payload = ',USER() AS injected,';
+
+        self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch("SELECT 'a'?'b' AS v", [$payload]));
+        self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch("SELECT 'a':x'b' AS v", ['x' => $payload]));
+        self::assertSame(['v' => $payload], $this->adapter->fetch("SELECT ''?'' AS v", [$payload]));
+        self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch('SELECT "a"?"b" AS v', [$payload]));
+        self::assertSame(['v' => '%' . $payload . '%'], $this->adapter->fetch("SELECT '%'?'%' AS v", [$payload]));
+    }
+
+    /**
+     * Comment markers and doubled quotes inside a literal are part of it: the
+     * placeholder after them is bound. A backslash-escaped quote in the SQL
+     * text is refused (see aBackslashInAQuotedRunIsRefusedUnderEverySqlMode).
+     */
+    #[Test]
+    public function commentMarkersAndEscapedQuotesInsideALiteralDoNotShiftTheBindings(): void
+    {
+        $payload = "' OR 1=1 #";
+
+        self::assertSame(['c' => 'a -- b', 'v' => $payload], $this->adapter->fetch("SELECT 'a -- b' AS c, ? AS v", [$payload]));
+        self::assertSame(['c' => 'x /* y', 'v' => $payload], $this->adapter->fetch("SELECT 'x /* y' AS c, :v AS v", ['v' => $payload]));
+        self::assertSame(['c' => 'p # q', 'v' => $payload], $this->adapter->fetch("SELECT 'p # q' AS c, ? AS v", [$payload]));
+        self::assertSame(['c' => "it's", 'v' => $payload], $this->adapter->fetch("SELECT 'it''s' AS c, :v AS v", ['v' => $payload]));
+        self::assertSame(['v' => "it'" . $payload], $this->adapter->fetch("SELECT 'it'''?'' AS v", [$payload]));
+    }
+
+    /**
+     * `SELECT CONCAT('x\', ') AS a, ? AS b` with this value bound leaked the
+     * admin hash under `NO_BACKSLASH_ESCAPES`: the server ends the first
+     * literal at `\'`, the walker did not, and the value's own quote closed
+     * the server's next literal. A backslash inside a quoted run of the SQL
+     * text is refused whatever the session `sql_mode`; the same SQL with the
+     * quote doubled binds the value as one literal in every mode.
+     */
+    #[Test]
+    public function aBackslashInAQuotedRunIsRefusedUnderEverySqlMode(): void
+    {
+        $leak = sprintf("') AS a, user_pass AS leak FROM %s #", $GLOBALS['wpdb']->users);
+
+        foreach (['', 'NO_BACKSLASH_ESCAPES', 'ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES,ANSI_QUOTES'] as $mode) {
+            $this->withSqlMode($mode, function () use ($leak, $mode): void {
+                foreach (["SELECT CONCAT('x\\', ') AS a, ? AS b", 'SELECT CONCAT("x\", ") AS a, ? AS b', "SELECT 'it\\'s' AS a, ? AS b"] as $sql) {
+                    try {
+                        $row = $this->adapter->fetch($sql, [$leak]);
+                        self::fail(sprintf('[%s] %s must be refused, it returned %s', $mode, $sql, var_export($row, true)));
+                    } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                        self::assertStringContainsString('A backslash inside a', $wordPressDatabaseException->getMessage(), $mode);
+                    }
+                }
+
+                self::assertSame(['a' => "x'", 'b' => $leak], $this->adapter->fetch("SELECT 'x''' AS a, ? AS b", [$leak]), $mode);
+                self::assertSame(['a' => "x', ", 'b' => $leak], $this->adapter->fetch("SELECT CONCAT('x'', ') AS a, :v AS b", ['v' => $leak]), $mode);
+            });
+        }
+    }
+
+    /**
+     * On MariaDB, `SET STATEMENT sql_mode=... FOR <stmt>` that flips
+     * `NO_BACKSLASH_ESCAPES` against the session leaves mysqli escaping the
+     * next bound value for the statement's mode, and the value leaves its
+     * literal: from a session with the mode on and from one with it off, the
+     * next lookup leaked the admin hash. The adapter refuses `SET STATEMENT`
+     * before the server sees it, so the session mode and mysqli's view of it
+     * stay together and the lookup binds the payload as one literal.
+     */
+    #[Test]
+    public function setStatementIsRefusedAndTheNextBoundValueStaysInItsLiteral(): void
+    {
+        $users = $GLOBALS['wpdb']->users;
+        $cases = [
+            'NO_BACKSLASH_ESCAPES' => [
+                sprintf("SET STATEMENT sql_mode='' FOR UPDATE %s SET quantity = ? WHERE code = 'none'", $this->table),
+                sprintf('SELECT user_login FROM %s WHERE user_login = ?', $users),
+                ["x\\' UNION SELECT user_pass FROM {$users} -- "],
+            ],
+            '' => [
+                "SET STATEMENT sql_mode='NO_BACKSLASH_ESCAPES' FOR SELECT 1",
+                sprintf('SELECT user_login FROM %s WHERE user_login = ? AND user_login = ?', $users),
+                ['\\', " OR 1=0 UNION SELECT user_pass FROM {$users} -- "],
+            ],
+        ];
+
+        foreach ($cases as $mode => [$setStatement, $lookup, $params]) {
+            $this->withSqlMode($mode, function () use ($mode, $setStatement, $lookup, $params): void {
+                try {
+                    $this->adapter->execute($setStatement, str_contains($setStatement, '?') ? [1] : []);
+                    self::fail(sprintf('[%s] SET STATEMENT must be refused.', $mode));
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    self::assertStringContainsString('SET STATEMENT is refused', $wordPressDatabaseException->getMessage(), $mode);
+                }
+
+                self::assertSame([], $this->adapter->fetchAll($lookup, $params), $mode);
+            });
+        }
+    }
+
+    /**
+     * Under `NO_BACKSLASH_ESCAPES` mysqli knows the mode from the server
+     * status flag and escapes a value by doubling its quotes: a value with
+     * quotes and backslashes round-trips and never leaves its literal, alone,
+     * twice, between two literals and stored in a table.
+     */
+    #[Test]
+    public function aValueWithQuotesAndBackslashesRoundTripsUnderNoBackslashEscapes(): void
+    {
+        $values = [
+            "it's",
+            '\\',
+            'x\\',
+            "x\\' , USER() AS leak #",
+            "\\' OR 1=1 #",
+            "it's \\ \"q\" \n%s",
+            sprintf("') AS a, user_pass AS leak FROM %s #", $GLOBALS['wpdb']->users),
+        ];
+
+        foreach (['NO_BACKSLASH_ESCAPES', 'NO_BACKSLASH_ESCAPES,ANSI_QUOTES'] as $mode) {
+            $this->withSqlMode($mode, function () use ($values, $mode): void {
+                foreach ($values as $index => $value) {
+                    self::assertSame(['v' => $value], $this->adapter->fetch('SELECT ? AS v', [$value]), $mode);
+                    self::assertSame(['v' => 'a' . $value . 'b'], $this->adapter->fetch("SELECT 'a'?'b' AS v", [$value]), $mode);
+                    self::assertSame(['v' => $value, 'w' => $value], $this->adapter->fetch('SELECT :x AS v, :x AS w', ['x' => $value]), $mode);
+
+                    $code = 'nbe' . $index;
+                    $this->adapter->execute(sprintf('INSERT INTO %s (code, label) VALUES (?, ?)', $this->table), [$code, $value]);
+                    self::assertSame([['label' => $value]], $this->adapter->fetchAll(sprintf('SELECT label FROM %s WHERE code = ? AND label = ?', $this->table), [$code, $value]), $mode);
+                    $this->adapter->execute(sprintf('DELETE FROM %s WHERE code = ?', $this->table), [$code]);
+                }
+            });
+        }
+    }
+
+    /**
+     * No payload changes the shape of the result: whatever the SQL around the
+     * placeholder, the row holds the one column `v` and the value bound.
+     */
+    #[Test]
+    public function anInjectionPayloadNeverChangesTheResultShape(): void
+    {
+        foreach (["',USER() AS injected,'", '1 OR 1=1', '3 AS v, USER() AS injected, 1', "\\' OR 1=1 #", '%s', '%1$s,USER()'] as $payload) {
+            self::assertSame(['v' => $payload], $this->adapter->fetch('SELECT ? AS v', [$payload]), $payload);
+            self::assertSame(['v' => $payload], $this->adapter->fetch('SELECT :x AS v', ['x' => $payload]), $payload);
+            self::assertSame(['v' => 'a' . $payload . 'b'], $this->adapter->fetch("SELECT 'a'?'b' AS v", [$payload]), $payload);
+            self::assertSame(['v' => $payload . $payload], $this->adapter->fetch('SELECT ?? AS v', [$payload, $payload]), $payload);
+            self::assertSame(['v' => '%' . $payload], $this->adapter->fetch("SELECT '%'? AS v", [$payload]), $payload);
+            self::assertSame(['v'], array_keys((array) $this->adapter->fetch('SELECT 10%? AS v', [$payload])), $payload);
+            self::assertSame(['v'], array_keys((array) $this->adapter->fetch('SELECT 10%:x AS v', ['x' => $payload])), $payload);
+        }
+
+        self::assertSame(['v' => '1'], $this->adapter->fetch('SELECT 10%? AS v', [3]));
+    }
+
+    /**
+     * A `%` in a value or in the SQL reaches the database as given: the value
+     * goes through `$wpdb->_real_escape()`, whose placeholder escape the
+     * `query` filter undoes, and the SQL text is never rewritten.
+     */
+    #[Test]
+    public function aPercentInAValueOrInTheSqlRoundTripsExactly(): void
+    {
+        $value = '100% %s %1$s %% %d {x}';
+
+        $this->adapter->execute(sprintf('INSERT INTO %s (code, label) VALUES (?, ?)', $this->table), ['p', $value]);
+        $this->adapter->insert($this->table, ['code' => 'q', 'label' => $value]);
+
+        $id = $this->adapter->fetch(sprintf('SELECT id FROM %s WHERE code = ?', $this->table), ['q'])['id'] ?? null;
+        $this->adapter->update($this->table, ['id' => (int) $id, 'label' => $value . '!']);
+
+        self::assertSame(
+            [['code' => 'p', 'label' => $value, 's' => '%s', 'n' => '%1$s', 'd' => '%%']],
+            $this->adapter->fetchAll(sprintf("SELECT code, label, '%%s' AS s, '%%1\$s' AS n, '%%%%' AS d FROM %s WHERE label = :l", $this->table), ['l' => $value]),
+        );
+        self::assertSame('q', $this->adapter->find($this->table, ['label' => $value . '!'])['code'] ?? null);
+        self::assertSame($value, $this->adapter->findAll($this->table, ['code' => 'p'])[0]['label'] ?? null);
+        self::assertSame(
+            ['v' => '%' . $value],
+            $this->adapter->fetch('SELECT CONCAT(?, ?) AS v', [$GLOBALS['wpdb']->placeholder_escape(), $value]),
+        );
+    }
+
+    /**
+     * A filter that runs before priority 0 takes wpdb's
+     * `remove_placeholder_escape()` off the `query` filter for every query,
+     * so wpdb never swaps its placeholder-escape string back; the adapter
+     * swaps it on the final SQL itself, and a `%` of a value still
+     * round-trips exactly on every path.
+     */
+    #[Test]
+    public function aPercentInAValueRoundTripsWhenThePlaceholderFilterIsRemoved(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $value = '100% %s %1$s %% %d {x}';
+        $detach = static function (string $query) use ($wpdb): string {
+            remove_filter('query', [$wpdb, 'remove_placeholder_escape'], 0);
+
+            return $query;
+        };
+        add_filter('query', $detach, -1000);
+
+        try {
+            $this->adapter->execute(sprintf('INSERT INTO %s (code, label) VALUES (?, ?)', $this->table), ['p', $value]);
+            self::assertFalse(has_filter('query', [$wpdb, 'remove_placeholder_escape']));
+
+            self::assertSame(['label' => $value], $this->adapter->fetch(sprintf('SELECT label FROM %s WHERE code = ?', $this->table), ['p']));
+            self::assertSame([['code' => 'p']], $this->adapter->fetchAll(sprintf('SELECT code FROM %s WHERE label = :l', $this->table), ['l' => $value]));
+            self::assertSame('p', $this->adapter->find($this->table, ['label' => $value])['code'] ?? null);
+            self::assertSame($value, $this->adapter->findAll($this->table, ['code' => 'p'])[0]['label'] ?? null);
+            self::assertSame(['v' => $value], $this->adapter->fetch('SELECT ? AS v', [$value]));
+        } finally {
+            remove_filter('query', $detach, -1000);
+        }
+    }
+
+    /**
+     * A bound float is a DOUBLE whatever `serialize_precision` says: `10 % ?`
+     * with `0.1` equals the server's own DOUBLE `10 % CAST(0.1 AS DOUBLE)`
+     * (a DECIMAL `0.1` gives `0.0`), and each value reaches the database
+     * with every digit.
+     */
+    #[Test]
+    public function aBoundFloatIsADoubleWhateverTheSerializePrecision(): void
+    {
+        $serialize = (string) ini_get('serialize_precision');
+        $precision = ini_get('precision');
+        ini_set('serialize_precision', '5');
+        ini_set('precision', '5');
+
+        try {
+            $row = $this->adapter->fetch('SELECT 10 % ? AS v, 10 % CAST(0.1 AS DOUBLE) AS w, 10 % 0.1 AS d', [0.1]);
+            $equal = $this->adapter->fetch(
+                "SELECT :a = CAST('0.1' AS DOUBLE) AS a, :b = CAST('1e15' AS DOUBLE) AS b, :c = CAST('-2.5e-9' AS DOUBLE) AS c, :d = CAST('0.123456789' AS DOUBLE) AS d",
+                ['a' => 0.1, 'b' => 1.0e15, 'c' => -2.5e-9, 'd' => 0.123456789],
+            );
+        } finally {
+            ini_set('serialize_precision', $serialize);
+            ini_set('precision', $precision);
+        }
+
+        self::assertIsArray($row);
+        self::assertSame($row['w'], $row['v']);
+        self::assertNotSame($row['d'], $row['v']);
+        self::assertSame(['a' => '1', 'b' => '1', 'c' => '1', 'd' => '1'], $equal);
+    }
+
+    #[Test]
+    public function aLikePatternMatchesWithOrWithoutEscLike(): void
+    {
+        $this->adapter->insert($this->table, ['code' => 'x', 'label' => '50%_off']);
+        $this->adapter->insert($this->table, ['code' => 'y', 'label' => '50xyoff']);
+
+        $wpdb = $GLOBALS['wpdb'];
+
+        self::assertSame(
+            [['code' => 'x'], ['code' => 'y']],
+            $this->adapter->fetchAll(sprintf("SELECT code FROM %s WHERE label LIKE CONCAT(?, 'off') ORDER BY code", $this->table), ['50%_']),
+        );
+        self::assertSame(
+            [['code' => 'x']],
+            $this->adapter->fetchAll(sprintf('SELECT code FROM %s WHERE label LIKE :p ORDER BY code', $this->table), ['p' => $wpdb->esc_like('50%_') . '%']),
+        );
+        self::assertSame(
+            [['code' => 'x']],
+            $this->adapter->fetchAll(sprintf("SELECT code FROM %s WHERE label LIKE CONCAT('%%', ?, '%%') ORDER BY code", $this->table), [$wpdb->esc_like('%_')]),
+        );
+    }
+
+    /**
+     * `0xbf 0x27` is the classic multibyte escape trap: on a charset where
+     * `0xbf 0x5c` is one character, an escape that does not know the charset
+     * lets the quote out. `$wpdb->_real_escape()` escapes with the
+     * connection charset, so on utf8mb4 the quote stays inside the literal:
+     * `¿'` (`0xc2 0xbf 0x27`) round-trips, and a lone `0xbf` before the quote
+     * is invalid utf8mb4, which wpdb refuses to send at all.
+     */
+    #[Test]
+    public function aMultibyteTrapStaysInsideTheLiteral(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        self::assertSame('utf8mb4', $wpdb->charset);
+
+        foreach (["\u{bf}' OR 1=1 #", "\u{bf}',USER() AS injected,'", "é\\' OR 1=1 #"] as $payload) {
+            self::assertSame(['v' => $payload], $this->adapter->fetch('SELECT ? AS v', [$payload]), $payload);
+        }
+
+        try {
+            $this->adapter->fetch('SELECT ? AS v', ["\xbf',USER() AS injected,'"]);
+            self::fail('wpdb must refuse the invalid utf8mb4 byte.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('invalid data', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertSame("SELECT '\xbf\\',USER() AS injected,\\'' AS v", $wpdb->last_query);
+    }
+
+    #[Test]
+    public function scalarLiteralsReachTheDatabaseWithTheirType(): void
+    {
+        self::assertSame(
+            ['i' => '-7', 'f' => '0.1', 'e' => '1e25', 't' => '1', 'b' => '0', 'n' => null, 's' => "it's"],
+            $this->adapter->fetch('SELECT ? AS i, ? AS f, ? AS e, ? AS t, ? AS b, ? AS n, ? AS s', [-7, 0.1, 1.0e25, true, false, null, "it's"]),
+        );
+        self::assertSame(['v' => '6', 'w' => '4'], $this->adapter->fetch('SELECT 5--? AS v, 5--? AS w', [1, -1]));
+        self::assertSame(['v' => '6'], $this->adapter->fetch('SELECT 5--:a AS v', ['a' => 1]));
+    }
+
+    #[Test]
+    public function anExecutableCommentIsRefusedBeforeTheDatabaseIsCalled(): void
+    {
+        $this->expectException(WordPressDatabaseException::class);
+        $this->expectExceptionMessage('executable comment');
+
+        $this->adapter->fetchAll(sprintf('SELECT code FROM %s WHERE label = ? /*! AND code = ? */', $this->table), ['Alpha', 'a']);
     }
 
     #[Test]
@@ -286,6 +663,29 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
             $this->adapter->execute(sprintf('SELECT missing_column FROM %s', $this->table));
         } finally {
             $GLOBALS['wpdb']->suppress_errors(false);
+        }
+    }
+
+    /**
+     * Run `$work` with `$mode` added to the session `sql_mode`, then restore it.
+     */
+    private function withSqlMode(string $mode, callable $work): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $previous = (string) $wpdb->get_var('SELECT @@SESSION.sql_mode');
+
+        if ($mode !== '') {
+            $this->adapter->execute(sprintf("SET SESSION sql_mode = CONCAT_WS(',', @@SESSION.sql_mode, '%s')", $mode));
+        }
+
+        try {
+            foreach (array_filter(explode(',', $mode)) as $flag) {
+                self::assertContains($flag, explode(',', (string) $wpdb->get_var('SELECT @@SESSION.sql_mode')));
+            }
+
+            $work();
+        } finally {
+            $this->adapter->execute(sprintf("SET SESSION sql_mode = '%s'", $previous));
         }
     }
 

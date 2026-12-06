@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
@@ -22,12 +23,14 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
@@ -37,6 +40,7 @@ use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
@@ -255,7 +259,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, WpHookRegisters::class], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, PublicRouteRegistrar::class, WpHookRegisters::class], $tagged);
     }
 
     #[Test]
@@ -276,6 +280,25 @@ final class WpBootstrapTest extends TestCase
 
         self::assertTrue($this->builder->has(PasswordHasherInterface::class), 'The framework default of the hasher stays bound.');
         self::assertSame(NativePasswordHasher::class, $this->builder->findDefinition(PasswordHasherInterface::class)->getClass());
+        self::assertSame(NullErrorReporter::class, $this->builder->findDefinition(ErrorReporterInterface::class)->getClass(), 'The framework default of the error reporter stays bound.');
+    }
+
+    #[Test]
+    public function theWordPressUserContextWinsOverTheFrameworkNullDefault(): void
+    {
+        FrameworkDefaults::register($this->builder);
+
+        self::assertSame(WpUserContext::class, $this->builder->findDefinition(UserContextResolverInterface::class)->getClass());
+        self::assertFalse($this->builder->hasDefinition(NullUserContextResolver::class), 'The null resolver is not registered when the WordPress one is bound.');
+    }
+
+    #[Test]
+    public function bindsTheHostComponentContextFromTheComponentNameAndThePluginFile(): void
+    {
+        $definition = $this->builder->getDefinition(HostComponentContextInterface::class);
+
+        self::assertSame(WpComponentContext::class, $definition->getClass());
+        self::assertSame(['acme', '1.0.0', '/var/www/wp-content/plugins/acme'], $definition->getArguments());
     }
 
     private function bootstrap(): WpBootstrap

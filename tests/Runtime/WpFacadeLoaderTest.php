@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
 use Middag\WordPress\Runtime\WpFacadeLoader;
 use Middag\WordPress\Tests\Fixture\Acme\GreeterFacade;
+use Middag\WordPress\Tests\Fixture\Other\GreeterFacade as OtherGreeterFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeHookFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
@@ -26,7 +27,7 @@ use stdClass;
 
 /**
  * WP-011, "Facades": the loader checks every facade class and returns each
- * once, the product's hook facade included.
+ * once, keyed by its short name, the product's hook facade included.
  *
  * @internal
  */
@@ -40,12 +41,31 @@ final class WpFacadeLoaderTest extends TestCase
     }
 
     #[Test]
-    public function everyClassIsReturnedOnceWithTheHookFacadeLast(): void
+    public function everyClassIsReturnedOnceByShortNameWithTheHookFacadeLast(): void
     {
         $loader = $this->loader([GreeterFacade::class, AcmeHookFacade::class, GreeterFacade::class]);
 
-        self::assertSame([GreeterFacade::class, AcmeHookFacade::class], $loader->getDefinitions());
-        self::assertSame([AcmeHookFacade::class], $this->loader([])->getDefinitions());
+        self::assertSame(
+            ['GreeterFacade' => GreeterFacade::class, 'AcmeHookFacade' => AcmeHookFacade::class],
+            $loader->getDefinitions(),
+        );
+        self::assertSame(['AcmeHookFacade' => AcmeHookFacade::class], $this->loader([])->getDefinitions());
+    }
+
+    #[Test]
+    public function twoFacadesWithOneShortNameAreRefusedNamingBoth(): void
+    {
+        $loader = $this->loader([GreeterFacade::class, OtherGreeterFacade::class]);
+
+        try {
+            $loader->getDefinitions();
+            self::fail('Two facades with one short name must be refused.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString(GreeterFacade::class, $logicException->getMessage());
+            self::assertStringContainsString(OtherGreeterFacade::class, $logicException->getMessage());
+            self::assertStringContainsString(AcmeKernel::class, $logicException->getMessage());
+            self::assertStringContainsString('"GreeterFacade"', $logicException->getMessage());
+        }
     }
 
     #[Test]

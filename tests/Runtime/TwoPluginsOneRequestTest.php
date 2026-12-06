@@ -12,12 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
 use Middag\Framework\Persistence\Model;
+use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
+use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Fixture\Acme\Greeter as AcmeGreeter;
@@ -135,10 +140,18 @@ final class TwoPluginsOneRequestTest extends TestCase
         $other = OtherKernel::get(WpKernel::class)->component();
 
         // The admin menu slug is the component name and the submenu slug
-        // `<component>-<suffix>` (AdminRouteRegistrar); the registrar itself cannot
-        // load until the HttpKernelInterface it types is replaced for rc.10.
-        self::assertSame('acme', $acme->componentName());
-        self::assertSame('other', $other->componentName());
+        // `<component>-<suffix>`; each registrar dispatches through its own
+        // product's kernel.
+        $registrar = static fn (string $kernel, HostComponentContextInterface $component): AdminRouteRegistrar => new AdminRouteRegistrar(
+            $component,
+            new WpRouter(),
+            $kernel::get(HttpKernelFactory::KERNEL_ID),
+            new PhpSapiEmitter(),
+            static function (): void {},
+        );
+        self::assertSame('acme', $registrar(AcmeKernel::class, $acme)->menuSlug());
+        self::assertSame('other-settings', $registrar(OtherKernel::class, $other)->submenuSlug('settings'));
+        self::assertNotSame(AcmeKernel::get(HttpKernelFactory::KERNEL_ID), OtherKernel::get(HttpKernelFactory::KERNEL_ID));
 
         self::assertSame('acme_route', (new PublicRouteRegistrar($acme))->queryVar());
         self::assertSame('other_route', (new PublicRouteRegistrar($other))->queryVar());
