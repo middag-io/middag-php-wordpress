@@ -107,6 +107,53 @@ final class WpContainerCacheModesTest extends DumpTestCase
     }
 
     #[Test]
+    public function aSymlinkInTheConfiguredPathIsCheckedOnBothSides(): void
+    {
+        $safe = $this->root . '/safe';
+        mkdir($safe, 0o750, true);
+
+        // (a) A link under a temporary directory that points to a safe place:
+        // the configured path is under the temporary directory, so it is refused.
+        $temporary = $this->root . '/tmp';
+        mkdir($temporary, 0o750);
+        symlink($safe, $temporary . '/link');
+        $probe = new WpDumpDirectoryProbe(temporaryDirectories: static fn (): array => [$temporary]);
+        self::assertFalse($this->cache($temporary . '/link/container', $probe)->ensureDirectory());
+        self::assertDirectoryDoesNotExist($safe . '/container');
+
+        // The same with the real system temporary directory.
+        $systemLink = sys_get_temp_dir() . '/middag-link-' . bin2hex(random_bytes(6));
+        symlink($safe, $systemLink);
+
+        try {
+            self::assertFalse($this->cache($systemLink . '/container')->ensureDirectory());
+            self::assertDirectoryDoesNotExist($safe . '/container');
+        } finally {
+            @unlink($systemLink);
+        }
+
+        // (b) A link inside an ancestor others can write without the sticky
+        // bit: another user can swap the link, so it is refused.
+        $open = $this->root . '/open';
+        mkdir($open, 0o750);
+        symlink($safe, $open . '/link');
+        chmod($open, 0o777);
+
+        try {
+            self::assertFalse($this->cache($open . '/link/container')->ensureDirectory());
+            self::assertDirectoryDoesNotExist($safe . '/container');
+        } finally {
+            chmod($open, 0o750);
+        }
+
+        // A link under safe ancestors is followed: the dump lives in the
+        // resolved directory and is loaded through it.
+        symlink($safe, $this->root . '/linked');
+        self::assertTrue($this->cache($this->root . '/linked/container')->ensureDirectory());
+        self::assertDirectoryExists($safe . '/container');
+    }
+
+    #[Test]
     public function aDirectoryOwnedByAnotherUserIsRefused(): void
     {
         mkdir($this->directory, 0o750, true);

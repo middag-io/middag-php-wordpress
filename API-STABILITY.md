@@ -159,7 +159,9 @@ and the library fingerprint. Each file starts with
 `defined('ABSPATH') || exit;`; the directory is `0750`, files `0640`, and a
 directory is refused when it is a symbolic link, writable by others, under an
 ancestor others can write without the sticky bit, or owned by another user than
-the PHP process (checked where the posix functions exist). The directory holds
+the PHP process (checked where the posix functions exist). The place rules
+apply to the configured path and to the path it resolves to, and the dump is
+read and written through the resolved path that was checked. The directory holds
 an `index.php`, an `.htaccess` and a `web.config` that deny every request.
 Nginx reads neither, so add this rule to the site's `server` block:
 
@@ -295,6 +297,9 @@ What a product built on this adapter does when it moves to the kernel:
   `/var/tmp` or `/dev/shm`, a directory another user owns, or one under an
   ancestor others can write without the sticky bit was accepted before and is
   now refused, so the plugin compiles in memory with the administrator notice.
+  The rule reads the configured path as well as the resolved one: a symbolic
+  link under a temporary directory or inside such an ancestor is refused even
+  when it points to a safe place.
   `WpContainerCache::__construct()` takes an optional fifth argument, the
   internal directory probe, which a product never passes;
 - expect `WpProductOptions::$bearerTokenCheck` to take effect: the container
