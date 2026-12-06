@@ -112,7 +112,7 @@ final class WpdbSqlDialectTest extends TestCase
     {
         $clause = $this->dialect()->upsertClause(['slug'], ['title', 'body']);
 
-        self::assertSame(' ON DUPLICATE KEY UPDATE title = VALUES(title), body = VALUES(body)', $clause);
+        self::assertSame(' ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `body` = VALUES(`body`)', $clause);
     }
 
     #[Test]
@@ -120,8 +120,8 @@ final class WpdbSqlDialectTest extends TestCase
     {
         $dialect = $this->dialect();
 
-        self::assertSame(' ON DUPLICATE KEY UPDATE slug = slug', $dialect->upsertClause(['slug'], []));
-        self::assertSame(' ON DUPLICATE KEY UPDATE id = id', $dialect->upsertClause([], []), 'falls back to id');
+        self::assertSame(' ON DUPLICATE KEY UPDATE `slug` = `slug`', $dialect->upsertClause(['slug'], []));
+        self::assertSame(' ON DUPLICATE KEY UPDATE `id` = `id`', $dialect->upsertClause([], []), 'falls back to id');
     }
 
     #[Test]
@@ -130,6 +130,23 @@ final class WpdbSqlDialectTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->dialect()->upsertClause(['slug'], ['title = 1; DROP TABLE x']);
+    }
+
+    #[Test]
+    public function quoteIdentifierWrapsAReservedWordOrMixedCaseNameInBackticks(): void
+    {
+        $dialect = $this->dialect();
+
+        self::assertSame('`order`', $dialect->quoteIdentifier('order'));
+        self::assertSame('`createdAt`', $dialect->quoteIdentifier('createdAt'));
+    }
+
+    #[Test]
+    public function quoteIdentifierRefusesASegmentOutsideTheGrammar(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->dialect()->quoteIdentifier('a`b');
     }
 
     private function dialect(): WpdbSqlDialect

@@ -42,6 +42,19 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
         return $this->tables->physical($logicalName);
     }
 
+    /**
+     * MySQL and MariaDB quote with backticks. The segment must be a bare
+     * identifier: a name outside the grammar is refused, never escaped.
+     */
+    public function quoteIdentifier(string $segment): string
+    {
+        if (!WpSqlIdentifier::isValid($segment)) {
+            throw new InvalidArgumentException(sprintf('Identifier "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($segment)));
+        }
+
+        return '`' . $segment . '`';
+    }
+
     public function inClause(array $values, string $prefix = 'p'): array
     {
         if ($values === []) {
@@ -109,13 +122,13 @@ final readonly class WpdbSqlDialect implements SqlDialectInterface
 
         if ($update === []) {
             // "DO NOTHING": no-op assignment keyed to the first conflicting col.
-            $col = $uniqueBy[0] ?? 'id';
+            $col = $this->quoteIdentifier($uniqueBy[0] ?? 'id');
 
             return sprintf(' ON DUPLICATE KEY UPDATE %s = %s', $col, $col);
         }
 
         $assignments = array_map(
-            static fn (string $column): string => sprintf('%s = VALUES(%s)', $column, $column),
+            fn (string $column): string => sprintf('%1$s = VALUES(%1$s)', $this->quoteIdentifier($column)),
             $update,
         );
 
