@@ -53,8 +53,9 @@ jobs:
     name: ci
     permissions:
       contents: read
-    uses: middag-io/actions/.github/workflows/php-library-ci.yml@78f8c08a49a9afeb014fe1e3f9e2596f3c5fda1f # php-library-check-v1.6.0
+    uses: middag-io/actions/.github/workflows/php-library-ci.yml@0e29fec97046d8df82922b99a9d0e45a2d7f0f28 # php-library-check-v1.7.0
     with:
+      audit-blocking-severities: critical,high
       php-versions: '["8.3","8.4","8.5","8.6"]'
       static-checks-php: "8.3"
       composer-scripts: |
