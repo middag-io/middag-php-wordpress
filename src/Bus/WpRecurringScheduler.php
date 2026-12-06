@@ -31,7 +31,9 @@ use Throwable;
  *
  * A tick receives the fingerprint of its declaration, builds the command with
  * `createCommand()` and dispatches it on the bus, so routing decides inline or
- * queued. It logs a failure once, with the exception object, and never
+ * queued. It dispatches with no current user (user 0) and restores the user
+ * of the request in a `finally`, so an inline handler never runs as whoever
+ * loaded the runner request. It logs a failure once, with the exception object, and never
  * rethrows. A chain tick schedules the next run first.
  *
  * The reconcile writes the plan to Action Scheduler and WP-Cron when the
@@ -120,6 +122,11 @@ final class WpRecurringScheduler
 
     public function tick(mixed $fingerprint = null): void
     {
+        // A system callback: whoever loaded the runner request (the cookies of
+        // the async-request runner, ALTERNATE_WP_CRON) is not its user.
+        $previous = get_current_user_id();
+        wp_set_current_user(0);
+
         try {
             $declaration = $this->declarations()[\is_string($fingerprint) ? $fingerprint : ''] ?? null;
 
@@ -146,6 +153,8 @@ final class WpRecurringScheduler
                 'exception_class' => $throwable::class,
                 'exception' => $throwable,
             ]);
+        } finally {
+            wp_set_current_user($previous);
         }
     }
 
