@@ -114,6 +114,15 @@ throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
 rows are `[root, namespace]`, with the optional keys `exclude` and
 `sourceDirectory` handed to the framework's `ServiceDiscovery`.
 
+`Kernel::handle()` is the product's entry for the current WordPress action.
+On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
+registrar is a library host entry, so `Kernel::get(PublicRouteRegistrar::class)`
+reads it to add routes and call `register()` on `init`. The admin early entry
+is not wired in this release: on `admin_init`, `handle()` throws
+`LogicException` with the message "admin entry wiring lands in a later
+release", so do not hook it there yet. On any other action it throws
+`LogicException`.
+
 Nothing in the adapter looks a service up with `has()`: controllers come from
 the framework's `middag.controller_locator`, route middleware from
 `middag.route_middleware_locator`, classic REST controllers from the services

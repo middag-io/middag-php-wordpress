@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use LogicException;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
@@ -38,7 +40,7 @@ final class KernelTest extends TestCase
     protected function tearDown(): void
     {
         WpKernel::resetAll();
-        unset($GLOBALS['__wp_test_actions']);
+        unset($GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_current_action'], $GLOBALS['__wp_test_query_vars']);
     }
 
     #[Test]
@@ -91,5 +93,52 @@ final class KernelTest extends TestCase
         $this->expectExceptionMessage(AcmeKernel::class . '::init()');
 
         AcmeKernel::get(AcmeKernel::MARKER);
+    }
+
+    #[Test]
+    public function handleFollowsTheCurrentAction(): void
+    {
+        AcmeKernel::init();
+
+        $public = AcmeKernel::get(PublicRouteRegistrar::class);
+        self::assertInstanceOf(PublicRouteRegistrar::class, $public);
+
+        $runs = 0;
+        $public->addRoute('orders', '^orders/?$', static function () use (&$runs): void {
+            ++$runs;
+        });
+        $GLOBALS['__wp_test_query_vars'] = [$public->queryVar() => 'orders'];
+
+        // The front entry dispatches the matched route on template_redirect.
+        $GLOBALS['__wp_test_current_action'] = 'template_redirect';
+        AcmeKernel::handle();
+        self::assertSame(1, $runs);
+
+        // The admin early entry is not wired yet: an explicit error, never an unknown service.
+        $GLOBALS['__wp_test_current_action'] = 'admin_init';
+
+        try {
+            AcmeKernel::handle();
+            self::fail('handle() on admin_init must throw.');
+        } catch (LogicException $exception) {
+            self::assertSame(
+                AcmeKernel::class . '::handle() on "admin_init": admin entry wiring lands in a later release.',
+                $exception->getMessage(),
+            );
+        }
+
+        // Any other action, or none, reaches no registrar.
+        foreach (['init', false] as $action) {
+            $GLOBALS['__wp_test_current_action'] = $action;
+
+            try {
+                AcmeKernel::handle();
+                self::fail('handle() outside its two actions must throw.');
+            } catch (LogicException $exception) {
+                self::assertStringContainsString('::handle() runs on "admin_init" or "template_redirect"', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(1, $runs, 'Only the template_redirect call dispatched the route.');
     }
 }

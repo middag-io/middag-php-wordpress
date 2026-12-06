@@ -51,6 +51,7 @@ use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RestRouteMiddlewareInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -107,6 +108,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         ConnectionAdapterInterface::class,
         WpHookRegisters::class,
         LibraryVersionGuard::class,
+        PublicRouteRegistrar::class,
     ];
 
     /**
@@ -220,6 +222,11 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(CapabilityDefinitionLocator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+
+        // The front routing surface: the product adds its routes and calls
+        // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.
+        $builder->register(PublicRouteRegistrar::class, PublicRouteRegistrar::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
         // Boot step 6: every discovered HookRegisterInterface class.
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
