@@ -961,7 +961,8 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Integration\Bus\FailedMessagesConsoleTest::twoRunnersNeverRunAFailedMessageTwice`.
 - **No message is lost while the product can boot.** A plumbing failure, a
   fatal error, a run past the failure period and a failed boot are redelivered
-  once, after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
+  once (the runner that claims the failed action with one conditional update
+  makes the copy; the others make none), after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
   lease and are parked while the plugin is inactive. Delivery is at least
   once. `Integration\Bus\WpRedeliveryTest`, `Integration\Bus\WpCronLeaseTest`.
 - **Each product runs only its own work.** Hooks, the Action Scheduler group,

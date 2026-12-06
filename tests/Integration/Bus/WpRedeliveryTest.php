@@ -22,6 +22,7 @@ use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -113,6 +114,46 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'x', 'file' => __FILE__, 'line' => __LINE__]);
 
         self::assertCount(1, self::actions(), 'one copy, however many hooks report the same failure');
+    }
+
+    #[Test]
+    public function twoRunnersRedeliverOneFailedActionOnce(): void
+    {
+        $this->bootProduct();
+        $action = $this->failedAction();
+        $second = new WpRedelivery(self::GROUP);
+        $interleaved = false;
+        // A second runner sees the same failed id while the first one stores its copy.
+        $race = static function () use ($action, $second, &$interleaved): void {
+            if (!$interleaved) {
+                $interleaved = true;
+                $second->onFailedExecution($action);
+            }
+        };
+        add_action('action_scheduler_stored_action', $race);
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+        remove_action('action_scheduler_stored_action', $race);
+
+        self::assertTrue($interleaved);
+        self::assertCount(1, self::actions(), 'the runner that lost the claim schedules no copy');
+        self::assertSame([], self::actions('failed'));
+    }
+
+    #[Test]
+    public function aClaimLeftByADeadRunnerIsRedeliveredByTheNextReconcile(): void
+    {
+        $this->bootProduct();
+        $action = $this->failedAction();
+        // The runner died after its claim and before the copy.
+        self::assertTrue(ActionSchedulerSupport::claimFailed($action));
+        self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile(), 'a fresh claim belongs to its runner');
+
+        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET last_attempt_gmt = %s WHERE action_id = %d', '2000-01-01 00:00:00', $action));
+
+        self::assertSame(1, (new WpRedelivery(self::GROUP))->reconcile());
+        self::assertCount(1, self::actions());
+        self::assertSame(1, self::argumentOf(self::actions()[0])['redelivery']);
     }
 
     #[Test]
