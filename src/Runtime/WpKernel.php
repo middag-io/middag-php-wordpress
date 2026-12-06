@@ -29,6 +29,7 @@ use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
@@ -70,11 +71,9 @@ abstract class WpKernel implements HostKernelInterface
 
     private bool $slotsBound = false;
 
-    /** @var list<array{string, Closure, int}> hooks added by on(), removed when the boot fails */
-    private array $wiredHooks = [];
+    private ?WpProductOptions $options = null;
 
-    /** @var list<string> shortcode tags added by shortcode(), removed when the boot fails */
-    private array $wiredShortcodes = [];
+    private ?WpHookSnapshot $snapshot = null;
 
     final protected function __construct() {}
 
@@ -103,8 +102,7 @@ abstract class WpKernel implements HostKernelInterface
             $kernel->boot();
             self::$kernels[$class] = $kernel;
         } catch (Throwable $throwable) {
-            $kernel->unwire();
-            self::$kernels[$class] = KernelBootException::failed($class, $throwable);
+            self::$kernels[$class] = $kernel->fail($throwable);
         }
     }
 
@@ -350,13 +348,11 @@ abstract class WpKernel implements HostKernelInterface
     final protected function on(string $hook, Closure $callback, int $priority = 10, int $acceptedArgs = 1): void
     {
         HookSupport::addAction($hook, $callback, $priority, $acceptedArgs);
-        $this->wiredHooks[] = [$hook, $callback, $priority];
     }
 
     final protected function shortcode(string $tag, Closure $callback): void
     {
         ShortcodeSupport::add($tag, $callback);
-        $this->wiredShortcodes[] = $tag;
     }
 
     // ------------------------------------------------------------------
@@ -376,6 +372,7 @@ abstract class WpKernel implements HostKernelInterface
         //    "Library versions across products").
 
         $options = self::productOptions();
+        $this->options = $options;
 
         // 3. Schema upgrade, before any hook is added.
         self::upgradeSchema($options);
@@ -391,6 +388,10 @@ abstract class WpKernel implements HostKernelInterface
         $container->set(self::class, $this);
 
         $this->container = $container;
+
+        // The hook snapshot, before anything the boot registers (WP-011,
+        // "Hook snapshot"): a failure from here on takes those hooks back.
+        $this->snapshot = WpHookSnapshot::take();
 
         // 5. The product's facade slot and Model slot, each its own.
         $this->bindSlots($container);
@@ -478,8 +479,8 @@ abstract class WpKernel implements HostKernelInterface
         $facadeBase = static::facadeBase();
         $modelBase = static::modelBase();
 
-        $facadeBase::setFacadeContainer($container);
         $this->slotsBound = true;
+        $facadeBase::setFacadeContainer($container);
 
         $modelBase::setConnectionResolver(new WpModelConnectionResolver(static function () use ($container): ConnectionAdapterInterface {
             $connection = $container->get(ConnectionAdapterInterface::class);
@@ -523,22 +524,33 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Remove every hook and shortcode {@see wire()} added.
+     * The failed-boot boundary (WP-011, "Failure"). It removes every hook and
+     * shortcode added since the snapshot by the product's or the library's
+     * files, unbinds the slots, writes one `critical` line without the
+     * container and registers the admin notice. The returned failure is
+     * remembered, so no later call boots again in the process.
      */
-    private function unwire(): void
+    private function fail(Throwable $cause): KernelBootException
     {
-        foreach ($this->wiredHooks as [$hook, $callback, $priority]) {
-            HookSupport::removeAction($hook, $callback, $priority);
+        $failure = KernelBootException::failed(static::class, $cause);
+
+        if ($this->snapshot instanceof WpHookSnapshot && $this->options instanceof WpProductOptions) {
+            $this->snapshot->revert([\dirname($this->options->pluginFile), WpHookSnapshot::libraryDirectory()]);
         }
 
-        foreach ($this->wiredShortcodes as $tag) {
-            ShortcodeSupport::remove($tag);
-        }
-
-        $this->wiredHooks = [];
-        $this->wiredShortcodes = [];
         $this->unbindSlots();
+        $this->snapshot = null;
         $this->container = null;
+
+        (new ErrorLogFallbackLogger())->critical('The product {product} failed to boot and is inactive: {exception}: {message}', [
+            'product' => static::class,
+            'exception' => $cause::class,
+            'message' => $cause->getMessage(),
+        ]);
+
+        (new WpBootFailureNotice($this->options->componentName ?? static::class))->register();
+
+        return $failure;
     }
 
     /**

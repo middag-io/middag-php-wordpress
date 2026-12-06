@@ -495,6 +495,54 @@ if (!class_exists('WP_User')) {
     }
 }
 
+// Stubbed WP_Hook — the shape of $wp_filter entries the boot snapshot reads.
+if (!class_exists('WP_Hook')) {
+    final class WP_Hook
+    {
+        /** @var array<int, array<string, array{function: callable, accepted_args: int}>> */
+        public $callbacks = [];
+    }
+}
+
+// Stubbed _wp_filter_build_unique_id() — WordPress's own id rule.
+if (!function_exists('_wp_filter_build_unique_id')) {
+    function _wp_filter_build_unique_id($hook_name, $callback, $priority): ?string
+    {
+        if (is_string($callback)) {
+            return $callback;
+        }
+
+        if (is_object($callback)) {
+            $callback = [$callback, ''];
+        } else {
+            $callback = (array) $callback;
+        }
+
+        if (is_object($callback[0])) {
+            return spl_object_hash($callback[0]) . $callback[1];
+        }
+
+        if (is_string($callback[0])) {
+            return $callback[0] . '::' . $callback[1];
+        }
+
+        return null;
+    }
+}
+
+// Mirror of a stubbed hook registration in $wp_filter, the global WordPress keeps.
+if (!function_exists('__wp_test_wp_filter_add')) {
+    function __wp_test_wp_filter_add(string $hook_name, callable $callback, int $priority, int $accepted_args): void
+    {
+        $GLOBALS['wp_filter'][$hook_name] ??= new WP_Hook();
+
+        $GLOBALS['wp_filter'][$hook_name]->callbacks[$priority][(string) _wp_filter_build_unique_id($hook_name, $callback, $priority)] = [
+            'function' => $callback,
+            'accepted_args' => $accepted_args,
+        ];
+    }
+}
+
 // Stubbed add_action() — records calls in global $__wp_test_actions.
 if (!function_exists('add_action')) {
     function add_action(string $hook_name, callable $callback, int $priority = 10, int $accepted_args = 1): bool
@@ -504,6 +552,7 @@ if (!function_exists('add_action')) {
             'priority' => $priority,
             'accepted_args' => $accepted_args,
         ];
+        __wp_test_wp_filter_add($hook_name, $callback, $priority, $accepted_args);
 
         return true;
     }
@@ -530,6 +579,10 @@ if (!function_exists('do_action')) {
 if (!function_exists('remove_action')) {
     function remove_action(string $hook_name, callable $callback, int $priority = 10): bool
     {
+        if (isset($GLOBALS['wp_filter'][$hook_name])) {
+            unset($GLOBALS['wp_filter'][$hook_name]->callbacks[$priority][(string) _wp_filter_build_unique_id($hook_name, $callback, $priority)]);
+        }
+
         foreach ($GLOBALS['__wp_test_actions'][$hook_name] ?? [] as $index => $registered) {
             if ($registered['callback'] === $callback && $registered['priority'] === $priority) {
                 unset($GLOBALS['__wp_test_actions'][$hook_name][$index]);
@@ -551,8 +604,40 @@ if (!function_exists('add_filter')) {
             'priority' => $priority,
             'accepted_args' => $accepted_args,
         ];
+        __wp_test_wp_filter_add($hook_name, $callback, $priority, $accepted_args);
 
         return true;
+    }
+}
+
+// Stubbed remove_filter() — drops the callback from $wp_filter and from both
+// recording globals, as WordPress's remove_filter() serves actions too.
+if (!function_exists('remove_filter')) {
+    function remove_filter($hook_name, $callback, $priority = 10): bool
+    {
+        $id = (string) _wp_filter_build_unique_id($hook_name, $callback, $priority);
+        $found = isset($GLOBALS['wp_filter'][$hook_name]->callbacks[$priority][$id]);
+        if ($found) {
+            unset($GLOBALS['wp_filter'][$hook_name]->callbacks[$priority][$id]);
+        }
+
+        foreach (['__wp_test_actions', '__wp_test_filters'] as $registry) {
+            foreach ($GLOBALS[$registry][$hook_name] ?? [] as $index => $registered) {
+                if ($registered['callback'] === $callback && $registered['priority'] === $priority) {
+                    unset($GLOBALS[$registry][$hook_name][$index]);
+                }
+            }
+        }
+
+        return $found;
+    }
+}
+
+// Stubbed is_multisite() — reads global $__wp_test_multisite.
+if (!function_exists('is_multisite')) {
+    function is_multisite(): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_multisite'] ?? false);
     }
 }
 
@@ -1039,12 +1124,13 @@ if (!function_exists('add_shortcode')) {
     function add_shortcode(string $tag, callable $callback): void
     {
         $GLOBALS['__wp_test_shortcodes'][$tag] = $callback;
+        $GLOBALS['shortcode_tags'][$tag] = $callback;
     }
 }
 if (!function_exists('remove_shortcode')) {
     function remove_shortcode(string $tag): void
     {
-        unset($GLOBALS['__wp_test_shortcodes'][$tag]);
+        unset($GLOBALS['__wp_test_shortcodes'][$tag], $GLOBALS['shortcode_tags'][$tag]);
     }
 }
 if (!function_exists('do_shortcode')) {
