@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use WP_User;
 
 /**
  * WP-008, rule 17, over real HTTP: the suite's WordPress served by `php -S`
@@ -154,6 +155,26 @@ final class RestCorsOverHttpTest extends TestCase
             'access-control-allow-methods' => 'GET',
             'access-control-allow-headers' => 'X-WP-Nonce',
         ], $this->cors($preflight));
+    }
+
+    #[Test]
+    public function aKernelPathNoEndpointAnsweredGetsNoCorsHeader(): void
+    {
+        [$status, $headers] = $this->request('GET', self::NS . '/items/abc', ['Origin: https://evil.example']);
+
+        self::assertSame(404, $status);
+        self::assertSame([], $this->cors($headers));
+
+        // WordPress refuses a cookie with a forged nonce before any dispatch.
+        $admin = get_user_by('login', 'admin');
+        self::assertInstanceOf(WP_User::class, $admin);
+        $cookie = LOGGED_IN_COOKIE . '=' . rawurlencode(wp_generate_auth_cookie($admin->ID, time() + 3600, 'logged_in'));
+
+        [$status, $headers, $body] = $this->request('GET', self::NS . '/cors', ['Origin: https://evil.example', 'Cookie: ' . $cookie, 'X-WP-Nonce: forged']);
+
+        self::assertSame(403, $status);
+        self::assertStringContainsString('rest_cookie_invalid_nonce', $body);
+        self::assertSame([], $this->cors($headers));
     }
 
     #[Test]

@@ -86,6 +86,9 @@ final class WpRestKernel
     /** @var Closure(string): void */
     private readonly Closure $removeHeader;
 
+    /** @var array<string, true> the namespaces this kernel registered routes in, lower case */
+    private array $namespaces = [];
+
     /** The identity of this kernel on the endpoints it registered. */
     private readonly stdClass $token;
 
@@ -162,6 +165,7 @@ final class WpRestKernel
         }
 
         $this->hook();
+        $this->namespaces[strtolower(trim($apiNamespace, '/'))] = true;
 
         register_rest_route($apiNamespace, $path, [
             'methods' => $methods === [] ? WP_REST_Server::ALLMETHODS : array_values(array_unique(array_map(strtoupper(...), $methods))),
@@ -328,9 +332,11 @@ final class WpRestKernel
      * `Access-Control-*` header sent so far is removed, and only the headers
      * of the route's `#[Cors]` are sent: the preflight's, the ones the
      * framework kernel's CORS listener set, or, for a refusal of the
-     * permission callback, the policy's own. An `OPTIONS` on a route of this
-     * kernel that is no preflight gets none. Another plugin's response is left
-     * as WordPress sends it. The decision reads the response the request was
+     * permission callback, the policy's own. A response no endpoint answered
+     * on a path of this kernel (an `OPTIONS` that is no preflight, a refusal
+     * of WordPress's authentication before dispatch, a `404` in one of its
+     * namespaces) gets none. Another plugin's response is left as WordPress
+     * sends it. The decision reads the response the request was
      * dispatched to, so a `?_envelope` wrapper, which carries no matched
      * handler, gets the same headers as the response it wraps.
      *
@@ -363,7 +369,7 @@ final class WpRestKernel
             $headers = isset(array_change_key_case($own)['access-control-allow-origin'])
                 ? $own
                 : WpRestCors::actual(WpRestCors::policy($action[1], $action[2]), $request->get_header('origin'));
-        } elseif (strtoupper($request->get_method()) === 'OPTIONS' && $server instanceof WP_REST_Server && $this->ownRoute($server, $request->get_route()) !== null) {
+        } elseif ($handler === null && $server instanceof WP_REST_Server && $this->ownsPath($server, $request->get_route())) {
             $headers = [];
         } else {
             return $served;
@@ -523,6 +529,36 @@ final class WpRestKernel
         }
 
         return null;
+    }
+
+    /**
+     * Whether a REST path is this kernel's: the route it matches has an
+     * endpoint of this kernel, or it matches no route and lies in a namespace
+     * this kernel registered routes in.
+     */
+    private function ownsPath(WP_REST_Server $server, string $path): bool
+    {
+        foreach ($server->get_routes() as $route => $endpoints) {
+            if (\is_string($route) && preg_match('@^' . $route . '$@i', $path) === 1) {
+                foreach ((array) $endpoints as $endpoint) {
+                    if ($this->ownsHandler($endpoint)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        $path = strtolower(trim($path, '/')) . '/';
+
+        foreach (array_keys($this->namespaces) as $namespace) {
+            if (str_starts_with($path, $namespace . '/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
