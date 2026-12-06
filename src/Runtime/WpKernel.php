@@ -498,9 +498,14 @@ abstract class WpKernel implements HostKernelInterface
 
         // 10. The framework passes and the event dispatcher, last before the compile.
         KernelPasses::register($builder, $facades);
+        WpAccessCheck::publish($builder);
 
         // 11. Compile; the dump follows (WP-011, "Compiled container and its dump").
         $builder->compile();
+
+        // 12. The access check reads the compiled container, after every
+        //     compiler pass: no product pass can rewrite the gate after it.
+        WpAccessCheck::verify($builder);
 
         return $builder;
     }
