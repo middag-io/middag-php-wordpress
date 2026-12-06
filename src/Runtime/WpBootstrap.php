@@ -59,12 +59,14 @@ use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\DependencyInjection\WpAccessPass;
+use Middag\WordPress\Http\DependencyInjection\WpRouteAccessCommandPass;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
+use Middag\WordPress\Http\Routing\WpRouteAccessReport;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\Security\WpXsrfCookieGuard;
 use Middag\WordPress\Http\Session\WpFlashRestoreListener;
@@ -74,10 +76,12 @@ use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
@@ -133,6 +137,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         AdminRouteRegistrar::class,
         ConnectionAdapterInterface::class,
         WpBearerTokenCheck::class,
+        WpCallbackGate::class,
         WpHookRegisters::class,
         WpModules::class,
         LibraryVersionGuard::class,
@@ -141,6 +146,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         RestRouteRegistrar::class,
         WpRestKernel::class,
         WpRouter::class,
+        WpRouteAccessReport::class,
         WpSessionHooks::class,
     ];
 
@@ -284,9 +290,10 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         $this->configureSession($builder);
 
-        // One request factory: every request it builds from the physical
-        // request is adopted by the authenticator, the one object that says
-        // which request is stateless (WP-008, rule 7).
+        // One request factory: the requests of fromGlobals() and
+        // fromRestRequest() are adopted by the authenticator, the one object
+        // that says which request is stateless (WP-008, rule 7); forRoute()
+        // adopts none.
         $builder->register(WpRequestFactory::class, WpRequestFactory::class)
             ->setArguments([false, new Reference(WpAuthenticator::class)]);
 
@@ -308,6 +315,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(AdminPageFallbackInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpRequestFactory::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
             ]);
 
         // The REST entry (WP-007 rule 9, WP-008 rules 16 to 19): the only
@@ -324,15 +332,57 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(WpAuthenticator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+        // An action that types WP_REST_Request gets WordPress's object, read
+        // from the converted request by the framework's argument resolver
+        // (WP-007, rule 8).
+        $builder->register(WpRestRequestValueResolver::class, WpRestRequestValueResolver::class)
+            ->addTag(WpRestRequestValueResolver::TAG, ['priority' => WpRestRequestValueResolver::PRIORITY, 'name' => WpRestRequestValueResolver::class]);
         $builder->register(RestRouteRegistrar::class, RestRouteRegistrar::class)->setAutowired(true)
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
         $builder->register(RestRouteAttributeRegistrar::class, RestRouteAttributeRegistrar::class)->setAutowired(true)
             ->setArgument('$context', new Reference(HostComponentContextInterface::class));
 
-        // The front routing surface: the product adds its routes and calls
-        // register() on `init`; WpKernel::handle() dispatches on `template_redirect`.
+        // The route access report over the three surfaces (WP-008, rule 27);
+        // the framework's command reads its merged collection.
+        $builder->register(WpRouteAccessReport::class, WpRouteAccessReport::class)
+            ->setArguments([
+                new Reference(WpRouter::class),
+                new Reference(RestRouteRegistrar::class),
+                new Reference(RestRouteAttributeRegistrar::class),
+                new Reference(WpRestKernel::class),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+            ]);
+
+        // The gate of the callbacks outside the kernel (WP-008, rule 25): the
+        // kernel's own gate, reader and request factory, and the nonce
+        // verifier for a GET action link; WpAccessCheck verifies them.
+        $builder->register(WpCallbackGate::class, WpCallbackGate::class)
+            ->setArguments([
+                new Reference(HttpKernelFactory::ACCESS_GATE_ID),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+                new Reference(WpRequestFactory::class),
+                new Reference(CsrfTokenVerifierInterface::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
+            ]);
+
+        // The front entry (WP-008 rules 20 to 22): the product adds its routes
+        // and calls register() on `init`; WpKernel::handle() dispatches on
+        // `template_redirect` through `http_kernel`, whose access listener
+        // decides with the gate; WpAccessCheck verifies the kernel after the
+        // compile.
         $builder->register(PublicRouteRegistrar::class, PublicRouteRegistrar::class)
-            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                new Reference(WpRouter::class),
+                new Reference(HttpKernelFactory::KERNEL_ID),
+                new Reference(HttpKernelFactory::ACCESS_READER_ID),
+                new Reference(ExceptionRendererInterface::class),
+                new Definition(PhpSapiEmitter::class),
+                new Reference(WpRequestFactory::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpAuthenticator::class),
+            ]);
 
         // Boot step 6: the modules, in the order the module loader wrote at
         // build step 5 (none until it runs), then every discovered
@@ -357,6 +407,7 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         // Every REST route that is not public declares a capability (WP-008, rule 4).
         $builder->addCompilerPass(new WpAccessPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $builder->addCompilerPass(new WpRouteAccessCommandPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING);
     }
 

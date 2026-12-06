@@ -60,8 +60,8 @@ use WP_REST_Server;
  *   and before the gate, and {@see cors()} replaces the headers WordPress
  *   core sends on every REST response of this kernel, a `?_envelope` one
  *   included, with the ones of the route's `#[Cors]` ({@see WpRestCors}); a
- *   route without it, or a path of this kernel no endpoint answered, gets
- *   none.
+ *   route without it, a path of this kernel no endpoint answered, and the
+ *   index WordPress serves for a namespace of this kernel get none.
  *
  * @api
  */
@@ -90,6 +90,11 @@ final class WpRestKernel
 
     /** @var array<string, true> the namespaces this kernel registered routes in, lower case */
     private array $namespaces = [];
+
+    /**
+     * @var list<array{namespace: string, path: string, methods: list<string>, controller: class-string, action: string}> each route registered, for the route access report
+     */
+    private array $registered = [];
 
     /** The identity of this kernel on the endpoints it registered. */
     private readonly stdClass $token;
@@ -175,6 +180,21 @@ final class WpRestKernel
             'permission_callback' => fn (WP_REST_Request $request): bool|WP_Error => $this->authorize($controllerClass, $action, $request),
             self::HANDLER_KEY => [$this->token, $controllerClass, $action],
         ]);
+
+        $this->registered[] = ['namespace' => $apiNamespace, 'path' => $path, 'methods' => $methods, 'controller' => $controllerClass, 'action' => $action];
+    }
+
+    /**
+     * Every route {@see registerRoute()} registered in this request, the
+     * registrars' and a product's direct calls alike, as it was given.
+     *
+     * @internal read by the route access report
+     *
+     * @return list<array{namespace: string, path: string, methods: list<string>, controller: class-string, action: string}>
+     */
+    public function registeredRoutes(): array
+    {
+        return $this->registered;
     }
 
     /**
@@ -339,7 +359,8 @@ final class WpRestKernel
      * permission callback, the policy's own. A response no endpoint answered
      * on a path of this kernel (an `OPTIONS` that is no preflight, a refusal
      * of WordPress's authentication before dispatch, a `404` in one of its
-     * namespaces) gets none. Another plugin's response is left as WordPress
+     * namespaces) and the index WordPress serves for one of its namespaces
+     * get none. Another plugin's response is left as WordPress
      * sends it. The decision reads the response the request was
      * dispatched to, so a `?_envelope` wrapper, which carries no matched
      * handler, gets the same headers as the response it wraps.
@@ -373,6 +394,8 @@ final class WpRestKernel
             $headers = isset(array_change_key_case($own)['access-control-allow-origin'])
                 ? $own
                 : WpRestCors::actual(WpRestCors::policy($action[1], $action[2]), $request->get_header('origin'));
+        } elseif ($this->isNamespaceIndex($result->get_matched_route(), [$handler])) {
+            $headers = [];
         } elseif ($handler === null && $server instanceof WP_REST_Server && $this->ownsPath($server, $request->get_route())) {
             $headers = [];
         } else {
@@ -538,7 +561,7 @@ final class WpRestKernel
     /**
      * Whether a REST path is this kernel's: the route it matches has an
      * endpoint of this kernel, or it matches no route and lies in a namespace
-     * this kernel registered routes in.
+     * this kernel registered routes in, or it is the index of such a namespace.
      */
     private function ownsPath(WP_REST_Server $server, string $path): bool
     {
@@ -550,7 +573,7 @@ final class WpRestKernel
                     }
                 }
 
-                return false;
+                return $this->isNamespaceIndex($route, (array) $endpoints);
             }
         }
 
@@ -563,6 +586,31 @@ final class WpRestKernel
         }
 
         return false;
+    }
+
+    /**
+     * Whether a route is the index WordPress adds for a namespace this kernel
+     * registered routes in (`/<namespace>`, answered by
+     * `WP_REST_Server::get_namespace_index()`): it lists the kernel's routes
+     * and is a path of the kernel, so it carries no CORS header of core.
+     *
+     * @param array<mixed> $endpoints
+     */
+    private function isNamespaceIndex(string $route, array $endpoints): bool
+    {
+        if ($endpoints === [] || !isset($this->namespaces[strtolower(trim($route, '/'))])) {
+            return false;
+        }
+
+        foreach ($endpoints as $endpoint) {
+            $callback = \is_array($endpoint) ? ($endpoint['callback'] ?? null) : null;
+
+            if (!\is_array($callback) || !($callback[0] ?? null) instanceof WP_REST_Server || ($callback[1] ?? null) !== 'get_namespace_index') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

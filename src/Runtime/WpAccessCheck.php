@@ -25,8 +25,11 @@ use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use ReflectionMethod;
@@ -160,6 +163,8 @@ final readonly class WpAccessCheck
         self::verifyListener($container);
         self::verifyAdminEntry($container);
         self::verifyRestEntry($container);
+        self::verifyFrontEntry($container);
+        self::verifyCallbackGate($container);
     }
 
     /**
@@ -179,7 +184,7 @@ final readonly class WpAccessCheck
             throw new LogicException(sprintf('The admin entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', AdminRouteRegistrar::class, AdminRouteRegistrar::class));
         }
 
-        foreach (['$matcher' => HttpKernelFactory::URL_MATCHER_ID, '$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID] as $argument => $id) {
+        foreach (['$matcher' => HttpKernelFactory::URL_MATCHER_ID, '$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID, '$authenticator' => WpAuthenticator::class] as $argument => $id) {
             $value = self::argument(AdminRouteRegistrar::class, $registrar, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {
@@ -218,6 +223,66 @@ final readonly class WpAccessCheck
 
             if (!$value instanceof Reference || $id !== (string) $value) {
                 throw new LogicException(sprintf('The REST entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', WpRestKernel::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+            }
+        }
+    }
+
+    /**
+     * The front entry is built by the library on `http_kernel`, whose access
+     * listener decides a front route with the checked gate (WP-008, rule 22),
+     * with the library's requirement reader and request factory.
+     */
+    private static function verifyFrontEntry(ContainerBuilder $container): void
+    {
+        $registrar = self::publicDefinition($container, PublicRouteRegistrar::class, 'front entry');
+
+        if (PublicRouteRegistrar::class !== self::classOf($container, $registrar) || null !== $registrar->getConfigurator()) {
+            throw new LogicException(sprintf('The front entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', PublicRouteRegistrar::class, PublicRouteRegistrar::class));
+        }
+
+        $ports = [
+            '$router' => WpRouter::class,
+            '$kernel' => HttpKernelFactory::KERNEL_ID,
+            '$reader' => HttpKernelFactory::ACCESS_READER_ID,
+            '$requests' => WpRequestFactory::class,
+            '$authenticator' => WpAuthenticator::class,
+        ];
+
+        foreach ($ports as $argument => $id) {
+            $value = self::argument(PublicRouteRegistrar::class, $registrar, $argument);
+
+            if (!$value instanceof Reference || $id !== (string) $value) {
+                throw new LogicException(sprintf('The front entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', PublicRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+            }
+        }
+    }
+
+    /**
+     * The gate of the callbacks outside the kernel decides with the checked
+     * gate, the library's reader and request factory, the checked CSRF
+     * verifier and the authenticator (WP-008, rule 25).
+     */
+    private static function verifyCallbackGate(ContainerBuilder $container): void
+    {
+        $gate = self::publicDefinition($container, WpCallbackGate::class, 'callback gate');
+
+        if (WpCallbackGate::class !== self::classOf($container, $gate) || null !== $gate->getConfigurator()) {
+            throw new LogicException(sprintf('The callback gate "%s" must be built as %s, with no factory and no configurator; a product replaced it.', WpCallbackGate::class, WpCallbackGate::class));
+        }
+
+        $ports = [
+            '$gate' => HttpKernelFactory::ACCESS_GATE_ID,
+            '$reader' => HttpKernelFactory::ACCESS_READER_ID,
+            '$requests' => WpRequestFactory::class,
+            '$nonces' => CsrfTokenVerifierInterface::class,
+            '$authenticator' => WpAuthenticator::class,
+        ];
+
+        foreach ($ports as $argument => $id) {
+            $value = self::argument(WpCallbackGate::class, $gate, $argument);
+
+            if (!$value instanceof Reference || $id !== (string) $value) {
+                throw new LogicException(sprintf('The callback gate "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', WpCallbackGate::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }

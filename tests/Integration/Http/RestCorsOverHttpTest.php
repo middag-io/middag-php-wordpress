@@ -24,8 +24,8 @@ use WP_User;
  * WP-008, rule 17, over real HTTP: the suite's WordPress served by `php -S`
  * with the fixture product booted, so a response carries the headers PHP
  * really sends after WordPress core's `rest_send_cors_headers()`. A route of
- * the kernel carries only the CORS headers of its `#[Cors]`; a route of
- * WordPress keeps WordPress's.
+ * the kernel carries only the CORS headers of its `#[Cors]`, and the index of
+ * a namespace of the kernel none; a route of WordPress keeps WordPress's.
  *
  * @internal
  */
@@ -175,6 +175,22 @@ final class RestCorsOverHttpTest extends TestCase
         self::assertSame(403, $status);
         self::assertStringContainsString('rest_cookie_invalid_nonce', $body);
         self::assertSame([], $this->cors($headers));
+    }
+
+    #[Test]
+    public function theIndexOfANamespaceOfTheKernelGetsNoCorsHeader(): void
+    {
+        [$status, $headers, $body] = $this->request('GET', self::NS, ['Origin: https://evil.example']);
+
+        self::assertSame(200, $status);
+        self::assertSame(ltrim(self::NS, '/'), json_decode($body, true)['namespace'] ?? null);
+        self::assertSame([], $this->cors($headers));
+
+        [, $enveloped] = $this->request('GET', self::NS, ['Origin: https://evil.example'], '&_envelope=1');
+        self::assertSame([], $this->cors($enveloped));
+
+        [, $options] = $this->request('OPTIONS', self::NS, ['Origin: https://evil.example', 'Access-Control-Request-Method: GET']);
+        self::assertSame([], $this->cors($options));
     }
 
     #[Test]

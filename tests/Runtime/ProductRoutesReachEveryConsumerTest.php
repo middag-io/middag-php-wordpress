@@ -28,6 +28,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\Routing\RouteCollection;
 
 /**
  * WP-007 and WP-008: the routes a product adds to its router are the one
@@ -74,7 +75,12 @@ final class ProductRoutesReachEveryConsumerTest extends TestCase
         $command = AdminKernel::get(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID);
         self::assertInstanceOf(RoutesAccessCommand::class, $command);
 
-        self::assertSame($router->getRoutes(), (new ReflectionProperty(RoutesAccessCommand::class, 'routes'))->getValue($command));
+        // The access command reads the report's merged collection of the
+        // three surfaces (WP-008, rule 27), built from the router's routes
+        // when the command is created.
+        $routes = (new ReflectionProperty(RoutesAccessCommand::class, 'routes'))->getValue($command);
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame($router->getRoutes()->get('things_index')?->getPath(), $routes->get('admin:things_index')?->getPath());
     }
 
     #[Test]
@@ -104,9 +110,9 @@ final class ProductRoutesReachEveryConsumerTest extends TestCase
     {
         $names = array_column($this->accessReport(), 'name');
 
-        self::assertContains('things_index', $names);
-        self::assertContains('things_store', $names);
-        self::assertNotContains('nowhere', $names);
+        self::assertContains('admin:things_index', $names);
+        self::assertContains('admin:things_store', $names);
+        self::assertNotContains('admin:nowhere', $names);
     }
 
     #[Test]

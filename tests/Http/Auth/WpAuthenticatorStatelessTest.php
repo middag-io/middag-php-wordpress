@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Auth;
 
+use Closure;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
@@ -19,13 +20,18 @@ use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 
 require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
 
 /**
- * WP-008, rule 7: the stateless verdict is answered only for a request the
- * factory built from the physical request.
+ * WP-008, rule 7: only the authenticator says which request is stateless,
+ * once per process, from WordPress's state and the physical request: a REST
+ * request with a credential WordPress validated (an application password,
+ * or a bearer token the product's check confirms) and no login cookie. The
+ * verdict is answered only for a request the factory built from the
+ * physical request, and the request object never changes it.
  *
  * @internal
  */
@@ -54,7 +60,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     protected function tearDown(): void
     {
         [$_SERVER, $_COOKIE] = $this->saved;
-        unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['__wp_test_app_password'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id']);
+        unset($GLOBALS['__wp_test_current_action'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['__wp_test_app_password'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id']);
     }
 
     #[Test]
@@ -75,5 +81,176 @@ final class WpAuthenticatorStatelessTest extends TestCase
         self::assertFalse($authenticator->isStateless(clone $built));
         self::assertFalse($authenticator->isStateless((new WpRequestFactory())->fromRestRequest(new ConfigurableRestRequest())));
         self::assertFalse((new WpAuthenticator())->isStateless($built));
+    }
+
+    #[Test]
+    public function anApplicationPasswordWithoutCookieIsStateless(): void
+    {
+        self::assertTrue($this->verdict());
+    }
+
+    #[Test]
+    public function aBearerNeedsTheProductCheck(): void
+    {
+        unset($GLOBALS['__wp_test_app_password']);
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
+
+        self::assertFalse($this->verdict(), 'Without the product check a bearer is never stateless.');
+        self::assertFalse($this->verdict(static fn (): bool => false));
+        self::assertFalse($this->verdict(static fn (): never => throw new RuntimeException('The token plugin is down.')));
+        self::assertTrue($this->verdict(static fn (): bool => true));
+
+        // The check answers for a bearer token only: another scheme is never stateless.
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Basic YWRtaW46c2VjcmV0';
+        self::assertFalse($this->verdict(static fn (): bool => true));
+
+        // The redirect form of the header some servers set reads the same.
+        unset($_SERVER['HTTP_AUTHORIZATION']);
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'bearer opaque-token';
+        self::assertTrue($this->verdict(static fn (): bool => true));
+    }
+
+    #[Test]
+    public function aForgedBearerWithAnAmbientCredentialIsCookieBased(): void
+    {
+        // Another credential (an SSO cookie, REMOTE_USER) resolved the user;
+        // a page of another origin added the header. The token plugin did
+        // not authenticate this request.
+        unset($GLOBALS['__wp_test_app_password']);
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
+        $_SERVER['REMOTE_USER'] = 'editor';
+
+        self::assertFalse($this->verdict());
+        self::assertFalse($this->verdict(static fn (): bool => false));
+    }
+
+    #[Test]
+    public function theVerdictIsTheSameInThePermissionCallbackAndTheListener(): void
+    {
+        $authenticator = new WpAuthenticator();
+        $factory = new WpRequestFactory(false, $authenticator);
+        $rest = new ConfigurableRestRequest();
+
+        // The permission callback and the kernel's listener decide on the
+        // request the REST kernel converts; a REST sub-request
+        // (rest_do_request() inside a route) is its own WP_REST_Request,
+        // converted by the same factory.
+        $callback = $factory->fromRestRequest($rest);
+        $listener = $factory->fromRestRequest($rest);
+        $sub = $factory->fromRestRequest(new ConfigurableRestRequest());
+
+        self::assertTrue($authenticator->isStateless($callback));
+        self::assertTrue($authenticator->isStateless($listener));
+        self::assertTrue($authenticator->isStateless($sub));
+    }
+
+    #[Test]
+    public function aBatchItemWithAnApplicationPasswordIsStateless(): void
+    {
+        $authenticator = new WpAuthenticator();
+        $factory = new WpRequestFactory(false, $authenticator);
+
+        // Each item of /batch/v1 is its own WP_REST_Request of the same
+        // physical request.
+        foreach ([new ConfigurableRestRequest(), new ConfigurableRestRequest(), new ConfigurableRestRequest()] as $item) {
+            self::assertTrue($authenticator->isStateless($factory->fromRestRequest($item)));
+        }
+    }
+
+    #[Test]
+    public function aHeaderAloneIsNeverStateless(): void
+    {
+        unset($GLOBALS['__wp_test_app_password']);
+
+        foreach (['Basic YWRtaW46c2VjcmV0', 'Bearer x', 'bearer x', 'Token x'] as $header) {
+            $_SERVER['HTTP_AUTHORIZATION'] = $header;
+            self::assertFalse($this->verdict(), $header);
+        }
+
+        // Nobody logged in, with the header: never stateless either.
+        $GLOBALS['__wp_test_logged_in'] = false;
+        $GLOBALS['__wp_test_user_id'] = 0;
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
+        self::assertFalse($this->verdict(static fn (): bool => true));
+    }
+
+    #[Test]
+    public function anAmbientCredentialWithAHeaderIsCookieBased(): void
+    {
+        unset($GLOBALS['__wp_test_app_password']);
+        $_SERVER['PHP_AUTH_USER'] = 'editor';
+        $_SERVER['PHP_AUTH_PW'] = 'server-basic';
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Basic ZWRpdG9yOnNlcnZlci1iYXNpYw==';
+
+        self::assertFalse($this->verdict());
+    }
+
+    #[Test]
+    public function adminAndFrontAreNeverStateless(): void
+    {
+        $GLOBALS['__wp_test_serving_rest'] = false;
+        $authenticator = new WpAuthenticator(static fn (): bool => true);
+        $factory = new WpRequestFactory(false, $authenticator);
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
+
+        self::assertFalse($authenticator->isStateless($factory->fromGlobals(WpSurface::Admin)));
+        self::assertFalse($authenticator->isStateless($factory->fromGlobals(WpSurface::Front)));
+    }
+
+    #[Test]
+    public function anonymousIsNeverStateless(): void
+    {
+        $GLOBALS['__wp_test_logged_in'] = false;
+        $GLOBALS['__wp_test_user_id'] = 0;
+
+        self::assertFalse($this->verdict());
+    }
+
+    #[Test]
+    public function aLoginCookieWithAHeaderIsCookieBased(): void
+    {
+        if (!\defined('LOGGED_IN_COOKIE')) {
+            \define('LOGGED_IN_COOKIE', 'wordpress_logged_in_test');
+        }
+
+        $_COOKIE[LOGGED_IN_COOKIE] = 'editor|1|token|hmac';
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
+
+        self::assertFalse($this->verdict(), 'An application password with a login cookie is cookie-based.');
+        self::assertFalse($this->verdict(static fn (): bool => true), 'A confirmed bearer with a login cookie is cookie-based.');
+    }
+
+    #[Test]
+    public function theVerdictIgnoresTheRequestObject(): void
+    {
+        $authenticator = new WpAuthenticator();
+        $factory = new WpRequestFactory(false, $authenticator);
+
+        // The client fills the request's headers, cookies, query and
+        // attributes; the verdict is computed once from the physical request.
+        $claiming = $factory->fromRestRequest(new ConfigurableRestRequest());
+        $claiming->headers->set('Cookie', 'wordpress_logged_in_x=forged');
+        $claiming->cookies->set('wordpress_logged_in_x', 'forged');
+        $claiming->attributes->set('_stateless', false);
+        self::assertTrue($authenticator->isStateless($claiming));
+
+        // Computed once per process: a later change of the physical request
+        // changes nothing for this authenticator.
+        unset($GLOBALS['__wp_test_app_password']);
+        self::assertTrue($authenticator->isStateless($factory->fromRestRequest(new ConfigurableRestRequest())));
+        self::assertFalse($this->verdict());
+    }
+
+    /**
+     * The verdict of a new authenticator for a request its factory built
+     * from the physical request.
+     *
+     * @param null|Closure(): bool $bearerTokenCheck
+     */
+    private function verdict(?Closure $bearerTokenCheck = null): bool
+    {
+        $authenticator = new WpAuthenticator($bearerTokenCheck);
+
+        return $authenticator->isStateless((new WpRequestFactory(false, $authenticator))->fromRestRequest(new ConfigurableRestRequest()));
     }
 }

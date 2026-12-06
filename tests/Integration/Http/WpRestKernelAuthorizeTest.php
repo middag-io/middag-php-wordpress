@@ -130,6 +130,45 @@ final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
     }
 
     #[Test]
+    public function aPluginAuthenticationErrorReachesTheGateThroughTheHook(): void
+    {
+        $this->as('viewer');
+        $before = \count($this->logger()->records);
+        $code = 'acme_sso_revoked';
+        // Another plugin refuses the request on `rest_authentication_errors`,
+        // the way `serve_request()` asks before any dispatch.
+        $plugin = static function (mixed $result) use (&$code): mixed {
+            return $result ?? new WP_Error($code, 'Refused by another plugin.');
+        };
+        add_filter('rest_authentication_errors', $plugin, 10);
+
+        try {
+            $recorded = rest_get_server()->check_authentication();
+            self::assertInstanceOf(WP_Error::class, $recorded);
+            self::assertSame('acme_sso_revoked', $recorded->get_error_code());
+
+            $response = $this->dispatch('GET', '/items/5');
+
+            self::assertSame(403, $response->get_status());
+            self::assertSame('forbidden', $this->code($response));
+            self::assertSame([], ItemsController::$ran);
+            $this->assertLoggedAtCritical($before);
+
+            // A code of the closed list recorded by the hook is "not authenticated".
+            $code = 'rest_cookie_invalid_nonce';
+            rest_get_server()->check_authentication();
+            self::assertSame(401, $this->dispatch('GET', '/items/5')->get_status());
+            self::assertSame([], ItemsController::$ran);
+        } finally {
+            remove_filter('rest_authentication_errors', $plugin, 10);
+            // The next request records no error.
+            self::assertNotInstanceOf(WP_Error::class, rest_get_server()->check_authentication());
+        }
+
+        self::assertSame(200, $this->dispatch('GET', '/items/5')->get_status());
+    }
+
+    #[Test]
     public function theCallbackIsSideEffectFreeAndRepeatable(): void
     {
         global $wp_filter;

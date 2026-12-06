@@ -68,11 +68,27 @@ final class WpNonceVerifier extends AbstractCsrfTokenVerifier
     }
 
     /**
-     * A GET action link carrying the nonce of `<componentName>:<tokenId>`.
+     * A GET action link carrying the nonce of `<componentName>:<tokenId>`,
+     * escaped for an `href` attribute as `wp_nonce_url()` returns it; a
+     * callback checks it through `WpCallbackGate` with `nonceOnSafeMethod`.
      */
     public function actionUrl(string $url, string $tokenId): string
     {
         return wp_nonce_url($url, $this->component->componentName() . ':' . $tokenId);
+    }
+
+    /**
+     * Whether the `_wpnonce` query value of a GET action link built with
+     * {@see actionUrl()} is valid for `<componentName>:<tokenId>`. CSRF does
+     * not apply to a safe method, so the gate never asks for it: a callback
+     * that acts on a GET link asks through `WpCallbackGate` with
+     * `nonceOnSafeMethod` (WP-008, rule 25). The action is never `wp_rest`.
+     */
+    public function isActionLinkValid(Request $request, string $tokenId): bool
+    {
+        $value = $request->query->all()[self::NONCE_FIELD] ?? null;
+
+        return \is_string($value) && $value !== '' && SecuritySupport::verifyNonce($value, $this->component->componentName() . ':' . $tokenId);
     }
 
     /**
