@@ -122,6 +122,82 @@ final class HostCallbackTableTest extends TestCase
     }
 
     #[Test]
+    public function theScanSeesThroughIndirection(): void
+    {
+        $scanner = new HostCallbackScanner(['Acme/Indirect.php' => <<<'PHP'
+            <?php
+            namespace Acme;
+
+            use Middag\WordPress\Security\WpCallbackGate;
+            use Middag\WordPress\Http\WpSurface;
+            use Middag\WordPress\Support\HookSupport;
+            use Middag\WordPress\Support\PostTypeSupport;
+
+            interface Store
+            {
+                public function read(): array;
+            }
+
+            final class RequestStore implements Store
+            {
+                public function read(): array
+                {
+                    return ['every' => $_GET['every'] ?? 60];
+                }
+            }
+
+            final class Indirect
+            {
+                public function __construct(private WpCallbackGate $gate, private Store $store) {}
+
+                public function register(): void
+                {
+                    HookSupport::addFilter('the_title', function (string $title): string {
+                        $this->gate->isGranted(Indirect::class, 'title', WpSurface::Front);
+
+                        return $title . get_option('secret');
+                    });
+                    HookSupport::addFilter('cron_schedules', fn (array $schedules): array => $schedules + $this->store->read());
+                    \call_user_func('add_filter', 'the_excerpt', static fn (string $e): string => $e);
+                    $f = 'add_action';
+                    $f('wp_head', static function (): void {});
+                    wp_register_ability('acme/do', ['execute_callback' => static fn () => true]);
+                    register_block_bindings_source('acme/src', ['get_value_callback' => static fn () => '']);
+                    add_feed('acme', static function (): void {});
+                    PostTypeSupport::registerPostType('acme', ['register_meta_box_cb' => static function (): void {}]);
+                    PostTypeSupport::registerTaxonomy('acme_tag', 'acme', $this->taxonomyArgs());
+                    PostTypeSupport::registerPostType('acme_plain', ['public' => false]);
+                    register_post_type('acme_raw', []);
+                }
+
+                private function taxonomyArgs(): array
+                {
+                    return ['public' => false];
+                }
+            }
+            PHP]);
+
+        // A gate call whose answer is dropped gates nothing.
+        $ungated = $scanner->ungated();
+        self::assertCount(2, $ungated, implode("\n", $ungated));
+        self::assertStringContainsString('"the_title"', $ungated[0]);
+        self::assertStringContainsString('"post type meta box"', $ungated[1]);
+
+        // A raw registration through call_user_func() or a variable function,
+        // the registration functions with no gated seam, a raw
+        // register_post_type(), and a meta box callback the caller's
+        // definition gives outside a forwarding seam.
+        $misplaced = implode("\n", $scanner->misplaced());
+        foreach (['calls add_filter() outside', 'calls add_action() outside', 'calls wp_register_ability()', 'calls register_block_bindings_source()', 'calls add_feed()', 'calls register_post_type() outside', '"taxonomy meta box" outside the forwarding seams'] as $finding) {
+            self::assertStringContainsString($finding, $misplaced);
+        }
+        self::assertCount(7, $scanner->misplaced(), $misplaced);
+
+        // A system callback reads the request behind an interface-typed property.
+        self::assertSame(['Acme/Indirect.php:33 (Acme\Indirect::register) "cron_schedules": $_GET @ Acme/Indirect.php:18'], $scanner->reads([HostCallbackScanner::SYSTEM], ['request']));
+    }
+
+    #[Test]
     public function theSessionTokenReadIsTheOnlySanctionedRead(): void
     {
         $scanner = $this->source();

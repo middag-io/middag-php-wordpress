@@ -25,6 +25,7 @@ use Middag\WordPress\Settings\SettingsRegistrar;
 use Middag\WordPress\Support\AdminSupport;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\LifecycleSupport;
+use Middag\WordPress\Support\PostTypeSupport;
 use Middag\WordPress\Support\PrivacySupport;
 use Middag\WordPress\Support\SettingsSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
@@ -55,6 +56,8 @@ use PhpParser\Node\NullableType;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\Expression;
+use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\Node\UnionType;
@@ -168,6 +171,8 @@ final class HostCallbackScanner
         PrivacySupport::class . '::registerErasers' => ['wp_privacy_personal_data_erasers', 0, 'callback'],
         LifecycleSupport::class . '::registerActivation' => ['activation', 1, 'callback'],
         LifecycleSupport::class . '::registerDeactivation' => ['deactivation', 1, 'callback'],
+        PostTypeSupport::class . '::registerPostType' => ['post type meta box', 1, 'args', 'register_meta_box_cb'],
+        PostTypeSupport::class . '::registerTaxonomy' => ['taxonomy meta box', 2, 'args', 'meta_box_cb'],
     ];
 
     /**
@@ -188,6 +193,9 @@ final class HostCallbackScanner
         WpHookSnapshot::class . '::revert',
         // A Settings field's render, staged by SettingsPageRegistrar.
         SettingsRegistrar::class . '::register',
+        // A post type's or taxonomy's meta box callback, from the arguments
+        // of the product's definition.
+        DefinitionRegistrar::class . '::register',
     ];
 
     /** The raw WordPress registration functions and the one file each may be called in. */
@@ -203,6 +211,8 @@ final class HostCallbackScanner
         'register_activation_hook' => 'Support/LifecycleSupport.php',
         'register_deactivation_hook' => 'Support/LifecycleSupport.php',
         'register_rest_route' => 'Http/WpRestKernel.php',
+        'register_post_type' => 'Support/PostTypeSupport.php',
+        'register_taxonomy' => 'Support/PostTypeSupport.php',
     ];
 
     /**
@@ -215,6 +225,7 @@ final class HostCallbackScanner
         'add_options_page', 'add_management_page', 'add_theme_page', 'add_plugins_page', 'add_users_page',
         'add_dashboard_page', 'add_posts_page', 'add_media_page', 'add_links_page', 'add_pages_page', 'add_comments_page',
         'register_widget', 'wp_register_sidebar_widget', 'wp_register_widget_control',
+        'wp_register_ability', 'register_block_bindings_source', 'add_feed',
     ];
 
     /** Functions that read the current user. */
@@ -227,6 +238,9 @@ final class HostCallbackScanner
 
     /** @var array<string, Class_> */
     private array $classes = [];
+
+    /** @var array<string, list<string>> the interfaces and parent class each class and interface of the tree names */
+    private array $supertypes = [];
 
     /** @var array<string, string> the file of each class */
     private array $files = [];
@@ -256,6 +270,13 @@ final class HostCallbackScanner
                 if ($class->namespacedName instanceof Name) {
                     $this->classes[$class->namespacedName->toString()] = $class;
                     $this->files[$class->namespacedName->toString()] = $file;
+                    $this->supertypes[$class->namespacedName->toString()] = array_map(static fn (Name $n): string => $n->toString(), [...$class->implements, ...($class->extends instanceof Name ? [$class->extends] : [])]);
+                }
+            }
+
+            foreach ($this->finder->findInstanceOf($trees[$file], Interface_::class) as $interface) {
+                if ($interface->namespacedName instanceof Name) {
+                    $this->supertypes[$interface->namespacedName->toString()] = array_map(static fn (Name $n): string => $n->toString(), $interface->extends);
                 }
             }
         }
@@ -451,10 +472,20 @@ final class HostCallbackScanner
             $callbackExpr = $this->argument($call, $index, $name);
 
             if ($key !== null && $callbackExpr instanceof Array_) {
+                // Literal options: the callback is the key's value, or none.
                 $callbackExpr = $this->item($callbackExpr, $key);
-            }
 
-            $callback = $callbackExpr instanceof Expr ? $this->resolveCallback($callbackExpr, $owner, $call) : 'forwarded';
+                if (!$callbackExpr instanceof Expr) {
+                    continue;
+                }
+
+                $callback = $this->resolveCallback($callbackExpr, $owner, $call);
+            } elseif ($key !== null) {
+                // Options the caller builds: whatever callback they hold is the caller's.
+                $callback = 'forwarded';
+            } else {
+                $callback = $callbackExpr instanceof Expr ? $this->resolveCallback($callbackExpr, $owner, $call) : 'forwarded';
+            }
 
             foreach ($hooks as $hook) {
                 $class = $hook === '?' && \is_int($hookSpec) && $this->isOwnHook($this->argument($call, $hookSpec, 'hook'), $owner) ? self::SYSTEM : self::classify($hook);
@@ -466,17 +497,45 @@ final class HostCallbackScanner
 
     private function raw(string $file, FuncCall $call, string $owner): void
     {
-        if (!$call->name instanceof Name) {
+        $function = $this->functionName($call);
+
+        if ($function === null) {
             return;
         }
 
-        $function = strtolower($call->name->toString());
+        if (\in_array($function, ['call_user_func', 'call_user_func_array', 'forward_static_call', 'forward_static_call_array'], true)) {
+            $target = $call->getArgs()[0]->value ?? null;
+            $function = $target instanceof String_ ? strtolower(ltrim($target->value, '\\')) : null;
+
+            if ($function === null) {
+                return;
+            }
+        }
 
         if (\in_array($function, self::REFUSED, true)) {
             $this->findings[] = $file . ':' . $call->getStartLine() . ' (' . $owner . ') calls ' . $function . '(), a user callback the library has no gated seam for';
         } elseif (isset(self::RAW[$function]) && self::RAW[$function] !== $file) {
             $this->findings[] = $file . ':' . $call->getStartLine() . ' (' . $owner . ') calls ' . $function . '() outside ' . self::RAW[$function];
         }
+    }
+
+    /**
+     * The function a call names: a name, a string, or a variable last
+     * assigned a string.
+     */
+    private function functionName(FuncCall $call): ?string
+    {
+        $name = $call->name;
+
+        if ($name instanceof Variable && \is_string($name->name)) {
+            $name = $this->assignment($name->name, $call);
+        }
+
+        return match (true) {
+            $name instanceof Name => strtolower($name->toString()),
+            $name instanceof String_ => strtolower(ltrim($name->value, '\\')),
+            default => null,
+        };
     }
 
     // ------------------------------------------------------------------
@@ -626,7 +685,11 @@ final class HostCallbackScanner
             $nodeOwner = $node instanceof ClassMethod ? $this->ownerOfMethod($node) : $owner;
 
             foreach ($this->finder->find([$node], static fn (Node $n): bool => $n instanceof MethodCall && $n->name instanceof Identifier && \in_array($n->name->toString(), ['enforce', 'decide', 'isGranted'], true)) as $call) {
-                if ($call instanceof MethodCall && $this->typeOf($call->var, $nodeOwner, $call) === WpCallbackGate::class) {
+                // enforce() ends a refused request itself; the answer of
+                // isGranted() and decide() gates nothing when it is dropped.
+                $dropped = $call->getAttribute('parent') instanceof Expression && $call instanceof MethodCall && $call->name instanceof Identifier && $call->name->toString() !== 'enforce';
+
+                if ($call instanceof MethodCall && !$dropped && $this->typeOf($call->var, $nodeOwner, $call) === WpCallbackGate::class) {
                     return true;
                 }
             }
@@ -666,9 +729,7 @@ final class HostCallbackScanner
 
             foreach ($this->finder->find([$node], static fn (Node $n): bool => $n instanceof MethodCall || $n instanceof NullsafeMethodCall || $n instanceof StaticCall) as $call) {
                 \assert($call instanceof MethodCall || $call instanceof NullsafeMethodCall || $call instanceof StaticCall);
-                $method = $this->method($call, $nodeOwner);
-
-                if ($method instanceof ClassMethod) {
+                foreach ($this->methods($call, $nodeOwner) as $method) {
                     $queue[] = [$method, $this->ownerOfMethod($method)];
                 }
             }
@@ -730,6 +791,65 @@ final class HostCallbackScanner
             : $this->typeOf($call->var, $owner, $call);
 
         return $class === null ? null : $this->methodOf($class, $call->name->toString());
+    }
+
+    /**
+     * The methods a call can run: the method of the class it names and, for
+     * an interface or a parent class, the method of every class of the tree
+     * below it.
+     *
+     * @return list<ClassMethod>
+     */
+    private function methods(MethodCall|NullsafeMethodCall|StaticCall $call, string $owner): array
+    {
+        if (!$call->name instanceof Identifier) {
+            return [];
+        }
+
+        $type = $call instanceof StaticCall
+            ? ($call->class instanceof Name ? $this->resolveClass($call->class, $owner) : null)
+            : $this->typeOf($call->var, $owner, $call);
+
+        if ($type === null) {
+            return [];
+        }
+
+        $methods = [];
+
+        foreach ([$type, ...$this->subtypes($type)] as $class) {
+            $method = $this->methodOf($class, $call->name->toString());
+
+            if ($method instanceof ClassMethod) {
+                $methods[] = $method;
+            }
+        }
+
+        return $methods;
+    }
+
+    /**
+     * Every class and interface of the tree that implements or extends a
+     * type, directly or not.
+     *
+     * @return list<string>
+     */
+    private function subtypes(string $type): array
+    {
+        $found = [];
+        $queue = [$type];
+
+        while ($queue !== []) {
+            $current = array_shift($queue);
+
+            foreach ($this->supertypes as $class => $supertypes) {
+                if (!isset($found[$class]) && \in_array($current, $supertypes, true)) {
+                    $found[$class] = true;
+                    $queue[] = $class;
+                }
+            }
+        }
+
+        return array_keys($found);
     }
 
     private function methodOf(string $class, string $name): ?ClassMethod
