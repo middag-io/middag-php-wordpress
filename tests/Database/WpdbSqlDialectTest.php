@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -130,6 +131,33 @@ final class WpdbSqlDialectTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->dialect()->upsertClause(['slug'], ['title = 1; DROP TABLE x']);
+    }
+
+    /**
+     * @param list<string> $uniqueBy
+     * @param list<string> $update
+     */
+    #[Test]
+    #[DataProvider('backtickBreakouts')]
+    public function upsertClauseRefusesABacktickBreakoutInEitherList(array $uniqueBy, array $update): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->dialect()->upsertClause($uniqueBy, $update);
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, list<string>}>
+     */
+    public static function backtickBreakouts(): iterable
+    {
+        $breakout = 'x` = 1; DROP TABLE y; --';
+
+        yield 'update column' => [['slug'], [$breakout]];
+
+        yield 'unique column with no update' => [[$breakout], []];
+
+        yield 'unique column with updates' => [[$breakout], ['title']];
     }
 
     #[Test]

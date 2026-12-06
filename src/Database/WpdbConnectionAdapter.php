@@ -38,12 +38,14 @@ use wpdb;
  * The record helpers (`insert()`, `update()`, `delete()`, `find()`, `findAll()`)
  * accept a logical or an already-prefixed table name: {@see WpTableNames} builds
  * the physical name. The table and every record or condition key are untrusted
- * and are written into SQL text, so each must be a bare identifier
- * (`[A-Za-z_][A-Za-z0-9_]*`): anything else throws an
- * {@see InvalidArgumentException} before `$wpdb` is called, and is never
- * escaped. `delete()` with empty conditions throws a
- * {@see MiddagPersistenceException}. Raw SQL passed to `execute()`, `fetch()`
- * and `fetchAll()` is sent as written.
+ * (the framework's `RecordConnectionInterface` says so) and are written into
+ * SQL text, so each must be a bare identifier (`[A-Za-z_][A-Za-z0-9_]*`):
+ * anything else throws an {@see InvalidArgumentException} before `$wpdb` is
+ * called, and is never escaped. A checked name is then quoted: by the
+ * dialect's `quoteIdentifier()` in the SQL `find()` and `findAll()` write, by
+ * `$wpdb` itself in `insert()`, `update()` and `delete()`. `delete()` with
+ * empty conditions throws a {@see MiddagPersistenceException}. Raw SQL passed
+ * to `execute()`, `fetch()` and `fetchAll()` is sent as written.
  *
  * Public surface: the consumer's composition root registers it for the framework
  * {@see ConnectionAdapterInterface} and references it when wiring the
@@ -205,7 +207,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $physical = $this->physicalTable($table);
         $this->assertColumns($conditions);
         [$where, $params] = $this->compileConditions($conditions);
-        $sql = sprintf('SELECT * FROM %s%s LIMIT 1', $physical, $where);
+        $sql = sprintf('SELECT * FROM %s%s LIMIT 1', $this->dialect->quoteIdentifier($physical), $where);
 
         return $this->fetch($sql, $params);
     }
@@ -215,7 +217,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $physical = $this->physicalTable($table);
         $this->assertColumns($conditions);
         [$where, $params] = $this->compileConditions($conditions);
-        $sql = sprintf('SELECT * FROM %s%s', $physical, $where);
+        $sql = sprintf('SELECT * FROM %s%s', $this->dialect->quoteIdentifier($physical), $where);
 
         return $this->fetchAll($sql, $params);
     }
@@ -424,7 +426,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Compile an equality WHERE clause from a column => value map.
+     * Compile an equality WHERE clause from a column => value map. Each
+     * column was checked by {@see assertColumns()} and is quoted through the
+     * dialect, so a reserved word such as `order` is a column too.
      *
      * @param array<string, mixed> $conditions
      *
@@ -441,7 +445,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $i = 0;
         foreach ($conditions as $column => $value) {
             $param = 'w' . $i++;
-            $fragments[] = sprintf('%s = :%s', $column, $param);
+            $fragments[] = sprintf('%s = :%s', $this->dialect->quoteIdentifier($column), $param);
             $params[$param] = $value;
         }
 

@@ -406,8 +406,8 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->adapter->findAll('t');
 
         $sql = implode(' ', array_map(static fn (array $c): string => (string) $c['args'][0], $this->wpdb->calls));
-        self::assertStringContainsString('FROM wp_t', $sql);
-        self::assertStringNotContainsString('FROM t ', $sql . ' ');
+        self::assertStringContainsString('FROM `wp_t`', $sql);
+        self::assertStringNotContainsString('FROM `t`', $sql);
     }
 
     #[Test]
@@ -494,7 +494,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertSame(['id' => '1'], $row);
         $getRow = $this->wpdb->calls[1];
         self::assertSame('get_row', $getRow['method']);
-        self::assertSame("SELECT * FROM wp_t WHERE status = 'publish' AND author = 3 LIMIT 1", $getRow['args'][0]);
+        self::assertSame("SELECT * FROM `wp_t` WHERE `status` = 'publish' AND `author` = 3 LIMIT 1", $getRow['args'][0]);
     }
 
     #[Test]
@@ -507,7 +507,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertCount(2, $rows);
         $getResults = $this->wpdb->calls[0];
         self::assertSame('get_results', $getResults['method']);
-        self::assertSame('SELECT * FROM wp_t', $getResults['args'][0]);
+        self::assertSame('SELECT * FROM `wp_t`', $getResults['args'][0]);
     }
 
     #[Test]

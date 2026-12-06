@@ -171,7 +171,8 @@ The library ships no facade base and no concrete facade. A product declares
 `facadeBase()` (an abstract facade with its own `facadeSlot()`), `hookFacade()`
 (a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
 that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
-at the cold build and returns each once, the hook facade included. The boot
+at the cold build and returns each once, keyed by its short name, the hook
+facade included; two facades with one short name are refused. The boot
 binds the product's facade slot to its container and sets its Model slot (a lazy
 connection from the container, the container as cast resolver, the event
 dispatcher); a slot another container holds is replaced with the framework's
@@ -394,7 +395,10 @@ untrusted input. `WpdbConnectionAdapter` refuses, with
 `InvalidArgumentException` and before any query, a table or column identifier
 that does not match `[A-Za-z_][A-Za-z0-9_]*` (for `insert()`, `update()`,
 `delete()`, `find()` and `findAll()`). It never escapes a bad name into a
-query. `delete()` with empty conditions is refused with
+query. A checked name is quoted: through `WpdbSqlDialect::quoteIdentifier()`
+in the SQL `find()` and `findAll()` write, and by `$wpdb` itself in
+`insert()`, `update()` and `delete()`. `WpdbSqlDialect::upsertClause()` refuses
+a column that is not a bare name in either list and quotes each one. `delete()` with empty conditions is refused with
 `Middag\Framework\Exception\MiddagPersistenceException`. The tests are
 `WpdbIdentifierValidationTest` and `WpdbDeleteRefusesEmptyConditionsTest`.
 

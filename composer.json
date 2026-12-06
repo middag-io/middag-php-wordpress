@@ -22,7 +22,7 @@
   "require": {
     "php": "^8.3",
     "ext-json": "*",
-    "middag-io/framework": "^2.0.0-rc.11",
+    "middag-io/framework": "^2.0.0-rc.12",
     "psr/container": "^2.0",
     "psr/log": "^3.0",
     "psr/simple-cache": "^2.0 || ^3.0",

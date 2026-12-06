@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
@@ -29,6 +30,7 @@ use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpUserContext;
@@ -278,6 +280,16 @@ final class WpBootstrapTest extends TestCase
 
         self::assertTrue($this->builder->has(PasswordHasherInterface::class), 'The framework default of the hasher stays bound.');
         self::assertSame(NativePasswordHasher::class, $this->builder->findDefinition(PasswordHasherInterface::class)->getClass());
+        self::assertSame(NullErrorReporter::class, $this->builder->findDefinition(ErrorReporterInterface::class)->getClass(), 'The framework default of the error reporter stays bound.');
+    }
+
+    #[Test]
+    public function theWordPressUserContextWinsOverTheFrameworkNullDefault(): void
+    {
+        FrameworkDefaults::register($this->builder);
+
+        self::assertSame(WpUserContext::class, $this->builder->findDefinition(UserContextResolverInterface::class)->getClass());
+        self::assertFalse($this->builder->hasDefinition(NullUserContextResolver::class), 'The null resolver is not registered when the WordPress one is bound.');
     }
 
     #[Test]
