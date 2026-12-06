@@ -29,6 +29,9 @@ final class DumpKernel extends FixtureProductKernel
 
     public static ?string $directory = null;
 
+    /** @var null|Closure(): bool the product's bearer token check, or null for none */
+    public static ?Closure $bearerTokenCheck = null;
+
     /** @var null|Closure(ContainerBuilder): void the change services() makes, or null to keep the bootstrap wiring */
     public static ?Closure $change = null;
 
@@ -38,6 +41,7 @@ final class DumpKernel extends FixtureProductKernel
             pluginFile: self::PLUGIN_FILE,
             componentName: 'dumped',
             tablePrefix: 'dumped_',
+            bearerTokenCheck: self::$bearerTokenCheck,
             vendorDirectory: self::VENDOR,
             containerDirectory: self::$directory,
         );

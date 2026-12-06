@@ -37,6 +37,7 @@ use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
@@ -417,6 +418,17 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         $container->set(self::class, $this);
+
+        // The product's bearer check is read here, at run time, never compiled
+        // into the dump (WP-008, rule 7): bound before anything reads the
+        // authenticator.
+        $bearerTokenCheck = $container->get(WpBearerTokenCheck::class);
+
+        if (!$bearerTokenCheck instanceof WpBearerTokenCheck) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpBearerTokenCheck::class, static::class, WpBearerTokenCheck::class));
+        }
+
+        $bearerTokenCheck->bind($options->bearerTokenCheck);
 
         $this->container = $container;
 

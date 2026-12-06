@@ -41,6 +41,7 @@ use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -262,7 +263,7 @@ final class WpBootstrapTest extends TestCase
 
         sort($tagged);
 
-        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, PublicRouteRegistrar::class, WpRouter::class, WpHookRegisters::class, WpModules::class], $tagged);
+        self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, WpBearerTokenCheck::class, PublicRouteRegistrar::class, WpRouter::class, WpHookRegisters::class, WpModules::class], $tagged);
     }
 
     #[Test]

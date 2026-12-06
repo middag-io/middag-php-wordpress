@@ -287,6 +287,12 @@ What a product built on this adapter does when it moves to the kernel:
   unreachable through that page (404). A main page on `/` does not reach a
   sub-page's routes. Two pages on the same route base under different keys
   fail the registration.
+- expect `WpProductOptions::$bearerTokenCheck` to take effect: the container
+  used to build `WpAuthenticator` without it, so a `Bearer` request was never
+  stateless. The kernel now hands the product's closure to the authenticator at
+  run time (the dump holds no closure), and a REST request with a `Bearer`
+  header that the closure confirms, and no login cookie, is stateless (WP-008
+  rule 7). A product that sets the option without meaning it removes it;
 - expect every concrete `AbstractModule` under the `moduleDirectories()` rows
   to run: the kernel now composes it through the framework's `ModuleLoader`
   and calls its `register()` and `boot()` at boot step 6, where it was only a

@@ -2036,3 +2036,21 @@ if (!function_exists('wp_get_environment_type')) {
         return is_string($type) ? $type : 'production';
     }
 }
+
+// Stubbed wp_is_serving_rest_request(): $__wp_test_serving_rest.
+if (!function_exists('wp_is_serving_rest_request')) {
+    function wp_is_serving_rest_request(): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_serving_rest'] ?? false);
+    }
+}
+
+// Stubbed rest_get_authenticated_app_password(): $__wp_test_app_password, null by default.
+if (!function_exists('rest_get_authenticated_app_password')) {
+    function rest_get_authenticated_app_password(): ?string
+    {
+        $uuid = $GLOBALS['__wp_test_app_password'] ?? null;
+
+        return \is_string($uuid) ? $uuid : null;
+    }
+}

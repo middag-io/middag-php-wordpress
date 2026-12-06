@@ -47,6 +47,7 @@ abstract class DumpTestCase extends TestCase
     {
         WpKernel::resetAll();
         DumpKernel::$directory = null;
+        DumpKernel::$bearerTokenCheck = null;
         unset($GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_upload_dir'], $GLOBALS['__wp_test_salt']);
         ini_set('error_log', (string) $this->originalLog);
         @unlink($this->root . '.log');
