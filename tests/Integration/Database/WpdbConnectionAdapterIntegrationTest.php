@@ -530,6 +530,39 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         self::assertSame(['v' => $payload], $this->adapter->fetch('SELECT ? AS v', [$payload]));
     }
 
+    /**
+     * Under `ANSI_QUOTES` the server reads `"character_set_client"` as the
+     * variable, so the double-quoted name is refused like the bare one and
+     * the connection charset stays utf8mb4.
+     */
+    #[Test]
+    public function aDoubleQuotedCharsetVariableIsRefusedUnderAnsiQuotes(): void
+    {
+        $wpdb = $GLOBALS['wpdb'];
+        $charsets = 'SELECT @@character_set_client AS client, @@character_set_connection AS connection, @@character_set_results AS results';
+        $mode = $this->adapter->fetch('SELECT @@SESSION.sql_mode AS m');
+        self::assertIsArray($mode);
+        $wpdb->query("SET SESSION sql_mode = 'ANSI_QUOTES'");
+
+        try {
+            $before = $this->adapter->fetch($charsets);
+            self::assertSame(['client' => 'utf8mb4', 'connection' => 'utf8mb4', 'results' => 'utf8mb4'], $before);
+
+            foreach (['SET "character_set_client" = \'gbk\'' => [], 'SET @@SESSION."character_set_client" = ?' => ['gbk']] as $sql => $params) {
+                try {
+                    $this->adapter->execute($sql, $params);
+                    self::fail(sprintf('"%s" must be refused.', $sql));
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    self::assertStringContainsString('changes the connection charset', $wordPressDatabaseException->getMessage(), $sql);
+                }
+
+                self::assertSame($before, $this->adapter->fetch($charsets), $sql);
+            }
+        } finally {
+            $wpdb->query($wpdb->prepare('SET SESSION sql_mode = %s', $mode['m']));
+        }
+    }
+
     #[Test]
     public function scalarLiteralsReachTheDatabaseWithTheirType(): void
     {

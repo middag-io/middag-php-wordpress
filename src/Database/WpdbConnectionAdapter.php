@@ -386,9 +386,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         // which the walker cannot know: from that run on, the rest of the SQL
         // stays in as written.
         $statements = '';
-        // The same, with a backtick identifier that is one plain word kept as
-        // written, because the server reads `character_set_client` in
-        // backticks as the variable.
+        // The same, with a backtick or double-quoted run that is one plain
+        // word kept as written, because the server reads
+        // `character_set_client` in backticks as the variable, and so
+        // "character_set_client" under ANSI_QUOTES. Keeping a one-word
+        // string as written only lets the checks refuse more.
         $words = '';
         $verbatim = false;
 
@@ -411,7 +413,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                     $words .= substr($sql, $i);
                 } elseif (!$verbatim) {
                     $statements .= ' ';
-                    $words .= $char === '`' && preg_match('/\A`[A-Za-z0-9_$]+`\z/', $run) === 1 ? $run : ' ';
+                    $words .= $char !== "'" && preg_match('/\A([`"])[A-Za-z0-9_$]+\1\z/', $run) === 1 ? $run : ' ';
                 }
 
                 $i = $end - 1;
@@ -621,7 +623,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `mysqli_set_charset()`, which mysqli does know.
      *
      * `$words` is the SQL as {@see bind()} walked it: literals and comments
-     * blanked, an executable comment kept as SQL, and from a quoted run that
+     * blanked, except a backtick or double-quoted run that is one plain word
+     * (an identifier, and a double-quoted one under `ANSI_QUOTES`), an
+     * executable comment kept as SQL, and from a quoted run that
      * holds a backslash on, the rest as written. Only a statement-level `SET`
      * is read: one where a statement starts, with only whitespace, comments
      * and executable comment markers before it. A statement starts at the
@@ -658,8 +662,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             // NAMES, CHARACTER SET and CHARSET as an item of the list: right
             // after SET or after a comma.
             $item = preg_match('~(?:\A|,)' . $gap . '*(?:NAMES|CHARSET|CHARACTER' . $gap . '+SET)\b~is', $match[1]) === 1;
-            // Any of the four variables before = or :=, whatever its scope.
-            $variable = preg_match('~(?<![\w$])`?(?:character_set_(?:client|connection|results)|collation_connection)`?' . $gap . '*:?=~is', $match[1]) === 1;
+            // Any of the four variables before = or :=, whatever its scope,
+            // bare, in backticks or in double quotes (an identifier under
+            // ANSI_QUOTES).
+            $variable = preg_match('~(?<![\w$])([`"]?)(?:character_set_(?:client|connection|results)|collation_connection)\1' . $gap . '*:?=~is', $match[1]) === 1;
 
             if ($item || $variable) {
                 throw new WordPressDatabaseException('A SET that changes the connection charset (SET NAMES, SET CHARACTER SET, SET CHARSET, or character_set_client, character_set_connection, character_set_results or collation_connection) is refused: mysqli would keep escaping bound values for the old charset. Change the charset with wpdb::set_charset() or DB_CHARSET, which go through mysqli_set_charset().');

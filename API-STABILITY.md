@@ -413,7 +413,8 @@ What a product built on this adapter does when it moves to the kernel:
   charset in a statement-level `SET`: `SET NAMES`, `SET CHARACTER SET`,
   `SET CHARSET`, or an assignment to `character_set_client`,
   `character_set_connection`, `character_set_results` or
-  `collation_connection` in any scope, alone or in a list. Such SQL was sent
+  `collation_connection` in any scope, alone or in a list, the name bare,
+  backticked or double-quoted (an identifier under `ANSI_QUOTES`). Such SQL was sent
   and left mysqli escaping bound values for the old charset. Change the
   charset with `$wpdb->set_charset()` or `DB_CHARSET` instead. An `UPDATE`
   whose `SET` clause writes a column named `names` or `character_set_client`,
@@ -590,7 +591,8 @@ SQL given to `execute()`, `fetch()`, `fetchAll()` and `cursor()` (and so
 its literals and comments, `SET STATEMENT` or a statement-level `SET` that
 changes the connection charset (`SET NAMES`, `SET CHARACTER SET`,
 `SET CHARSET`, or `character_set_client`, `character_set_connection`,
-`character_set_results` or `collation_connection` assigned in any scope).
+`character_set_results` or `collation_connection` assigned in any scope,
+the name bare, backticked or double-quoted, as `ANSI_QUOTES` reads it).
 Both change how the server reads the next bound value without telling
 mysqli, which escapes it. The charset is changed with `$wpdb->set_charset()`
 or `DB_CHARSET`, which go through `mysqli_set_charset()`. A raw

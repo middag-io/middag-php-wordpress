@@ -136,6 +136,10 @@ final class WpdbCharsetChangeTest extends TestCase
 
             yield $variable . ', backticks' => [sprintf('SET @@session.`%s` = %s', $variable, $value), []];
 
+            yield $variable . ', double quotes (ANSI_QUOTES)' => [sprintf('SET "%s" = \'%s\'', $variable, $value), []];
+
+            yield $variable . ', @@SESSION. and double quotes, with params' => [sprintf('SET @@SESSION."%s" = ?', $variable), [$value]];
+
             yield $variable . ', upper case' => [sprintf('SET %s = %s', strtoupper($variable), $value), []];
 
             yield $variable . ', bound value' => [sprintf('SET %s = ?', $variable), [$value]];
@@ -214,6 +218,10 @@ final class WpdbCharsetChangeTest extends TestCase
         yield 'single-quoted literal' => ["SELECT 'SET NAMES gbk' AS a", []];
 
         yield 'literal with params' => ["SELECT 'SET NAMES gbk' AS a, ? AS b", ['x']];
+
+        yield 'double-quoted one-word string in a read' => ['SELECT "character_set_client" AS a', []];
+
+        yield 'UPDATE ... SET a double-quoted column named like the variable' => ['UPDATE t SET "character_set_client" = ? WHERE id = 1', ['gbk']];
 
         yield 'double-quoted literal' => ['SELECT "SET character_set_client = gbk" AS a', []];
 
