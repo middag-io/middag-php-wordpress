@@ -1245,7 +1245,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * boundary pointed `$wpdb->dbh` at a replica. A drop-in that sends it
      * elsewhere leaves the transaction open until its connection to the
      * primary closes, which rolls it back. A `ROLLBACK` that itself failed
-     * is not sent again.
+     * is not sent again. A statement whose `$wpdb->query()` throws instead
+     * of returning false (a `query` filter, a drop-in, mysqli strict
+     * reporting) is handled the same way, and its exception is rethrown.
      */
     private function control(string $sql, ?Throwable $previous = null, bool $inSession = false): void
     {
@@ -1267,14 +1269,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             if ($inSession) {
                 $this->assertSession($previous);
             }
-        } catch (WordPressDatabaseException $wordPressDatabaseException) {
-            // The failure marked the transaction ended already (see above
-            // and assertSession()).
+        } catch (Throwable $throwable) {
+            // A WordPressDatabaseException marked the transaction ended
+            // already (see above and assertSession()); anything else thrown
+            // by $wpdb->query() (a filter, a drop-in, mysqli strict
+            // reporting) is a failure of the statement too.
+            if (!$throwable instanceof WordPressDatabaseException) {
+                $this->transactionState->ended = $this->transactionState->depth > 0;
+            }
+
             if ($inSession && (!$sent || $sql !== 'ROLLBACK')) {
                 $this->wpdb->query('ROLLBACK');
             }
 
-            throw $wordPressDatabaseException;
+            throw $throwable;
         }
     }
 
