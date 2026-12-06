@@ -17,7 +17,7 @@ Every type carries a class-level annotation that states its stability:
 | Annotation | Meaning |
 |---|---|
 | `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
-| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
+| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpComponentNameResolver`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has no annotation, treat it as `@internal`. Every type in `src/`
@@ -303,6 +303,10 @@ What a product built on this adapter does when it moves to the kernel:
   `AdminSupport::currentScript(): ?string` (`@api`, additive: `$pagenow`, such
   as `admin.php`, or null outside the admin), which the admin entry uses to
   act only on `admin.php`;
+- read the plugin slug through the framework `ComponentNameResolverInterface`
+  where a custom boot failure policy needs the native component: the container
+  binds `Runtime\WpComponentNameResolver` (`@experimental`, additive), whose
+  `nativeComponent()` is the product's component name;
 - declare every admin route under the route base of the page that serves it:
   a route belongs to the page with the longest route base that owns its path
   (on a segment boundary), and a route outside the requested page's base is
@@ -1138,6 +1142,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
+- `Middag\WordPress\Runtime\WpComponentNameResolver` (`@experimental`)
 - `Middag\WordPress\Runtime\WpContainerCache`
 - `Middag\WordPress\Runtime\WpDebug`
 - `Middag\WordPress\Runtime\WpFacadeLoader` (`@experimental`)

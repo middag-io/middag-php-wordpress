@@ -323,6 +323,7 @@ final class WpBootstrap implements BootstrapInterface
   | `CsrfTokenVerifierInterface` | `WpNonceVerifier` | WP-004 |
   | `HostSessionStorage`, the `Session` service with product bag keys | `WpSessionStorage`, `HostSession` | WP-013 |
   | `HostEventBridgeInterface` | `WpHostEventBridge`, prefix `<component name>/` | this record |
+  | `ComponentNameResolverInterface` | `WpComponentNameResolver` over the product's `HostComponentContextInterface`, so the native component is the plugin slug | WP-006 |
   | `ConfigResolverInterface`, `UserContextResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface` | `WpConfigResolver`, `WpUserContext`, `WpMaintenanceGate`, `WpHookfileLoader` | WP-006 |
   | `ConnectionAdapterInterface`, `SqlDialectInterface`, `VersionTrackerInterface`, `FilesystemInterface` | `WpdbConnectionAdapter`, `WpdbSqlDialect` over `WpTableNames(tablePrefix)`, `VersionTracker(versionOption())`, `WpUploadsFilesystem(componentName)`, so two plugins never share an uploads directory | WP-006, WP-012 |
   | `cache.app`; `TranslatorInterface` with its probe; HTTP client; mail transport | `WpObjectCacheAdapter(cacheGroup)`; `WpTranslator(textDomain)`; `GuardedHttpClient` by `WpHttpClientFactory::create()`; `WpMailTransport` | WP-012 |

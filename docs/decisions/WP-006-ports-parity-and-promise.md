@@ -365,7 +365,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 20: host session storage kit | tests/Integration/Http/Session/WpSessionStorageConformanceTest, tests/Integration/Http/Session/WpAnonymousSessionStorageConformanceTest (the kit's final methods, on a real WordPress) | coded |
 | Row 21: the atomic boundary rolls back and rethrows | tests/Database/WpTransactionManagerTest::executeAtomicRollsBackAndRethrows | planned |
 | Row 21: the graceful boundary returns the failure at depth 0 and rethrows when nested | tests/Database/WpTransactionManagerTest::executeGracefulReturnsAtDepthZeroAndRethrowsWhenNested | planned |
-| Row 22: the native component is the plugin slug | tests/Runtime/WpComponentNameResolverTest::returnsThePluginSlug | planned |
+| Row 22: the native component is the plugin slug | tests/Runtime/WpComponentNameResolverTest::returnsThePluginSlug | coded |
 | Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | coded |
 | Row 23: `getDefinitions()` returns each class once keyed by its short name and refuses two classes with one short name | tests/Runtime/WpFacadeLoaderTest::everyClassIsReturnedOnceByShortNameWithTheHookFacadeLast, ::twoFacadesWithOneShortNameAreRefusedNamingBoth | coded |
 | Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
