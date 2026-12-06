@@ -177,6 +177,33 @@ callback returns its empty value. A GET action link is built with
 `enforce()` with a safe method in its list for an action that checks CSRF
 needs `nonceOnSafeMethod` spelled out (`false` for a page that only renders),
 or it throws `LogicException`.
+
+The library gates the user callbacks it registers for a product the same
+way. `PrivacyRegistrar` (`Kernel::get(PrivacyRegistrar::class)`) runs a
+provider's `export()` or `erase()` only when the gate grants that method,
+which carries its own `#[Auth(capabilities: [...])]`: a refused exporter
+returns the empty page and a refused eraser returns a `WP_Error`, so the
+erasure fails and reports nothing done. `SettingsPageRegistrar`
+(`Kernel::get(SettingsPageRegistrar::class)`) takes a capability key of the
+map, with no default, for `register()` and `addPage()`: the `options.php`
+save checks the mapped capability (`option_page_capability_<group>`), the
+menu carries it, and the page callback calls `enforce()` with
+`['GET', 'HEAD']` and `nonceOnSafeMethod: false` before it renders:
+
+```php
+$this->on('admin_init', static fn () => static::get(SettingsPageRegistrar::class)
+    ->register('acme', 'acme_general', acme_settings_tabs(), 'settings.manage'));
+$this->on('admin_menu', static fn () => static::get(SettingsPageRegistrar::class)
+    ->addPage('options-general.php', 'acme', 'Acme', 'Acme', 'settings.manage', SettingsActions::class, 'show', render_acme_settings(...)));
+```
+
+The library registers no block `render_callback`, no `register_rest_field()`
+callback, no meta `auth_callback` and no heartbeat handler, and
+`HostCallbackTableTest` refuses one in its own code. A product that
+registers one gates it itself: a block render returns `''` on a refusal of
+`isGranted()`. `WpCallbackGate` decides no REST request, so a
+`register_rest_field()` callback has no gated helper yet; serve the field
+from a route of the kernel instead.
 `WpRouteAccessReport::rows()` lists the access of every admin, front and REST
 route registered when it runs, a direct `WpRestKernel::registerRoute()` call
 included. WP-CLI fires no `admin_menu`: before a console lists the routes,

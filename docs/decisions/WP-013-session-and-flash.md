@@ -278,7 +278,7 @@ Versions: 7.4 is `symfony/http-foundation` and `symfony/http-kernel` v7.4.25; 8.
 | Two plugins in one request have separate session records, cookies and flash | `tests/Integration/Runtime/TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix`, `::eachPluginHasItsOwnAnonymousCookie`, `::flashOfOneProductIsNotConsumedByTheOther` (WP-011, over HTTP) | coded |
 | `WpBootstrap::configure()` binds the storage, the `HostSession` service over the Symfony `FlashBag`, and the four listeners, and the `Session` service is lazy | `tests/Runtime/WpBootstrapTest::bindsEveryPort` (WP-011), `tests/Http/Session/WpSessionBindingTest::registersTheFourSessionListeners`, `::theSessionServiceIsLazy` | coded |
 | `wp_logout` reads one request value, the logged-in cookie through `wp_get_session_token()`, and nothing else | `tests/Integration/Http/Session/WpSessionHooksTest::wpLogoutReadsOnlyTheLoggedInCookieThroughTheTokenFunction`, `tests/Architecture/SystemCallbacksReadNoRequestTest::theLoginHooksReadOnlyTheTokenFunction` | coded |
-| The sanctioned read of `wp_logout` is named in the closed callback table of WP-008 | `tests/Architecture/HostCallbackTableTest::theSessionTokenReadIsTheOnlySanctionedRead` (WP-008) | planned |
+| The sanctioned read of `wp_logout` is named in the closed callback table of WP-008 | `tests/Architecture/HostCallbackTableTest::theSessionTokenReadIsTheOnlySanctionedRead` (WP-008) | coded |
 
 ## Consumer impact
 

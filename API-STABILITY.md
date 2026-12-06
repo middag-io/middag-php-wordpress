@@ -43,10 +43,12 @@ it *has* to name the host-bridge concretes it registers or instantiates at boot.
 Those are `@api` — `Database\WpdbConnectionAdapter`, `Database\WpdbSqlDialect`,
 `Config\WpConfigResolver`, `Bus\WpUserContext`,
 `Persistence\Query\WpdbConditionCompiler`, `Translation\WpTranslator`,
-`Runtime\WpBootstrap` and `Privacy\PrivacyRegistrar` — alongside the host-context,
+`Runtime\WpBootstrap` — alongside the host-context,
 event-bridge and component-name seams. Type-hint the **framework** contract in
 your own code: the concrete is public because you must *name* it when wiring, not
 because you should depend on its shape.
+`Privacy\PrivacyRegistrar` and `Settings\SettingsPageRegistrar` are built by
+the library in the product's container with the callback gate, and read by id.
 
 The concretes a consumer never names stay `@internal` wiring:
 `Runtime\WpMaintenanceGate`, `Http\PhpSapiEmitter` and `Support\HookSupport`.
@@ -462,6 +464,20 @@ What a product built on this adapter does when it moves to the kernel:
   `wp_die_handler` returns. A
   method of a class read by id that carries `#[Auth]` and no capability now
   fails the compile;
+- build a Settings page with `Kernel::get(SettingsPageRegistrar::class)`:
+  `register()` takes a capability key of the map instead of a capability
+  (no default; `manage_options` is no longer assumed, and an unmapped key
+  throws `LogicException`), WordPress's `options.php` save then checks the
+  mapped capability through `option_page_capability_<group>`, and the page
+  goes in the menu through `addPage()`, whose page callback calls the gate
+  on the named action before your render. Get `PrivacyRegistrar` from the
+  container (its constructor takes the callback gate) and declare
+  `#[Auth(capabilities: [...])]` on each provider's `export()` and
+  `erase()`: a refused exporter returns the empty page, a refused eraser a
+  `WP_Error`, and a method without a capability throws `LogicException`
+  when WordPress calls it. A block `render_callback`, a
+  `register_rest_field()` callback and a meta `auth_callback` have no
+  library helper: gate them yourself;
 - expect an authentication error code outside the closed list of
   `WpAuthenticator` to answer 500 on an admin page and a front route, and
   the `middag:routes:access` command to list the admin, front and REST routes
@@ -1104,7 +1120,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Settings\SettingsPageRegistrar`
 - `Middag\WordPress\Settings\Tab`
 
-`SettingsPageRegistrar` constructs with no arguments. The `SettingsRegistrar` it stages settings through is `@internal` and defaults to a fresh instance, so consumers never name it. Do not pass one from outside the package.
+`SettingsPageRegistrar` is built by the library in the product's container (`Kernel::get(SettingsPageRegistrar::class)`) with the capability map and the callback gate. `register(string $page, string $optionGroup, array $tabs, string $capabilityKey)` and `addPage(string $parentSlug, string $page, string $pageTitle, string $menuTitle, string $capabilityKey, object|string $controller, string $action, callable $render)` take a capability key of the map with no default (WP-008, rule 23). The `SettingsRegistrar` it stages settings through is `@internal` and defaults to a fresh instance, so consumers never name it. Do not pass one from outside the package.
 
 ### Support
 
