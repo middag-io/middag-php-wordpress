@@ -32,21 +32,28 @@ use Throwable;
  * `min(60 * 2 ** redelivery, 86400)` seconds, then retires the failed action:
  * it becomes `canceled` with a log line naming the copy, so the logs that say
  * why it failed stay on Action Scheduler's screen until its cleaner's
- * retention, and it is redelivered once. A claim whose runner died before the
- * retire is taken over by a reconcile after the failure period: the copy may
- * then exist twice, which is at least once, never lost.
+ * retention, and it is redelivered once. Action Scheduler can mark the retired
+ * action failed again (its `mark_failure()` ignores the status), so before it
+ * copies, a runner looks for the log line of an earlier copy or failure-table
+ * entry and for a copy that names the action in `supersedes`: an action found
+ * there is retired again and never copied twice. A claim whose runner died
+ * before the retire is taken over by a reconcile after the failure period,
+ * which finds the copy the same way.
  *
  * **A timed-out action may still run.** Action Scheduler marks an action
  * failed when it runs past its failure period, whatever the process is still
  * doing. The original is retired, never deleted, so a run that goes on
  * completes normally; the copy carries `supersedes`, the id of the action it
- * replaces, and {@see WpMessengerTask} skips a copy whose original completed.
+ * replaces, and {@see WpMessengerTask} skips a copy whose original completed
+ * before the copy started. Nothing locks the original between that check and
+ * the handler, so delivery stays at least once.
  *
  * **A copy that no longer fits.** A copy is the argument plus `redelivery` and
  * `supersedes`. The transport keeps room for them under the 8000 characters
  * Action Scheduler stores; a copy that still does not fit (an argument written
  * before that room was kept) goes to the failure table, never back to a claim
- * the next reconcile would fail on again. On WP-Cron the lease of {@see WpCronLease} is
+ * the next reconcile would fail on again. Without a failure table there is
+ * nowhere to send it: the claim goes back and each reconcile logs it. On WP-Cron the lease of {@see WpCronLease} is
  * the redelivery; {@see park()} and {@see unpark()} keep the pending events of
  * an inactive plugin out of WP-Cron's reach.
  *
@@ -75,6 +82,12 @@ final readonly class WpRedelivery
     /** The argument key of a copy that names the action it replaces. */
     public const string SUPERSEDES = 'supersedes';
 
+    /** The start of the log line of an action that was copied. */
+    public const string NOTE_REDELIVERED = 'Redelivered as action';
+
+    /** The start of the log line of an action that went to the failure table. */
+    public const string NOTE_FAILURE_TABLE = 'Sent to the failure table';
+
     /** The characters a copy adds to the argument the transport wrote: `redelivery` and `supersedes`. */
     public const int COPY_RESERVE = 64;
 
@@ -100,6 +113,24 @@ final readonly class WpRedelivery
     public static function capped(int $redelivery, int $maxRedeliveries): bool
     {
         return $redelivery >= $maxRedeliveries;
+    }
+
+    /**
+     * The argument of the copy that redelivers `$actionId`: the argument the
+     * transport wrote, with the redelivery number and the id it supersedes.
+     *
+     * @param array<array-key, mixed> $argument
+     *
+     * @return array<array-key, mixed>
+     *
+     * @internal
+     */
+    public static function copy(array $argument, int $redelivery, int $actionId): array
+    {
+        $copy = ['origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'redelivery' => $redelivery, self::SUPERSEDES => $actionId] + $argument;
+        unset($copy['lease']);
+
+        return $copy;
     }
 
     /**
@@ -245,6 +276,18 @@ final readonly class WpRedelivery
             return false;
         }
 
+        // Action Scheduler marks an action failed with an UPDATE that ignores
+        // its status (a fatal error or a rethrow reported late), so a retired
+        // original can come back as failed. One that was already copied or
+        // sent to the failure table is retired again, never copied twice.
+        $handled = $this->handledBefore($hook, $actionId);
+
+        if ($handled !== null) {
+            ActionSchedulerSupport::retire($actionId, sprintf('Failed again after it was handled (%s); not redelivered again.', $handled));
+
+            return false;
+        }
+
         $argument = array_values($action['args'])[0] ?? null;
 
         if (!\is_array($argument) || !\is_string($argument['id'] ?? null)) {
@@ -260,8 +303,7 @@ final readonly class WpRedelivery
             return $this->giveUp($actionId, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
         }
 
-        $copy = ['origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'redelivery' => $redelivery + 1, self::SUPERSEDES => $actionId] + $argument;
-        unset($copy['lease']);
+        $copy = self::copy($argument, $redelivery + 1, $actionId);
 
         if ($this->failures instanceof Closure && \strlen((string) wp_json_encode([$copy])) > WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH) {
             return $this->giveUp($actionId, $argument, sprintf('the redelivery copy is above the %d characters Action Scheduler stores', WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH));
@@ -280,7 +322,7 @@ final readonly class WpRedelivery
             return false;
         }
 
-        ActionSchedulerSupport::retire($actionId, sprintf('Redelivered as action %d (redelivery %d).', $copyId, $redelivery + 1));
+        ActionSchedulerSupport::retire($actionId, sprintf('%s %d (redelivery %d).', self::NOTE_REDELIVERED, $copyId, $redelivery + 1));
 
         return true;
     }
@@ -296,8 +338,9 @@ final readonly class WpRedelivery
         try {
             ($this->failures)()->giveUp($transport, $argument, $reason);
         } catch (Throwable $throwable) {
-            $this->logger->critical('A failed messenger action of {component} past the redelivery cap could not reach the failure table; the next reconcile tries again.', [
+            $this->logger->critical('A failed messenger action of {component} could not reach the failure table ({reason}); the next reconcile tries again.', [
                 'component' => $this->component,
+                'reason' => $reason,
                 'action_id' => $actionId,
                 'exception' => $throwable,
             ]);
@@ -306,8 +349,25 @@ final readonly class WpRedelivery
             return false;
         }
 
-        ActionSchedulerSupport::retire($actionId, sprintf('Sent to the failure table: %s.', $reason));
+        ActionSchedulerSupport::retire($actionId, sprintf('%s: %s.', self::NOTE_FAILURE_TABLE, $reason));
 
         return true;
+    }
+
+    /**
+     * How the action was handled before it failed again: its own log line, or
+     * a copy that names it when the runner died before the log line.
+     */
+    private function handledBefore(string $hook, int $actionId): ?string
+    {
+        $note = ActionSchedulerSupport::logStartingWith($actionId, [self::NOTE_REDELIVERED, self::NOTE_FAILURE_TABLE]);
+
+        if ($note !== null) {
+            return rtrim($note, '.');
+        }
+
+        $copyId = ActionSchedulerSupport::copyOf($hook, $this->component, self::SUPERSEDES, $actionId);
+
+        return $copyId === null ? null : sprintf('%s %d', self::NOTE_REDELIVERED, $copyId);
     }
 }

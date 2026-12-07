@@ -202,6 +202,56 @@ final class ActionSchedulerSupport
     }
 
     /**
+     * The first action of the hook and group whose argument names `$actionId`
+     * under `$key` (`"supersedes":<id>`), whether its arguments are stored
+     * whole in `args` or, past the index length, in `extended_args`.
+     */
+    public static function copyOf(string $hook, string $group, string $key, int $actionId): ?int
+    {
+        $wpdb = self::wpdb();
+        $actions = self::table($wpdb, 'actionscheduler_actions');
+        $groups = self::table($wpdb, 'actionscheduler_groups');
+        $needle = '"' . $key . '":' . $actionId;
+        $patterns = ['%' . $wpdb->esc_like($needle . ',') . '%', '%' . $wpdb->esc_like($needle . '}') . '%'];
+        $id = $wpdb->get_var($wpdb->prepare(
+            "SELECT a.action_id FROM {$actions} a INNER JOIN {$groups} g ON g.group_id = a.group_id WHERE a.hook = %s AND g.slug = %s AND a.action_id > %d AND ((a.extended_args IS NULL AND (a.args LIKE %s OR a.args LIKE %s)) OR a.extended_args LIKE %s OR a.extended_args LIKE %s) ORDER BY a.action_id ASC LIMIT 1",
+            $hook,
+            $group,
+            $actionId,
+            $patterns[0],
+            $patterns[1],
+            $patterns[0],
+            $patterns[1],
+        ));
+
+        return is_numeric($id) ? (int) $id : null;
+    }
+
+    /**
+     * The first log line of the action that starts with one of `$prefixes`.
+     *
+     * @param list<string> $prefixes
+     */
+    public static function logStartingWith(int $actionId, array $prefixes): ?string
+    {
+        if ($prefixes === []) {
+            return null;
+        }
+
+        $wpdb = self::wpdb();
+        $logs = self::table($wpdb, 'actionscheduler_logs');
+        $likes = implode(' OR ', array_fill(0, \count($prefixes), 'message LIKE %s'));
+        $values = array_map(static fn (string $prefix): string => $wpdb->esc_like($prefix) . '%', $prefixes);
+        $message = $wpdb->get_var($wpdb->prepare(
+            "SELECT message FROM {$logs} WHERE action_id = %d AND ({$likes}) ORDER BY log_id ASC LIMIT 1",
+            $actionId,
+            ...$values,
+        ));
+
+        return \is_string($message) ? $message : null;
+    }
+
+    /**
      * The status of an action, or null when it no longer exists.
      */
     public static function status(int $actionId): ?string
