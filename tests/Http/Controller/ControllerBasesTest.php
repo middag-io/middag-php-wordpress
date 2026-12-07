@@ -40,7 +40,7 @@ final class ControllerBasesTest extends TestCase
 
         self::assertSame(AbstractController::class, $page->getParentClass()?->getName());
         self::assertFalse($rest->getParentClass(), 'the REST base extends nothing');
-        self::assertSame([], array_values(array_intersect(self::ancestors($page), self::ancestors($rest))), 'no shared parent class');
+        self::assertSame([], array_values(array_intersect($this->ancestors($page), $this->ancestors($rest))), 'no shared parent class');
 
         // What they share is the framework's container role, nothing more.
         self::assertSame([ContainerAwareInterface::class], array_values(array_intersect($page->getInterfaceNames(), $rest->getInterfaceNames())));
@@ -53,7 +53,7 @@ final class ControllerBasesTest extends TestCase
      *
      * @return list<string>
      */
-    private static function ancestors(ReflectionClass $class): array
+    private function ancestors(ReflectionClass $class): array
     {
         $names = [];
 

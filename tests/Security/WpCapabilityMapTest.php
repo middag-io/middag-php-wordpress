@@ -45,16 +45,6 @@ final class WpCapabilityMapTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{array<string, string>, list<string>, string}>
-     */
-    public static function drifts(): iterable
-    {
-        yield 'a value the registrar does not declare' => [['quotes.manage' => 'acme_manage_quotes', 'reports.view' => 'acme_view_reports'], ['acme_manage_quotes'], 'is not one the plugin registers'];
-
-        yield 'a declared capability with no key' => [['quotes.manage' => 'acme_manage_quotes'], ['acme_manage_quotes', 'acme_view_reports'], 'has no key in the map'];
-    }
-
-    /**
      * @param array<string, string> $capabilities
      * @param list<string>          $own
      */
@@ -66,6 +56,16 @@ final class WpCapabilityMapTest extends TestCase
         $this->expectExceptionMessage($message);
 
         new WpCapabilityMap($capabilities, $own);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, list<string>, string}>
+     */
+    public static function drifts(): iterable
+    {
+        yield 'a value the registrar does not declare' => [['quotes.manage' => 'acme_manage_quotes', 'reports.view' => 'acme_view_reports'], ['acme_manage_quotes'], 'is not one the plugin registers'];
+
+        yield 'a declared capability with no key' => [['quotes.manage' => 'acme_manage_quotes'], ['acme_manage_quotes', 'acme_view_reports'], 'has no key in the map'];
     }
 
     #[Test]

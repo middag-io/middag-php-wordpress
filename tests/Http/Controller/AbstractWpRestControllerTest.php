@@ -12,16 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Controller;
 
-use Symfony\Component\DependencyInjection\Container;
-use Psr\Container\ContainerInterface;
-use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use LogicException;
+use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\WordPress\Http\Controller\AbstractWpRestController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use ReflectionMethod;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
 
 /**

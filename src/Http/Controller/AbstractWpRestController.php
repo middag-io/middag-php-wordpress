@@ -12,13 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Controller;
 
-use Psr\Container\ContainerInterface;
-use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use LogicException;
+use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Response\RestResponse;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Support\SanitizeSupport;
+use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 use WP_REST_Response;
