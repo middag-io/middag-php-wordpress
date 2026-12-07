@@ -623,8 +623,9 @@ What a plugin built on this adapter does when it moves to the kernel:
   `product()` is `plugin()`, `WpSchemaUpgrader::forProduct()` is
   `forPlugin()`, and `PluginSchemaConformanceTestCase::productPrefix()` is
   `pluginPrefix()`; the named constructor arguments that said `product` (for
-  example `$productKernel`) say `plugin`, and the kernel's log messages name
-  the plugin under the `plugin` context key. WooCommerce's own names
+  example `Database\WpTableNames::__construct($pluginPrefix)`, which was
+  `$productPrefix`, and `$pluginKernel`) say `plugin`, and the kernel's log
+  messages name the plugin under the `plugin` context key. WooCommerce's own names
   (`Domain\WooCommerce\ProductReference` and the product capabilities of
   `WooCommerceCapability`) keep the word;
 - replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
