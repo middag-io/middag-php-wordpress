@@ -18,7 +18,9 @@ declare(strict_types=1);
 // names, so WordPress's canonical redirect keeps the port of the suite's
 // server. The plugin's `handle()` runs on `template_redirect`, as a plugin
 // hooks it. A request with `X-Front-It-Host-Error: 1`
-// carries an authentication error code the adapter does not know.
+// carries an authentication error code the adapter does not know. Every
+// response carries `X-Front-It-Status-Before`, the status WordPress had sent
+// when `template_redirect` began.
 
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Tests\Integration\Http\Fixture\FrontFixtureKernel;
@@ -40,6 +42,11 @@ $GLOBALS['wp_filter'] = [
             $GLOBALS['wp_rest_application_password_status'] = new WP_Error('acme_token_revoked', 'Revoked.');
         }
 
+        // The status WordPress sent before the plugin runs, for the test to
+        // prove the entry's own status line replaced it.
+        add_action('template_redirect', static function (): void {
+            header('X-Front-It-Status-Before: ' . http_response_code());
+        }, 1);
         add_action('template_redirect', FrontFixtureKernel::handle(...));
         add_action('init', static function (): void {
             $public = FrontFixtureKernel::get(PublicRouteRegistrar::class);

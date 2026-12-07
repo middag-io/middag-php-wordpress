@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Admin;
 
 use Closure;
 use Middag\Framework\Http\HttpKernelFactory;
-use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Http\RecordingEmitter;
@@ -24,7 +23,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -100,8 +98,7 @@ abstract class AdminEntryTestCase extends TestCase
      */
     protected static function useRecordingEmitter(ContainerBuilder $builder): void
     {
-        $builder->register(self::EMITTER_ID, RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(8, new Reference(self::EMITTER_ID));
+        RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 8, 13, self::EMITTER_ID);
     }
 
     /**
@@ -173,7 +170,9 @@ abstract class AdminEntryTestCase extends TestCase
         $GLOBALS['__wp_test_current_action'] = 'admin_init';
 
         try {
-            do_action('admin_init');
+            $this->emitter()->capture(static function (): void {
+                do_action('admin_init');
+            });
         } catch (TerminateSignal) {
             $this->ended = true;
         }
@@ -184,7 +183,9 @@ abstract class AdminEntryTestCase extends TestCase
      */
     protected function renderPage(): void
     {
-        $this->registrar()->renderApp();
+        $this->emitter()->capture(function (): void {
+            $this->registrar()->renderApp();
+        });
     }
 
     protected function registrar(): AdminRouteRegistrar

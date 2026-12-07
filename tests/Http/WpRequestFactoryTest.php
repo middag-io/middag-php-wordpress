@@ -285,6 +285,19 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function anInvalidOverrideAnswers400(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'GE T!';
+
+        $request = (new WpRequestFactory())->fromGlobals(WpSurface::Front);
+
+        // The kernel answers 400; the admin and front entries answer it
+        // before the kernel (AdminRouteRegistrarEntryTest::anInvalidMethodOverrideAnswers400AndNeverReachesTheFallback).
+        self::assertSame(400, KernelStatus::of($request, static fn (Request $request): string => $request->getMethod()));
+    }
+
+    #[Test]
     public function anInvalidJsonBodyMakesGetPayloadThrow(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'POST';

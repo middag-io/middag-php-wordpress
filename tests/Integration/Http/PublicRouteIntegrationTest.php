@@ -225,7 +225,9 @@ final class PublicRouteIntegrationTest extends TestCase
         (fn (): false => $this->handled = false)->call($public);
 
         try {
-            $public->dispatch();
+            $emitter->capture(static function () use ($public): void {
+                $public->dispatch();
+            });
         } catch (TerminateSignal) {
             return [$emitter->status, $emitter->body];
         }

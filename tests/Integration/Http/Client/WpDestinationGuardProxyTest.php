@@ -31,7 +31,7 @@ use ReflectionProperty;
 final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
 {
     #[Test]
-    public function proxyPathValidatesUrlAndFailsClosedOnDisagreement(): void
+    public function proxyPathValidatesTheUrl(): void
     {
         // The home host is not the site URL host here: WordPress never sends
         // a request to the site through the proxy, and WP_ACCESSIBLE_HOSTS
@@ -61,16 +61,26 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
         $result = $this->probe(['constants' => $proxy + ['WP_PROXY_BYPASS_HOSTS' => 'other.example, *.site.test, ' . self::HOME], 'home' => $home, 'allow' => [self::HOME], 'dns' => [self::HOME => ['::1']], 'url' => $this->url(self::HOME, '/direct')]);
         self::assertTrue($result['ok'], json_encode($result));
         self::assertSame(['v6 /direct'], $this->reached());
+    }
 
-        // The guard and the client disagree on the proxy's address: the guard
-        // reads `localhost` as 10.9.9.9, curl connects to the loopback. The
-        // connected address is neither the proxy the guard knows nor public,
-        // so the response is refused.
-        file_put_contents($this->log(), '');
-        $result = $this->probe(['constants' => ['WP_PROXY_HOST' => 'localhost', 'WP_PROXY_PORT' => (string) self::$port, 'WP_ACCESSIBLE_HOSTS' => self::HOME], 'home' => $home, 'dns' => [self::HOME => ['93.184.215.14'], 'localhost' => ['10.9.9.9']], 'url' => $home . '/disagree']);
-        self::assertFalse($result['ok'], json_encode($result));
-        self::assertTrue($result['transport'], json_encode($result));
-        self::assertStringContainsString('blocked', (string) $result['message']);
+    #[Test]
+    public function theClientConnectsToTheProxyAddressTheGuardNamed(): void
+    {
+        // The proxy is `localhost`, served on 127.0.0.1 (v4) and on ::1 (v6)
+        // at the same port. The guard names one address; the client connects
+        // to that one, never to the other the system resolver also gives
+        // (framework rc.18, FW-023: the proxy pinned by name). No timeout is
+        // involved: both addresses answer.
+        $home = 'http://' . self::HOME;
+
+        foreach (['::1' => 'v6', '127.0.0.1' => 'v4'] as $address => $tag) {
+            file_put_contents($this->log(), '');
+            $result = $this->probe(['constants' => ['WP_PROXY_HOST' => 'localhost', 'WP_PROXY_PORT' => (string) self::$port, 'WP_ACCESSIBLE_HOSTS' => self::HOME], 'home' => $home, 'dns' => [self::HOME => ['93.184.215.14'], 'localhost' => [$address]], 'url' => $home . '/pinned']);
+
+            self::assertTrue($result['ok'], json_encode($result));
+            self::assertSame('ok ' . $tag, $result['body']);
+            self::assertSame([$tag . ' ' . $home . '/pinned'], $this->reached(), 'The client connected to an address the guard did not name.');
+        }
     }
 
     #[Test]

@@ -100,14 +100,16 @@ final class AdminUnlistedHostErrorTest extends FrontEntryTestCase
         $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=' . FrontKernel::COMPONENT;
         $_SERVER['HTTP_ACCEPT'] = 'application/json';
 
+        $emitter = FrontKernel::get(self::ADMIN_EMITTER_ID);
+        self::assertInstanceOf(RecordingEmitter::class, $emitter);
+
         try {
-            $admin->handleEarlyRequest();
+            $emitter->capture(static function () use ($admin): void {
+                $admin->handleEarlyRequest();
+            });
         } catch (TerminateSignal) {
             // The entry ends the request.
         }
-
-        $emitter = FrontKernel::get(self::ADMIN_EMITTER_ID);
-        self::assertInstanceOf(RecordingEmitter::class, $emitter);
 
         return [$emitter->status, $this->criticals()];
     }

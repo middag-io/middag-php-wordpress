@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Routing;
 
-use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
@@ -22,7 +21,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Reference;
 use WP;
 
 require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
@@ -55,10 +53,8 @@ abstract class FrontEntryTestCase extends TestCase
         OrdersController::$ran = [];
         FrontKernel::$routes = null;
         FrontKernel::$change = static function (ContainerBuilder $builder): void {
-            $builder->register(self::EMITTER_ID, RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-            $builder->getDefinition(PublicRouteRegistrar::class)->replaceArgument(5, new Reference(self::EMITTER_ID));
-            $builder->register(self::ADMIN_EMITTER_ID, RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-            $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(8, new Reference(self::ADMIN_EMITTER_ID));
+            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, self::EMITTER_ID);
+            RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 8, 13, self::ADMIN_EMITTER_ID);
         };
 
         $GLOBALS['__wp_test_actions'] = [];
@@ -197,7 +193,9 @@ abstract class FrontEntryTestCase extends TestCase
         $GLOBALS['__wp_test_current_action'] = 'template_redirect';
 
         try {
-            do_action('template_redirect');
+            $this->emitter()->capture(static function (): void {
+                do_action('template_redirect');
+            });
         } catch (TerminateSignal) {
             $this->ended = true;
         }

@@ -20,7 +20,6 @@ use Middag\WordPress\Settings\Section;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Settings\SettingsRegistrar;
 use Middag\WordPress\Settings\Tab;
-use Middag\WordPress\Tests\Http\RecordingEmitter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -179,25 +178,21 @@ final class SettingsPageRegistrarTest extends TestCase
     }
 
     #[Test]
-    public function theSectionCallbackWritesThroughTheInjectedEmitter(): void
+    public function theSectionCallbackWritesTheEscapedDescription(): void
     {
-        // Proves the injected emitter is honoured (not just the default PhpSapiEmitter):
-        // the section-description markup lands in the recorder, not on the output buffer.
-        $emitter = new RecordingEmitter();
-        $registrar = new SettingsPageRegistrar($this->map(), $this->gate(), $this->settings, emitter: $emitter);
+        $registrar = new SettingsPageRegistrar($this->map(), $this->gate(), $this->settings);
 
         $registrar->register('acme', 'acme_group', [
             new Tab('general', 'General', [
                 new Section('acme_core', 'Core', [
                     new Field('acme_name', 'Name'),
-                ], description: 'Core settings for Acme.'),
+                ], description: 'Core <settings> for Acme.'),
             ]),
         ], 'settings.manage');
 
         $callback = $GLOBALS['__wp_test_settings_sections']['acme_core']['callback'];
+        $this->expectOutputString('<p>Core &lt;settings&gt; for Acme.</p>');
         $callback();
-
-        self::assertSame('<p>Core settings for Acme.</p>', $emitter->body);
     }
 
     private function map(): WpCapabilityMap

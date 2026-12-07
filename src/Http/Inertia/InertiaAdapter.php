@@ -69,7 +69,7 @@ final readonly class InertiaAdapter
     {
         $request = $this->requests->getCurrentRequest();
 
-        if ($request instanceof Request && $request->headers->get('X-Inertia') === 'true') {
+        if ($request instanceof Request && self::isInertiaRequest($request)) {
             return new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $url]);
         }
 
@@ -77,14 +77,13 @@ final readonly class InertiaAdapter
     }
 
     /**
-     * Whether the current request is an Inertia XHR. Pure: takes the server
-     * array read once at the boundary.
-     *
-     * @param array<string, mixed> $server
+     * Whether a request is an Inertia XHR: its `X-Inertia` header, read from
+     * the request the entry built through `WpRequestFactory` (WP-007, rule 6),
+     * never from the superglobals.
      */
-    public static function isInertiaRequest(array $server): bool
+    public static function isInertiaRequest(Request $request): bool
     {
-        return isset($server['HTTP_X_INERTIA']) && $server['HTTP_X_INERTIA'] === 'true';
+        return $request->headers->get('X-Inertia') === 'true';
     }
 
     /**

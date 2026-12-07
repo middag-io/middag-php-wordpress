@@ -59,7 +59,8 @@ because you should depend on its shape.
 the library in the plugin's container with the callback gate, and read by id.
 
 The concretes a consumer never names stay `@internal` wiring:
-`Runtime\WpMaintenanceGate`, `Http\PhpSapiEmitter` and `Support\HookSupport`.
+`Runtime\WpMaintenanceGate`, the SAPI seam of the emitter
+(`Http\Emission\SapiInterface`, `Http\Emission\PhpSapi`) and `Support\HookSupport`.
 The diagnostics helpers `Diagnostics\PackageInspector`
 and `Diagnostics\BootReportRenderer` are `@internal` too, and so are the
 WooCommerce value objects `Domain\WooCommerce\OrderReference` and
@@ -90,8 +91,9 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change. The one exception is a parameter its docblock marks as an
   internal test seam (the last three of `Http\Session\WpSessionStorage`'s
-  constructor): it may change in a MINOR, and a plugin leaves it at its
-  default.
+  constructor; `$sapi` of `Http\WpResponseEmitter` and `Http\WpRestKernel`;
+  `$end` of `Admin\AdminRouteRegistrar` and `Http\Routing\PublicRouteRegistrar`):
+  it may change in a MINOR, and a plugin leaves it at its default.
 
 ## The plugin kernel and process state
 
@@ -890,6 +892,53 @@ plain Symfony router:
   endpoint; `generate()` covers admin routes.
 - **Admin.** A trailing slash on the request path is trimmed before matching.
 
+## Response emission
+
+Every entry of the plugin (admin page, front route, REST route) sends its
+response through `Http\WpResponseEmitter`, the framework's
+`ResponseEmitterInterface` on WordPress (WP-007, rules 11 to 13). The container
+binds the framework interface to it.
+
+- **The response's status wins.** The emitter sends a status line of its own,
+  which replaces the one WordPress may have sent (`status_header()` in
+  `WP::handle_404()` runs before `template_redirect`).
+  `Integration\Http\FrontStatusOverHttpTest::aPublicRouteAfterHandle404AnswersItsOwnStatus`.
+- **One value per header, cookies appended.** The first value of each header
+  replaces what WordPress queued (`nocache_headers()`, the admin
+  `Content-Type`), later values append, and `Set-Cookie` always appends.
+  `Http\WpResponseEmitterTest::firstValueReplacesAndLaterValuesAppend`,
+  `Http\WpResponseEmitterTest::oneCacheControlReachesTheClient`,
+  `Conformance\WpResponseEmitterConformanceTest`.
+- **Bodies stream.** The body goes through `sendContent()`; the emitter never
+  ends the request: the entry does, after the kernel's `terminate()`.
+  `Http\StreamedResponseEmissionTest::streamedAndBinaryFileResponsesStream`,
+  `Http\WpResponseEmitterTest::neverEndsTheRequest`,
+  `Http\EntryResponderTest::theEntryEmitsThenTerminatesThenEnds`.
+
+### Consumer impact
+
+- `Http\Contract\ResponseEmitterInterface` and `Http\PhpSapiEmitter` are
+  gone, with no alias. A plugin that typed the old interface types the
+  framework's `Middag\Framework\Http\Contract\ResponseEmitterInterface`
+  (`emit(Response $response): void`); its `status()`, `header()`,
+  `redirect()`, `write()` and `terminate()` have no replacement: build a
+  `Response` and emit it.
+- `AdminRouteRegistrar` and `PublicRouteRegistrar` take a `WpResponseEmitter`
+  where they took the old interface; the container passes it.
+- `SettingsPageRegistrar` no longer takes an emitter: it echoes the section
+  description and the fields inside the Settings API callbacks.
+- `WpRestKernel` takes an optional `WpResponseEmitter` in place of the old
+  emitter: a REST response WordPress cannot serve as JSON goes out through it.
+- The constructors' new last positions are `@internal` test seams, not
+  contract: `$sapi` of `WpResponseEmitter` and `WpRestKernel`, `$end` of
+  `AdminRouteRegistrar` and `PublicRouteRegistrar`. A plugin leaves them at
+  their defaults.
+- `InertiaAdapter::isInertiaRequest()` takes the request, not the server
+  array: `isInertiaRequest(array $server)` becomes
+  `isInertiaRequest(Request $request)` and reads the `X-Inertia` header of the
+  request the entry built. A caller passing `$_SERVER` passes the `Request` it
+  handles instead.
+
 ## Access and CSRF guarantees
 
 Each guarantee names the tests that prove it; a test under
@@ -1582,7 +1631,6 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Http\Auth\WpAuthenticator`
 - `Middag\WordPress\Http\Client\WpHttpOptions`
-- `Middag\WordPress\Http\Contract\ResponseEmitterInterface`
 - `Middag\WordPress\Http\Contract\RestControllerInterface`
 - `Middag\WordPress\Http\Contract\RouterInterface`
 - `Middag\WordPress\Http\Controller\AbstractWpController`
@@ -1599,6 +1647,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Session\WpSessionHooks`
 - `Middag\WordPress\Http\Session\WpSessionStorage`
 - `Middag\WordPress\Http\WpRequestFactory`
+- `Middag\WordPress\Http\WpResponseEmitter`
 - `Middag\WordPress\Http\WpRestKernel`
 - `Middag\WordPress\Http\WpSurface`
 

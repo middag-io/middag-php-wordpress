@@ -30,6 +30,7 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
+use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
@@ -81,7 +82,6 @@ use Middag\WordPress\Http\DependencyInjection\WpAccessPass;
 use Middag\WordPress\Http\DependencyInjection\WpRouteAccessCommandPass;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
-use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
@@ -94,6 +94,7 @@ use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
@@ -175,6 +176,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpSessionHooks::class,
         WpMessengerHooks::class,
         MessengerConsole::class,
+        WpResponseEmitter::class,
     ];
 
     /**
@@ -341,6 +343,13 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpRequestFactory::class, WpRequestFactory::class)
             ->setArguments([false, new Reference(WpAuthenticator::class)]);
 
+        // The response emitter of WordPress (WP-007, rules 11 to 13): the
+        // framework's ResponseEmitterInterface, the admin, front and REST
+        // entries' emitter.
+        $builder->register(WpResponseEmitter::class, WpResponseEmitter::class)
+            ->setArguments([new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+        $builder->setAlias(ResponseEmitterInterface::class, WpResponseEmitter::class);
+
         // The admin entry (WP-007, WP-008 rule 23): registered here, never
         // autowired, so its matcher is the kernel's URL matcher, its kernel
         // the reference to `http_kernel` and its gate the kernel's access
@@ -355,7 +364,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
                 new Reference(WpCapabilityMap::class),
                 new Reference(ExceptionRendererInterface::class),
-                new Definition(PhpSapiEmitter::class),
+                new Reference(WpResponseEmitter::class),
                 new Reference(AdminPageFallbackInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpRequestFactory::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
@@ -375,6 +384,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(CapabilityCheckerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpAuthenticator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(WpResponseEmitter::class),
             ]);
         // An action that types WP_REST_Request gets WordPress's object, read
         // from the converted request by the framework's argument resolver
@@ -430,7 +440,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HttpKernelFactory::KERNEL_ID),
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
                 new Reference(ExceptionRendererInterface::class),
-                new Definition(PhpSapiEmitter::class),
+                new Reference(WpResponseEmitter::class),
                 new Reference(WpRequestFactory::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpAuthenticator::class),

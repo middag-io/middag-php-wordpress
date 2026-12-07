@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
-use Closure;
 use LogicException;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -21,7 +20,8 @@ use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
+use Middag\WordPress\Http\Emission\PhpSapi;
+use Middag\WordPress\Http\Emission\SapiInterface;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Support\HookSupport;
@@ -85,8 +85,9 @@ final class WpRestKernel
     /** @var WeakMap<WP_REST_Request, WP_REST_Response> the dispatched response of each served request, before any envelope */
     private WeakMap $dispatched;
 
-    /** @var Closure(string): void */
-    private readonly Closure $removeHeader;
+    private readonly SapiInterface $sapi;
+
+    private readonly WpResponseEmitter $emitter;
 
     /** @var array<string, true> the namespaces this kernel registered routes in, lower case */
     private array $namespaces = [];
@@ -105,6 +106,9 @@ final class WpRestKernel
 
     private int $depth = 0;
 
+    /**
+     * @param null|SapiInterface $sapi @internal test seam: the header side of the SAPI for the CORS headers; PHP's own by default; a plugin leaves it at its default
+     */
     public function __construct(
         private readonly HttpKernelInterface $kernel,
         private readonly AccessGate $gate,
@@ -113,19 +117,16 @@ final class WpRestKernel
         private readonly ?CapabilityCheckerInterface $capabilities = null,
         private readonly ?WpAuthenticator $authenticator = null,
         private readonly ?LoggerInterface $logger = null,
-        private readonly ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
-        ?Closure $removeHeader = null,
+        ?WpResponseEmitter $emitter = null,
+        ?SapiInterface $sapi = null,
     ) {
+        $this->sapi = $sapi ?? new PhpSapi();
+        $this->emitter = $emitter ?? new WpResponseEmitter($logger, false, $this->sapi);
         $this->converted = new WeakMap();
         $this->kept = new WeakMap();
         $this->preflights = new WeakMap();
         $this->dispatched = new WeakMap();
         $this->token = new stdClass();
-        $this->removeHeader = $removeHeader ?? static function (string $name): void {
-            if (!headers_sent()) {
-                header_remove($name);
-            }
-        };
     }
 
     /**
@@ -403,11 +404,11 @@ final class WpRestKernel
         }
 
         foreach (WpRestCors::HEADERS as $name) {
-            ($this->removeHeader)($name);
+            $this->sapi->remove($name);
         }
 
         foreach ($headers as $name => $value) {
-            $this->emitter->header($name, $value);
+            $this->sapi->header($name . ': ' . $value, true, $result->get_status());
         }
 
         return $served;
@@ -416,8 +417,10 @@ final class WpRestKernel
     /**
      * `rest_pre_serve_request`: a response WordPress cannot echo as JSON (a
      * file, a stream, a body that is not JSON, cookies) is sent by the
-     * framework's response object; WordPress has already sent its status and
-     * headers.
+     * {@see WpResponseEmitter}, whose status line and header replace policy
+     * put the response's own status, headers and cookies over the ones
+     * WordPress queued; WordPress echoes nothing and the body streams
+     * (WP-007, rule 9).
      *
      * @internal hooked by the kernel
      */
@@ -429,11 +432,14 @@ final class WpRestKernel
 
         $response = $this->kept[$result];
 
-        foreach ($response->headers->getCookies() as $cookie) {
-            $this->emitter->header('Set-Cookie', (string) $cookie);
+        // The status and part of the body may be out: log, never rethrow, and
+        // tell WordPress it was served (WP-007, rule 13). The kernel's
+        // terminate stays armed on shutdown.
+        try {
+            $this->emitter->emit($response);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The REST response could not be emitted: {exception}', ['exception' => $throwable]);
         }
-
-        $response->sendContent();
 
         return true;
     }

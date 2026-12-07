@@ -147,6 +147,28 @@ final class WpActionSchedulerTransportTest extends TestCase
     }
 
     #[Test]
+    public function onTheActionSchedulerPathTheLimitIsTheArgumentItself(): void
+    {
+        $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
+        // The argument an action holds is the WP-Cron one with the origin of
+        // Action Scheduler: nine characters longer, and no lease.
+        $origin = \strlen(WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER) - \strlen(WpActionSchedulerTransport::ORIGIN_WP_CRON);
+        $base = \strlen((string) wp_json_encode([$this->sentArgument('')])) + $origin;
+
+        try {
+            $this->transport(true)->send(new Envelope(new ConformanceCommand(str_repeat('a', $limit - $base))));
+            self::fail('Action Scheduler is not initialised in a unit test');
+        } catch (WpTransportException $wpTransportException) {
+            self::assertStringContainsString('before Action Scheduler is initialised', $wpTransportException->getMessage(), '7936 characters pass the length check');
+        }
+
+        $this->expectException(WpTransportException::class);
+        $this->expectExceptionMessageMatches('/encodes to 7937 characters, above the 7936 a message may take/');
+
+        $this->transport(true)->send(new Envelope(new ConformanceCommand(str_repeat('a', $limit + 1 - $base))));
+    }
+
+    #[Test]
     public function theCopyOfAMessageAtTheLimitFitsWithANineteenDigitActionId(): void
     {
         $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;

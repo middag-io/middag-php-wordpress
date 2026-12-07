@@ -102,8 +102,8 @@ final class InertiaAdapterRenderTest extends TestCase
     #[Test]
     public function isInertiaRequestDetectsTheHeaderFlag(): void
     {
-        self::assertTrue(InertiaAdapter::isInertiaRequest(['HTTP_X_INERTIA' => 'true']));
-        self::assertFalse(InertiaAdapter::isInertiaRequest(['HTTP_X_INERTIA' => 'false']));
-        self::assertFalse(InertiaAdapter::isInertiaRequest([]));
+        self::assertTrue(InertiaAdapter::isInertiaRequest(Request::create('/', server: ['HTTP_X_INERTIA' => 'true'])));
+        self::assertFalse(InertiaAdapter::isInertiaRequest(Request::create('/', server: ['HTTP_X_INERTIA' => 'false'])));
+        self::assertFalse(InertiaAdapter::isInertiaRequest(Request::create('/')));
     }
 }

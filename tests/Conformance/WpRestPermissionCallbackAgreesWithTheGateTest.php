@@ -72,6 +72,16 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
     }
 
     #[Test]
+    public function theWpErrorDataEqualsTheEnvelope(): void
+    {
+        // Each refusal the permission callback can give, against the envelope
+        // the plugin's framework kernel renders for the same request.
+        self::assertSame(AccessOutcome::LoginRequired, $this->agree('anonymous write', null, 'act', 'POST', null));
+        self::assertSame(AccessOutcome::CapabilityDenied, $this->agree('user without the capability', [], 'act', 'GET', null));
+        self::assertSame(AccessOutcome::CsrfRejected, $this->agree('write with a page nonce', ['known.capability'], 'act', 'POST', 'access-kit:middag'));
+    }
+
+    #[Test]
     public function aStatelessCredentialGetsTheSameOutcomeFromBoth(): void
     {
         // An application password WordPress validated, no login cookie: the
@@ -173,6 +183,10 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
         self::assertSame($code, $callback->get_error_code(), $scenario);
         self::assertSame($status, $listener->get_status(), $scenario);
         self::assertSame($code, $this->errorOf($listener), $scenario);
+        // One vocabulary (WP-007, rule 10): the WP_Error of the permission
+        // callback carries the envelope the kernel rendered, not a mapping.
+        self::assertSame(['status' => $listener->get_status(), 'error' => $this->errorOf($listener)], $callback->get_error_data(), $scenario);
+        self::assertSame($this->errorOf($listener), $callback->get_error_code(), $scenario);
         self::assertSame([], KitController::$ran, $scenario);
 
         return $outcome;

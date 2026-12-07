@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Routing;
 
+use Closure;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
@@ -20,10 +21,9 @@ use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\EntryResponder;
-use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Support\HookSupport;
@@ -113,23 +113,27 @@ final class PublicRouteRegistrar
 
     private bool $handled = false;
 
+    /**
+     * @param null|Closure(): never $end @internal test seam: ends the request after the emit and the terminate; `exit` by default; a plugin leaves it at its default
+     */
     public function __construct(
         HostComponentContextInterface $context,
         private readonly WpRouter $router,
         private readonly HttpKernelInterface $kernel,
         private readonly AccessRequirementReader $reader,
         ExceptionRendererInterface $renderer,
-        ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        WpResponseEmitter $emitter = new WpResponseEmitter(),
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
         private readonly ?LoggerInterface $logger = null,
         private readonly ?WpAuthenticator $authenticator = null,
+        ?Closure $end = null,
     ) {
         // sanitize_key keeps [a-z0-9_-]; collapse '-' to '_' so the query var is
         // a single valid identifier, then suffix '_route' to namespace it.
         $slug = str_replace('-', '_', SanitizeSupport::key($context->componentName()));
         $this->queryVar = $slug . '_route';
         $this->fingerprintOption = $context->componentName() . '_rewrite_fingerprint';
-        $this->responder = new EntryResponder($renderer, $emitter);
+        $this->responder = new EntryResponder($renderer, $emitter, $end);
     }
 
     /**

@@ -12,13 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\TerminateRecorder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -182,6 +187,54 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
     }
 
     #[Test]
+    public function usesTheFactoryOncePerEntry(): void
+    {
+        $this->recordTerminate();
+        TerminateRecorder::$requests = [];
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/data', 'probe' => 'physical']);
+
+        $this->adminInit();
+        // A second admin_init in the same request, with other superglobals:
+        // the entry built its request once and handles nothing more.
+        $_GET = ['page' => 'admin-fixture-things', 'route' => '/things/other'];
+        $this->adminInit();
+
+        self::assertCount(1, TerminateRecorder::$requests);
+        $request = TerminateRecorder::$requests[0];
+        self::assertSame(WpSurface::Admin->value, $request->attributes->get(WpRequestFactory::SURFACE_ATTRIBUTE), 'built by WpRequestFactory::fromGlobals(WpSurface::Admin)');
+        self::assertSame('/things/data', $request->getPathInfo(), 'then retargeted by forRoute()');
+        self::assertSame('physical', $request->query->get('probe'), 'with the bags of the physical request');
+        self::assertSame(['data'], ThingsController::$ran);
+    }
+
+    #[Test]
+    public function theShellEmitsTheKeptRenderThroughTheAdminShellEmitter(): void
+    {
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->register('test.shell_logger', RecordingLogger::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+            $builder->setAlias(LoggerInterface::class, 'test.shell_logger');
+        };
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+
+        $this->adminInit();
+        self::assertSame(200, $this->emitter()->status, 'the headers left on admin_init');
+        // WordPress printed admin-header.php since.
+        $this->emitter()->sentAt = '/var/www/wp-admin/admin-header.php:14';
+        $this->renderPage();
+
+        self::assertNotSame('', $this->emitter()->body, 'the body goes out in the shell');
+        $logger = AdminKernel::get('test.shell_logger');
+        self::assertInstanceOf(RecordingLogger::class, $logger);
+        $levels = array_column(array_filter($logger->records, static fn (array $record): bool => str_starts_with($record['message'], 'Headers were already sent')), 'level');
+        self::assertSame(['debug'], $levels, 'expected in the shell, so debug and never warning');
+    }
+
+    #[Test]
     public function aWholeResponseTerminatesTheKernelBeforeTheEnd(): void
     {
         $this->recordTerminate();
@@ -225,9 +278,9 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
         // A streamed 200 with no Content-Type (the kernel then gives it
         // text/html) would pass as an HTML render; a streamed body is never
         // kept for the shell.
-        $this->expectOutputString('<p>streamed</p>');
         $this->adminInit();
 
+        self::assertSame('<p>streamed</p>', $this->emitter()->body);
         self::assertTrue($this->ended);
         self::assertSame(['stream'], ThingsController::$ran);
         self::assertSame(200, $this->emitter()->status);
@@ -246,26 +299,18 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
             // A file with text/html, or with no Content-Type (the kernel then
             // guesses text/html from the file), would pass as an HTML
             // render; a file body is never kept for the shell.
-            $output = '';
-
             foreach (['text/html; charset=UTF-8', null] as $type) {
                 ThingsController::$fileType = $type;
                 $this->grant('things.view');
                 $this->reboot();
                 $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/file']);
 
-                ob_start();
-
-                try {
-                    $this->adminInit();
-                } finally {
-                    $output = (string) ob_get_clean();
-                }
+                $this->adminInit();
 
                 self::assertTrue($this->ended, sprintf('Content-Type %s', $type ?? 'none'));
                 self::assertSame(['file'], ThingsController::$ran);
                 self::assertSame(200, $this->emitter()->status);
-                self::assertSame($html, $output);
+                self::assertSame($html, $this->emitter()->body);
                 self::assertEmpty($GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'Nothing is kept for the shell.');
             }
         } finally {

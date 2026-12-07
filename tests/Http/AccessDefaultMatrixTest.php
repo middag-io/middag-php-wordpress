@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Http;
 
 use LogicException;
 use Middag\Framework\Http\HttpKernelFactory;
-use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
@@ -28,7 +27,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use WP;
@@ -101,8 +99,7 @@ final class AccessDefaultMatrixTest extends AdminEntryTestCase
         OrdersController::$ran = [];
         $GLOBALS['__wp_test_rewrite_rules'] = [];
         FrontKernel::$change = static function (ContainerBuilder $builder): void {
-            $builder->register('test.front_matrix_emitter', RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-            $builder->getDefinition(PublicRouteRegistrar::class)->replaceArgument(5, new Reference('test.front_matrix_emitter'));
+            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, 'test.front_matrix_emitter');
         };
         FrontKernel::$routes = static function (PublicRouteRegistrar $public): void {
             $public->addRoute('undeclared', '/undeclared', OrdersController::class, 'undeclared', [], ['GET']);
@@ -135,14 +132,16 @@ final class AccessDefaultMatrixTest extends AdminEntryTestCase
             $_SERVER['HTTP_ACCEPT'] = 'application/json';
             $GLOBALS['__wp_test_current_action'] = 'template_redirect';
 
+            $emitter = FrontKernel::get('test.front_matrix_emitter');
+            self::assertInstanceOf(RecordingEmitter::class, $emitter);
+
             try {
-                do_action('template_redirect');
+                $emitter->capture(static function (): void {
+                    do_action('template_redirect');
+                });
             } catch (TerminateSignal) {
                 // The refusal ends the request.
             }
-
-            $emitter = FrontKernel::get('test.front_matrix_emitter');
-            self::assertInstanceOf(RecordingEmitter::class, $emitter);
 
             return [$refused, $emitter->status];
         } finally {
