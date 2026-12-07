@@ -17,6 +17,7 @@ use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\DefaultExceptionRenderer;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Http\WpExceptionRenderer;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpDebug;
@@ -108,6 +109,18 @@ final class WpExceptionRendererTest extends TestCase
         self::assertSame(401, $this->render(401, 'unauthorized', 'Login required', true)->getStatusCode());
         $GLOBALS['__wp_test_is_admin'] = true;
         self::assertSame(401, $this->render(401, 'unauthorized', 'Login required', false)->getStatusCode());
+    }
+
+    #[Test]
+    public function theLoginReturnsToTheUrlTheBrowserRequestedNotTheRoutePath(): void
+    {
+        // A site in a subdirectory: the route is /orders/42, the browser is on /blog/orders/42.
+        $routed = (new WpRequestFactory())->forRoute(Request::create('/blog/orders/42?view=full'), '/orders/42');
+        self::assertSame('/orders/42', $routed->getPathInfo());
+
+        $location = (string) $this->render(401, 'unauthorized', 'Login required', false, $routed)->headers->get('Location');
+
+        self::assertSame('http://example.test/wp-login.php?redirect_to=' . urlencode('/blog/orders/42?view=full'), $location);
     }
 
     #[Test]
