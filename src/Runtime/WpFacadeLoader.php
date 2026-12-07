@@ -17,6 +17,7 @@ use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\HookFacade;
+use ReflectionClass;
 
 /**
  * The closed exit of the facade classes of a product (WP-011, "Facades").
@@ -34,7 +35,7 @@ use Middag\Framework\Kernel\Facade\HookFacade;
  * base and no concrete facade: a library base would put every product in one
  * slot.
  *
- * @experimental it implements `FacadeLoaderInterface`, which is experimental in the framework
+ * @api
  */
 final readonly class WpFacadeLoader implements FacadeLoaderInterface
 {
@@ -104,7 +105,12 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
                 ));
             }
 
-            $shortName = $this->shortName($facade);
+            // The declared name and short name, whatever the spelling of the
+            // class-string: a leading backslash or another letter case names
+            // the same class and is no collision.
+            $reflection = new ReflectionClass($facade);
+            $facade = $reflection->getName();
+            $shortName = $reflection->getShortName();
 
             if (isset($classes[$shortName]) && $classes[$shortName] !== $facade) {
                 throw new LogicException(sprintf(
@@ -120,15 +126,5 @@ final readonly class WpFacadeLoader implements FacadeLoaderInterface
         }
 
         return $classes;
-    }
-
-    /**
-     * The class name without its namespace.
-     */
-    private function shortName(string $class): string
-    {
-        $separator = strrpos($class, '\\');
-
-        return $separator === false ? $class : substr($class, $separator + 1);
     }
 }

@@ -56,6 +56,29 @@ final class WpFacadeLoaderTest extends TestCase
     }
 
     #[Test]
+    public function oneClassSpelledWithALeadingBackslashIsNoCollision(): void
+    {
+        $loader = $this->loader([GreeterFacade::class, '\\' . GreeterFacade::class]);
+
+        self::assertSame(
+            ['GreeterFacade' => GreeterFacade::class, 'AcmeHookFacade' => AcmeHookFacade::class],
+            $loader->getDefinitions(),
+        );
+    }
+
+    #[Test]
+    public function oneClassSpelledInAnotherCaseIsNoCollision(): void
+    {
+        // PHP class names are case-insensitive: the declared name is kept.
+        $loader = $this->loader([strtolower(GreeterFacade::class), GreeterFacade::class]);
+
+        self::assertSame(
+            ['GreeterFacade' => GreeterFacade::class, 'AcmeHookFacade' => AcmeHookFacade::class],
+            $loader->getDefinitions(),
+        );
+    }
+
+    #[Test]
     public function twoFacadesWithOneShortNameAreRefusedNamingBoth(): void
     {
         $loader = $this->loader([GreeterFacade::class, SameNameGreeterFacade::class]);
