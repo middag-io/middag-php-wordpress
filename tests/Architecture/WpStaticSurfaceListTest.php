@@ -43,6 +43,7 @@ final class WpStaticSurfaceListTest extends TestCase
         WpKernel::class . '::$kernels',
         WpKernel::class . '::$serving',
         WpKernel::class . '::$mainHandled',
+        WpKernel::class . '::$shutdownGuard',
     ];
 
     #[Test]
@@ -81,6 +82,7 @@ final class WpStaticSurfaceListTest extends TestCase
 
         AcmeKernel::init();
         WpKernel::claimMainRequest('acme');
+        WpKernel::claimShutdownGuard();
 
         foreach ($initial as $name => $default) {
             self::assertNotSame($default, $kernel->getStaticPropertyValue($name), $name . ' must be set before the reset.');

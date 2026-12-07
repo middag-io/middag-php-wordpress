@@ -107,6 +107,9 @@ abstract class WpKernel implements HostKernelInterface
     /** Whether the main request of this process was handed out. */
     private static bool $mainHandled = false;
 
+    /** Whether the fatal error guard of this process was registered (WP-009, rule 16). */
+    private static bool $shutdownGuard = false;
+
     private ?ContainerInterface $container = null;
 
     private ?WpComponentContext $component = null;
@@ -357,6 +360,7 @@ abstract class WpKernel implements HostKernelInterface
         self::$kernels = [];
         self::$serving = null;
         self::$mainHandled = false;
+        self::$shutdownGuard = false;
     }
 
     /**
@@ -377,6 +381,24 @@ abstract class WpKernel implements HostKernelInterface
 
         self::$mainHandled = true;
         self::$serving = $component;
+
+        return true;
+    }
+
+    /**
+     * Claim the fatal error guard of the process: true the first time, for
+     * the serving plugin's main request, false for every later claim
+     * (WP-009, rule 16).
+     *
+     * @internal called by {@see FatalErrorGuard}
+     */
+    final public static function claimShutdownGuard(): bool
+    {
+        if (self::$shutdownGuard) {
+            return false;
+        }
+
+        self::$shutdownGuard = true;
 
         return true;
     }

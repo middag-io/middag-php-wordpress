@@ -43,6 +43,7 @@ final class KernelSignatureTest extends TestCase
         'diagnosticChecks' => 'final public static diagnosticChecks(): array',
         'claimMainRequest' => 'final public static claimMainRequest(string $component): bool',
         'servingComponent' => 'final public static servingComponent(): ?string',
+        'claimShutdownGuard' => 'final public static claimShutdownGuard(): bool',
         'uninstall' => 'final public static uninstall(): void',
         'resetAll' => 'final public static resetAll(): void',
         'plugin' => 'abstract protected static plugin(): Middag\WordPress\Runtime\WpPluginOptions',

@@ -1014,6 +1014,13 @@ passes its own; code that builds one of them with `new` passes a
 | `Bus\WpRecurringScheduler` | `…, $bus, ?LoggerInterface $logger = null` | `…, $bus, LoggerInterface $logger` |
 | `Runtime\Loader\WpHookfileLoader` | `$filterName = …, $contentDir = null, $activeTheme = null, LoggerInterface $logger = new NullLogger(), $hookfileName = …` | `LoggerInterface $logger, $filterName = …, $contentDir = null, $activeTheme = null, $hookfileName = …` |
 
+Fatal errors (WP-009, rule 16): the serving plugin's main request registers
+the framework's `ShutdownCleanup` and a fatal error guard once per process. A
+guest plugin never does. With WordPress's own fatal handler enabled the guard
+only logs the framework's line with its reference; with it disabled the
+guard answers the framework's 500 envelope or page, with detail only when
+`WP_DEBUG_DISPLAY` shows errors. Before, the adapter registered neither.
+
 The `@internal` `WpCronLease`, `WpFailureRoute`, `WpMessengerHooks`,
 `WpMessengerTask` and `WpRedelivery` no longer fall back to `error_log()`
 outside the redacting chain. Before, a class built without a logger dropped

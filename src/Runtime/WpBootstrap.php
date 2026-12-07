@@ -49,6 +49,7 @@ use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Kernel\ShutdownCleanup;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
@@ -57,6 +58,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
@@ -245,6 +247,14 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->setParameter('kernel.debug', WpDebug::fromConstants()->enabled);
 
         $this->registerLogging($builder);
+
+        // The fatal error guard (WP-009, rule 16): registered by the serving
+        // plugin's main request only, once per process.
+        $builder->register(ShutdownCleanup::class, ShutdownCleanup::class)
+            ->setArguments([new Reference(LoggerInterface::class)]);
+        $builder->register(FatalErrorGuard::class, FatalErrorGuard::class)
+            ->setArguments([new Reference(LoggerInterface::class), new Reference(ShutdownCleanup::class), new Reference(ProfileCollectorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onKernelRequest', 'priority' => 4096]);
 
         // The renderer of WordPress (WP-009, rule 1): its WpDebug is built in
         // the request, so the display of errors is never compiled into the dump.
