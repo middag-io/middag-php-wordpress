@@ -165,6 +165,10 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
 
         yield 'set autocommit in double quotes (ANSI_QUOTES)' => ['SET "autocommit" = 1'];
 
+        yield 'set autocommit in backticks with no space' => ['SET`autocommit`=1'];
+
+        yield 'set autocommit in double quotes with no space (ANSI_QUOTES)' => ['SET"autocommit"=1'];
+
         yield 'if' => ['IF 1 THEN COMMIT; END IF'];
 
         yield 'if with ddl' => ['if 1 then create table z (a int); end if'];
@@ -176,6 +180,12 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'label in backticks' => ['`lbl`: LOOP COMMIT; LEAVE lbl; END LOOP'];
 
         yield 'label after a comment' => ['/* x */ lbl : WHILE 1 DO COMMIT; END WHILE'];
+
+        yield 'label with a non-ASCII letter' => ['ação: BEGIN NOT ATOMIC COMMIT; END'];
+
+        yield 'label that is one non-ASCII letter' => ['é: LOOP COMMIT; END LOOP'];
+
+        yield 'label with a non-ASCII letter before ddl' => ['etapa_ç: BEGIN NOT ATOMIC CREATE TABLE z (a INT); END'];
 
         yield 'while' => ['WHILE 1 DO COMMIT; END WHILE'];
 
@@ -265,6 +275,10 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
 
         yield 'in double quotes (ANSI_QUOTES)' => ['SAVEPOINT "wp_adapter_sp_1"'];
 
+        yield 'in backticks with no space' => ['SAVEPOINT`wp_adapter_sp_1`'];
+
+        yield 'in double quotes with no space (ANSI_QUOTES)' => ['SAVEPOINT"wp_adapter_sp_1"'];
+
         yield 'after a comment' => ['/* x */ SAVEPOINT wp_adapter_sp_1'];
 
         yield 'after a version-gated comment the server skips' => ['/*!99999 SELECT 1 */ SAVEPOINT wp_adapter_sp_1'];
@@ -301,6 +315,12 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         yield 'load data' => ["LOAD DATA INFILE 'x' INTO TABLE wp_t"];
 
         yield 'a user variable named autocommit' => ['SET @autocommit = 1'];
+
+        yield 'a user variable named autocommit with no space' => ['SET@autocommit=1'];
+
+        yield 'another variable in backticks with no space' => ["SET`sql_mode`=''"];
+
+        yield 'a non-ASCII column with no label' => ['UPDATE wp_t SET ação = 1'];
 
         yield 'a string named like autocommit' => ["SET @a = 'autocommit'"];
 

@@ -345,6 +345,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         if ($depth === 0) {
             $this->control('START TRANSACTION');
             $state->ended = false;
+
             $state->session = $this->sessionId();
 
             $this->control('SAVEPOINT ' . $savepoint, null, true);
@@ -591,11 +592,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $gap = '(?>' . self::GAP . ')';
 
         return preg_match('~\A' . $gap . '*(?:(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|CHECK|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|IMPORT|STOP|CHANGE|BACKUP|SHUTDOWN|CALL|EXECUTE|IF|CASE|WHILE|LOOP|REPEAT|FOR|DECLARE|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])|<<)~is', $statements) === 1
-            // A label: a word, quoted or not, then a colon, where a
-            // statement starts. A quoted label of more than one word is
-            // blanked, which leaves the colon first.
-            || preg_match('~\A' . $gap . '*(?:[\w$]+' . $gap . '*|([`"])[\w$]+\1' . $gap . '*)?:~is', $words) === 1
-            || preg_match('~\A' . $gap . '*SET(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
+            // A label: a word (non-ASCII letters included), quoted or not,
+            // then a colon, where a statement starts. A quoted label of more
+            // than one word is blanked, which leaves the colon first.
+            || preg_match('~\A' . $gap . '*(?:[\w$\x80-\xFF]+' . $gap . '*|([`"])[\w$]+\1' . $gap . '*)?:~is', $words) === 1
+            || preg_match('~\A' . $gap . '*SET(?:(?=[`"])|(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@)))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
     }
 
     /**
@@ -609,7 +610,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $gap = '(?>' . self::GAP . ')';
 
-        return preg_match('~\A' . $gap . '*SAVEPOINT' . $gap . '+([`"]?)wp_adapter_sp_\d+\1(?![\w$])~is', $words) === 1;
+        return preg_match('~\A' . $gap . '*SAVEPOINT(?:' . $gap . '+|(?=[`"]))([`"]?)wp_adapter_sp_\d+\1(?![\w$])~is', $words) === 1;
     }
 
     /**
