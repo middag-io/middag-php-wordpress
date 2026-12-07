@@ -45,18 +45,16 @@ use Throwable;
 final readonly class WpExceptionRenderer extends DefaultExceptionRenderer
 {
     /**
+     * @param WpDebug                        $debug      read in the request, so a change of `WP_DEBUG_DISPLAY` needs no recompile; a separate slot from the parent's private debug switch, which stays off
      * @param null|ValidationErrorSerializer $serializer the container's serializer; the framework's standalone one when null
      * @param null|ViolationKeyMap           $keyMap     the container's violation key map; the default map when null
      */
-    private WpDebug $wpDebug;
-
     public function __construct(
-        WpDebug $debug,
+        private WpDebug $debug,
         ?ValidationErrorSerializer $serializer = null,
         ?ViolationKeyMap $keyMap = null,
     ) {
         parent::__construct(null, $serializer, $keyMap);
-        $this->wpDebug = $debug;
     }
 
     public function render(
@@ -132,7 +130,7 @@ final readonly class WpExceptionRenderer extends DefaultExceptionRenderer
      */
     private function showsDetail(int $statusCode): bool
     {
-        return $statusCode >= Response::HTTP_INTERNAL_SERVER_ERROR && $this->wpDebug->displayEnabled;
+        return $statusCode >= Response::HTTP_INTERNAL_SERVER_ERROR && $this->debug->displayEnabled;
     }
 
     /**
