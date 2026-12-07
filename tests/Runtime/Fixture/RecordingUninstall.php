@@ -29,6 +29,7 @@ final class RecordingUninstall implements PluginUninstallInterface
     public function uninstall(): void
     {
         ++self::$runs;
+        LifecycleKernel::$sites[] = 'entry@' . (\function_exists('get_current_blog_id') ? get_current_blog_id() : 1);
 
         if (self::$fail) {
             throw new RuntimeException('The plugin table could not be dropped.');

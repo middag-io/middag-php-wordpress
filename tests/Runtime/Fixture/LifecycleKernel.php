@@ -28,6 +28,9 @@ final class LifecycleKernel extends FixturePluginKernel
     /** @var list<string> */
     public static array $calls = [];
 
+    /** @var list<string> each lifecycle callback with the site it ran on, as `activate@2` */
+    public static array $sites = [];
+
     public static int $schemaVersion = 0;
 
     /** Whether onUninstall() purges the plugin's data, as a plugin with a purge setting does. */
@@ -39,13 +42,22 @@ final class LifecycleKernel extends FixturePluginKernel
     /** Whether the build throws, as a broken plugin's does. */
     public static bool $failBuild = false;
 
+    /** Whether the plugin has the messenger failure table. */
+    public static bool $withFailureTable = false;
+
+    /** The site whose onActivate() throws, as a step that fails part-way; 0 for none. */
+    public static int $throwOnSite = 0;
+
     public static function reset(): void
     {
         self::$calls = [];
+        self::$sites = [];
         self::$schemaVersion = 0;
         self::$purge = false;
         self::$withEntry = false;
         self::$failBuild = false;
+        self::$withFailureTable = false;
+        self::$throwOnSite = 0;
     }
 
     protected static function plugin(): WpPluginOptions
@@ -55,6 +67,7 @@ final class LifecycleKernel extends FixturePluginKernel
             componentName: 'lifecycle',
             tablePrefix: 'lifecycle_',
             schemaVersion: self::$schemaVersion,
+            failureTable: self::$withFailureTable,
         );
     }
 
@@ -66,11 +79,22 @@ final class LifecycleKernel extends FixturePluginKernel
     protected static function onActivate(): void
     {
         self::$calls[] = 'activate';
+        self::$sites[] = 'activate@' . get_current_blog_id();
+
+        if (self::$throwOnSite === get_current_blog_id()) {
+            throw new RuntimeException('The activation failed on this site.');
+        }
+    }
+
+    protected static function onDeactivate(): void
+    {
+        self::$sites[] = 'deactivate@' . get_current_blog_id();
     }
 
     protected static function onUninstall(): void
     {
         self::$calls[] = 'uninstall';
+        self::$sites[] = 'uninstall@' . get_current_blog_id();
 
         if (self::$purge) {
             delete_option('lifecycle_schema_version');

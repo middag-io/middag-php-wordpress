@@ -18,6 +18,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
@@ -43,6 +44,7 @@ use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
 use Middag\WordPress\Diagnostics\PermalinkStructureCheck;
@@ -55,6 +57,7 @@ use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
+use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -146,6 +149,8 @@ abstract class WpKernel implements HostKernelInterface
         $kernel = new static();
 
         try {
+            // Before the boot's hook snapshot: a failed boot keeps them.
+            self::registerNetworkHooks(self::pluginOptions());
             $kernel->boot();
             self::$kernels[$class] = $kernel;
         } catch (Throwable $throwable) {
@@ -280,60 +285,62 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * Activation. It never boots: WordPress includes the plugin file after
-     * `plugins_loaded` in the activation request. It brings the schema up to
-     * date, deletes the rewrite fingerprint so the next `init` flushes the
-     * plugin's rules, deletes the recurring state so the next reconcile
-     * writes the plan, schedules again the WP-Cron messages the deactivation
-     * parked (WP-010), schedules the daily session sweep (WP-013), then runs
-     * the plugin's {@see onActivate()}.
+     * `plugins_loaded` in the activation request. On each site it activates
+     * ({@see activateSite()}), it brings the schema up to date, deletes the
+     * rewrite fingerprint so the next `init` flushes the plugin's rules,
+     * deletes the recurring state so the next reconcile writes the plan,
+     * schedules again the WP-Cron messages the deactivation parked (WP-010),
+     * schedules the daily session sweep (WP-013), then runs the plugin's
+     * {@see onActivate()}.
+     *
+     * WordPress passes `$networkWide` to the activation hook: a network
+     * activation on multisite activates every site of the network, and a
+     * site created later is activated when WordPress initializes it
+     * (WP-011, "Multisite").
      */
-    final public static function activate(): void
+    final public static function activate(bool $networkWide = false): void
     {
-        $options = self::pluginOptions();
+        self::forEachSite($networkWide ? NetworkSupport::CURRENT_NETWORK : null, self::activateSite(...));
+    }
 
-        self::upgradeSchema($options);
+    /**
+     * Deactivation. It reads no container. On each site it deactivates, it
+     * clears the container dump, deletes the rewrite fingerprint and the
+     * `rewrite_rules` option, so WordPress rebuilds its rules without the
+     * plugin's on the next request, clears the session sweep's schedule
+     * (WP-013), parks the pending WP-Cron messages and clears the recurring
+     * schedule (WP-010), then runs the plugin's {@see onDeactivate()}. A
+     * network deactivation on multisite deactivates every site of the
+     * network except a site that also activated the plugin by itself, where
+     * WordPress keeps it active.
+     */
+    final public static function deactivate(bool $networkWide = false): void
+    {
+        if (!$networkWide) {
+            self::forEachSite(null, self::deactivateSite(...));
 
-        delete_option(self::rewriteFingerprintOption($options));
-        delete_option($options->componentName . WpRecurringScheduler::STATE_SUFFIX);
-        WpRedelivery::unpark($options->componentName);
-
-        $sweep = WpSessionGarbageCollector::hookFor($options->componentName);
-
-        if (CronSupport::nextScheduled($sweep) === false) {
-            CronSupport::scheduleEvent(time(), 'daily', $sweep);
+            return;
         }
 
-        static::onActivate();
+        // A site that also activated the plugin by itself keeps it active
+        // after the network deactivation, so it keeps its queue and sweep.
+        $pluginFile = self::pluginOptions()->pluginFile;
+
+        self::forEachSite(NetworkSupport::CURRENT_NETWORK, static function () use ($pluginFile): void {
+            if (!NetworkSupport::activeOnSite($pluginFile)) {
+                self::deactivateSite();
+            }
+        });
     }
 
     /**
-     * Deactivation. It reads no container: it clears the container dump,
-     * deletes the rewrite fingerprint and the `rewrite_rules` option, so
-     * WordPress rebuilds its rules without the plugin's on the next request,
-     * clears the session sweep's schedule (WP-013), parks the pending WP-Cron
-     * messages and clears the recurring schedule (WP-010).
-     */
-    final public static function deactivate(): void
-    {
-        $options = self::pluginOptions();
-
-        self::lifecycleCache($options)?->clear();
-
-        WpRedelivery::park($options->componentName);
-        WpRecurringScheduler::clear($options->componentName);
-
-        CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
-
-        delete_option(self::rewriteFingerprintOption($options));
-        delete_option('rewrite_rules');
-    }
-
-    /**
-     * Uninstall. It runs the cleanup that needs no container (the messenger's
+     * Uninstall. A plugin that lists an uninstall entry boots once and runs
+     * it first. Then, on every site of the network (the one site of a single
+     * install), it runs the cleanup that needs no container (the messenger's
      * actions, events, options and failure table, and the dump directory),
-     * then the plugin's {@see onUninstall()}. It keeps the protected store
-     * (`WpPrivateFilesystem`): the files are the plugin's data, which only the
-     * plugin may decide to delete.
+     * the plugin's {@see onUninstall()} and the clearing of the session
+     * sweep. It keeps the protected store (`WpPrivateFilesystem`): the files
+     * are the plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
     {
@@ -346,9 +353,12 @@ abstract class WpKernel implements HostKernelInterface
             self::runUninstallEntry($options);
         }
 
-        self::removeWithoutContainer($options);
-        static::onUninstall();
-        CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+        // The plugin's files are shared by every network of the install.
+        self::forEachSite(NetworkSupport::EVERY_NETWORK, static function () use ($options): void {
+            self::removeWithoutContainer($options);
+            static::onUninstall();
+            CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+        });
     }
 
     /**
@@ -523,6 +533,13 @@ abstract class WpKernel implements HostKernelInterface
     protected static function onActivate(): void {}
 
     /**
+     * The plugin's own deactivation work, run on each site the plugin is
+     * deactivated on, after the adapter's (WP-011, lifecycle). Static: the
+     * container is not read.
+     */
+    protected static function onDeactivate(): void {}
+
+    /**
      * The plugin's uninstall step, with plain objects only, after the
      * library's own cleanup. The library never deletes the protected store:
      * a plugin that keeps no data after uninstall deletes the files it
@@ -546,6 +563,136 @@ abstract class WpKernel implements HostKernelInterface
     final protected function shortcode(string $tag, Closure $callback): void
     {
         ShortcodeSupport::add($tag, $callback);
+    }
+
+    /**
+     * Run `$step` on every site of the current network
+     * ({@see NetworkSupport::CURRENT_NETWORK}) or of every network
+     * ({@see NetworkSupport::EVERY_NETWORK}) on multisite; with null, or off
+     * multisite, on the current site only.
+     *
+     * @param null|NetworkSupport::* $scope
+     * @param callable(): void       $step
+     */
+    private static function forEachSite(?string $scope, callable $step): void
+    {
+        $sites = $scope === null ? [] : NetworkSupport::sites($scope === NetworkSupport::EVERY_NETWORK);
+
+        if ($sites === []) {
+            $step();
+
+            return;
+        }
+
+        foreach ($sites as $siteId) {
+            NetworkSupport::onSite($siteId, $step);
+        }
+    }
+
+    private static function activateSite(): void
+    {
+        $options = self::pluginOptions();
+
+        self::upgradeSchema($options);
+
+        // A reinstall whose schema version survived the uninstall is not
+        // behind, and the uninstall dropped the failure table.
+        if ($options->failureTable !== null && $options->schemaVersion > 0) {
+            WpSchemaUpgrader::forPlugin($options, static::schemaClasses())->ensureFailureTable();
+        }
+
+        delete_option(self::rewriteFingerprintOption($options));
+        delete_option($options->componentName . WpRecurringScheduler::STATE_SUFFIX);
+        WpRedelivery::unpark($options->componentName);
+
+        $sweep = WpSessionGarbageCollector::hookFor($options->componentName);
+
+        if (CronSupport::nextScheduled($sweep) === false) {
+            CronSupport::scheduleEvent(time(), 'daily', $sweep);
+        }
+
+        static::onActivate();
+    }
+
+    private static function deactivateSite(): void
+    {
+        $options = self::pluginOptions();
+
+        self::lifecycleCache($options)?->clear();
+
+        WpRedelivery::park($options->componentName);
+        WpRecurringScheduler::clear($options->componentName);
+
+        CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+
+        delete_option(self::rewriteFingerprintOption($options));
+        delete_option('rewrite_rules');
+
+        static::onDeactivate();
+    }
+
+    /**
+     * The network hooks of a plugin on multisite (WP-011, "Multisite"),
+     * added before the boot and without the container, so a failed boot
+     * keeps them:
+     *
+     * - `wp_initialize_site`, after WordPress created the site's tables
+     *   (priority 100): a site created while the plugin is active on the
+     *   network is activated;
+     * - `wp_uninitialize_site`, before WordPress drops the site's tables
+     *   (priority 5): the adapter's container-free cleanup runs on the site;
+     * - `wpmu_drop_tables`: the plugin's schema tables are dropped with the
+     *   site's own.
+     */
+    private static function registerNetworkHooks(WpPluginOptions $options): void
+    {
+        if (!NetworkSupport::isMultisite()) {
+            return;
+        }
+
+        HookSupport::addAction('wp_initialize_site', static function (object $site) use ($options): void {
+            if (NetworkSupport::networkActive($options->pluginFile)) {
+                NetworkSupport::onSite(self::siteId($site), self::activateSite(...));
+            }
+        }, 100);
+
+        HookSupport::addAction('wp_uninitialize_site', static function (object $site) use ($options): void {
+            NetworkSupport::onSite(self::siteId($site), static fn () => self::removeWithoutContainer($options));
+        }, 5);
+
+        HookSupport::addFilter('wpmu_drop_tables', static fn (mixed $tables): mixed => \is_array($tables) ? [...$tables, ...self::schemaTables($options)] : $tables);
+    }
+
+    private static function siteId(object $site): int
+    {
+        $id = $site->blog_id ?? $site->id ?? 0;
+
+        return is_numeric($id) ? (int) $id : 0;
+    }
+
+    /**
+     * The physical names of the plugin's schema tables on the current site.
+     *
+     * @return list<string>
+     */
+    private static function schemaTables(WpPluginOptions $options): array
+    {
+        if ($options->schemaVersion <= 0) {
+            return [];
+        }
+
+        $wpdb = GlobalsSupport::wpdb();
+
+        if (!$wpdb instanceof wpdb) {
+            return [];
+        }
+
+        $names = new WpTableNames($wpdb, $options->tablePrefix);
+
+        return array_map(
+            $names->physical(...),
+            (new SchemaBuilder())->loadFromClasses(static::schemaClasses())->tables(),
+        );
     }
 
     /**

@@ -435,6 +435,11 @@ jobs:
       - name: Integration suite
         run: composer test:integration
 
+      # WP-011, "Multisite": the same tree as a network, under its own table
+      # prefix (wpms_), on the same database.
+      - name: Multisite suite
+        run: composer test:multisite
+
   # WP-006 row 8: the protected store answers 403 or 404 over Apache and
   # nginx. The proof needs the two web servers, so it runs in its own job and
   # not in the integration matrix. A pull request runs it when it touches the

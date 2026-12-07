@@ -1,0 +1,284 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Runtime;
+
+use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
+use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Support\NetworkSupport;
+use Middag\WordPress\Tests\Database\Schema\FakeSchemaWpdb;
+use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
+
+/**
+ * WP-011, "Multisite", on the multisite stubs (each site keeps its own
+ * options): a network activation and a network deactivation run on every
+ * site, a site activation and deactivation on the current one, the uninstall
+ * boots the entry once and cleans every site, a site created on the network
+ * while the plugin is active there is activated, and a deleted site loses
+ * the adapter's state and the plugin's tables.
+ *
+ * The same rules on a real multisite: Integration\Multisite\NetworkLifecycleTest.
+ *
+ * @internal
+ */
+#[CoversClass(WpKernel::class)]
+#[CoversClass(NetworkSupport::class)]
+final class MultisiteLifecycleTest extends DumpTestCase
+{
+    private const array STUBS = [
+        '__wp_test_cron', '__wp_test_scheduled_events', '__wp_test_recurring_events', '__wp_test_next_scheduled',
+        '__wp_test_cleared_hooks', '__wp_test_actions', '__wp_test_filters', '__wp_test_switches',
+        '__wp_test_get_sites_args', '__wp_test_site_options', '__wp_test_blog_stack', '__wp_test_dbdelta',
+    ];
+
+    protected function setUp(): void
+    {
+        foreach (self::STUBS as $stub) {
+            $GLOBALS[$stub] = [];
+        }
+
+        parent::setUp();
+        LifecycleKernel::reset();
+        RecordingUninstall::$runs = 0;
+        $GLOBALS['__wp_test_multisite'] = true;
+        $GLOBALS['__wp_test_sites'] = [1, 2, 3];
+        $GLOBALS['__wp_test_blog_id'] = 1;
+        $GLOBALS['__wp_test_network_options'] = [];
+        $GLOBALS['__wp_test_options'] = [];
+        $GLOBALS['__wp_test_did_action'] = ['plugins_loaded' => 1];
+        $GLOBALS['wpdb'] = new FakeSchemaWpdb();
+
+        require_once __DIR__ . '/../stubs/wp-schema-stubs.php';
+    }
+
+    protected function tearDown(): void
+    {
+        LifecycleKernel::reset();
+        RecordingUninstall::$runs = 0;
+
+        foreach ([...self::STUBS, '__wp_test_multisite', '__wp_test_sites', '__wp_test_blog_id', '__wp_test_network_options', '__wp_test_options', '__wp_test_did_action', 'wpdb'] as $stub) {
+            unset($GLOBALS[$stub]);
+        }
+
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function aNetworkActivationActivatesEverySite(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+
+        LifecycleKernel::activate(true);
+
+        self::assertSame(['activate@1', 'activate@2', 'activate@3'], LifecycleKernel::$sites);
+        self::assertSame([['fields' => 'ids', 'number' => 0, 'network_id' => 1]], $GLOBALS['__wp_test_get_sites_args'], 'every site of this network, past the default page of 100');
+
+        foreach ([1, 2, 3] as $site) {
+            self::assertSame(1, $this->siteOption($site, 'lifecycle_schema_version'), 'the schema is installed on site ' . $site);
+        }
+
+        self::assertSame(1, get_current_blog_id(), 'the activation switches back');
+    }
+
+    #[Test]
+    public function aSiteActivationOnANetworkActivatesTheCurrentSiteOnly(): void
+    {
+        LifecycleKernel::activate(false);
+
+        self::assertSame(['activate@1'], LifecycleKernel::$sites);
+        self::assertSame([], $GLOBALS['__wp_test_switches']);
+        self::assertSame([], $GLOBALS['__wp_test_get_sites_args']);
+    }
+
+    #[Test]
+    public function aNetworkDeactivationDeactivatesEverySite(): void
+    {
+        foreach ([1, 2, 3] as $site) {
+            $GLOBALS['__wp_test_site_options'][$site] = ['lifecycle_rewrite_fingerprint' => 'abc'];
+        }
+        $GLOBALS['__wp_test_options'] = $GLOBALS['__wp_test_site_options'][1];
+
+        LifecycleKernel::deactivate(true);
+
+        self::assertSame(['deactivate@1', 'deactivate@2', 'deactivate@3'], LifecycleKernel::$sites);
+        self::assertSame([['fields' => 'ids', 'number' => 0, 'network_id' => 1]], $GLOBALS['__wp_test_get_sites_args'], "another network's sites are not deactivated");
+
+        foreach ([1, 2, 3] as $site) {
+            self::assertNull($this->siteOption($site, 'lifecycle_rewrite_fingerprint'), 'site ' . $site . ' is deactivated');
+        }
+
+        self::assertCount(3, array_keys($GLOBALS['__wp_test_cleared_hooks'], WpSessionGarbageCollector::hookFor('lifecycle'), true), 'the sweep is cleared on each site');
+    }
+
+    #[Test]
+    public function aNetworkDeactivationKeepsASiteThatActivatedThePluginByItself(): void
+    {
+        $GLOBALS['__wp_test_site_options'][2] = ['active_plugins' => [plugin_basename(FixturePluginKernel::PLUGIN_FILE)], 'lifecycle_rewrite_fingerprint' => 'abc'];
+
+        LifecycleKernel::deactivate(true);
+
+        self::assertSame(['deactivate@1', 'deactivate@3'], LifecycleKernel::$sites);
+        self::assertSame('abc', $this->siteOption(2, 'lifecycle_rewrite_fingerprint'), 'site 2 keeps its state');
+    }
+
+    #[Test]
+    public function aStepThatThrowsStillSwitchesBack(): void
+    {
+        LifecycleKernel::$throwOnSite = 2;
+
+        try {
+            LifecycleKernel::activate(true);
+            self::fail('The exception of the step reaches the caller.');
+        } catch (RuntimeException) {
+            $this->addToAssertionCount(1);
+        }
+
+        self::assertSame(['activate@1', 'activate@2'], LifecycleKernel::$sites, 'the sites before it are done, the rest not');
+        self::assertSame(1, get_current_blog_id(), 'switched back to the original site');
+        self::assertSame([], $GLOBALS['__wp_test_blog_stack'], 'no switch left open');
+    }
+
+    #[Test]
+    public function aSiteDeactivationOnANetworkDeactivatesTheCurrentSiteOnly(): void
+    {
+        LifecycleKernel::deactivate();
+
+        self::assertSame(['deactivate@1'], LifecycleKernel::$sites);
+        self::assertSame([], $GLOBALS['__wp_test_switches']);
+    }
+
+    #[Test]
+    public function theUninstallBootsTheEntryOnceAndCleansEverySite(): void
+    {
+        LifecycleKernel::$withEntry = true;
+
+        foreach ([1, 2, 3] as $site) {
+            $GLOBALS['__wp_test_site_options'][$site] = ['lifecycle_rewrite_fingerprint' => 'abc'];
+        }
+        $GLOBALS['__wp_test_options'] = $GLOBALS['__wp_test_site_options'][1];
+
+        LifecycleKernel::uninstall();
+
+        self::assertSame(1, RecordingUninstall::$runs, 'the entry runs once');
+        self::assertSame(['entry@1', 'uninstall@1', 'uninstall@2', 'uninstall@3'], LifecycleKernel::$sites, 'the entry first, then onUninstall() on each site');
+        self::assertSame([['fields' => 'ids', 'number' => 0]], $GLOBALS['__wp_test_get_sites_args'], "every network: the plugin's files are shared");
+
+        foreach ([1, 2, 3] as $site) {
+            self::assertNull($this->siteOption($site, 'lifecycle_rewrite_fingerprint'), 'site ' . $site . ' is cleaned');
+        }
+    }
+
+    #[Test]
+    public function theUninstallOfASingleSiteRunsOnce(): void
+    {
+        $GLOBALS['__wp_test_multisite'] = false;
+
+        LifecycleKernel::uninstall();
+
+        self::assertSame(['uninstall@1'], LifecycleKernel::$sites);
+        self::assertSame([], $GLOBALS['__wp_test_switches']);
+    }
+
+    #[Test]
+    public function aSiteCreatedOnTheNetworkIsActivatedWhenThePluginIsActiveThere(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [plugin_basename(FixturePluginKernel::PLUGIN_FILE) => time()];
+        LifecycleKernel::init();
+
+        do_action('wp_initialize_site', (object) ['blog_id' => 7]);
+
+        self::assertContains('activate@7', LifecycleKernel::$sites);
+        self::assertSame(1, $this->siteOption(7, 'lifecycle_schema_version'), 'the new site gets the schema');
+        self::assertSame(100, $this->priority('wp_initialize_site'), "after WordPress created the site's tables");
+    }
+
+    #[Test]
+    public function aSiteCreatedOnTheNetworkIsLeftAloneWhenThePluginIsActivePerSite(): void
+    {
+        LifecycleKernel::init();
+
+        do_action('wp_initialize_site', (object) ['blog_id' => 7]);
+
+        self::assertSame([], LifecycleKernel::$sites);
+    }
+
+    #[Test]
+    public function aDeletedSiteLosesTheAdaptersStateAndThePluginsTables(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+        $GLOBALS['__wp_test_site_options'][2] = ['lifecycle_rewrite_fingerprint' => 'abc'];
+        LifecycleKernel::init();
+
+        do_action('wp_uninitialize_site', (object) ['blog_id' => 2]);
+
+        self::assertNull($this->siteOption(2, 'lifecycle_rewrite_fingerprint'));
+        self::assertSame(5, $this->priority('wp_uninitialize_site'), 'before WordPress drops the tables');
+        self::assertSame(1, get_current_blog_id());
+
+        // The filter runs while WordPress is switched to the deleted site.
+        switch_to_blog(2);
+        $tables = ['wp_2_posts'];
+        foreach ($GLOBALS['__wp_test_filters']['wpmu_drop_tables'] ?? [] as $filter) {
+            $tables = ($filter['callback'])($tables, 2);
+        }
+        restore_current_blog();
+
+        self::assertSame(['wp_2_posts', 'wp_2_lifecycle_widgets'], $tables);
+    }
+
+    #[Test]
+    public function aReinstallWhoseSchemaVersionSurvivedGetsTheFailureTableBack(): void
+    {
+        // The uninstall dropped the failure table and kept the version.
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$withFailureTable = true;
+        $GLOBALS['__wp_test_multisite'] = false;
+        $GLOBALS['__wp_test_options'] = ['lifecycle_schema_version' => 1];
+
+        LifecycleKernel::activate();
+
+        $statements = implode("\n", array_map(static fn (array $call): string => \is_array($call['sql']) ? implode("\n", $call['sql']) : (string) $call['sql'], $GLOBALS['__wp_test_dbdelta']));
+        self::assertStringContainsString('lifecycle_messenger_failures', $statements);
+    }
+
+    #[Test]
+    public function aSingleSiteRegistersNoNetworkHook(): void
+    {
+        $GLOBALS['__wp_test_multisite'] = false;
+
+        LifecycleKernel::init();
+
+        foreach (['wp_initialize_site', 'wp_uninitialize_site'] as $hook) {
+            self::assertArrayNotHasKey($hook, $GLOBALS['__wp_test_actions']);
+        }
+
+        self::assertArrayNotHasKey('wpmu_drop_tables', $GLOBALS['__wp_test_filters']);
+    }
+
+    private function siteOption(int $site, string $name): mixed
+    {
+        $store = $site === get_current_blog_id() ? ($GLOBALS['__wp_test_options'] ?? []) : ($GLOBALS['__wp_test_site_options'][$site] ?? []);
+
+        return $store[$name] ?? null;
+    }
+
+    private function priority(string $hook): ?int
+    {
+        return $GLOBALS['__wp_test_actions'][$hook][0]['priority'] ?? null;
+    }
+}

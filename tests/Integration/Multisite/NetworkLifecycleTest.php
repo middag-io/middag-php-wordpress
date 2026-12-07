@@ -1,0 +1,278 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Integration\Multisite;
+
+use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
+use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WP_Site;
+
+/**
+ * WP-011, "Multisite", on a real WordPress network: a network activation
+ * installs the plugin's tables and its session sweep on every site, a site
+ * created later while the plugin is active on the network gets them too, a
+ * network deactivation clears the sweep everywhere, the uninstall cleans
+ * every site, and a deleted site takes the plugin's tables with it.
+ *
+ * Each test builds its own sites and removes them.
+ *
+ * @internal
+ */
+#[CoversClass(WpKernel::class)]
+final class NetworkLifecycleTest extends TestCase
+{
+    /** @var list<int> */
+    private array $created = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        NetworkKernel::$sites = [];
+        WpKernel::resetAll();
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->created as $siteId) {
+            if (get_site($siteId) instanceof WP_Site) {
+                wp_delete_site($siteId);
+            }
+        }
+
+        NetworkKernel::uninstall();
+        delete_site_option('active_sitewide_plugins');
+        $this->removeHooks();
+        WpKernel::resetAll();
+        NetworkKernel::$sites = [];
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function aNetworkActivationInstallsEverySite(): void
+    {
+        $two = $this->site('two');
+        $three = $this->site('three');
+
+        NetworkKernel::activate(true);
+
+        foreach ([1, $two, $three] as $siteId) {
+            self::assertTrue($this->tableExists($siteId, 'netk_notes'), 'the schema table on site ' . $siteId);
+            self::assertTrue($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table on site ' . $siteId);
+            self::assertNotFalse($this->onSite($siteId, static fn (): false|int => wp_next_scheduled(WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT))), 'the session sweep on site ' . $siteId);
+        }
+
+        self::assertSame(['activate@1', 'activate@' . $two, 'activate@' . $three], NetworkKernel::$sites);
+        self::assertSame(1, get_current_blog_id());
+    }
+
+    #[Test]
+    public function aSiteActivationInstallsTheCurrentSiteOnly(): void
+    {
+        $two = $this->site('solo');
+
+        NetworkKernel::activate();
+
+        self::assertTrue($this->tableExists(1, 'netk_notes'));
+        self::assertFalse($this->tableExists($two, 'netk_notes'));
+    }
+
+    #[Test]
+    public function aSiteCreatedLaterOnTheNetworkIsInstalled(): void
+    {
+        NetworkKernel::activate(true);
+        update_site_option('active_sitewide_plugins', [plugin_basename(NetworkKernel::PLUGIN_FILE) => time()]);
+        NetworkKernel::init();
+
+        $later = $this->site('later');
+
+        self::assertTrue($this->tableExists($later, 'netk_notes'));
+        self::assertTrue($this->tableExists($later, 'netk_messenger_failures'));
+        self::assertContains('activate@' . $later, NetworkKernel::$sites);
+    }
+
+    #[Test]
+    public function aSiteCreatedOnTheNetworkIsLeftAloneWhenThePluginIsNotActiveThere(): void
+    {
+        NetworkKernel::activate();
+        NetworkKernel::init();
+
+        $other = $this->site('other');
+
+        self::assertFalse($this->tableExists($other, 'netk_notes'));
+    }
+
+    #[Test]
+    public function aNetworkDeactivationClearsEverySite(): void
+    {
+        $two = $this->site('off');
+        NetworkKernel::activate(true);
+
+        NetworkKernel::deactivate(true);
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->onSite($siteId, static fn (): false|int => wp_next_scheduled(WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT))), 'no sweep on site ' . $siteId);
+        }
+
+        self::assertSame(['deactivate@1', 'deactivate@' . $two], array_values(array_filter(NetworkKernel::$sites, static fn (string $call): bool => str_starts_with($call, 'deactivate@'))));
+    }
+
+    #[Test]
+    public function aNetworkDeactivationKeepsASiteThatActivatedThePluginByItself(): void
+    {
+        $own = $this->site('own');
+        $other = $this->site('other-off');
+        NetworkKernel::activate(true);
+        // WordPress keeps the plugin active on a site that activated it too.
+        $this->onSite($own, static fn (): bool => update_option('active_plugins', [plugin_basename(NetworkKernel::PLUGIN_FILE)]));
+
+        NetworkKernel::deactivate(true);
+
+        $sweep = WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT);
+        self::assertNotFalse($this->onSite($own, static fn (): false|int => wp_next_scheduled($sweep)), 'the site that activated it keeps its sweep');
+        self::assertFalse($this->onSite($other, static fn (): false|int => wp_next_scheduled($sweep)));
+        self::assertFalse(wp_next_scheduled($sweep));
+        self::assertNotContains('deactivate@' . $own, NetworkKernel::$sites);
+
+        $this->onSite($own, static fn (): bool => delete_option('active_plugins'));
+    }
+
+    #[Test]
+    public function theUninstallCleansEverySite(): void
+    {
+        $two = $this->site('gone');
+        NetworkKernel::activate(true);
+
+        foreach ([1, $two] as $siteId) {
+            $this->onSite($siteId, static fn (): bool => update_option('netk_recurring_state', 'x') && update_option('netk_rewrite_fingerprint', 'x'));
+        }
+
+        // Site $two never ran Action Scheduler, so it has none of its
+        // tables: the uninstall cancels nothing there and queries nothing,
+        // so wpdb logs no error.
+        $output = $this->quietly(NetworkKernel::uninstall(...));
+
+        self::assertStringNotContainsString('database error', $output);
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table is dropped on site ' . $siteId);
+            self::assertFalse($this->onSite($siteId, static fn (): false|int => wp_next_scheduled(WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT))), 'no sweep on site ' . $siteId);
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_recurring_state')), 'no recurring state on site ' . $siteId);
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_rewrite_fingerprint')), 'no rewrite fingerprint on site ' . $siteId);
+        }
+
+        self::assertSame(['uninstall@1', 'uninstall@' . $two], array_values(array_filter(NetworkKernel::$sites, static fn (string $call): bool => str_starts_with($call, 'uninstall@'))));
+    }
+
+    #[Test]
+    public function aReinstallAfterTheUninstallGetsTheFailureTableBack(): void
+    {
+        $two = $this->site('again');
+        NetworkKernel::activate(true);
+        NetworkKernel::uninstall();
+
+        // The uninstall keeps the schema version (the data is the plugin's),
+        // so the reinstall is not behind: the failure table still comes back.
+        NetworkKernel::activate(true);
+
+        foreach ([1, $two] as $siteId) {
+            self::assertTrue($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table on site ' . $siteId);
+        }
+    }
+
+    #[Test]
+    public function aDeletedSiteTakesThePluginsTablesWithIt(): void
+    {
+        $doomed = $this->site('doomed');
+        NetworkKernel::activate(true);
+        NetworkKernel::init();
+        self::assertTrue($this->tableExists($doomed, 'netk_notes'));
+
+        $output = $this->quietly(static fn () => wp_delete_site($doomed));
+
+        self::assertStringNotContainsString('database error', $output);
+        self::assertFalse($this->tableExists($doomed, 'netk_notes'));
+        self::assertFalse($this->tableExists($doomed, 'netk_messenger_failures'));
+        self::assertTrue($this->tableExists(1, 'netk_notes'), "another site's table stays");
+    }
+
+    /**
+     * What `$run` wrote to the PHP error log, where wpdb reports a database
+     * error.
+     */
+    private function quietly(callable $run): string
+    {
+        $log = (string) tempnam(sys_get_temp_dir(), 'netk-log');
+        $previous = ini_set('error_log', $log);
+
+        try {
+            $run();
+        } finally {
+            ini_set('error_log', (string) $previous);
+        }
+
+        $output = (string) file_get_contents($log);
+        unlink($log);
+
+        return $output;
+    }
+
+    private function site(string $path): int
+    {
+        $siteId = wp_insert_site(['domain' => 'localhost', 'path' => '/' . $path . '/']);
+        self::assertIsInt($siteId);
+        $this->created[] = $siteId;
+
+        return $siteId;
+    }
+
+    private function tableExists(int $siteId, string $table): bool
+    {
+        global $wpdb;
+
+        $name = $wpdb->get_blog_prefix($siteId) . $table;
+
+        return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($name))) === $name;
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $read
+     *
+     * @return T
+     */
+    private function onSite(int $siteId, callable $read): mixed
+    {
+        switch_to_blog($siteId);
+
+        try {
+            return $read();
+        } finally {
+            restore_current_blog();
+        }
+    }
+
+    /**
+     * The network hooks a test's init() added, so the next test starts
+     * without them.
+     */
+    private function removeHooks(): void
+    {
+        foreach (['wp_initialize_site', 'wp_uninitialize_site', 'wpmu_drop_tables'] as $hook) {
+            remove_all_filters($hook, $hook === 'wpmu_drop_tables' ? false : ($hook === 'wp_initialize_site' ? 100 : 5));
+        }
+    }
+}

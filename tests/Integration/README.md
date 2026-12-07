@@ -51,6 +51,28 @@ required: the generated `wp-config.php` refuses to run without them instead of
 falling back to a guessed database. `WORDPRESS_MAJOR` is optional; when set, a test asserts that the loaded
 WordPress belongs to that major.
 
+## The multisite suite
+
+`tests/Integration/Multisite` runs the WP-011 multisite rules on a real
+WordPress network: network activation and deactivation, a site created or
+deleted on the network, and the uninstall of every site. It has its own
+configuration (`phpunit.multisite.xml`) and bootstrap, on the same tree and
+database variables:
+
+```bash
+WORDPRESS_DIR="$PWD/.wordpress/7.1" WORDPRESS_MAJOR=7.1 \
+WORDPRESS_DB_HOST=127.0.0.1:33306 WORDPRESS_DB_NAME=wordpress \
+WORDPRESS_DB_USER=wordpress WORDPRESS_DB_PASSWORD=wordpress \
+composer test:multisite
+```
+
+The bootstrap sets `WORDPRESS_MULTISITE=1`, so the generated `wp-config.php`
+uses the table prefix `wpms_` and defines the network constants; its
+installer drops every `wpms_` table, installs the first site, then the
+network, as WordPress's own network setup does. The two suites can share one
+database. A tree prepared before this suite existed needs
+`bin/wp-integration-setup.sh` again, to rewrite its `wp-config.php`.
+
 The HTTP client tests (`tests/Integration/Http/Client`) start two `php -S`
 servers on one free port, on `127.0.0.1` and on `[::1]`, so the IPv6 loopback
 must be up. They stub no WordPress function: the site's `home` and `siteurl`

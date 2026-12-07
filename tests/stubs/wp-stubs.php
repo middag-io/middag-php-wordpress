@@ -2329,3 +2329,90 @@ if (!function_exists('_wp_http_get_object')) {
         };
     }
 }
+
+// Stubbed multisite. With $__wp_test_multisite true: the network's sites are
+// $__wp_test_sites (list<int>, [1] by default), get_sites() records its
+// arguments in $__wp_test_get_sites_args, switch_to_blog() records each switch
+// in $__wp_test_switches and swaps $__wp_test_options with the site's own
+// store in $__wp_test_site_options, and restore_current_blog() swaps back.
+// Network options are $__wp_test_network_options. A switch also sets the
+// global $wpdb's prefix to the site's (wp_ for site 1, wp_<id>_ otherwise).
+if (!function_exists('get_current_network_id')) {
+    function get_current_network_id(): int
+    {
+        return (int) ($GLOBALS['__wp_test_network_id'] ?? 1);
+    }
+}
+
+if (!function_exists('__wp_test_site_prefix')) {
+    function __wp_test_site_prefix(int $site_id): void
+    {
+        if (isset($GLOBALS['wpdb']) && is_object($GLOBALS['wpdb']) && property_exists($GLOBALS['wpdb'], 'prefix')) {
+            $GLOBALS['wpdb']->prefix = $site_id === 1 ? 'wp_' : 'wp_' . $site_id . '_';
+        }
+    }
+}
+if (!function_exists('get_sites')) {
+    function get_sites(array $args = []): array
+    {
+        $GLOBALS['__wp_test_get_sites_args'][] = $args;
+
+        return $GLOBALS['__wp_test_sites'] ?? [1];
+    }
+}
+
+if (!function_exists('get_current_blog_id')) {
+    function get_current_blog_id(): int
+    {
+        return (int) ($GLOBALS['__wp_test_blog_id'] ?? 1);
+    }
+}
+
+if (!function_exists('switch_to_blog')) {
+    function switch_to_blog(int $new_blog_id, bool $deprecated = false): bool
+    {
+        $current = get_current_blog_id();
+        $GLOBALS['__wp_test_site_options'][$current] = $GLOBALS['__wp_test_options'] ?? [];
+        $GLOBALS['__wp_test_blog_stack'][] = $current;
+        $GLOBALS['__wp_test_blog_id'] = $new_blog_id;
+        $GLOBALS['__wp_test_options'] = $GLOBALS['__wp_test_site_options'][$new_blog_id] ?? [];
+        $GLOBALS['__wp_test_switches'][] = $new_blog_id;
+        __wp_test_site_prefix($new_blog_id);
+
+        return true;
+    }
+}
+
+if (!function_exists('restore_current_blog')) {
+    function restore_current_blog(): bool
+    {
+        $stack = $GLOBALS['__wp_test_blog_stack'] ?? [];
+
+        if ($stack === []) {
+            return false;
+        }
+
+        $previous = array_pop($stack);
+        $GLOBALS['__wp_test_blog_stack'] = $stack;
+        $GLOBALS['__wp_test_site_options'][get_current_blog_id()] = $GLOBALS['__wp_test_options'] ?? [];
+        $GLOBALS['__wp_test_blog_id'] = $previous;
+        $GLOBALS['__wp_test_options'] = $GLOBALS['__wp_test_site_options'][$previous] ?? [];
+        __wp_test_site_prefix($previous);
+
+        return true;
+    }
+}
+
+if (!function_exists('get_site_option')) {
+    function get_site_option(string $option, mixed $default_value = false, bool $deprecated = true): mixed
+    {
+        return $GLOBALS['__wp_test_network_options'][$option] ?? $default_value;
+    }
+}
+
+if (!function_exists('plugin_basename')) {
+    function plugin_basename(string $file): string
+    {
+        return basename(dirname($file)) . '/' . basename($file);
+    }
+}
