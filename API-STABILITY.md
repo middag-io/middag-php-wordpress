@@ -994,6 +994,24 @@ container exists writes through the framework's `ErrorLogFallbackLogger`.
 `Runtime\WpLoggerChainTest`, `Logging\WpSecretRedactionTest`,
 `Architecture\LoggerInjectionTest`.
 
+Debug: `kernel.debug` follows `WP_DEBUG === true` and governs the log level
+only; before, it was always false. What a response shows follows the display
+of errors (`WP_DEBUG_DISPLAY`), read in the request: the `debug` member that
+`ApiResponses::errorResponse()` attaches to a 5xx, the raw 5xx message the
+exception render listener hands to a renderer, and the router's debug page. A
+site with `WP_DEBUG` on and `WP_DEBUG_DISPLAY` off logs at debug level and
+answers no detail.
+
+Added: `Security\WpNonceVerifier::TOKEN_ISSUED_ATTRIBUTE`,
+`Runtime\WpBootstrap::INNER_LOGGER_ID` and
+`Runtime\WpBootstrap::REDACTED_FRAGMENTS` (public constants of `@api`
+classes), `Http\WpExceptionRenderer`, `Logging\WpActorResolver`,
+`Logging\WpOriginResolver`.
+
+A plugin that decorates `LoggerInterface` with `decorates:` wraps the chain
+from outside and receives records before the redaction; replace
+`middag.wordpress.logger.inner` instead.
+
 ### Consumer impact
 
 The logger is a required constructor argument of these classes. Where

@@ -111,6 +111,7 @@ use Middag\WordPress\Logging\DependencyInjection\WpLoggerChainPass;
 use Middag\WordPress\Logging\WpActorResolver;
 use Middag\WordPress\Logging\WpErrorLogLogger;
 use Middag\WordPress\Logging\WpOriginResolver;
+use Middag\WordPress\Logging\WpSecretRedactor;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -170,7 +171,7 @@ final readonly class WpBootstrap implements BootstrapInterface
     public const string INNER_LOGGER_ID = 'middag.wordpress.logger.inner';
 
     /** The WordPress key fragments the redactor adds to the framework's (WP-009, rule 7). */
-    public const array REDACTED_FRAGMENTS = ['nonce', 'cookie', 'session', 'wordpress_logged_in', 'wordpress_sec', 'salt'];
+    public const array REDACTED_FRAGMENTS = ['nonce', 'cookie', 'session', 'wordpress_logged_in', 'wordpress_sec', 'salt', 'logged_in_key', 'user_pass', 'pass1', 'pass2', 'activation_key', 'rp_key', 'postpass'];
 
     /**
      * The library ids that WordPress code or the base kernel reads by id.
@@ -242,9 +243,12 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
 
-        // The one debug decision (WP-009, rules 13 and 14): ErrorListener and
-        // the kernel read kernel.debug; WP_DEBUG is part of the dump key.
+        // The one debug decision (WP-009, rules 13 and 14): kernel.debug
+        // follows WP_DEBUG and governs the log level only (WP_DEBUG is part of
+        // the dump key); what a response shows follows the display of errors,
+        // read in the request.
         $builder->setParameter('kernel.debug', WpDebug::fromConstants()->enabled);
+        $builder->addCompilerPass(new WpDebugDisplayPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
 
         $this->registerLogging($builder);
 
@@ -564,7 +568,9 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         $builder->register(DefaultSecretRedactor::class, DefaultSecretRedactor::class)
             ->setArguments([self::REDACTED_FRAGMENTS]);
-        $builder->setAlias(SecretRedactorInterface::class, DefaultSecretRedactor::class);
+        $builder->register(WpSecretRedactor::class, WpSecretRedactor::class)
+            ->setArguments([new Reference(DefaultSecretRedactor::class)]);
+        $builder->setAlias(SecretRedactorInterface::class, WpSecretRedactor::class);
 
         $builder->register(self::INNER_LOGGER_ID, WpErrorLogLogger::class)
             ->setArguments([

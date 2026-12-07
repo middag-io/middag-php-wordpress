@@ -65,6 +65,15 @@ final class WpSecretRedactionTest extends DumpTestCase
             'wordpress_sec_0a1b2c' => 'admin|1700000000|tok3n|hmac',
             'AUTH_SALT' => 'pepper',
             'password' => 'hunter2',
+            'LOGGED_IN_KEY' => 'k3y',
+            'user_pass' => 'hunter2',
+            'pass1' => 'hunter2',
+            'pass2' => 'hunter2',
+            'user_activation_key' => '1700000000:hash',
+            'rp_key' => 'r3set',
+            'wp-postpass_0123456789abcdef0123456789abcdef' => 'hash',
+            'wordpress_0123456789abcdef0123456789abcdef' => 'admin|1700000000|tok3n|hmac',
+            'wordpress_version' => '7.1.5',
             'request' => ['headers' => ['cookie' => 'nested', 'x-wp-nonce' => 'nested'], 'path' => '/wp-json/acme/v1/orders'],
             'order' => 42,
         ]);
@@ -72,7 +81,7 @@ final class WpSecretRedactionTest extends DumpTestCase
         self::assertCount(1, StaticRecordingLogger::$records);
         $context = StaticRecordingLogger::$records[0]['context'];
 
-        foreach (['_wpnonce', 'X-WP-Nonce', 'Cookie', 'Set-Cookie', 'session_token', 'wordpress_logged_in_0a1b2c', 'wordpress_sec_0a1b2c', 'AUTH_SALT', 'password'] as $key) {
+        foreach (['_wpnonce', 'X-WP-Nonce', 'Cookie', 'Set-Cookie', 'session_token', 'wordpress_logged_in_0a1b2c', 'wordpress_sec_0a1b2c', 'AUTH_SALT', 'password', 'LOGGED_IN_KEY', 'user_pass', 'pass1', 'pass2', 'user_activation_key', 'rp_key', 'wp-postpass_0123456789abcdef0123456789abcdef', 'wordpress_0123456789abcdef0123456789abcdef'] as $key) {
             self::assertSame(DefaultSecretRedactor::REDACTED, $context[$key], $key);
         }
 
@@ -80,5 +89,32 @@ final class WpSecretRedactionTest extends DumpTestCase
         self::assertSame(['cookie' => DefaultSecretRedactor::REDACTED, 'x-wp-nonce' => DefaultSecretRedactor::REDACTED], $context['request']['headers']);
         self::assertSame('/wp-json/acme/v1/orders', $context['request']['path'], 'a value that is no secret is kept');
         self::assertSame(42, $context['order']);
+        self::assertSame('7.1.5', $context['wordpress_version'], 'the cookie rule is the exact hash shape, not every wordpress_ key');
+    }
+
+    #[Test]
+    public function aSecretInTheMessageIsRedactedToo(): void
+    {
+        $logger = DumpKernel::get(LoggerInterface::class);
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $logger->error('wp_insert_user failed: user_pass=hunter2 LOGGED_IN_KEY=zzz rp_key=r3set role=editor');
+
+        $message = StaticRecordingLogger::$records[0]['message'];
+        self::assertStringNotContainsString('hunter2', $message);
+        self::assertStringNotContainsString('zzz', $message);
+        self::assertStringNotContainsString('r3set', $message);
+        self::assertStringContainsString('role=editor', $message);
+    }
+
+    #[Test]
+    public function theAuthCookieIsRedactedWhenNested(): void
+    {
+        $logger = DumpKernel::get(LoggerInterface::class);
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $logger->warning('Request.', ['request' => ['jar' => ['wordpress_0123456789ABCDEF0123456789ABCDEF' => 'admin|x']]]);
+
+        self::assertSame(DefaultSecretRedactor::REDACTED, StaticRecordingLogger::$records[0]['context']['request']['jar']['wordpress_0123456789ABCDEF0123456789ABCDEF'] ?? null);
     }
 }

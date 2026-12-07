@@ -363,7 +363,7 @@ final class WpBootstrapTest extends TestCase
 
     #[Test]
     #[RunInSeparateProcess]
-    public function debugToTheLogLogsAtDebugAndShowsNoDetail(): void
+    public function debugToTheLogLogsAtDebug(): void
     {
         // The usual "debug to the log" site: WP_DEBUG on, display off.
         \define('WP_DEBUG', true);
@@ -374,7 +374,7 @@ final class WpBootstrapTest extends TestCase
         self::assertTrue($builder->getParameter('kernel.debug'));
         self::assertTrue($builder->getDefinition(WpBootstrap::INNER_LOGGER_ID)->getArgument(3), 'the logger threshold is debug');
         self::assertTrue($this->bootstrap()->getOptions()['debug']);
-        self::assertFalse(WpDebug::fromConstants()->displayEnabled, 'no detail in a response');
+        self::assertFalse(WpDebug::fromConstants()->displayEnabled, 'no detail in a response: ErrorBodyDebugTest::debugToTheLogShowsNoDetailInAnyResponse proves it through the kernel');
     }
 
     #[Test]
