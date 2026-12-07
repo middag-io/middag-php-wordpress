@@ -1688,6 +1688,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Session\WpSessionGarbageCollector`
 - `Middag\WordPress\Http\Session\WpSessionHooks`
 - `Middag\WordPress\Http\Session\WpSessionStorage`
+- `Middag\WordPress\Http\WpExceptionRenderer`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpResponseEmitter`
 - `Middag\WordPress\Http\WpRestKernel`
@@ -1695,7 +1696,9 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Logging
 
+- `Middag\WordPress\Logging\WpActorResolver`
 - `Middag\WordPress\Logging\WpErrorLogLogger`
+- `Middag\WordPress\Logging\WpOriginResolver`
 
 ### Mail
 

@@ -36,6 +36,7 @@ use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -50,7 +51,14 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
+use Middag\Framework\Logging\Contract\ActorResolverInterface;
+use Middag\Framework\Logging\Contract\OriginResolverInterface;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\RedactingLogger;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
@@ -93,10 +101,15 @@ use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
+use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
+use Middag\WordPress\Logging\DependencyInjection\WpLoggerChainPass;
+use Middag\WordPress\Logging\WpActorResolver;
+use Middag\WordPress\Logging\WpErrorLogLogger;
+use Middag\WordPress\Logging\WpOriginResolver;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -157,6 +170,12 @@ final readonly class WpBootstrap implements BootstrapInterface
      *
      * @var list<string>
      */
+    /** The id of the inner logger: the one a plugin replaces (WP-009, rule 5). */
+    public const string INNER_LOGGER_ID = 'middag.wordpress.logger.inner';
+
+    /** The WordPress key fragments the redactor adds to the framework's (WP-009, rule 7). */
+    public const array REDACTED_FRAGMENTS = ['nonce', 'cookie', 'session', 'wordpress_logged_in', 'wordpress_sec', 'salt'];
+
     private const array HOST_ENTRIES = [
         AdminRouteRegistrar::class,
         ConnectionAdapterInterface::class,
@@ -219,6 +238,17 @@ final readonly class WpBootstrap implements BootstrapInterface
         // directory is the base path); the asset version is the plugin's own.
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
+
+        $this->registerLogging($builder);
+
+        // The renderer of WordPress (WP-009, rule 1): its WpDebug is built in
+        // the request, so the display of errors is never compiled into the dump.
+        $builder->register(ExceptionRendererInterface::class, WpExceptionRenderer::class)
+            ->setArguments([
+                (new Definition(WpDebug::class))->setFactory([WpDebug::class, 'fromConstants']),
+                new Reference(ValidationErrorSerializer::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(ViolationKeyMap::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
 
         // The native component of the plugin is its slug, read from that context.
         $builder->register(ComponentNameResolverInterface::class, WpComponentNameResolver::class)
@@ -504,6 +534,35 @@ final readonly class WpBootstrap implements BootstrapInterface
             'failureTable' => $this->options->failureTable,
             'debug' => WpDebug::fromConstants()->enabled,
         ];
+    }
+
+    /**
+     * The logger chain, the redactor and the actor and origin resolvers of
+     * WP-009 (rules 5 to 10). The inner logger is the one id a plugin
+     * replaces; {@see WpLoggerChainPass} keeps the two decorators.
+     */
+    private function registerLogging(ContainerBuilder $builder): void
+    {
+        $component = new Reference(HostComponentContextInterface::class);
+        $builder->register(ActorResolverInterface::class, WpActorResolver::class)->setArguments([$component]);
+        $builder->register(OriginResolverInterface::class, WpOriginResolver::class)->setArguments([$component]);
+
+        $builder->register(DefaultSecretRedactor::class, DefaultSecretRedactor::class)
+            ->setArguments([self::REDACTED_FRAGMENTS]);
+        $builder->setAlias(SecretRedactorInterface::class, DefaultSecretRedactor::class);
+
+        $builder->register(self::INNER_LOGGER_ID, WpErrorLogLogger::class)
+            ->setArguments([
+                $this->options->componentName,
+                new Reference(ActorResolverInterface::class),
+                new Reference(OriginResolverInterface::class),
+                WpDebug::fromConstants()->enabled,
+            ]);
+
+        $chain = (new Definition(FailSafeLogger::class))
+            ->setArguments([new Definition(RedactingLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)])]);
+        $builder->setDefinition(LoggerInterface::class, $chain);
+        $builder->addCompilerPass(new WpLoggerChainPass($chain, self::INNER_LOGGER_ID), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);
     }
 
     /**
