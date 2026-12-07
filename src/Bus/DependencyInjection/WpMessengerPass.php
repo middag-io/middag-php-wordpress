@@ -51,6 +51,11 @@ final readonly class WpMessengerPass implements CompilerPassInterface
 
     private const string TRANSPORT_PREFIX = 'messenger.transport.';
 
+    private const string SCHEDULER_PREFIX = 'scheduler_';
+
+    /** A scheme the compile reads, followed by `://`. */
+    private const string LITERAL_SCHEME = '#^[a-z][a-z0-9+.-]*://#';
+
     public function __construct(
         private string $component,
         private ?string $failureTable,
@@ -123,6 +128,12 @@ final readonly class WpMessengerPass implements CompilerPassInterface
         }
 
         foreach (array_keys($container->findTaggedServiceIds('messenger.receiver')) as $id) {
+            // The scheduler's own receivers (`scheduler_<name>`) are not
+            // transports of the composition, as the topology reader skips them.
+            if (str_starts_with($id, self::TRANSPORT_PREFIX . self::SCHEDULER_PREFIX)) {
+                continue;
+            }
+
             if (str_starts_with($id, self::TRANSPORT_PREFIX) && !isset($declarations[$name = substr($id, \strlen(self::TRANSPORT_PREFIX))])) {
                 throw $this->misconfigured(sprintf('the transport "%s" is not in the messenger topology the compile reads', $name));
             }
@@ -154,7 +165,7 @@ final readonly class WpMessengerPass implements CompilerPassInterface
             $failureDsn = $this->dsn($declarations[$failure]);
 
             if (!str_starts_with($failureDsn, WpFailureTransportFactory::SCHEME)) {
-                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is "%s", not a durable wp-failure:// transport', $failure, $name, strtok($failureDsn, '?') ?: $failureDsn));
+                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is %s, not a durable wp-failure:// transport', $failure, $name, $this->scheme($failureDsn)));
             }
 
             $hosts[$name] = $failure;
@@ -164,8 +175,11 @@ final readonly class WpMessengerPass implements CompilerPassInterface
     }
 
     /**
-     * A DSN the compile can read: not empty, and no environment placeholder,
-     * which would hide whether the transport is a host one.
+     * A DSN whose scheme the compile can read: the scheme decides whether the
+     * transport is a host one, so it is literal. A placeholder after it
+     * (`redis://%env(QUEUE_AUTH)%@host`) stays a placeholder until run time,
+     * so a credential never has to be written into the DSN, and with it into
+     * the dumped container.
      */
     private function dsn(TransportDeclaration $declaration): string
     {
@@ -173,11 +187,20 @@ final readonly class WpMessengerPass implements CompilerPassInterface
             throw $this->misconfigured(sprintf('the DSN of the transport "%s" cannot be read', $declaration->name));
         }
 
-        if (str_contains($declaration->dsn, '%env(')) {
-            throw $this->misconfigured(sprintf('the DSN of the transport "%s" is an environment placeholder the compile cannot read; a transport on WordPress takes a literal DSN', $declaration->name));
+        if (preg_match(self::LITERAL_SCHEME, $declaration->dsn) !== 1) {
+            throw $this->misconfigured(sprintf('the DSN of the transport "%s" does not start with a literal scheme; a placeholder may follow the scheme, never replace it', $declaration->name));
         }
 
         return $declaration->dsn;
+    }
+
+    /**
+     * The scheme of a DSN, and nothing after it, for an error message: the
+     * rest may carry a credential.
+     */
+    private function scheme(string $dsn): string
+    {
+        return preg_match('#^([a-z][a-z0-9+.-]*)://#', $dsn, $match) === 1 ? $match[1] . '://' : 'unnamed';
     }
 
     private function insertMiddleware(ContainerBuilder $container): void
