@@ -34,7 +34,9 @@ composition root that wires it in.
 - No bearer-token or JWT code: a token plugin authenticates the request through
   WordPress's `determine_current_user`, and a plugin that accepts its bearer
   tokens confirms them with the `bearerTokenCheck` closure of
-  `WpPluginOptions`, which the kernel hands to `WpAuthenticator` at run time.
+  `WpPluginOptions`, which returns the id of the user the token authenticated
+  (or null) and which the kernel hands to `WpAuthenticator` at run time. A
+  token confirms the request only when that user is the current user.
 - No bundled WordPress plugin. You wire the adapter into your own plugin.
 
 ## Requirements
@@ -293,8 +295,9 @@ converted: login, then capability, then the `wp_rest` nonce, with 401
 `unauthorized`, 403 `forbidden` and 403 `csrf_token_mismatch`. A stateless
 write (an application password, or a bearer token the plugin's
 `bearerTokenCheck` confirms, with no login cookie) needs no nonce: the
-capability still applies, and a browser header that names another origin is
-still refused. A route without
+capability still applies. A browser header that names another origin is
+still refused for an application password; a confirmed bearer token, whose
+check names the current user, is accepted from any origin. A route without
 `#[Auth]` requires login, `#[Auth(login: false)]` in the concrete controller
 body makes it public, and the compile fails for a REST route that requires
 login and declares no capability. CORS headers come only from the route's

@@ -630,6 +630,15 @@ What a plugin built on this adapter does when it moves to the kernel:
   nonce; a page rendered before the update, or a client that builds the
   nonce itself with `wp_create_nonce('<componentName>:middag')`, gets a 403
   until it reads the prop again. REST is unchanged: its action is `wp_rest`;
+- return from `WpPluginOptions::$bearerTokenCheck` the id of the user the
+  token of the request authenticated, or null, instead of a `bool`
+  (`Closure(): ?int`): the request is stateless only when that id is the
+  current user's (`get_current_user_id()`), so the token itself set the
+  user. Confirm only then: another `determine_current_user` filter, such as
+  an SSO plugin that signs in from its own cookie, can pick another user,
+  and a page of another origin can send that cookie with an attacker's
+  token. A check that still returns `true` confirms nothing, so its writes
+  need the nonce until it returns the user id;
 - expect a REST write by a bearer token that the plugin's
   `bearerTokenCheck` confirms, with no login cookie and no HTTP Basic, to be
   accepted from another origin too: without an ambient credential the
