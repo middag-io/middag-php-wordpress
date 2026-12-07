@@ -1141,7 +1141,7 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`,
   `Integration\Bus\WpFailureTransportTest::symfonysRetryCommandRunsAMessageAnotherRunnerHoldsOnce`,
   `Integration\Bus\WpFailureTransportTest::aDelayedRetryWaitsForItsTime`,
-  `Integration\Bus\FailedMessagesConsoleTest::twoRunnersNeverRunAFailedMessageTwice`,
+  `Integration\Bus\MessengerConsoleTest::twoRunnersNeverRunAFailedMessageTwice`,
   `Bus\WpFailureTableTest::aCoreTableNameIsRefused`,
   `Integration\Bus\WpMessengerUninstallerTest::uninstallNeverDropsAWordPressTable`.
 - **No message is lost while the plugin can boot.** A plumbing failure, a
@@ -1481,8 +1481,8 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Bus
 
 - `Middag\WordPress\Bus\ActionSchedulerRequirement`
-- `Middag\WordPress\Bus\FailedMessagesCommandRegistrar`
-- `Middag\WordPress\Bus\FailedMessagesConsole`
+- `Middag\WordPress\Bus\MessengerCommandRegistrar`
+- `Middag\WordPress\Bus\MessengerConsole`
 - `Middag\WordPress\Bus\WpActionSchedulerTransport`
 - `Middag\WordPress\Bus\WpActionSchedulerTransportFactory`
 - `Middag\WordPress\Bus\WpFailureTable`

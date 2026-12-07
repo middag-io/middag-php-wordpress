@@ -368,7 +368,7 @@ protected static function messengerOptions(): MessengerOptions
   8000 characters; no PHP serialization is written or read.
 - Handler retries are Symfony's retry strategy. A failed message goes to the
   failure table, which the schema step creates; `wp <root> failed
-  show|retry|remove` (`FailedMessagesCommandRegistrar`) runs Symfony's
+  show|retry|remove` (`MessengerCommandRegistrar`) runs Symfony's
   commands over it, and a retry claims the row so two operators never run it
   twice. The compile fails when a host transport has no durable failure
   transport, or one on another table.
