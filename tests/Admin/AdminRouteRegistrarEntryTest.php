@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
@@ -179,6 +181,29 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
         self::assertTrue($this->ended);
         self::assertSame(400, $this->emitter()->status);
         self::assertSame([], ThingsController::$ran);
+    }
+
+    #[Test]
+    public function usesTheFactoryOncePerEntry(): void
+    {
+        $this->recordTerminate();
+        TerminateRecorder::$requests = [];
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/data', 'probe' => 'physical']);
+
+        $this->adminInit();
+        // A second admin_init in the same request, with other superglobals:
+        // the entry built its request once and handles nothing more.
+        $_GET = ['page' => 'admin-fixture-things', 'route' => '/things/other'];
+        $this->adminInit();
+
+        self::assertCount(1, TerminateRecorder::$requests);
+        $request = TerminateRecorder::$requests[0];
+        self::assertSame(WpSurface::Admin->value, $request->attributes->get(WpRequestFactory::SURFACE_ATTRIBUTE), 'built by WpRequestFactory::fromGlobals(WpSurface::Admin)');
+        self::assertSame('/things/data', $request->getPathInfo(), 'then retargeted by forRoute()');
+        self::assertSame('physical', $request->query->get('probe'), 'with the bags of the physical request');
+        self::assertSame(['data'], ThingsController::$ran);
     }
 
     #[Test]

@@ -19,6 +19,7 @@ use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\WpCapabilityChecker;
@@ -60,6 +61,7 @@ final class RestKernelHarness
         ?WpAuthenticator $authenticator = null,
         ?HttpKernelInterface $http = null,
         bool $hostSession = false,
+        ?WpResponseEmitter $emitter = null,
     ): WpRestKernel {
         $authenticator ??= new WpAuthenticator();
         $checker = $withChecker ? new WpCapabilityChecker(new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES))) : null;
@@ -85,6 +87,7 @@ final class RestKernelHarness
             $checker,
             $withAuthenticator ? $authenticator : null,
             $logger,
+            $emitter,
         );
     }
 

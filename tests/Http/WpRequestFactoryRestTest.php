@@ -224,6 +224,19 @@ final class WpRequestFactoryRestTest extends TestCase
     }
 
     #[Test]
+    public function invalidJsonBodyAnswers400(): void
+    {
+        $rest = new ConfigurableRestRequest();
+        $rest->set_method('POST');
+        $rest->rawBody = '{not json';
+        $rest->restHeaders = ['content_type' => ['application/json']];
+
+        $request = (new WpRequestFactory())->fromRestRequest($rest);
+
+        self::assertSame(400, KernelStatus::of($request, static fn (Request $request): array => $request->getPayload()->all()));
+    }
+
+    #[Test]
     public function anInvalidJsonBodyMakesGetPayloadThrow(): void
     {
         $rest = new ConfigurableRestRequest();
