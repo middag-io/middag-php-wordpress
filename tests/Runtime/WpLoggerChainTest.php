@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Runtime;
+
+use Middag\Framework\Logging\FailSafeLogger;
+use Middag\WordPress\Logging\DependencyInjection\WpLoggerChainPass;
+use Middag\WordPress\Logging\WpErrorLogLogger;
+use Middag\WordPress\Runtime\WpBootstrap;
+use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+/**
+ * WP-009 rule 5: the container's `LoggerInterface` is
+ * `FailSafeLogger(RedactingLogger(inner))`. The inner id is the one a plugin
+ * replaces; a plugin that binds `LoggerInterface` itself replaces the inner
+ * logger too, and the two decorators stay. `LoggerInterface` is a host entry.
+ *
+ * @internal
+ */
+#[CoversClass(WpBootstrap::class)]
+#[CoversClass(WpLoggerChainPass::class)]
+final class WpLoggerChainTest extends DumpTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        StaticRecordingLogger::reset();
+    }
+
+    protected function tearDown(): void
+    {
+        DumpKernel::$change = null;
+        StaticRecordingLogger::reset();
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function chainIsFixed(): void
+    {
+        DumpKernel::init();
+
+        $logger = DumpKernel::get(LoggerInterface::class);
+
+        self::assertInstanceOf(FailSafeLogger::class, $logger, 'the outermost decorator is the fail-safe one');
+
+        // The dumped chain: the redacting decorator over the error_log() sink.
+        $files = $this->dumpFiles();
+        self::assertCount(1, $files);
+        $dump = (string) file_get_contents($files[0]);
+        self::assertMatchesRegularExpression('/new \\\Middag\\\Framework\\\Logging\\\FailSafeLogger\(new \\\Middag\\\Framework\\\Logging\\\RedactingLogger\(/', $dump);
+        self::assertStringContainsString('\\' . WpErrorLogLogger::class, $dump, 'the default sink is error_log()');
+    }
+
+    #[Test]
+    public function innerIdIsReplaceable(): void
+    {
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(WpBootstrap::INNER_LOGGER_ID, StaticRecordingLogger::class);
+        };
+        DumpKernel::init();
+
+        $this->logASecretAndAFailure();
+    }
+
+    #[Test]
+    public function aPluginThatBindsLoggerInterfaceReplacesOnlyTheInnerLogger(): void
+    {
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(LoggerInterface::class, StaticRecordingLogger::class);
+        };
+        DumpKernel::init();
+
+        $this->logASecretAndAFailure();
+    }
+
+    #[Test]
+    public function aPluginAliasForLoggerInterfaceReplacesOnlyTheInnerLogger(): void
+    {
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register('acme.logger', StaticRecordingLogger::class);
+            $builder->setAlias(LoggerInterface::class, 'acme.logger');
+        };
+        DumpKernel::init();
+
+        $this->logASecretAndAFailure();
+    }
+
+    /**
+     * Through the container's logger, a secret reaches the sink redacted and a
+     * failing sink throws nothing: both decorators are in front of it.
+     */
+    private function logASecretAndAFailure(): void
+    {
+        $logger = DumpKernel::get(LoggerInterface::class);
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $logger->warning('Login failed.', ['password' => 'hunter2', 'order' => 7]);
+
+        self::assertCount(1, StaticRecordingLogger::$records);
+        self::assertSame(7, StaticRecordingLogger::$records[0]['context']['order']);
+        self::assertNotSame('hunter2', StaticRecordingLogger::$records[0]['context']['password'], 'redacted before the sink');
+
+        StaticRecordingLogger::$fail = true;
+        $logger->error('The sink is down and the caller never sees it.');
+        self::assertCount(1, StaticRecordingLogger::$records);
+    }
+}
