@@ -143,6 +143,10 @@ final class HostCallbackScanner
         'action_scheduler_unexpected_shutdown' => self::SYSTEM,
         'action_scheduler_failed_action' => self::SYSTEM,
         'action_scheduler_before_process_queue' => self::SYSTEM,
+        // WP-011, "Multisite": a site created or deleted on the network.
+        'wp_initialize_site' => self::SYSTEM,
+        'wp_uninitialize_site' => self::SYSTEM,
+        'wpmu_drop_tables' => self::SYSTEM,
         'activation' => self::SYSTEM,
         'deactivation' => self::SYSTEM,
         'wp_mail_failed' => self::SYSTEM,

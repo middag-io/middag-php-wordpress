@@ -28,6 +28,9 @@ final class LifecycleKernel extends FixturePluginKernel
     /** @var list<string> */
     public static array $calls = [];
 
+    /** @var list<string> each lifecycle callback with the site it ran on, as `activate@2` */
+    public static array $sites = [];
+
     public static int $schemaVersion = 0;
 
     /** Whether onUninstall() purges the plugin's data, as a plugin with a purge setting does. */
@@ -42,6 +45,7 @@ final class LifecycleKernel extends FixturePluginKernel
     public static function reset(): void
     {
         self::$calls = [];
+        self::$sites = [];
         self::$schemaVersion = 0;
         self::$purge = false;
         self::$withEntry = false;
@@ -66,11 +70,18 @@ final class LifecycleKernel extends FixturePluginKernel
     protected static function onActivate(): void
     {
         self::$calls[] = 'activate';
+        self::$sites[] = 'activate@' . get_current_blog_id();
+    }
+
+    protected static function onDeactivate(): void
+    {
+        self::$sites[] = 'deactivate@' . get_current_blog_id();
     }
 
     protected static function onUninstall(): void
     {
         self::$calls[] = 'uninstall';
+        self::$sites[] = 'uninstall@' . get_current_blog_id();
 
         if (self::$purge) {
             delete_option('lifecycle_schema_version');

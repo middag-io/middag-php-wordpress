@@ -105,9 +105,19 @@ and returns its values from `plugin()` as a `WpPluginOptions`
 `uninstall.php` calls `Kernel::uninstall()`. These three entries replace the
 old lifecycle registrar. `activate()` never boots: it brings the schema up to
 date with `WpSchemaUpgrader::forPlugin()`, deletes the rewrite fingerprint and
-runs the plugin's static `onActivate()`. `uninstall()` runs the library's
-container-free cleanup, then the plugin's static `onUninstall()`. Neither hook
-reads the container.
+runs the plugin's static `onActivate()`. `deactivate()` runs the plugin's
+static `onDeactivate()` after its own. `uninstall()` runs the library's
+container-free cleanup, then the plugin's static `onUninstall()`. None of these
+hooks reads the container.
+
+On multisite the lifecycle covers every site the plugin is on (WP-011,
+"Multisite"): `activate()` and `deactivate()` take the `$networkWide` that
+WordPress passes, and a network activation or deactivation runs on every site
+of the network; the uninstall runs its cleanup and `onUninstall()` on every
+site; a site created while the plugin is active on the network is activated,
+and a deleted site loses the adapter's state and the plugin's schema tables.
+`Runtime\MultisiteLifecycleTest`, and on a real network
+`Integration\Multisite\NetworkLifecycleTest`.
 
 The adapter's process state is a closed list of static properties of
 `WpKernel`, cleared by `WpKernel::resetAll()` (tests only). Today it holds one:
@@ -294,6 +304,18 @@ class, the REST namespace, the menu slugs and the query variable. What the
 process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
+
+Multisite: `WpKernel::activate(bool $networkWide = false)` and
+`WpKernel::deactivate(bool $networkWide = false)` take WordPress's
+`$network_wide`, so registering them as the activation and deactivation hooks
+stays the same. A network activation now installs every site (schema, failure
+table, session sweep, `onActivate()`), and a site created later is installed
+when WordPress initializes it; before, only the current site was. A network
+deactivation and the uninstall act on every site. `onActivate()`,
+`onDeactivate()` (new) and `onUninstall()` run once per site, on the site
+switched to: a plugin that looped over the network itself in them, or in a
+deactivation wrapper around `deactivate()`, drops the loop and moves its
+deactivation work to `onDeactivate()`.
 
 Uninstall: when the plugin lists a
 `Runtime\Contract\PluginUninstallInterface` entry in `hostEntries()`,
