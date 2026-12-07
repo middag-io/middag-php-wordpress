@@ -62,15 +62,22 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
         self::assertTrue($result['ok'], json_encode($result));
         self::assertSame(['v6 /direct'], $this->reached());
 
-        // The guard and the client disagree on the proxy's address: the guard
-        // reads `localhost` as 10.9.9.9, curl connects to the loopback. The
-        // connected address is neither the proxy the guard knows nor public,
-        // so the response is refused.
+        // The guard reads `localhost` as 10.9.9.9, where the system resolver
+        // says loopback. Up to framework rc.17 the client connected to the
+        // loopback and the guard refused the connected address, which is
+        // neither the proxy it knows nor public ("blocked"). From rc.18 the
+        // client connects to the guard's first address (FW-023, the proxy
+        // pinned by name), so the loopback proxy is never reached and nothing
+        // answers at 10.9.9.9. Both refuse, and neither lets the request
+        // through the address the guard did not name.
         file_put_contents($this->log(), '');
         $result = $this->probe(['constants' => ['WP_PROXY_HOST' => 'localhost', 'WP_PROXY_PORT' => (string) self::$port, 'WP_ACCESSIBLE_HOSTS' => self::HOME], 'home' => $home, 'dns' => [self::HOME => ['93.184.215.14'], 'localhost' => ['10.9.9.9']], 'url' => $home . '/disagree']);
         self::assertFalse($result['ok'], json_encode($result));
         self::assertTrue($result['transport'], json_encode($result));
-        self::assertStringContainsString('blocked', (string) $result['message']);
+        self::assertTrue(
+            str_contains((string) $result['message'], 'blocked') || $this->hits() === [],
+            'The request went through an address the guard did not name: ' . json_encode($result),
+        );
     }
 
     #[Test]
