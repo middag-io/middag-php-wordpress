@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -44,13 +45,16 @@ use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
+use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemPoolInterface;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * WP-011, "Two plugins in one process": two product kernels booted in one
@@ -398,6 +402,37 @@ final class TwoPluginsOneRequestTest extends TestCase
         } finally {
             $this->forgetTheAccessProducts();
         }
+    }
+
+    #[Test]
+    public function eachPluginKeepsItsTextDomainAndCacheGroup(): void
+    {
+        unset($GLOBALS['__wp_test_transients'], $GLOBALS['__wp_test_transient_deadline'], $GLOBALS['__wp_test_ext_object_cache']);
+        AcmeKernel::init();
+        OtherKernel::init();
+
+        $domain = new ReflectionProperty(WpTranslator::class, 'textDomain');
+        self::assertSame('acme', $domain->getValue(AcmeKernel::get(TranslatorInterface::class)));
+        self::assertSame('other', $domain->getValue(OtherKernel::get(TranslatorInterface::class)));
+
+        $acme = AcmeKernel::get(CacheBindings::SERVICE_ID);
+        $other = OtherKernel::get(CacheBindings::SERVICE_ID);
+        self::assertInstanceOf(CacheItemPoolInterface::class, $acme);
+        self::assertInstanceOf(CacheItemPoolInterface::class, $other);
+        self::assertNotSame($acme, $other);
+
+        $acme->save($acme->getItem('shared_key')->set('acme value'));
+        self::assertFalse($other->getItem('shared_key')->isHit(), "One plugin read the other plugin's cache entry.");
+        $other->save($other->getItem('shared_key')->set('other value'));
+        self::assertSame('acme value', $acme->getItem('shared_key')->get());
+
+        // Each entry lives under its own group.
+        foreach (array_keys($GLOBALS['__wp_test_transients'] ?? []) as $name) {
+            self::assertMatchesRegularExpression('/^(acme|other)_/', (string) $name);
+        }
+
+        self::assertCount(2, array_unique(array_map(static fn (string $name): string => explode('_', $name, 2)[0], array_keys($GLOBALS['__wp_test_transients']))));
+        unset($GLOBALS['__wp_test_transients'], $GLOBALS['__wp_test_transient_deadline']);
     }
 
     private function bootTheAccessProducts(): void

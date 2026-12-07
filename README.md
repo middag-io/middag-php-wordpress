@@ -15,8 +15,11 @@ on docs.middag.dev.
 `middag-io/wordpress` is the WordPress host adapter for the MIDDAG framework. It
 provides the WordPress-side implementations of the framework's adapter contracts:
 `$wpdb` connection and SQL dialect, REST controllers, hooks, wp-cron, config and
-user context, translation, Inertia frontend glue, `wp_mail` email, and native
-post/user persistence.
+user context, translation, Inertia frontend glue, `wp_mail` email, an outgoing
+HTTP client guarded against private destinations (the framework's guarded
+client with a WordPress destination guard), a cache pool over the
+object cache or transients, a protected file store, transaction boundaries, and
+native post/user persistence.
 
 It binds the framework to a WordPress site. A WordPress plugin provides the
 composition root that wires it in.
@@ -242,12 +245,41 @@ What the host must still do at boot:
   | `WpHostEventBridge` | hook prefix `middaglib/` | `$hookPrefix` |
   | `WpHookfileLoader` | filter `middaglib_hookfiles`, file `middaglib_hooks.php` | `$filterName`, `$hookfileName` |
   | `WpTranslator` | text domain = the component name | `$textDomain` |
-  | `CacheSupportPsr16` | `wp_cache` group `middaglib_{area}` | `$groupPrefix` |
+  | `WpObjectCacheAdapter` (`cache.app`) | the component name, `-` as `_` | `WpProductOptions::$cacheGroup` |
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
 
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
+- **Keep the protected store and the container dump out of the web.** Both
+  live under the uploads directory by default
+  (`middaglib-private/<plugin-slug>-<segment>`, with a random segment per
+  site, and `middaglib-cache/<plugin-slug>`) with
+  deny files for Apache (read only when AllowOverride allows AuthConfig)
+  and IIS; on nginx add the two `location` rules of
+  [API-STABILITY.md](API-STABILITY.md#protected-store), or point
+  `WpProductOptions::$privateDirectory` and `$containerDirectory` outside the
+  web root. The protected store gives no confidentiality or integrity beyond
+  the web server's denial: it encrypts nothing and adds no MAC, so encrypt a
+  secret before you write it. It stores a name only when every extension
+  of it is on an inert list, `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`,
+  so a server that skips the deny rule has no script (`php`, `cgi`, `pl`,
+  `py`, `jsp`...) to run and no page to serve; a name without an
+  extension is refused too.
+- **Reach an internal service on purpose.** The HTTP client refuses a private
+  destination; allow the host through WordPress's
+  `http_request_host_is_external` filter, and set a proxy with `WP_PROXY_*`.
+  The link-local ranges and the known cloud metadata addresses stay refused
+  for every host, allowed or not: `169.254.0.0/16`, `fe80::/10`,
+  `fd00:ec2::254`, `fd00:ec2::23`, `100.100.100.200`, `192.0.0.192`,
+  `fd00:c1::a9fe:a9fe`, `fd20:ce::254`, `fd00:42::42` and `168.63.129.16`,
+  with their embedded IPv6 forms;
+  a cloud whose metadata service has another address is not covered.
+  The `proxy`, `no_proxy` and `bindto` options, and the `extra.curl` options
+  that pick another address, proxy, socket, resolver or proxied URL
+  (`CURLOPT_CONNECT_TO` and the others of WP-012 rule 20), are refused in a
+  request and in `withOptions()`: a request connects only to its destination
+  or to the site's proxy.
 
 REST routes have one authorization model on both registrars: a
 `RestControllerInterface` controller lists its routes (`routes()`, a list of

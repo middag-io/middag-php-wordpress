@@ -15,7 +15,7 @@ The architecture lives on the hub, not in this repository. The code is the sourc
 - Page-controller and REST bases: [Controller Bases](https://docs.middag.dev/framework/reference/adapters/wordpress/controller-bases).
 - Consumer kernel, component identity, config prefixes and neutral defaults: [Configuration & Identity](https://docs.middag.dev/framework/reference/adapters/wordpress/configuration).
 - Platform, CI jobs and guards of the library family: [Platform](https://docs.middag.dev/libraries/reference/platform) and [Guards](https://docs.middag.dev/libraries/reference/guards).
-- HTTP client mTLS: the `Http\Client\HttpClient` class docblock.
+- HTTP client (destination guard, proxy, mTLS): the `Http\Client\WpDestinationGuard` and `Http\Client\WpHttpOptions` class docblocks.
 
 ## Boundary enforcement
 

@@ -17,6 +17,7 @@ use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -53,10 +54,12 @@ use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
-use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Database\WpTransactionManager;
+use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
+use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\DependencyInjection\WpAccessPass;
@@ -98,6 +101,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
@@ -184,6 +188,8 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
+        $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
+            ->setArguments([new Reference(ConnectionAdapterInterface::class)]);
 
         // Infrastructure ends that already exist. Each takes the identity of the
         // product from its options, so two plugins never share a prefix, a group,
@@ -213,6 +219,13 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
+        // HTTP (WP-012 rule 14): the framework's GuardedHttpClient with the
+        // WordPress destination guard, built at run time so the dump holds the
+        // call and never the proxy or TLS options; the framework derives the
+        // PSR-18 client from it.
+        $builder->register(HttpClientInterface::class, HttpClientInterface::class)
+            ->setFactory([WpHttpClientFactory::class, 'create']);
+
         // Inertia has one writer (WP-011): the framework's InertiaRequestListener
         // writes this configuration on the main request; it is built at run
         // time, so the dump holds the call and no closure. Shared props are
@@ -231,8 +244,11 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([$this->component->componentName() . '/']);
         $builder->register(VersionTrackerInterface::class, VersionTracker::class)
             ->setArguments([$this->options->versionOption()]);
-        $builder->register(FilesystemInterface::class, WpUploadsFilesystem::class)
-            ->setArguments([$this->component->componentName()]);
+        // The protected store (WP-006 row 8): a private directory with the
+        // controls of the container dump, under uploads unless the product
+        // passes its own directory.
+        $builder->register(FilesystemInterface::class, WpPrivateFilesystem::class)
+            ->setArguments([WpPrivateDirectory::pluginSlug($this->options->pluginFile), $this->options->privateDirectory, \dirname($this->options->pluginFile)]);
         $builder->register(CacheBindings::SERVICE_ID, WpObjectCacheAdapter::class)
             ->setArguments([$this->options->cacheGroup]);
 

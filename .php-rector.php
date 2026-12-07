@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Rector\CodeQuality\Rector\ClassConstFetch\VariableConstFetchToClassConstFetchRector;
+use Rector\CodeQuality\Rector\Identical\SimplifyBoolIdenticalTrueRector;
 use Rector\CodingStyle\Rector\ArrowFunction\ArrowFunctionDelegatingCallToFirstClassCallableRector;
 use Rector\CodingStyle\Rector\FuncCall\FunctionFirstClassCallableRector;
 use Rector\Config\RectorConfig;
@@ -65,4 +66,9 @@ return RectorConfig::configure()
         RemoveUselessReturnTagRector::class,
         RemoveUselessVarTagRector::class,
         VariableConstFetchToClassConstFetchRector::class,
+        // wp_using_ext_object_cache() answers null before a drop-in was ever
+        // loaded, though its stubs declare bool: the `=== true` is needed.
+        SimplifyBoolIdenticalTrueRector::class => [
+            __DIR__ . '/src/Cache/WpObjectCacheAdapter.php',
+        ],
     ]);

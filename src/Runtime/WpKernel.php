@@ -286,7 +286,9 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * Uninstall. It runs the cleanup that needs no container (the dump
-     * directory included), then the product's {@see onUninstall()}.
+     * directory included), then the product's {@see onUninstall()}. It
+     * keeps the protected store (`WpPrivateFilesystem`): the files are the
+     * product's data, which only the product may decide to delete.
      */
     final public static function uninstall(): void
     {
@@ -397,7 +399,13 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The product's uninstall step, with plain objects only, after the
-     * library's own cleanup.
+     * library's own cleanup. The library never deletes the protected store:
+     * a product that keeps no data after uninstall deletes the files it
+     * wrote here, through `new WpPrivateFilesystem(<plugin slug>, <its
+     * privateDirectory>)` and `delete()` for each path it knows, so no
+     * symbolic link is followed. The site's store segment option
+     * (`WpPrivateFilesystem::SEGMENT_OPTION`) is shared by every product and
+     * stays.
      */
     protected static function onUninstall(): void {}
 
@@ -685,9 +693,7 @@ abstract class WpKernel implements HostKernelInterface
             return $options->containerDirectory;
         }
 
-        $slug = (string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower(basename(\dirname($options->pluginFile))));
-
-        return WpContainerCache::defaultDirectory(ltrim($slug, '-_') === '' ? 'plugin' : ltrim($slug, '-_'));
+        return WpContainerCache::defaultDirectory(WpPrivateDirectory::pluginSlug($options->pluginFile));
     }
 
     private function vendorDirectory(WpProductOptions $options): string
