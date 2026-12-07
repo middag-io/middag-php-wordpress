@@ -39,12 +39,11 @@ final readonly class WpSchemaUpgrader
     private const int LOCK_TIMEOUT = 120;
 
     /**
-     * @param int $targetVersion schema version to reach, 1 or more
+     * @param int         $targetVersion schema version to reach, 1 or more
+     * @param null|string $failureTable  the plugin's failure table, created with the schema (WP-010)
+     * @param null|wpdb   $wpdb          the connection that creates the failure table; required with `$failureTable`
      *
-     * @throws InvalidArgumentException when the target is lower than 1
-     */
-    /**
-     * @param null|string $failureTable the plugin's failure table, created with the schema (WP-010)
+     * @throws InvalidArgumentException when the target is lower than 1, or a failure table is given without `$wpdb`
      */
     public function __construct(
         private WpMigrationRunner $runner,
@@ -54,6 +53,10 @@ final readonly class WpSchemaUpgrader
     ) {
         if ($targetVersion < 1) {
             throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
+        }
+
+        if ($failureTable !== null && !$wpdb instanceof wpdb) {
+            throw new InvalidArgumentException('A failure table needs the $wpdb that creates it; without it the table would be skipped silently.');
         }
     }
 

@@ -151,6 +151,19 @@ final class WpSchemaUpgraderTest extends TestCase
     }
 
     #[Test]
+    public function aFailureTableWithoutTheConnectionIsRefused(): void
+    {
+        $builder = new SchemaBuilder();
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, ''), $builder);
+        $runner = WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('skipped silently');
+
+        new WpSchemaUpgrader($runner, 1, 'acme_messenger_failures');
+    }
+
+    #[Test]
     public function forPluginNeedsNoContainer(): void
     {
         $GLOBALS['wpdb'] = $this->wpdb;
