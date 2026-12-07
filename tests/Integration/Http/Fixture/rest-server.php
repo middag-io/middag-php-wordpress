@@ -23,7 +23,7 @@ declare(strict_types=1);
 // (`rest_fixture_sso=<login>`, not a WordPress login cookie) names, whatever
 // user was picked before, as an SSO plugin that trusts its cookie does.
 //
-// Six request headers shape the fixture for one request:
+// Seven request headers shape the fixture for one request:
 // `X-Rest-Fixture-Https: 1` serves it as HTTPS (`is_ssl()`, the secure login
 // cookie); `X-Rest-Fixture-No-Bearer-Check: 1` boots the plugin without a
 // bearer token check; `X-Rest-Fixture-No-App-Passwords: 1` turns application
@@ -36,7 +36,10 @@ declare(strict_types=1);
 // no nonce, and answer its status and error code; `X-Rest-Fixture-Serving: 1`
 // sends the serving plugin as `X-Rest-Fixture-Serving` on the response and,
 // on a route outside the plugin, runs a nested `rest_do_request()` read of
-// `/ping` and answers its status and the serving plugin after it.
+// `/ping` and answers its status and the serving plugin after it;
+// `X-Rest-Fixture-Early-Dispatch: 1` runs a `rest_do_request()` of a route
+// outside the plugin on `rest_api_init`, before WordPress dispatches the
+// served request.
 
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
@@ -86,6 +89,10 @@ $GLOBALS['wp_filter'] = [
     'rest_api_init' => [10 => [['function' => static function () use ($serving, $nestedRead): void {
         if ($serving) {
             register_rest_route('serving-fixture/v1', '/nested', ['methods' => 'GET', 'callback' => $nestedRead, 'permission_callback' => '__return_true']);
+        }
+    }, 'accepted_args' => 0]], PHP_INT_MAX => [['function' => static function (): void {
+        if (($_SERVER['HTTP_X_REST_FIXTURE_EARLY_DISPATCH'] ?? '') === '1') {
+            rest_do_request(new WP_REST_Request('GET', '/serving-fixture/v1/early'));
         }
     }, 'accepted_args' => 0]]],
     'rest_post_dispatch' => [PHP_INT_MAX => [['function' => static function (mixed $response) use ($serving): mixed {

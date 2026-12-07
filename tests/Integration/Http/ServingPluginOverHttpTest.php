@@ -24,8 +24,9 @@ use RuntimeException;
  * WP-011 "Serving plugin" over real HTTP (`php -S` serving the WordPress of
  * the suite through `serve_request()`, so `wp_is_serving_rest_request()` is
  * the real one): the outermost REST route of the plugin serves the request,
- * and the plugin's route reached by a nested `rest_do_request()` from a route
- * outside the plugin is a sub-request that never takes the serving plugin.
+ * even after a `rest_do_request()` made on `rest_api_init`, and the plugin's
+ * route reached by a nested `rest_do_request()` from a route outside the
+ * plugin is a sub-request that never takes the serving plugin.
  *
  * @internal
  */
@@ -91,6 +92,16 @@ final class ServingPluginOverHttpTest extends TestCase
 
         self::assertSame(200, $status, $body);
         self::assertSame(RestFixtureKernel::COMPONENT, $headers['x-rest-fixture-serving'] ?? null);
+    }
+
+    #[Test]
+    public function aDispatchBeforeTheServedOneDoesNotTakeItsPlace(): void
+    {
+        // rest_do_request() on rest_api_init reaches rest_pre_dispatch first.
+        [$status, $headers, $body] = $this->request('GET', self::NS . '/ping', ['X-Rest-Fixture-Serving: 1', 'X-Rest-Fixture-Early-Dispatch: 1']);
+
+        self::assertSame(200, $status, $body);
+        self::assertSame(RestFixtureKernel::COMPONENT, $headers['x-rest-fixture-serving'] ?? null, 'the served route of the plugin is still the main request');
     }
 
     #[Test]

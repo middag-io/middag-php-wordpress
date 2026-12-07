@@ -55,7 +55,7 @@ final class WpRestKernelHandleTest extends TestCase
     protected function tearDown(): void
     {
         WpKernel::resetAll();
-        unset($GLOBALS['__wp_test_filters'], $GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest']);
+        unset($GLOBALS['__wp_test_filters'], $GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['wp'], $_SERVER['REQUEST_METHOD']);
     }
 
     #[Test]
@@ -245,7 +245,11 @@ final class WpRestKernelHandleTest extends TestCase
         $kernel = RestKernelHarness::kernel(http: $http);
         // A request WordPress serves as REST: its first dispatch is the outermost route.
         $GLOBALS['__wp_test_serving_rest'] = true;
+        $GLOBALS['wp'] = (object) ['query_vars' => ['rest_route' => '/kit/v1/open']];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
         $outermost = new ConfigurableRestRequest();
+        $outermost->set_route('/kit/v1/open');
+
         $kernel->recordOutermost(null, null, $outermost);
 
         $main = $kernel->handle(KitController::class, 'open', $outermost);

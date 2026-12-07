@@ -960,7 +960,9 @@ binds the framework interface to it.
 In one WordPress request, only the plugin whose registered handler
 WordPress dispatched handles a main request (WP-011, "Serving plugin"): the
 admin page on `admin_init`, the matched front route on `template_redirect`, or
-the outermost route of a REST request. Every other handling in that request
+the outermost route of a REST request: the first dispatch whose route and
+method are the ones WordPress serves, so a `rest_do_request()` made before it
+(on `rest_api_init`, say) does not take its place. Every other handling in that request
 (another plugin inside the page, a nested `rest_do_request()`, a batch item, a
 second handling of the same request) is a sub-request of its own plugin, so
 its Inertia, flash and CSRF-token listeners write nothing into the served

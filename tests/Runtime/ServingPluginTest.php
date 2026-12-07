@@ -49,6 +49,8 @@ use WP_REST_Request;
 #[CoversClass(AdminRouteRegistrar::class)]
 final class ServingPluginTest extends FrontEntryTestCase
 {
+    private const string SERVED_ROUTE = '/access-kit/v1/open';
+
     private const string ADMIN_RECORDER = 'test.serving_admin_emitter';
 
     private const string TWIN_RECORDER = 'test.serving_twin_emitter';
@@ -83,7 +85,7 @@ final class ServingPluginTest extends FrontEntryTestCase
     {
         AdminKernel::$change = null;
         FrontTwinKernel::$change = null;
-        unset($GLOBALS['pagenow'], $GLOBALS['__wp_test_serving_rest']);
+        unset($GLOBALS['pagenow'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['wp'], $_SERVER['REQUEST_METHOD'], $_GET['_method'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']);
         parent::tearDown();
     }
 
@@ -156,13 +158,69 @@ final class ServingPluginTest extends FrontEntryTestCase
     {
         $GLOBALS['__wp_test_serving_rest'] = true;
         $rest = $this->restKernel();
-        $outermost = $this->restRequest();
+        $outermost = $this->servedRestRequest();
         $rest->recordOutermost(null, null, $outermost);
 
         self::assertSame(200, $rest->handle(KitController::class, 'open', $outermost)->get_status());
 
         self::assertSame(AccessKitKernel::COMPONENT, WpKernel::servingComponent());
         self::assertCount(1, $GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'the main request terminates on shutdown');
+    }
+
+    #[Test]
+    public function aDispatchBeforeTheOuterOneIsNotTheOutermost(): void
+    {
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $rest = $this->restKernel();
+        $outermost = $this->servedRestRequest();
+        // A rest_do_request() on rest_api_init, rest_authentication_errors or a
+        // CORS filter reaches rest_pre_dispatch before the served request.
+        $early = $this->restRequest();
+        $early->set_route('/other/v1/settings');
+
+        $rest->recordOutermost(null, null, $early);
+        $rest->recordOutermost(null, null, $outermost);
+
+        self::assertSame(200, $rest->handle(KitController::class, 'open', $early)->get_status());
+        self::assertNull(WpKernel::servingComponent(), 'the early dispatch is a sub-request');
+        self::assertSame(200, $rest->handle(KitController::class, 'open', $outermost)->get_status());
+        self::assertSame(AccessKitKernel::COMPONENT, WpKernel::servingComponent(), 'the served route still serves');
+    }
+
+    #[Test]
+    public function aDispatchOfTheServedRouteWithAnotherMethodIsNotTheOutermost(): void
+    {
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $rest = $this->restKernel();
+        $outermost = $this->servedRestRequest();
+        $early = $this->restRequest();
+        $early->set_route(self::SERVED_ROUTE);
+        $early->set_method('POST');
+
+        $rest->recordOutermost(null, null, $early);
+        $rest->recordOutermost(null, null, $outermost);
+
+        $rest->handle(KitController::class, 'open', $early);
+        self::assertNull(WpKernel::servingComponent());
+        $rest->handle(KitController::class, 'open', $outermost);
+        self::assertSame(AccessKitKernel::COMPONENT, WpKernel::servingComponent());
+    }
+
+    #[Test]
+    public function theServedMethodHonoursTheOverridesOfServeRequest(): void
+    {
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $rest = $this->restKernel();
+        $outermost = $this->servedRestRequest();
+        $outermost->set_method('DELETE');
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'PUT';
+        $_GET['_method'] = 'delete';
+        $rest->recordOutermost(null, null, $outermost);
+
+        $rest->handle(KitController::class, 'open', $outermost);
+
+        self::assertSame(AccessKitKernel::COMPONENT, WpKernel::servingComponent(), '_method wins over the header, as in serve_request()');
     }
 
     #[Test]
@@ -219,7 +277,7 @@ final class ServingPluginTest extends FrontEntryTestCase
     {
         $GLOBALS['__wp_test_serving_rest'] = true;
         $rest = $this->restKernel();
-        $outermost = $this->restRequest();
+        $outermost = $this->servedRestRequest();
         $rest->recordOutermost(null, null, $outermost);
         $rest->handle(KitController::class, 'open', $outermost);
 
@@ -345,6 +403,21 @@ final class ServingPluginTest extends FrontEntryTestCase
         self::assertInstanceOf(WpRestKernel::class, $rest);
 
         return $rest;
+    }
+
+    /**
+     * A request with the route and method WordPress serves: `rest_route` of
+     * `$wp->query_vars` (with a trailing slash, which WordPress drops) and
+     * the request line's method.
+     */
+    private function servedRestRequest(): ConfigurableRestRequest
+    {
+        $GLOBALS['wp'] = (object) ['query_vars' => ['rest_route' => self::SERVED_ROUTE . '/']];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $request = $this->restRequest();
+        $request->set_route(self::SERVED_ROUTE);
+
+        return $request;
     }
 
     private function restRequest(): ConfigurableRestRequest

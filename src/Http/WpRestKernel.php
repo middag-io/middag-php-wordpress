@@ -106,8 +106,9 @@ final class WpRestKernel
 
     /**
      * The outermost REST request: the first one the REST server dispatches
-     * in a request WordPress serves as REST. A batch item, a nested
-     * `rest_do_request()` and a dispatch from a page are never it.
+     * in a request WordPress serves as REST whose route and method are the
+     * ones WordPress serves. A batch item, a nested `rest_do_request()`
+     * (before the outer dispatch too) and a dispatch from a page are never it.
      */
     private ?WP_REST_Request $outermost = null;
 
@@ -274,16 +275,26 @@ final class WpRestKernel
 
     /**
      * `rest_pre_dispatch`, first of all: the first dispatch of a request
-     * WordPress serves as REST is the outermost one. Any later dispatch (a
-     * batch item, a nested `rest_do_request()`) is not, and neither is a
-     * first dispatch outside a REST request (a page calling
-     * `rest_do_request()`).
+     * WordPress serves as REST whose route and method are the served ones
+     * ({@see WpRequestFactory::servedRestRoute()}) is the outermost one. A
+     * `rest_do_request()` made before it (on `rest_api_init`,
+     * `rest_authentication_errors` or a CORS filter) has another route or
+     * method: it is not, and the outermost is still to come. Any dispatch
+     * after the outermost (a batch item, a nested `rest_do_request()`) is
+     * not, and neither is a first dispatch outside a REST request (a page
+     * calling `rest_do_request()`).
      *
      * @internal hooked by the kernel
      */
     public function recordOutermost(mixed $result, mixed $server = null, mixed $request = null): mixed
     {
         if (!$this->dispatchSeen && $request instanceof WP_REST_Request && wp_is_serving_rest_request()) {
+            $served = WpRequestFactory::servedRestRoute();
+
+            if ($served === null || $request->get_route() !== $served['route'] || $request->get_method() !== $served['method']) {
+                return $result;
+            }
+
             $this->outermost = $request;
         }
 

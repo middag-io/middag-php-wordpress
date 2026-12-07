@@ -54,7 +54,19 @@ if (!class_exists('WP_REST_Request')) {
 
         private string $method = 'GET';
 
+        private string $route = '';
+
         private ?array $jsonParams = null;
+
+        public function get_route(): string
+        {
+            return $this->route;
+        }
+
+        public function set_route(string $route): void
+        {
+            $this->route = $route;
+        }
 
         public function get_method(): string
         {
@@ -98,6 +110,14 @@ if (!class_exists('WP_REST_Request')) {
         {
             $this->jsonParams = $params;
         }
+    }
+}
+
+// Stubbed untrailingslashit(), as WordPress's.
+if (!function_exists('untrailingslashit')) {
+    function untrailingslashit(string $value): string
+    {
+        return rtrim($value, '/\\');
     }
 }
 
