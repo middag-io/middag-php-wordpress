@@ -206,7 +206,7 @@ abstract class SessionHttpTestCase extends SessionTestCase
         }
 
         wp_set_current_user(\is_int($userId) ? $userId : 0);
-        $nonce = wp_create_nonce($component . ':middag');
+        $nonce = wp_create_nonce($component . ':' . str_replace('-', '_', $component));
         $this->signOut();
 
         return $nonce;
