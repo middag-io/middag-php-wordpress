@@ -15,6 +15,7 @@ namespace Middag\WordPress\Database\Schema;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpPluginOptions;
@@ -38,16 +39,24 @@ final readonly class WpSchemaUpgrader
     private const int LOCK_TIMEOUT = 120;
 
     /**
-     * @param int $targetVersion schema version to reach, 1 or more
+     * @param int         $targetVersion schema version to reach, 1 or more
+     * @param null|string $failureTable  the plugin's failure table, created with the schema (WP-010)
+     * @param null|wpdb   $wpdb          the connection that creates the failure table; required with `$failureTable`
      *
-     * @throws InvalidArgumentException when the target is lower than 1
+     * @throws InvalidArgumentException when the target is lower than 1, or a failure table is given without `$wpdb`
      */
     public function __construct(
         private WpMigrationRunner $runner,
         private int $targetVersion,
+        private ?string $failureTable = null,
+        private ?wpdb $wpdb = null,
     ) {
         if ($targetVersion < 1) {
             throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
+        }
+
+        if ($failureTable !== null && !$wpdb instanceof wpdb) {
+            throw new InvalidArgumentException('A failure table needs the $wpdb that creates it; without it the table would be skipped silently.');
         }
     }
 
@@ -78,7 +87,7 @@ final readonly class WpSchemaUpgrader
             new VersionTracker($options->versionOption()),
         );
 
-        return new self($runner, $options->schemaVersion);
+        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb);
     }
 
     /**
@@ -111,10 +120,33 @@ final readonly class WpSchemaUpgrader
                 $this->runner->upgrade($stored);
             }
 
+            $this->createFailureTable();
+
             $this->runner->setInstalledVersion($this->targetVersion);
         } finally {
             delete_option($lock);
         }
+    }
+
+    /**
+     * The failure table of the messenger, with the schema: `dbDelta()` is
+     * idempotent, so an upgrade runs it again.
+     */
+    private function createFailureTable(): void
+    {
+        if ($this->failureTable === null || !$this->wpdb instanceof wpdb) {
+            return;
+        }
+
+        if (!function_exists('dbDelta')) {
+            if (!defined('ABSPATH')) {
+                throw new LogicException('WordPress is not loaded: ABSPATH is not defined.');
+            }
+
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
+
+        dbDelta(WpFailureTable::createSql($this->wpdb, $this->failureTable));
     }
 
     private function acquire(string $lock): bool

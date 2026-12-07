@@ -36,6 +36,11 @@ use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpCronLease;
+use Middag\WordPress\Bus\WpMessengerHooks;
+use Middag\WordPress\Bus\WpMessengerUninstaller;
+use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
@@ -257,7 +262,8 @@ abstract class WpKernel implements HostKernelInterface
      * Activation. It never boots: WordPress includes the plugin file after
      * `plugins_loaded` in the activation request. It brings the schema up to
      * date, deletes the rewrite fingerprint so the next `init` flushes the
-     * plugin's rules, schedules the daily session sweep (WP-013), then runs
+     * plugin's rules, schedules again the WP-Cron messages the deactivation
+     * parked (WP-010), schedules the daily session sweep (WP-013), then runs
      * the plugin's {@see onActivate()}.
      */
     final public static function activate(): void
@@ -267,6 +273,7 @@ abstract class WpKernel implements HostKernelInterface
         self::upgradeSchema($options);
 
         delete_option(self::rewriteFingerprintOption($options));
+        WpRedelivery::unpark($options->componentName);
 
         $sweep = WpSessionGarbageCollector::hookFor($options->componentName);
 
@@ -281,13 +288,16 @@ abstract class WpKernel implements HostKernelInterface
      * Deactivation. It reads no container: it clears the container dump,
      * deletes the rewrite fingerprint and the `rewrite_rules` option, so
      * WordPress rebuilds its rules without the plugin's on the next request,
-     * and clears the session sweep's schedule (WP-013).
+     * clears the session sweep's schedule (WP-013) and parks the pending
+     * WP-Cron messages (WP-010).
      */
     final public static function deactivate(): void
     {
         $options = self::pluginOptions();
 
         self::lifecycleCache($options)?->clear();
+
+        WpRedelivery::park($options->componentName);
 
         CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
 
@@ -296,15 +306,17 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Uninstall. It runs the cleanup that needs no container (the dump
-     * directory included), then the plugin's {@see onUninstall()}. It
-     * keeps the protected store (`WpPrivateFilesystem`): the files are the
-     * plugin's data, which only the plugin may decide to delete.
+     * Uninstall. It runs the cleanup that needs no container (the messenger's
+     * actions, events, options and failure table, and the dump directory),
+     * then the plugin's {@see onUninstall()}. It keeps the protected store
+     * (`WpPrivateFilesystem`): the files are the plugin's data, which only the
+     * plugin may decide to delete.
      */
     final public static function uninstall(): void
     {
         $options = self::pluginOptions();
 
+        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
         self::lifecycleCache($options)?->remove();
 
         delete_option(self::rewriteFingerprintOption($options));
@@ -526,8 +538,18 @@ abstract class WpKernel implements HostKernelInterface
 
         $hookRegisters->register($modules->hookRegisters());
 
-        // 7. Library hooks: the session's login and logout rotation and its
-        //    sweep (WP-013); the storage is resolved lazily, so the boot builds none.
+        // 7. Library hooks: the messenger first, so a missing Action Scheduler
+        //    fails the boot before any library hook of this step (WP-010); then
+        //    the session's login and logout rotation and its sweep (WP-013).
+        //    Each resolves its services lazily, so the boot builds none.
+        $messengerHooks = $container->get(WpMessengerHooks::class);
+
+        if (!$messengerHooks instanceof WpMessengerHooks) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpMessengerHooks::class, static::class, WpMessengerHooks::class));
+        }
+
+        $messengerHooks->register();
+
         $sessionHooks = $container->get(WpSessionHooks::class);
 
         if (!$sessionHooks instanceof WpSessionHooks) {
@@ -793,7 +815,34 @@ abstract class WpKernel implements HostKernelInterface
 
         (new WpBootFailureNotice($this->options->componentName ?? static::class))->register();
 
+        if ($this->options instanceof WpPluginOptions) {
+            $this->keepQueuedMessages($this->options->componentName, $failure);
+        }
+
         return $failure;
+    }
+
+    /**
+     * The messenger hook of a plugin that did not boot (WP-011, "Failure";
+     * WP-010, rule 10), built without the container: on Action Scheduler it
+     * rethrows the remembered failure, so the action is marked failed and the
+     * reconcile of the next good boot redelivers it; on WP-Cron, which removed
+     * the event before it ran, it schedules the message again unless its lease
+     * is still pending. The boot failure was already logged once.
+     */
+    private function keepQueuedMessages(string $component, KernelBootException $failure): void
+    {
+        HookSupport::addAction(WpMessengerHooks::hookFor($component), static function (mixed $argument = null) use ($component, $failure): void {
+            $argument = \is_array($argument) ? $argument : [];
+
+            if (($argument['origin'] ?? null) === WpActionSchedulerTransport::ORIGIN_WP_CRON) {
+                WpCronLease::rescheduleAfterFailedBoot($component, $argument);
+
+                return;
+            }
+
+            throw $failure;
+        }, 10, 1);
     }
 
     /**

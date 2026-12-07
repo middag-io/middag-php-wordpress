@@ -13,7 +13,9 @@ declare(strict_types=1);
 namespace Middag\WordPress\Runtime;
 
 use Closure;
+use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
@@ -47,7 +49,14 @@ use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
+use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
+use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
+use Middag\WordPress\Bus\WpFailureRoute;
+use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Bus\WpHostEventBridge;
+use Middag\WordPress\Bus\WpMessengerHooks;
+use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
@@ -94,6 +103,7 @@ use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Translation\WpTranslator;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -157,6 +167,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpRouter::class,
         WpRouteAccessReport::class,
         WpSessionHooks::class,
+        WpMessengerHooks::class,
     ];
 
     /**
@@ -314,6 +325,7 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpXsrfCookieGuard::PRIORITY]);
 
         $this->configureSession($builder);
+        $this->configureMessenger($builder);
 
         // One request factory: the requests of fromGlobals() and
         // fromRestRequest() are adopted by the authenticator, the one object
@@ -473,6 +485,46 @@ final readonly class WpBootstrap implements BootstrapInterface
             'failureTable' => $this->options->failureTable,
             'debug' => WpDebug::fromConstants()->enabled,
         ];
+    }
+
+    /**
+     * The messenger of WordPress (WP-010): the two transport factories, the
+     * task, the redelivery, the hooks the base kernel registers at boot step 7
+     * and the pass that checks and wires them. The definitions they read (the
+     * worker factory, the serializer) are the framework's, resolved at
+     * compile.
+     */
+    private function configureMessenger(ContainerBuilder $builder): void
+    {
+        $component = $this->options->componentName;
+        $logger = new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+
+        $builder->register(WpActionSchedulerTransportFactory::class, WpActionSchedulerTransportFactory::class)
+            ->setArguments([$component])
+            ->setAutoconfigured(true);
+        $builder->register(WpFailureTransportFactory::class, WpFailureTransportFactory::class)
+            ->setArguments([new ServiceClosureArgument(new Reference(self::WPDB_ID)), $logger])
+            ->setAutoconfigured(true);
+
+        // The pass replaces the empty locator with the failure transport of
+        // each host transport, and the null transport list with their names.
+        $builder->register(WpFailureRoute::class, WpFailureRoute::class)
+            ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger]);
+        $builder->register(WpMessengerTask::class, WpMessengerTask::class)
+            ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
+        $builder->register(WpRedelivery::class, WpRedelivery::class)
+            ->setArguments([$component, $logger, new ServiceClosureArgument(new Reference(WpFailureRoute::class)), $this->options->maxRedeliveries]);
+        $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
+            ->setArguments([
+                $component,
+                new ServiceClosureArgument(new Reference(WpMessengerTask::class)),
+                new ServiceClosureArgument(new Reference(WpRedelivery::class)),
+                new ServiceClosureArgument(new Reference(WpFailureRoute::class)),
+                $this->options->maxRedeliveries,
+                $logger,
+            ]);
+
+        $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }
 
     /**

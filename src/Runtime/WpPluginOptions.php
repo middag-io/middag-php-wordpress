@@ -14,6 +14,7 @@ namespace Middag\WordPress\Runtime;
 
 use Closure;
 use InvalidArgumentException;
+use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
@@ -34,14 +35,15 @@ final readonly class WpPluginOptions
 
     private const string PREFIX_PATTERN = '/^[a-z0-9_]+$/D';
 
-    private const string IDENTIFIER_PATTERN = '/^[a-z0-9_]+$/D';
-
     /** The cache group `WpObjectCacheAdapter` accepts. */
     private const string CACHE_GROUP_PATTERN = '/^[a-z0-9_]{1,40}$/D';
 
     public string $cacheGroup;
 
     public string $textDomain;
+
+    /** The failure table after the site prefix, <table prefix>messenger_failures; null when the plugin has none. */
+    public ?string $failureTable;
 
     /**
      * @param string       $pluginFile         the main file: its header gives the version, its directory the base path
@@ -50,7 +52,7 @@ final readonly class WpPluginOptions
      * @param int          $schemaVersion      0 means the plugin has no tables
      * @param null|string  $cacheGroup         [a-z0-9_]{1,40}; the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
-     * @param null|string  $failureTable       the durable failure table; null when nothing is async
+     * @param bool         $failureTable       true when the plugin has an async transport: its failure table is <table prefix>messenger_failures; under declare(strict_types=1) a string is a TypeError, without it PHP coerces a non-empty string to true
      * @param null|Closure $bearerTokenCheck   Closure(): ?int, the id of the user the token of this request authenticated, or null;
      *                                         confirm only when the token itself set the current user: it is the only
      *                                         cross-origin guard of a write by a bearer token
@@ -58,6 +60,7 @@ final readonly class WpPluginOptions
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
      * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug>-<segment> when null
+     * @param int          $maxRedeliveries    how many times the host redelivers a delivery that never completed (a fatal error, a killed process) before it goes to the failure table; 1 to 50
      *
      * @throws InvalidArgumentException when a value does not match its pattern
      */
@@ -69,12 +72,13 @@ final readonly class WpPluginOptions
         public WpCapabilityMap $capabilities = new WpCapabilityMap([], []),
         ?string $cacheGroup = null,
         ?string $textDomain = null,
-        public ?string $failureTable = null,
+        bool $failureTable = false,
         public ?Closure $bearerTokenCheck = null,
         public ?string $vendorDirectory = null,
         public ?string $containerDirectory = null,
         public string $flashBag = FlashBag::class,
         public ?string $privateDirectory = null,
+        public int $maxRedeliveries = 5,
     ) {
         if ($pluginFile === '' || !str_ends_with($pluginFile, '.php')) {
             throw new InvalidArgumentException('The plugin file must be the path of the plugin main PHP file.');
@@ -103,8 +107,18 @@ final readonly class WpPluginOptions
             throw new InvalidArgumentException(sprintf('The text domain must match ^[a-z][a-z0-9_-]{0,39}$, "%s" given.', WpSqlIdentifier::excerpt($this->textDomain)));
         }
 
-        if ($failureTable !== null && preg_match(self::IDENTIFIER_PATTERN, $failureTable) !== 1) {
-            throw new InvalidArgumentException(sprintf('The failure table must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($failureTable)));
+        if ($failureTable && preg_match(WpFailureTable::PATTERN, $tablePrefix . WpFailureTable::SUFFIX) !== 1) {
+            throw new InvalidArgumentException(sprintf('A plugin with a failure table has a table prefix of at most 23 characters that starts with a letter, "%s" given.', WpSqlIdentifier::excerpt($tablePrefix)));
+        }
+
+        $this->failureTable = $failureTable ? $tablePrefix . WpFailureTable::SUFFIX : null;
+
+        if ($maxRedeliveries < 1 || $maxRedeliveries > 50) {
+            throw new InvalidArgumentException(sprintf('The redelivery cap must be between 1 and 50, %d given.', $maxRedeliveries));
+        }
+
+        if ($failureTable && $schemaVersion < 1) {
+            throw new InvalidArgumentException('The schema step creates the failure table: a plugin with a failure table has a schema version of 1 or more.');
         }
 
         if (!\in_array($flashBag, [FlashBag::class, AutoExpireFlashBag::class], true)) {

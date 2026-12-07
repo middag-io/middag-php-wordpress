@@ -4,8 +4,9 @@ The unit suite (`composer test`) boots on the hand-written stubs in
 `tests/stubs`. This suite boots a real WordPress instead, on a real MySQL
 or MariaDB database, and exercises the adapter against it: the `$wpdb` connection adapter
 and SQL dialect, options and the Settings API, the hook bridge, WP-Cron
-registration, attribute REST routes dispatched through the REST kernel, and
-text-domain translation. It has its own configuration
+registration, attribute REST routes dispatched through the REST kernel,
+text-domain translation, and the messenger (`tests/Integration/Bus`) on a
+real Action Scheduler. It has its own configuration
 (`phpunit.integration.xml`) and bootstrap; the unit suite excludes this
 directory.
 
@@ -25,7 +26,10 @@ of MySQL (8.0, 8.4) and MariaDB (10.11, 11.4).
    ```
 
 2. Download a WordPress major (the newest patch release, checksum verified)
-   into `.wordpress/<major>` (gitignored):
+   into `.wordpress/<major>` (gitignored). The script also installs Action
+   Scheduler (version and SHA-256 pinned in the script) as a plugin of the
+   tree, with a must-use loader that includes it before `plugins_loaded`, as
+   a plugin does from its main file:
 
    ```bash
    bin/wp-integration-setup.sh 7.1

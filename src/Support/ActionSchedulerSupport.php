@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Support;
+
+use ActionScheduler;
+use ActionScheduler_Action;
+use Middag\WordPress\Exception\WpTransportException;
+use Throwable;
+use wpdb;
+
+/**
+ * The one wrapper over the `as_*` functions and the Action Scheduler store
+ * (WP-010, rule 32). Every call returns a value or throws: a schedule that
+ * Action Scheduler answers with 0 is a {@see WpTransportException}, never a
+ * silent false.
+ *
+ * @internal
+ */
+final class ActionSchedulerSupport
+{
+    /**
+     * The private status of a failed action one runner has claimed for
+     * redelivery. Action Scheduler runs only pending actions and its cleaner
+     * deletes only finished ones, so it leaves this status alone.
+     */
+    public const string STATUS_REDELIVERING = 'middaglib-redeliver';
+
+    /**
+     * Whether the data store is ready: `as_*` calls before `init` priority 1
+     * return 0.
+     */
+    public static function isInitialized(): bool
+    {
+        return class_exists(ActionScheduler::class, false) && ActionScheduler::is_initialized();
+    }
+
+    /**
+     * @param list<mixed> $args
+     */
+    public static function enqueueAsync(string $hook, array $args, string $group): int
+    {
+        return self::id(static fn (): int => as_enqueue_async_action($hook, $args, $group), $hook);
+    }
+
+    /**
+     * @param list<mixed> $args
+     */
+    public static function scheduleSingle(int $timestamp, string $hook, array $args, string $group): int
+    {
+        return self::id(static fn (): int => as_schedule_single_action($timestamp, $hook, $args, $group), $hook);
+    }
+
+    /**
+     * @param list<mixed> $args
+     */
+    public static function scheduleCron(int $timestamp, string $expression, string $hook, array $args, string $group): int
+    {
+        return self::id(static fn (): int => as_schedule_cron_action($timestamp, $expression, $hook, $args, $group), $hook);
+    }
+
+    public static function hasScheduled(string $hook, string $group): bool
+    {
+        return function_exists('as_has_scheduled_action') && as_has_scheduled_action($hook, null, $group);
+    }
+
+    /**
+     * Cancels the pending actions of a hook in a group, whatever their
+     * arguments; with an empty hook, every pending action of the group.
+     */
+    public static function unscheduleAll(string $hook, string $group): void
+    {
+        if (function_exists('as_unschedule_all_actions')) {
+            // Null, not []: with a hook and a group, [] matches only the actions without arguments.
+            as_unschedule_all_actions($hook, null, $group);
+        }
+    }
+
+    /**
+     * The ids of the actions of a hook and group with a status, oldest first.
+     *
+     * @return list<int>
+     */
+    public static function actionIds(string $hook, string $group, string $status, int $limit): array
+    {
+        if (!function_exists('as_get_scheduled_actions')) {
+            return [];
+        }
+
+        $ids = as_get_scheduled_actions([
+            'hook' => $hook,
+            'group' => $group,
+            'status' => $status,
+            'per_page' => $limit,
+            'orderby' => 'date',
+            'order' => 'ASC',
+        ], 'ids');
+
+        return array_values(array_map(intval(...), $ids));
+    }
+
+    /**
+     * The hook and the arguments of a stored action, or null when the store
+     * has no such action.
+     *
+     * @return null|array{hook: string, args: array<array-key, mixed>, group: string}
+     */
+    public static function action(int $actionId): ?array
+    {
+        if (!class_exists(ActionScheduler::class, false)) {
+            return null;
+        }
+
+        $action = ActionScheduler::store()->fetch_action((string) $actionId);
+
+        if (!$action instanceof ActionScheduler_Action || $action->get_hook() === '') {
+            return null;
+        }
+
+        return ['hook' => $action->get_hook(), 'args' => $action->get_args(), 'group' => $action->get_group()];
+    }
+
+    /**
+     * Claims a failed action for redelivery with one conditional UPDATE: of
+     * the runners that see the same failed id, only the one that changes the
+     * row gets true. With `$staleBefore`, it takes over instead a claim whose
+     * runner stamped it before that time and died before deleting the action.
+     */
+    public static function claimFailed(int $actionId, ?int $staleBefore = null): bool
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+
+        $sql = $staleBefore === null
+            ? $wpdb->prepare("UPDATE {$table} SET status = %s, last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND status = %s", self::STATUS_REDELIVERING, current_time('mysql', true), current_time('mysql'), $actionId, 'failed')
+            : $wpdb->prepare("UPDATE {$table} SET last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND status = %s AND last_attempt_gmt < %s", current_time('mysql', true), current_time('mysql'), $actionId, self::STATUS_REDELIVERING, gmdate('Y-m-d H:i:s', $staleBefore));
+
+        return $wpdb->query($sql) === 1;
+    }
+
+    /**
+     * Gives a claimed action back to the failed status, for the next
+     * reconcile.
+     */
+    public static function releaseFailed(int $actionId): void
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'failed', $actionId, self::STATUS_REDELIVERING));
+    }
+
+    /**
+     * The ids of the actions of a hook and group claimed for redelivery
+     * before a time, oldest first.
+     *
+     * @return list<int>
+     */
+    public static function staleClaimIds(string $hook, string $group, int $before, int $limit): array
+    {
+        if ($limit <= 0) {
+            return [];
+        }
+
+        // Straight from the tables: the post store of a hybrid store refuses an unknown status.
+        $wpdb = self::wpdb();
+        $actions = self::table($wpdb, 'actionscheduler_actions');
+        $groups = self::table($wpdb, 'actionscheduler_groups');
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT a.action_id FROM {$actions} a INNER JOIN {$groups} g ON g.group_id = a.group_id WHERE a.hook = %s AND g.slug = %s AND a.status = %s AND a.last_attempt_gmt < %s ORDER BY a.action_id ASC LIMIT %d",
+            $hook,
+            $group,
+            self::STATUS_REDELIVERING,
+            gmdate('Y-m-d H:i:s', $before),
+            $limit,
+        ));
+
+        return array_values(array_map(intval(...), $ids));
+    }
+
+    public static function delete(int $actionId): void
+    {
+        ActionScheduler::store()->delete_action((string) $actionId);
+    }
+
+    private static function wpdb(): wpdb
+    {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+
+        if (!$wpdb instanceof wpdb) {
+            throw new WpTransportException('Action Scheduler needs the global $wpdb.');
+        }
+
+        return $wpdb;
+    }
+
+    /**
+     * The name Action Scheduler registers on $wpdb for one of its tables.
+     */
+    private static function table(wpdb $wpdb, string $name): string
+    {
+        $table = $wpdb->{$name} ?? null;
+
+        if (!\is_string($table) || $table === '') {
+            throw new WpTransportException(sprintf('The Action Scheduler table "%s" is not registered on $wpdb.', $name));
+        }
+
+        return $table;
+    }
+
+    /**
+     * @param callable(): int $schedule
+     */
+    private static function id(callable $schedule, string $hook): int
+    {
+        try {
+            $id = $schedule();
+        } catch (Throwable $throwable) {
+            throw new WpTransportException(sprintf('Action Scheduler refused to schedule "%s": %s', $hook, $throwable::class), 0, $throwable);
+        }
+
+        if ($id <= 0) {
+            throw new WpTransportException(sprintf('Action Scheduler returned no action id for "%s".', $hook));
+        }
+
+        return $id;
+    }
+}

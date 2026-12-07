@@ -41,6 +41,7 @@ final class ReadmeReferencesTest extends TestCase
         'LoggerFactory',
         'LogicException',
         'NOTICE',
+        'UserContextStamp',
     ];
 
     #[Test]

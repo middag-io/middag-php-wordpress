@@ -529,17 +529,65 @@ if (!function_exists('set_transient')) {
     }
 }
 
-// Stubbed wp_schedule_single_event() — records calls in global $__wp_test_scheduled_events.
+// Stubbed wp_schedule_single_event() — records calls in global
+// $__wp_test_scheduled_events and adds the event to the cron array of
+// _get_cron_array(), keyed as WordPress keys it.
 if (!function_exists('wp_schedule_single_event')) {
-    function wp_schedule_single_event(int $timestamp, string $hook, array $args = []): bool
+    function wp_schedule_single_event(int $timestamp, string $hook, array $args = [], bool $wp_error = false): bool
     {
         $GLOBALS['__wp_test_scheduled_events'][] = [
             'timestamp' => $timestamp,
             'hook' => $hook,
             'args' => $args,
         ];
+        $GLOBALS['__wp_test_cron'][$timestamp][$hook][md5(serialize($args))] = ['schedule' => false, 'args' => $args];
 
         return true;
+    }
+}
+
+// Stubbed _get_cron_array() — the events the stubs scheduled.
+if (!function_exists('_get_cron_array')) {
+    function _get_cron_array(): array
+    {
+        return $GLOBALS['__wp_test_cron'] ?? [];
+    }
+}
+
+// Stubbed wp_unschedule_hook() — records the hook in $__wp_test_unscheduled_hooks
+// and removes its events from the cron array.
+if (!function_exists('wp_unschedule_hook')) {
+    function wp_unschedule_hook(string $hook, bool $wp_error = false): false|int
+    {
+        $GLOBALS['__wp_test_unscheduled_hooks'][] = $hook;
+
+        foreach ($GLOBALS['__wp_test_cron'] ?? [] as $timestamp => $hooks) {
+            unset($GLOBALS['__wp_test_cron'][$timestamp][$hook]);
+        }
+
+        return 0;
+    }
+}
+
+// Stubbed get_userdata() — reads $__wp_test_userdata[$id].
+if (!function_exists('get_userdata')) {
+    function get_userdata(int $user_id): false|WP_User
+    {
+        return $GLOBALS['__wp_test_userdata'][$user_id] ?? false;
+    }
+}
+
+// Stubbed wp_set_current_user() — records the id in $__wp_test_set_user and
+// makes wp_get_current_user() answer that user.
+if (!function_exists('wp_set_current_user')) {
+    function wp_set_current_user(int $id, string $name = ''): WP_User
+    {
+        $GLOBALS['__wp_test_set_user'][] = $id;
+        $user = $GLOBALS['__wp_test_userdata'][$id] ?? new WP_User();
+        $user->ID = $id;
+        $GLOBALS['__wp_test_current_user'] = $user;
+
+        return $user;
     }
 }
 
@@ -908,6 +956,7 @@ if (!function_exists('wp_unschedule_event')) {
             'hook' => $hook,
             'args' => $args,
         ];
+        unset($GLOBALS['__wp_test_cron'][$timestamp][$hook][md5(serialize($args))]);
 
         return true;
     }

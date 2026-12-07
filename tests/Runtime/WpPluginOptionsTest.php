@@ -64,9 +64,13 @@ final class WpPluginOptionsTest extends TestCase
             'cache group with a dash' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', cacheGroup: 'acme-cache')],
             'cache group of 41 characters' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', cacheGroup: str_repeat('g', 41))],
             'text domain with upper case' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', textDomain: 'Acme')],
-            'failure table with a dot' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', failureTable: 'acme.failed')],
+            'failure table on a prefix starting with a digit' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', '1acme_', 1, failureTable: true)],
+            'failure table on a prefix of 24 characters' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'a' . str_repeat('b', 23), 1, failureTable: true)],
+            'failure table without a schema' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', failureTable: true)],
             'empty vendor directory' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', vendorDirectory: '')],
             'empty container directory' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', containerDirectory: '')],
+            'no redelivery before the failure table' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', maxRedeliveries: 0)],
+            'a redelivery cap above 50' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', maxRedeliveries: 51)],
         ];
     }
 
@@ -91,6 +95,16 @@ final class WpPluginOptionsTest extends TestCase
         self::assertSame(str_repeat('g', 40), (new WpPluginOptions(self::PLUGIN_FILE, 'acme', 'acme_', cacheGroup: str_repeat('g', 40)))->cacheGroup);
         self::assertSame('acme-orders', $options->textDomain);
         self::assertSame('acme_orders_schema_version', $options->versionOption());
+    }
+
+    #[Test]
+    public function theFailureTableDerivesFromTheTablePrefix(): void
+    {
+        self::assertNull((new WpPluginOptions(self::PLUGIN_FILE, 'acme', 'acme_', 1))->failureTable);
+        self::assertSame('acme_messenger_failures', (new WpPluginOptions(self::PLUGIN_FILE, 'acme', 'acme_', 1, failureTable: true))->failureTable);
+
+        // A prefix named like a WordPress table still gives a table of the plugin.
+        self::assertSame('optionsmessenger_failures', (new WpPluginOptions(self::PLUGIN_FILE, 'acme', 'options', 1, failureTable: true))->failureTable);
     }
 
     #[Test]
