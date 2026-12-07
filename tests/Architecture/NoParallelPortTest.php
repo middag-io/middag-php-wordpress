@@ -18,6 +18,7 @@ use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Emission\SapiInterface;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
+use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -46,6 +47,8 @@ final class NoParallelPortTest extends TestCase
         SapiInterface::class,
         PersonalDataProviderInterface::class,
         CapabilityEnumInterface::class,
+        // The plugin's uninstall work that needs its services (WP-011, lifecycle).
+        PluginUninstallInterface::class,
     ];
 
     #[Test]
