@@ -169,7 +169,12 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         do_action('action_scheduler_failed_action', $other, 300);
         do_action('action_scheduler_failed_action', $sameHookOtherGroup, 300);
 
-        self::assertSame([$other, $sameHookOtherGroup], self::actions('failed', 'globex'), "another plugin's actions stay as they are");
+        // Both actions are created in the same second: their order by date is not fixed.
+        $failed = self::actions('failed', 'globex');
+        sort($failed);
+        $expected = [$other, $sameHookOtherGroup];
+        sort($expected);
+        self::assertSame($expected, $failed, "another plugin's actions stay as they are");
         self::assertSame([], self::actions('pending', 'globex'));
         self::resetQueue('globex');
     }
