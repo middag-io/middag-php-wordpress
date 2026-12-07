@@ -257,6 +257,31 @@ final class MultisiteLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function anActivationThatThrowsLeavesNoEventAndTheNextOneCompletes(): void
+    {
+        $GLOBALS['__wp_test_multisite'] = false;
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$throwOnSite = 1;
+        $sweep = WpSessionGarbageCollector::hookFor('lifecycle');
+
+        try {
+            LifecycleKernel::activate();
+            self::fail("The plugin's exception reaches WordPress, which leaves the plugin inactive.");
+        } catch (RuntimeException) {
+            $this->addToAssertionCount(1);
+        }
+
+        self::assertSame(1, $this->siteOption(1, 'lifecycle_schema_version'), 'the schema step ran before');
+        self::assertSame([], array_values(array_filter($GLOBALS['__wp_test_recurring_events'], static fn (array $event): bool => ($event['hook'] ?? null) === $sweep)), 'nothing is scheduled');
+
+        LifecycleKernel::$throwOnSite = 0;
+        LifecycleKernel::activate();
+
+        self::assertSame(['activate@1', 'activate@1'], LifecycleKernel::$sites);
+        self::assertCount(1, array_filter($GLOBALS['__wp_test_recurring_events'], static fn (array $event): bool => ($event['hook'] ?? null) === $sweep), 'the sweep, once');
+    }
+
+    #[Test]
     public function aSingleSiteRegistersNoNetworkHook(): void
     {
         $GLOBALS['__wp_test_multisite'] = false;

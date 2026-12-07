@@ -603,6 +603,14 @@ abstract class WpKernel implements HostKernelInterface
 
         delete_option(self::rewriteFingerprintOption($options));
         delete_option($options->componentName . WpRecurringScheduler::STATE_SUFFIX);
+
+        // The plugin's step runs after the schema, which it may need, and
+        // before anything is scheduled: when it throws, WordPress leaves the
+        // plugin inactive with its tables and version only, no event, and the
+        // next activation runs again from the start (the schema step skips a
+        // site that is not behind).
+        static::onActivate();
+
         WpRedelivery::unpark($options->componentName);
 
         $sweep = WpSessionGarbageCollector::hookFor($options->componentName);
@@ -610,8 +618,6 @@ abstract class WpKernel implements HostKernelInterface
         if (CronSupport::nextScheduled($sweep) === false) {
             CronSupport::scheduleEvent(time(), 'daily', $sweep);
         }
-
-        static::onActivate();
     }
 
     private static function deactivateSite(): void
