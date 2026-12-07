@@ -14,9 +14,11 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
+use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Bus\WpFailureTransport;
+use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
 use Middag\WordPress\Exception\WpTransportException;
@@ -24,7 +26,16 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeException;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use wpdb;
@@ -66,7 +77,7 @@ final class WpFailureTransportTest extends TestCase
     {
         $columns = $this->wpdb->get_col('SHOW COLUMNS FROM ' . $this->wpdb->prefix . self::TABLE);
 
-        self::assertSame(['id', 'body', 'headers', 'transport', 'created_gmt', 'claim_token', 'claimed_until'], $columns);
+        self::assertSame(['id', 'body', 'headers', 'transport', 'created_gmt', 'claim_token', 'claimed_until', 'available_at'], $columns);
         self::assertSame([], dbDelta(WpFailureTable::createSql($this->wpdb, self::TABLE), false), 'a second dbDelta() changes nothing');
     }
 
@@ -156,15 +167,19 @@ final class WpFailureTransportTest extends TestCase
     {
         $this->transport()->send(new Envelope(new ConformanceCommand('once')));
         $id = (int) $this->wpdb->get_var('SELECT id FROM ' . $this->wpdb->prefix . self::TABLE);
-        $first = $this->transport()->claiming();
-        $second = $this->transport()->claiming();
+
+        // Two runners, each with the transport its factory gives the failure
+        // transport locator, which every messenger:failed command reads.
+        $first = $this->fromTheFactory();
+        $second = $this->fromTheFactory();
 
         $taken = $first->find($id);
         self::assertInstanceOf(Envelope::class, $taken);
-        self::assertNull($second->find($id), 'a second runner never gets a claimed row');
-        self::assertSame([], [...$second->all()]);
+        self::assertNull($second->find($id), 'a second retry of the same id never gets a claimed row');
+        self::assertSame([], [...$second->all()], 'a retry of every message skips it');
         self::assertSame([], [...$second->get()]);
-        self::assertCount(1, [...$this->transport()->all()], 'a listing that only shows still sees it');
+        self::assertInstanceOf(Envelope::class, $first->find($id), 'the runner that holds it reads it again');
+        self::assertCount(1, [...$first->all()]);
 
         // The claim of the first runner settles it: the row is deleted under its token.
         $first->ack($taken);
@@ -172,22 +187,97 @@ final class WpFailureTransportTest extends TestCase
     }
 
     #[Test]
+    public function symfonysRetryCommandRunsAMessageAnotherRunnerHoldsOnce(): void
+    {
+        ConformanceCommandHandler::reset();
+        $this->transport()->send(new Envelope(new ConformanceCommand('retried'), [new SentToFailureTransportStamp('async')]));
+        $id = (string) $this->wpdb->get_var('SELECT id FROM ' . $this->wpdb->prefix . self::TABLE);
+
+        // A first runner holds the row, as a retry in another process does.
+        $holder = $this->fromTheFactory();
+        self::assertInstanceOf(Envelope::class, $holder->find($id));
+
+        // A second runner: Symfony's own command over the failure transport
+        // locator, which holds the factory's transport.
+        try {
+            (new CommandTester($this->retryCommand()))->execute(['id' => [$id], '--force' => true], ['interactive' => false]);
+            self::fail('The second retry must not find a row another runner holds.');
+        } catch (ConsoleRuntimeException $consoleRuntimeException) {
+            self::assertStringContainsString('was not found', $consoleRuntimeException->getMessage());
+        }
+
+        self::assertSame([], ConformanceCommandHandler::$handled, 'the handler did not run twice');
+
+        // The first runner died: once its claim expires, one retry runs it.
+        $later = new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger, static fn (): int => time() + WpFailureTransport::CLAIM_SECONDS + 1);
+        $third = new CommandTester($this->retryCommand($later));
+        self::assertSame(0, $third->execute(['id' => [$id], '--force' => true], ['interactive' => false]));
+        self::assertSame(['retried'], ConformanceCommandHandler::$handled, 'once the claim expired, one retry runs it');
+        self::assertSame('0', $this->wpdb->get_var('SELECT COUNT(*) FROM ' . $this->wpdb->prefix . self::TABLE), 'and deletes the row under its claim');
+    }
+
+    #[Test]
+    public function theClaimsOfAListingAreReleasedWhenItEnds(): void
+    {
+        $this->transport()->send(new Envelope(new ConformanceCommand('listed')));
+        $show = $this->fromTheFactory();
+        self::assertCount(1, [...$show->all()]);
+        self::assertSame([], [...$this->fromTheFactory()->all()], 'held while the listing runs');
+
+        unset($show);
+
+        self::assertCount(1, [...$this->fromTheFactory()->all()], 'a show that only listed leaves the row free for a retry');
+    }
+
+    #[Test]
     public function anExpiredClaimIsTakenAgainAndTheOldOwnerDeletesNothing(): void
     {
         $this->transport()->send(new Envelope(new ConformanceCommand('stuck')));
         $id = (int) $this->wpdb->get_var('SELECT id FROM ' . $this->wpdb->prefix . self::TABLE);
-        $dead = $this->transport()->claiming();
+        $dead = $this->transport();
         $stale = $dead->find($id);
         self::assertInstanceOf(Envelope::class, $stale);
 
-        $later = new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger, true, static fn (): int => time() + WpFailureTransport::CLAIM_SECONDS + 1);
+        $later = new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger, static fn (): int => time() + WpFailureTransport::CLAIM_SECONDS + 1);
         $retaken = $later->find($id);
         self::assertInstanceOf(Envelope::class, $retaken, 'a runner that died leaves the row to the next one after the claim expires');
+        self::assertNull($dead->find($id), 'the old owner no longer holds it and cannot read it again');
 
         $dead->ack($stale);
         self::assertSame('1', $this->wpdb->get_var('SELECT COUNT(*) FROM ' . $this->wpdb->prefix . self::TABLE), 'the old owner lost its claim and deletes nothing');
         $later->ack($retaken);
         self::assertSame('0', $this->wpdb->get_var('SELECT COUNT(*) FROM ' . $this->wpdb->prefix . self::TABLE));
+    }
+
+    #[Test]
+    public function aDelayedRetryWaitsForItsTime(): void
+    {
+        $now = time();
+        $transport = new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger, static fn (): int => $now);
+        $sent = $transport->send(new Envelope(new ConformanceCommand('later'), [new DelayStamp(90_500)]));
+        $id = (int) $sent->last(TransportMessageIdStamp::class)?->getId();
+
+        self::assertSame((string) ($now + 91), $this->wpdb->get_var('SELECT available_at FROM ' . $this->wpdb->prefix . self::TABLE), 'the delay is rounded up to the second');
+        self::assertSame([], [...$transport->get()], 'a retry that failed again is not available at once');
+        self::assertSame([], [...$transport->all()]);
+        self::assertInstanceOf(Envelope::class, $transport->find($id), 'find() reads any row by id');
+
+        $later = new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger, static fn (): int => $now + 91 + WpFailureTransport::CLAIM_SECONDS);
+        self::assertCount(1, [...$later->get()], 'available once its time passed');
+    }
+
+    #[Test]
+    public function anUndecodableDeliveryIsKeptVerbatim(): void
+    {
+        $this->transport()->keepUndecodable('{"secret":"s3cr3t"', ['type' => 'Gone\Command', 'X-Message-Stamp-x' => '[]', 'bad' => 1], 'async', 'undecodable (JsonException)');
+
+        $row = $this->wpdb->get_row('SELECT body, headers, transport FROM ' . $this->wpdb->prefix . self::TABLE, ARRAY_A);
+        self::assertIsArray($row);
+        self::assertSame('{"secret":"s3cr3t"', $row['body']);
+        self::assertSame('async', $row['transport']);
+        self::assertSame(['type' => 'Gone\Command', 'X-Message-Stamp-x' => '[]', WpFailureTransport::UNDECODABLE_HEADER => 'undecodable (JsonException)'], json_decode((string) $row['headers'], true));
+        self::assertSame([], [...$this->transport()->all()], "Symfony's commands skip it");
+        self::assertStringNotContainsString('s3cr3t', var_export($this->logger->records, true));
     }
 
     #[Test]
@@ -200,6 +290,24 @@ final class WpFailureTransportTest extends TestCase
 
         self::assertSame(CheckStatus::Fail, $result->status);
         self::assertStringContainsString($this->wpdb->prefix . self::TABLE, $result->message);
+    }
+
+    private function retryCommand(?WpFailureTransport $failure = null): FailedMessagesRetryCommand
+    {
+        $failure ??= $this->fromTheFactory();
+        $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([ConformanceCommand::class => [new ConformanceCommandHandler()]]))]);
+
+        return new FailedMessagesRetryCommand('failed', new ServiceLocator(['failed' => static fn (): WpFailureTransport => $failure]), $bus, new EventDispatcher(), $this->logger);
+    }
+
+    private function fromTheFactory(): WpFailureTransport
+    {
+        $wpdb = $this->wpdb;
+        $transport = (new WpFailureTransportFactory(static fn (): wpdb => $wpdb, $this->logger))
+            ->createTransport('wp-failure://default?table=' . self::TABLE, ['transport_name' => 'failed'], new CommandSerializer());
+        self::assertInstanceOf(WpFailureTransport::class, $transport);
+
+        return $transport;
     }
 
     private function transport(): WpFailureTransport

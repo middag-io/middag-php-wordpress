@@ -16,6 +16,7 @@ use Closure;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
@@ -29,22 +30,32 @@ use wpdb;
  * row per failed message in the plugin's table, read by Symfony's
  * `messenger:failed:*` commands.
  *
- * **One runner per message.** `get()` takes the oldest free row with one
- * conditional `UPDATE` (a claim token and an expiry), and so does every row
- * that `find()` and `all()` return on a {@see claiming()} copy, the one the
- * retry command reads. A row another runner holds is not returned until its
- * claim expires ({@see CLAIM_SECONDS}), so two concurrent retries never run
- * the same message within one claim. The claim is not renewed while a handler
- * runs: a retried handler that runs longer than {@see CLAIM_SECONDS} can be
- * claimed and run again. `ack()` and `reject()` delete the row, under the token
- * when this instance holds the claim. A listing that only shows rows takes no
- * claim.
+ * **One runner per message.** `get()`, `find()` and `all()` take each row
+ * they return with one conditional `UPDATE` (a claim token and an expiry), so
+ * the instance the factory gives the failure transport locator, the one every
+ * `messenger:failed:*` command reads, claims what it reads. A row another
+ * runner holds is not returned until its claim expires ({@see CLAIM_SECONDS}),
+ * so two concurrent retries of the same id never run its handler twice
+ * within one claim. The claim is not renewed while a handler runs: a retried
+ * handler that runs longer than {@see CLAIM_SECONDS} can be claimed and run
+ * again. `ack()` and `reject()` delete the row under the token; the claims an
+ * instance still holds when it is destroyed (a `show` that only listed rows)
+ * are released then, and a process that dies leaves them to expire. While a
+ * retry holds a row, a concurrent `show` does not list it.
+ *
+ * **Delay.** A message sent with a `DelayStamp` (a retry of a failed message
+ * that failed again) is stored with its `available_at` and is not returned by
+ * `get()` or `all()` before it; `find()` reads any row by id, as Symfony's
+ * Doctrine transport does.
  *
  * @api
  */
 final class WpFailureTransport implements TransportInterface, ListableReceiverInterface
 {
     public const int CLAIM_SECONDS = 300;
+
+    /** The header of a row kept verbatim because it could not be decoded (WP-010, rule 8.3). */
+    public const string UNDECODABLE_HEADER = 'X-Middag-Undecodable';
 
     /** @var array<int, string> the claim token of each row this instance holds */
     private array $claims = [];
@@ -53,6 +64,8 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
     private readonly Closure $clock;
 
     /**
+     * @internal built by {@see WpFailureTransportFactory}; `$clock` is for tests
+     *
      * @param null|Closure(): int $clock
      */
     public function __construct(
@@ -60,7 +73,6 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
         private readonly string $table,
         private readonly SerializerInterface $serializer,
         private readonly LoggerInterface $logger,
-        private readonly bool $claiming = false,
         ?Closure $clock = null,
     ) {
         WpFailureTable::assertName($table);
@@ -68,11 +80,28 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
     }
 
     /**
-     * A copy whose `find()` and `all()` claim each row they return.
+     * Releases the claims of rows this instance read and never settled.
      */
-    public function claiming(): self
+    public function __destruct()
     {
-        return new self($this->wpdb, $this->table, $this->serializer, $this->logger, true, $this->clock);
+        if ($this->claims === []) {
+            return;
+        }
+
+        // A destructor never throws and never prints: a claim it cannot
+        // release expires on its own.
+        $suppressed = $this->wpdb->suppress_errors(true);
+
+        try {
+            foreach ($this->claims as $id => $token) {
+                $this->wpdb->update($this->tableName(), ['claimed_until' => 0, 'claim_token' => ''], ['id' => $id, 'claim_token' => $token], ['%d', '%s'], ['%d', '%s']);
+            }
+        } catch (Throwable) {
+            // The claim expires after CLAIM_SECONDS.
+        } finally {
+            $this->wpdb->suppress_errors($suppressed);
+            $this->claims = [];
+        }
     }
 
     public function send(Envelope $envelope): Envelope
@@ -92,7 +121,8 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
             'headers' => $headers,
             'transport' => substr($envelope->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName() ?? '', 0, 100),
             'created_gmt' => gmdate('Y-m-d H:i:s', ($this->clock)()),
-        ], ['%s', '%s', '%s', '%s']);
+            'available_at' => ($this->clock)() + $this->delaySeconds($envelope),
+        ], ['%s', '%s', '%s', '%s', '%d']);
 
         if ($inserted !== 1) {
             throw new WpTransportException(sprintf('The failure table "%s" refused the message %s.', $this->table, $envelope->getMessage()::class));
@@ -102,13 +132,53 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
     }
 
     /**
+     * Keeps a delivery that cannot be decoded, verbatim, so it is never
+     * dropped (WP-010, rule 8.3): its body and string headers as they were
+     * read, with {@see UNDECODABLE_HEADER} naming the reason. Symfony's
+     * commands cannot rebuild it, so they skip it with a log line; it stays in
+     * the table for an operator.
+     *
+     * @internal
+     *
+     * @param array<array-key, mixed> $headers
+     *
+     * @throws WpTransportException when the table refuses the row
+     */
+    public function keepUndecodable(string $body, array $headers, string $transport, string $reason): void
+    {
+        $kept = [];
+
+        foreach ($headers as $name => $value) {
+            if (\is_string($name) && \is_string($value)) {
+                $kept[$name] = $value;
+            }
+        }
+
+        $kept[self::UNDECODABLE_HEADER] = $reason;
+        $encoded = wp_json_encode($kept);
+        $now = ($this->clock)();
+
+        $inserted = \is_string($encoded) ? $this->wpdb->insert($this->tableName(), [
+            'body' => $body,
+            'headers' => $encoded,
+            'transport' => substr($transport, 0, 100),
+            'created_gmt' => gmdate('Y-m-d H:i:s', $now),
+            'available_at' => $now,
+        ], ['%s', '%s', '%s', '%s', '%d']) : false;
+
+        if ($inserted !== 1) {
+            throw new WpTransportException(sprintf('The failure table "%s" refused an undecodable message of transport "%s".', $this->table, $transport));
+        }
+    }
+
+    /**
      * The oldest free row, claimed.
      *
      * @return list<Envelope>
      */
     public function get(): iterable
     {
-        foreach ($this->ids(null) as $id) {
+        foreach ($this->availableIds() as $id) {
             $envelope = $this->claim($id) ? $this->load($id) : null;
 
             if ($envelope instanceof Envelope) {
@@ -136,12 +206,12 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
     {
         $envelopes = [];
 
-        foreach ($this->ids(null) as $id) {
+        foreach ($this->availableIds() as $id) {
             if ($limit !== null && \count($envelopes) >= $limit) {
                 break;
             }
 
-            if ($this->claiming && !$this->claim($id)) {
+            if (!$this->claim($id)) {
                 continue;
             }
 
@@ -161,7 +231,7 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
             return null;
         }
 
-        if ($this->claiming && !$this->claim((int) $id)) {
+        if (!$this->claim((int) $id)) {
             return null;
         }
 
@@ -174,25 +244,43 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
     }
 
     /**
-     * The row ids in id order.
+     * The ids of the rows whose `available_at` has passed, in id order.
      *
      * @return list<int>
      */
-    private function ids(?int $limit): array
+    private function availableIds(): array
     {
-        $sql = 'SELECT id FROM ' . $this->tableName() . ' ORDER BY id ASC';
-        $ids = $this->wpdb->get_col($limit === null ? $sql : $sql . ' LIMIT ' . $limit);
+        $ids = $this->wpdb->get_col($this->wpdb->prepare('SELECT id FROM ' . $this->tableName() . ' WHERE available_at <= %d ORDER BY id ASC', ($this->clock)()));
 
         return array_values(array_map(intval(...), $ids));
     }
 
+    private function delaySeconds(Envelope $envelope): int
+    {
+        $delayMs = $envelope->last(DelayStamp::class)?->getDelay() ?? 0;
+
+        return $delayMs > 0 ? (int) ceil($delayMs / 1000) : 0;
+    }
+
     /**
      * Takes the row for this instance with one conditional update: only a
-     * free row, or one whose claim expired, changes.
+     * free row or one whose claim expired changes. A row this instance
+     * already holds is read again while its claim lasts.
      */
     private function claim(int $id): bool
     {
         $now = ($this->clock)();
+
+        if (isset($this->claims[$id])) {
+            // Read again: the claim holds while its token is still the row's and unexpired.
+            return $this->wpdb->get_var($this->wpdb->prepare(
+                'SELECT id FROM ' . $this->tableName() . ' WHERE id = %d AND claim_token = %s AND claimed_until >= %d',
+                $id,
+                $this->claims[$id],
+                $now,
+            )) !== null;
+        }
+
         $token = bin2hex(random_bytes(16));
         $updated = $this->wpdb->query($this->wpdb->prepare(
             'UPDATE ' . $this->tableName() . ' SET claim_token = %s, claimed_until = %d WHERE id = %d AND claimed_until < %d',
