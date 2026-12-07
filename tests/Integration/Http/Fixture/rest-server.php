@@ -23,7 +23,7 @@ declare(strict_types=1);
 // (`rest_fixture_sso=<login>`, not a WordPress login cookie) names, whatever
 // user was picked before, as an SSO plugin that trusts its cookie does.
 //
-// Seven request headers shape the fixture for one request:
+// Eight request headers shape the fixture for one request:
 // `X-Rest-Fixture-Https: 1` serves it as HTTPS (`is_ssl()`, the secure login
 // cookie); `X-Rest-Fixture-No-Bearer-Check: 1` boots the plugin without a
 // bearer token check; `X-Rest-Fixture-No-App-Passwords: 1` turns application
@@ -39,10 +39,12 @@ declare(strict_types=1);
 // `/ping` and answers its status and the serving plugin after it;
 // `X-Rest-Fixture-Early-Dispatch: 1` runs a `rest_do_request()` of a route
 // outside the plugin on `rest_api_init`, before WordPress dispatches the
-// served request.
+// served request; `X-Rest-Fixture-Twin: 1` also activates a second REST
+// plugin (RestTwinKernel) whose route nests a dispatch of this plugin's.
 
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
+use Middag\WordPress\Tests\Integration\Http\Fixture\RestTwinKernel;
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
 
@@ -104,6 +106,10 @@ $GLOBALS['wp_filter'] = [
     }, 'accepted_args' => 1]]],
     'plugins_loaded' => [10 => [['function' => static function (): void {
         RestFixtureKernel::init();
+
+        if (($_SERVER['HTTP_X_REST_FIXTURE_TWIN'] ?? '') === '1') {
+            RestTwinKernel::init();
+        }
     }, 'accepted_args' => 0]]],
     'wp_is_application_passwords_available' => [10 => [['function' => static fn (bool $available): bool => $available && !$noAppPasswords, 'accepted_args' => 1]]],
     'rest_pre_dispatch' => [5 => [['function' => $innerWrite, 'accepted_args' => 3]]],

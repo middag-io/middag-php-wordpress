@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Integration\Http;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
+use Middag\WordPress\Tests\Integration\Http\Fixture\RestTwinKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -102,6 +103,17 @@ final class ServingPluginOverHttpTest extends TestCase
 
         self::assertSame(200, $status, $body);
         self::assertSame(RestFixtureKernel::COMPONENT, $headers['x-rest-fixture-serving'] ?? null, 'the served route of the plugin is still the main request');
+    }
+
+    #[Test]
+    public function aPluginNestedInAnotherPluginsRouteArmsNoTerminate(): void
+    {
+        // Two REST plugins on one site: the twin's route serves the request
+        // and dispatches this plugin's route inside it.
+        [$status, , $body] = $this->request('GET', '/' . RestTwinKernel::COMPONENT . '/v1/nest', ['X-Rest-Fixture-Twin: 1']);
+
+        self::assertSame(200, $status, $body);
+        self::assertSame(['inner_status' => 200, 'serving' => RestTwinKernel::COMPONENT, 'armed_by_inner' => 0], json_decode($body, true), 'the nested plugin answered as a sub-request and armed no terminate on shutdown');
     }
 
     #[Test]
