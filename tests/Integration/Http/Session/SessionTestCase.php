@@ -17,6 +17,7 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpComponentContext;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Attribute\AttributeBag;
@@ -100,7 +101,7 @@ abstract class SessionTestCase extends TestCase
         return new WpSessionStorage(...array_merge([
             'component' => new WpComponentContext($component, '1.0.0'),
             'requests' => $this->stack,
-            'authenticator' => new WpAuthenticator(),
+            'authenticator' => new WpAuthenticator(new NullLogger()),
             'sapi' => 'fpm-fcgi',
             'headersSent' => fn (): bool => $this->headersSent,
             'sendHeader' => function (string $line): void {

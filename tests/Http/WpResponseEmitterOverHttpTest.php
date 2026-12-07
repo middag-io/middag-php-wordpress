@@ -58,7 +58,7 @@ final class WpResponseEmitterOverHttpTest extends TestCase
                 'created-with-location' => new Response('made', 201, ['Location' => '/items/1']),
                 default => (new Response('custom', 299))->setStatusCode(299, 'Acme Custom'),
             };
-            (new \\Middag\\WordPress\\Http\\WpResponseEmitter())->emit(\$response);
+            (new \\Middag\\WordPress\\Http\\WpResponseEmitter(new \\Psr\\Log\\NullLogger()))->emit(\$response);
             PHP);
 
         $socket = stream_socket_server('tcp://127.0.0.1:0');

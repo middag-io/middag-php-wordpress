@@ -50,9 +50,9 @@ final class WpMessengerHooks
         private readonly string $component,
         private readonly Closure $task,
         private readonly Closure $redelivery,
+        private readonly LoggerInterface $logger,
         private readonly ?Closure $failures = null,
         private readonly int $maxRedeliveries = WpRedelivery::DEFAULT_MAX_REDELIVERIES,
-        private readonly ?LoggerInterface $logger = null,
         private readonly ?Closure $scheduler = null,
         private readonly ?string $needsActionScheduler = null,
     ) {}

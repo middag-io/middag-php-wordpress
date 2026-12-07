@@ -20,6 +20,7 @@ use Middag\WordPress\Exception\WordPressConfigurationException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use wpdb;
 
 /**
@@ -34,7 +35,7 @@ final class WpFailureTransportFactoryTest extends TestCase
     #[Test]
     public function validatesTheTable(): void
     {
-        $factory = new WpFailureTransportFactory(static fn (): wpdb => new wpdb());
+        $factory = new WpFailureTransportFactory(static fn (): wpdb => new wpdb(), new NullLogger());
 
         self::assertTrue($factory->supports('wp-failure://default?table=acme_messenger_failures', []));
         self::assertInstanceOf(WpFailureTransport::class, $factory->createTransport('wp-failure://default?table=acme_messenger_failures', ['transport_name' => 'failed'], new CommandSerializer()));

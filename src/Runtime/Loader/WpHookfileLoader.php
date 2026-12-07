@@ -15,7 +15,6 @@ namespace Middag\WordPress\Runtime\Loader;
 use Middag\Framework\Kernel\Loader\HookfileLoader;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 /**
  * WordPress-specific hookfile discovery.
@@ -54,10 +53,10 @@ final class WpHookfileLoader extends HookfileLoader
      *                                  the active theme directory
      */
     public function __construct(
+        LoggerInterface $logger,
         private readonly string $filterName = 'middaglib_hookfiles',
         private readonly ?string $contentDir = null,
         private readonly ?string $activeTheme = null,
-        LoggerInterface $logger = new NullLogger(),
         private readonly string $hookfileName = 'middaglib_hooks.php',
     ) {
         parent::__construct($logger);

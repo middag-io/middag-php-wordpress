@@ -20,6 +20,7 @@ use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -66,7 +67,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     #[Test]
     public function aRequestTheFactoryDidNotBuildIsNotStateless(): void
     {
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         $factory = new WpRequestFactory(false, $authenticator);
 
         // The same physical request, built by the factory, is stateless.
@@ -80,7 +81,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
         self::assertFalse($authenticator->isStateless($built->duplicate()));
         self::assertFalse($authenticator->isStateless(clone $built));
         self::assertFalse($authenticator->isStateless((new WpRequestFactory())->fromRestRequest(new ConfigurableRestRequest())));
-        self::assertFalse((new WpAuthenticator())->isStateless($built));
+        self::assertFalse((new WpAuthenticator(new NullLogger()))->isStateless($built));
     }
 
     #[Test]
@@ -143,7 +144,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     #[Test]
     public function theVerdictIsTheSameInThePermissionCallbackAndTheListener(): void
     {
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         $factory = new WpRequestFactory(false, $authenticator);
         $rest = new ConfigurableRestRequest();
 
@@ -163,7 +164,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     #[Test]
     public function aBatchItemWithAnApplicationPasswordIsStateless(): void
     {
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         $factory = new WpRequestFactory(false, $authenticator);
 
         // Each item of /batch/v1 is its own WP_REST_Request of the same
@@ -205,7 +206,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     public function adminAndFrontAreNeverStateless(): void
     {
         $GLOBALS['__wp_test_serving_rest'] = false;
-        $authenticator = new WpAuthenticator(static fn (): int => 7);
+        $authenticator = new WpAuthenticator(new NullLogger(), static fn (): int => 7);
         $factory = new WpRequestFactory(false, $authenticator);
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
 
@@ -239,7 +240,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     #[Test]
     public function theVerdictIgnoresTheRequestObject(): void
     {
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         $factory = new WpRequestFactory(false, $authenticator);
 
         // The client fills the request's headers, cookies, query and
@@ -265,7 +266,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
      */
     private function verdict(?Closure $bearerTokenCheck = null): bool
     {
-        $authenticator = new WpAuthenticator($bearerTokenCheck);
+        $authenticator = new WpAuthenticator(new NullLogger(), $bearerTokenCheck);
 
         return $authenticator->isStateless((new WpRequestFactory(false, $authenticator))->fromRestRequest(new ConfigurableRestRequest()));
     }

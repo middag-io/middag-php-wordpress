@@ -16,6 +16,7 @@ use LogicException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpComponentContext;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use WP_Session_Tokens;
@@ -76,7 +77,7 @@ final class SessionStorageFixture
         return $this->storage = new WpSessionStorage(
             new WpComponentContext('session-kit', '1.0.0'),
             $this->stack,
-            new WpAuthenticator(),
+            new WpAuthenticator(new NullLogger()),
             sapi: 'fpm-fcgi',
             headersSent: static fn (): bool => false,
             sendHeader: static function (string $line): void {},

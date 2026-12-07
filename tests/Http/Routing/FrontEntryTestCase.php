@@ -53,8 +53,8 @@ abstract class FrontEntryTestCase extends TestCase
         OrdersController::$ran = [];
         FrontKernel::$routes = null;
         FrontKernel::$change = static function (ContainerBuilder $builder): void {
-            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, self::EMITTER_ID);
-            RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 8, 13, self::ADMIN_EMITTER_ID);
+            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 6, 9, self::EMITTER_ID);
+            RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 9, 13, self::ADMIN_EMITTER_ID);
         };
 
         $GLOBALS['__wp_test_actions'] = [];

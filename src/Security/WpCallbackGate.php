@@ -72,7 +72,7 @@ final readonly class WpCallbackGate
         private AccessRequirementReader $reader,
         private WpRequestFactory $requests,
         private WpNonceVerifier $nonces,
-        private ?LoggerInterface $logger = null,
+        private LoggerInterface $logger,
         private ?WpAuthenticator $authenticator = null,
     ) {}
 
@@ -121,7 +121,7 @@ final readonly class WpCallbackGate
         try {
             $outcome = $this->outcome($requirements, $request, $nonceOnSafeMethod);
         } catch (Throwable $throwable) {
-            $this->logger?->critical('The access of a WordPress callback could not be decided; the request answers 500.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
+            $this->logger->critical('The access of a WordPress callback could not be decided; the request answers 500.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
 
             $this->refuse('The request could not be completed.', 500);
         }
@@ -151,7 +151,7 @@ final readonly class WpCallbackGate
 
             return $this->gate->decide($requirements->withCsrf(true, $requirements->csrfTokenId), $this->requests->fromGlobals($surface)) === AccessOutcome::Granted;
         } catch (Throwable $throwable) {
-            $this->logger?->critical('The access of a WordPress callback could not be decided; it is refused.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
+            $this->logger->critical('The access of a WordPress callback could not be decided; it is refused.', ['exception' => $throwable, 'action' => $this->describe($controller, $action)]);
 
             return false;
         }

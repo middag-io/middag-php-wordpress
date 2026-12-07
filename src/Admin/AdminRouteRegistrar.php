@@ -137,14 +137,14 @@ final class AdminRouteRegistrar
         private readonly AccessRequirementReader $reader,
         private readonly WpCapabilityMap $capabilities,
         ExceptionRendererInterface $renderer,
-        WpResponseEmitter $emitter = new WpResponseEmitter(),
+        private readonly LoggerInterface $logger,
+        ?WpResponseEmitter $emitter = null,
         private readonly ?AdminPageFallbackInterface $fallback = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
-        private readonly ?LoggerInterface $logger = null,
         private readonly ?WpAuthenticator $authenticator = null,
         ?Closure $end = null,
     ) {
-        $this->responder = new EntryResponder($renderer, $emitter, $end);
+        $this->responder = new EntryResponder($renderer, $emitter ?? new WpResponseEmitter($logger), $end);
     }
 
     /**
@@ -276,7 +276,7 @@ final class AdminRouteRegistrar
         try {
             $this->responder->shell($response);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The admin page body could not be emitted: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The admin page body could not be emitted: {exception}', ['exception' => $throwable]);
         }
     }
 
@@ -343,7 +343,7 @@ final class AdminRouteRegistrar
             // only when a route of this page fails on its own: a failure of
             // another page's route would tell that the route exists, so it
             // answers the 404 of a path that matches nothing.
-            $this->logger?->error('The admin request could not be matched: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The admin request could not be matched: {exception}', ['exception' => $throwable]);
 
             return $this->ownRoutesFail($page, $request)
                 ? $this->responder->rendered($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorCode::resolve(Response::HTTP_INTERNAL_SERVER_ERROR), 'Server Error')
@@ -366,7 +366,7 @@ final class AdminRouteRegistrar
         try {
             $requirements = $this->requirementsOf($page, $controller);
         } catch (LogicException $logicException) {
-            $this->logger?->error('The access of an admin route cannot be read; the request is refused.', ['exception' => $logicException]);
+            $this->logger->error('The access of an admin route cannot be read; the request is refused.', ['exception' => $logicException]);
 
             return $this->refusal(new MiddagAuthorizationException('Access denied.'), $request, Response::HTTP_FORBIDDEN);
         }
@@ -377,7 +377,7 @@ final class AdminRouteRegistrar
         try {
             $this->authenticator?->assertKnownHostState();
         } catch (Throwable $throwable) {
-            $this->logger?->critical('The host state of an admin request is unknown; the request answers 500.', ['exception' => $throwable]);
+            $this->logger->critical('The host state of an admin request is unknown; the request answers 500.', ['exception' => $throwable]);
 
             return $this->responder->serverError($throwable, $request);
         }
@@ -635,7 +635,7 @@ final class AdminRouteRegistrar
             try {
                 $this->responder->head($response);
             } catch (Throwable $throwable) {
-                $this->logger?->error('The admin page headers could not be emitted: {exception}', ['exception' => $throwable]);
+                $this->logger->error('The admin page headers could not be emitted: {exception}', ['exception' => $throwable]);
             }
 
             $this->kept = $response;
@@ -650,7 +650,7 @@ final class AdminRouteRegistrar
             $this->responder->head($response);
             $this->responder->body($response);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The admin response could not be emitted: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The admin response could not be emitted: {exception}', ['exception' => $throwable]);
         }
 
         $this->terminate($request, $response);
@@ -699,7 +699,7 @@ final class AdminRouteRegistrar
         try {
             $this->kernel->terminate($request, $response);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The kernel failed to terminate an admin request: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The kernel failed to terminate an admin request: {exception}', ['exception' => $throwable]);
         }
     }
 

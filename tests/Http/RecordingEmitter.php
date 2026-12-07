@@ -17,8 +17,8 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Http\Emission\SapiInterface;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Throwable;
@@ -123,7 +123,7 @@ final class RecordingEmitter implements SapiInterface
      */
     public function emitter(?LoggerInterface $logger = null, bool $inAdminShell = false): WpResponseEmitter
     {
-        return new WpResponseEmitter($logger, $inAdminShell, $this);
+        return new WpResponseEmitter($logger ?? new NullLogger(), $inAdminShell, $this);
     }
 
     /**
@@ -154,7 +154,7 @@ final class RecordingEmitter implements SapiInterface
         self::$failure = null;
         $builder->register($recorderId, self::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         $builder->getDefinition($entryId)
-            ->replaceArgument($emitterArgument, (new Definition(WpResponseEmitter::class))->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE), false, new Reference($recorderId)]))
+            ->replaceArgument($emitterArgument, (new Definition(WpResponseEmitter::class))->setArguments([new Reference(LoggerInterface::class), false, new Reference($recorderId)]))
             ->setArgument($endArgument, (new Definition(Closure::class))->setFactory([self::class, 'endClosure']));
     }
 }

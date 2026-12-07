@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Psr\Log\LoggerInterface;
@@ -91,20 +90,11 @@ final readonly class WpRedelivery
     /** The characters a copy adds to the argument the transport wrote: `redelivery` and `supersedes`. */
     public const int COPY_RESERVE = 64;
 
-    private LoggerInterface $logger;
-
     /**
      * @param null|Closure(): WpFailureRoute $failures        the way to the failure table; null keeps redelivering past the cap
      * @param int                            $maxRedeliveries the redeliveries before a delivery goes to the failure table
      */
-    public function __construct(
-        private string $component,
-        ?LoggerInterface $logger = null,
-        private ?Closure $failures = null,
-        private int $maxRedeliveries = self::DEFAULT_MAX_REDELIVERIES,
-    ) {
-        $this->logger = $logger ?? new ErrorLogFallbackLogger();
-    }
+    public function __construct(private string $component, private LoggerInterface $logger, private ?Closure $failures = null, private int $maxRedeliveries = self::DEFAULT_MAX_REDELIVERIES) {}
 
     /**
      * Whether a delivery that was redelivered `$redelivery` times goes to the

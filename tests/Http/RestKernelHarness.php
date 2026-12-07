@@ -26,6 +26,7 @@ use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
@@ -63,8 +64,8 @@ final class RestKernelHarness
         bool $hostSession = false,
         ?WpResponseEmitter $emitter = null,
     ): WpRestKernel {
-        $authenticator ??= new WpAuthenticator();
-        $checker = $withChecker ? new WpCapabilityChecker(new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES))) : null;
+        $authenticator ??= new WpAuthenticator(new NullLogger());
+        $checker = $withChecker ? new WpCapabilityChecker(new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES)), new NullLogger()) : null;
         $component = new WpComponentContext(self::COMPONENT, '1.0.0');
         $verifier = new WpNonceVerifier($component, $authenticator);
 
@@ -84,9 +85,9 @@ final class RestKernelHarness
             $gate,
             new AccessRequirementReader(),
             new WpRequestFactory(false, $authenticator),
+            $logger ?? new NullLogger(),
             $checker,
             $withAuthenticator ? $authenticator : null,
-            $logger,
             $emitter,
         );
     }

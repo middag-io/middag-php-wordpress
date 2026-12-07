@@ -23,6 +23,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Stringable;
 
@@ -112,7 +113,7 @@ final class WpCapabilityCheckerTest extends TestCase
                 return [];
             }
         };
-        $checker = new WpCapabilityChecker($this->map(), null, $logger);
+        $checker = new WpCapabilityChecker($this->map(), $logger);
 
         self::assertFalse($checker->isGranted(new CapabilityRequirement(definition: $definition)));
         self::assertSame(['error'], $logger->lines);
@@ -128,7 +129,7 @@ final class WpCapabilityCheckerTest extends TestCase
 
     private function checker(): WpCapabilityChecker
     {
-        return new WpCapabilityChecker($this->map());
+        return new WpCapabilityChecker($this->map(), new NullLogger());
     }
 
     private function map(): WpCapabilityMap

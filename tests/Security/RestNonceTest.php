@@ -23,6 +23,7 @@ use Middag\WordPress\Tests\Http\RestKernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use WP_Error;
 
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';
@@ -67,7 +68,7 @@ final class RestNonceTest extends TestCase
     #[Test]
     public function aClientCannotClaimStatelessness(): void
     {
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         $request = $this->claimingRequest();
 
         // A header, a query key, a body key and a capture that claim
@@ -82,7 +83,7 @@ final class RestNonceTest extends TestCase
         // What WordPress validated decides: an application password and no
         // login cookie make the same physical request stateless.
         $GLOBALS['__wp_test_app_password'] = 'b2b1c5c0-0000-4000-8000-000000000001';
-        $validated = new WpAuthenticator();
+        $validated = new WpAuthenticator(new NullLogger());
         self::assertTrue($validated->isStateless((new WpRequestFactory(false, $validated))->fromRestRequest($this->claimingRequest())));
     }
 
@@ -97,7 +98,7 @@ final class RestNonceTest extends TestCase
         // Without the host session storage the framework never asks the hook,
         // and the same write needs the nonce: the wiring is what exempts it.
         $this->physical(applicationPassword: true);
-        $unwired = RestKernelHarness::kernel(authenticator: new WpAuthenticator())->authorize(StatelessProbeController::class, 'store', $this->restRequest());
+        $unwired = RestKernelHarness::kernel(authenticator: new WpAuthenticator(new NullLogger()))->authorize(StatelessProbeController::class, 'store', $this->restRequest());
         self::assertInstanceOf(WP_Error::class, $unwired);
         self::assertSame('csrf_token_mismatch', $unwired->get_error_code());
     }
@@ -149,7 +150,7 @@ final class RestNonceTest extends TestCase
         // true does not turn stateless: the origin check refuses it, a valid
         // nonce included.
         $this->physical(applicationPassword: false, authorization: 'Bearer x', loginCookie: true);
-        $authenticator = new WpAuthenticator(static fn (): int => 7);
+        $authenticator = new WpAuthenticator(new NullLogger(), static fn (): int => 7);
         $request = $this->restRequest(origin: 'https://evil.example.test', nonce: wp_create_nonce('wp_rest'));
         self::assertFalse($authenticator->isStateless((new WpRequestFactory(false, $authenticator))->fromRestRequest($request)));
 
@@ -191,13 +192,13 @@ final class RestNonceTest extends TestCase
         $this->physical(applicationPassword: true);
         $GLOBALS['__wp_test_logged_in'] = false;
         $GLOBALS['__wp_test_user_id'] = 0;
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         self::assertFalse($authenticator->isStateless((new WpRequestFactory(false, $authenticator))->fromRestRequest($this->restRequest())));
 
         // A page (admin or front) of the same physical request.
         $this->physical(applicationPassword: true);
         $GLOBALS['__wp_test_serving_rest'] = false;
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         $factory = new WpRequestFactory(false, $authenticator);
         self::assertFalse($authenticator->isStateless($factory->fromGlobals(WpSurface::Admin)));
         self::assertFalse($authenticator->isStateless($factory->fromGlobals(WpSurface::Front)));
@@ -267,7 +268,7 @@ final class RestNonceTest extends TestCase
      */
     private function authorize(ConfigurableRestRequest $request, ?Closure $bearerTokenCheck = null): true|WP_Error
     {
-        return RestKernelHarness::kernel(authenticator: new WpAuthenticator($bearerTokenCheck), hostSession: true)->authorize(StatelessProbeController::class, 'store', $request);
+        return RestKernelHarness::kernel(authenticator: new WpAuthenticator(new NullLogger(), $bearerTokenCheck), hostSession: true)->authorize(StatelessProbeController::class, 'store', $request);
     }
 
     private function claimingRequest(): ConfigurableRestRequest

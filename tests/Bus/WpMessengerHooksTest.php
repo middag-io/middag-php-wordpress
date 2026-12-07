@@ -24,6 +24,7 @@ use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
 
 /**
@@ -71,6 +72,7 @@ final class WpMessengerHooksTest extends TestCase
 
                 throw new LogicException('built');
             },
+            new NullLogger(),
         );
 
         $hooks->register();
@@ -100,7 +102,7 @@ final class WpMessengerHooksTest extends TestCase
     #[Test]
     public function bootFailsForACronDeclarationWithoutThePackage(): void
     {
-        $hooks = new WpMessengerHooks('acme', static fn (): never => throw new LogicException(), static fn (): never => throw new LogicException(), needsActionScheduler: PruneCommand::class);
+        $hooks = new WpMessengerHooks('acme', static fn (): never => throw new LogicException(), static fn (): never => throw new LogicException(), new NullLogger(), needsActionScheduler: PruneCommand::class);
 
         try {
             $hooks->register();
@@ -118,6 +120,7 @@ final class WpMessengerHooksTest extends TestCase
             $component,
             static fn (): WpMessengerTask => $task ?? throw new LogicException('no task'),
             static fn (): never => throw new LogicException('no redelivery'),
+            new NullLogger(),
         );
     }
 }

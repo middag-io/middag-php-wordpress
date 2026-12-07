@@ -33,6 +33,6 @@ final class WpResponseEmitterConformanceTest extends ResponseEmitterConformanceT
 
     protected function emitterExpression(): string
     {
-        return 'new \\' . WpResponseEmitter::class . '()';
+        return 'new \\' . WpResponseEmitter::class . '(new \Psr\Log\NullLogger())';
     }
 }

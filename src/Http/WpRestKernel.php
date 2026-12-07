@@ -123,9 +123,9 @@ final class WpRestKernel
         private readonly AccessGate $gate,
         private readonly AccessRequirementReader $reader,
         private readonly WpRequestFactory $requests,
+        private readonly LoggerInterface $logger,
         private readonly ?CapabilityCheckerInterface $capabilities = null,
         private readonly ?WpAuthenticator $authenticator = null,
-        private readonly ?LoggerInterface $logger = null,
         ?WpResponseEmitter $emitter = null,
         ?SapiInterface $sapi = null,
         private readonly ?HostComponentContextInterface $component = null,
@@ -476,7 +476,7 @@ final class WpRestKernel
         try {
             $this->emitter->emit($response);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The REST response could not be emitted: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The REST response could not be emitted: {exception}', ['exception' => $throwable]);
         }
 
         return true;
@@ -669,7 +669,7 @@ final class WpRestKernel
     private function log(string $message, Throwable $throwable, string $controllerClass, string $action): void
     {
         try {
-            $this->logger?->critical($message, ['exception' => $throwable, 'controller' => $controllerClass, 'action' => $action]);
+            $this->logger->critical($message, ['exception' => $throwable, 'controller' => $controllerClass, 'action' => $action]);
         } catch (Throwable) {
             // The request is already refused; a broken logger must not turn the refusal into a 500.
         }

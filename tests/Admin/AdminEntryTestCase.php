@@ -101,7 +101,7 @@ abstract class AdminEntryTestCase extends TestCase
      */
     protected static function useRecordingEmitter(ContainerBuilder $builder): void
     {
-        RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 8, 13, self::EMITTER_ID);
+        RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 9, 13, self::EMITTER_ID);
     }
 
     /**

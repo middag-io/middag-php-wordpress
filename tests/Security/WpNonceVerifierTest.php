@@ -24,6 +24,7 @@ use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use ReflectionClass;
 use ReflectionMethod;
 use Symfony\Component\HttpFoundation\Request;
@@ -55,7 +56,7 @@ final class WpNonceVerifierTest extends TestCase
     public function aNonceOfAnotherPluginIsRefused(): void
     {
         $request = Request::create('https://app.example.test/x', 'POST');
-        $request->headers->set('X-WP-Nonce', (new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator()))->getToken($request, 'middag'));
+        $request->headers->set('X-WP-Nonce', (new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator(new NullLogger())))->getToken($request, 'middag'));
 
         self::assertFalse($this->verifier()->isRequestValid($request, 'middag'));
     }
@@ -121,7 +122,7 @@ final class WpNonceVerifierTest extends TestCase
         self::assertSame('https://app.example.test/wp-admin/admin.php?page=acme&_wpnonce=' . rawurlencode(wp_create_nonce('acme:delete_order')), $url);
 
         // The link of one plugin never carries a nonce another plugin accepts.
-        $other = (new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator()))->actionUrl('https://app.example.test/x', 'delete_order');
+        $other = (new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator(new NullLogger())))->actionUrl('https://app.example.test/x', 'delete_order');
         self::assertStringNotContainsString(rawurlencode(wp_create_nonce('acme:delete_order')), $other);
     }
 
@@ -129,7 +130,7 @@ final class WpNonceVerifierTest extends TestCase
     public function aStatelessRequestIsValidThroughTheStatelessHook(): void
     {
         $this->statelessGlobals(function (): void {
-            $authenticator = new WpAuthenticator();
+            $authenticator = new WpAuthenticator(new NullLogger());
             $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
             $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
 
@@ -156,7 +157,7 @@ final class WpNonceVerifierTest extends TestCase
             // plugin's check confirms, which a browser never attaches by itself.
             unset($GLOBALS['__wp_test_app_password'], $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']);
             $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
-            $authenticator = new WpAuthenticator(static fn (): int => 7);
+            $authenticator = new WpAuthenticator(new NullLogger(), static fn (): int => 7);
             $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
             $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
 
@@ -166,7 +167,7 @@ final class WpNonceVerifierTest extends TestCase
 
             // The same bearer with Basic credentials beside it is checked for its origin.
             $_SERVER['PHP_AUTH_USER'] = 'admin';
-            $withBasic = new WpAuthenticator(static fn (): int => 7);
+            $withBasic = new WpAuthenticator(new NullLogger(), static fn (): int => 7);
             $basicVerifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $withBasic);
             $basicVerifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $withBasic));
             self::assertFalse($basicVerifier->isRequestValid((new WpRequestFactory(false, $withBasic))->fromRestRequest($this->restPost('https://elsewhere.example')), 'middag'));
@@ -184,7 +185,7 @@ final class WpNonceVerifierTest extends TestCase
         self::assertSame(WpNonceVerifier::class, $class->getMethod('statelessRequestIsValid')->getDeclaringClass()->getName());
 
         $this->statelessGlobals(function (): void {
-            $authenticator = new WpAuthenticator();
+            $authenticator = new WpAuthenticator(new NullLogger());
             $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
             $hook = new ReflectionMethod(WpNonceVerifier::class, 'statelessRequestIsValid');
             $factory = new WpRequestFactory(false, $authenticator);
@@ -194,7 +195,7 @@ final class WpNonceVerifierTest extends TestCase
             self::assertNull($hook->invoke($verifier, Request::create('https://example.test/wp-json/acme/v1/items', 'POST'), 'middag'));
 
             unset($GLOBALS['__wp_test_app_password']);
-            $cookieBased = new WpAuthenticator();
+            $cookieBased = new WpAuthenticator(new NullLogger());
             $cookieVerifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $cookieBased);
             self::assertNull($hook->invoke($cookieVerifier, (new WpRequestFactory(false, $cookieBased))->fromRestRequest($this->restPost()), 'middag'));
         });
@@ -236,6 +237,6 @@ final class WpNonceVerifierTest extends TestCase
 
     private function verifier(): WpNonceVerifier
     {
-        return new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), new WpAuthenticator());
+        return new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), new WpAuthenticator(new NullLogger()));
     }
 }

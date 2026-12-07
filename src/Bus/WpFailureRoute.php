@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus;
 
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -36,18 +35,10 @@ use Throwable;
  */
 final readonly class WpFailureRoute
 {
-    private LoggerInterface $logger;
-
     /**
      * @param ServiceLocator<WpFailureTransport> $failures the failure transport of each host transport, by host transport name
      */
-    public function __construct(
-        private ServiceLocator $failures,
-        private SerializerInterface $serializer,
-        ?LoggerInterface $logger = null,
-    ) {
-        $this->logger = $logger ?? new ErrorLogFallbackLogger();
-    }
+    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger) {}
 
     /**
      * Sends the message of a delivery to the failure table: decoded, with

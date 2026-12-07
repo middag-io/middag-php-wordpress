@@ -40,8 +40,8 @@ final readonly class WpCapabilityChecker implements CapabilityCheckerInterface
 {
     public function __construct(
         private WpCapabilityMap $map,
+        private LoggerInterface $logger,
         private ?CapabilityDefinitionLocator $definitions = null,
-        private ?LoggerInterface $logger = null,
     ) {}
 
     public function isGranted(CapabilityRequirement $requirement): bool
@@ -73,7 +73,7 @@ final readonly class WpCapabilityChecker implements CapabilityCheckerInterface
 
             return $objectId > 0 ? current_user_can($capability, $objectId) : current_user_can($capability);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The capability check failed and is denied: {exception}: {message}', [
+            $this->logger->error('The capability check failed and is denied: {exception}: {message}', [
                 'exception' => $throwable::class,
                 'message' => $throwable->getMessage(),
             ]);

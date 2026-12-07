@@ -16,7 +16,6 @@ use Closure;
 use DateTimeImmutable;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Support\HookSupport;
@@ -54,8 +53,6 @@ final class WpRecurringScheduler
     /** @var list<WpScheduledCommand> */
     private readonly array $plan;
 
-    private readonly LoggerInterface $logger;
-
     /** @var null|array<string, RecurringCommandDeclaration> */
     private ?array $declarations = null;
 
@@ -69,9 +66,8 @@ final class WpRecurringScheduler
         array $plan,
         private readonly Closure $catalog,
         private readonly Closure $bus,
-        ?LoggerInterface $logger = null,
+        private readonly LoggerInterface $logger,
     ) {
-        $this->logger = $logger ?? new ErrorLogFallbackLogger();
         $this->plan = array_map(WpScheduledCommand::fromArray(...), $plan);
     }
 

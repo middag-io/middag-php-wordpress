@@ -72,11 +72,11 @@ final class ServingPluginTest extends FrontEntryTestCase
             }
         };
         AdminKernel::$change = static function (ContainerBuilder $builder): void {
-            RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 8, 13, self::ADMIN_RECORDER);
+            RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 9, 13, self::ADMIN_RECORDER);
             self::recordTypes($builder, 'admin-fixture');
         };
         FrontTwinKernel::$change = static function (ContainerBuilder $builder): void {
-            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, self::TWIN_RECORDER);
+            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 6, 9, self::TWIN_RECORDER);
             self::recordTypes($builder, FrontTwinKernel::COMPONENT);
         };
     }

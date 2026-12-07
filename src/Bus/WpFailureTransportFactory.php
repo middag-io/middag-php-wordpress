@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
@@ -40,7 +39,7 @@ final readonly class WpFailureTransportFactory implements TransportFactoryInterf
      */
     public function __construct(
         private Closure $wpdb,
-        private ?LoggerInterface $logger = null,
+        private LoggerInterface $logger,
     ) {}
 
     public function supports(string $dsn, array $options): bool
@@ -57,7 +56,7 @@ final readonly class WpFailureTransportFactory implements TransportFactoryInterf
     {
         WpActionSchedulerTransportFactory::transportName($options);
 
-        return new WpFailureTransport(($this->wpdb)(), self::table($dsn), $serializer, $this->logger ?? new ErrorLogFallbackLogger());
+        return new WpFailureTransport(($this->wpdb)(), self::table($dsn), $serializer, $this->logger);
     }
 
     /**

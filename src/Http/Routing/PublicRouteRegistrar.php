@@ -127,9 +127,9 @@ final class PublicRouteRegistrar
         private readonly HttpKernelInterface $kernel,
         private readonly AccessRequirementReader $reader,
         ExceptionRendererInterface $renderer,
-        WpResponseEmitter $emitter = new WpResponseEmitter(),
+        private readonly LoggerInterface $logger,
+        ?WpResponseEmitter $emitter = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
-        private readonly ?LoggerInterface $logger = null,
         private readonly ?WpAuthenticator $authenticator = null,
         ?Closure $end = null,
     ) {
@@ -139,7 +139,7 @@ final class PublicRouteRegistrar
         $this->queryVar = $slug . '_route';
         $this->fingerprintOption = $context->componentName() . '_rewrite_fingerprint';
         $this->component = $context->componentName();
-        $this->responder = new EntryResponder($renderer, $emitter, $end);
+        $this->responder = new EntryResponder($renderer, $emitter ?? new WpResponseEmitter($logger), $end);
     }
 
     /**
@@ -352,7 +352,7 @@ final class PublicRouteRegistrar
         } catch (ResourceNotFoundException) {
             return $this->responder->notFound($request);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The front request could not be matched: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The front request could not be matched: {exception}', ['exception' => $throwable]);
 
             return $this->responder->serverError($throwable, $request);
         }
@@ -363,7 +363,7 @@ final class PublicRouteRegistrar
         try {
             $this->authenticator?->assertKnownHostState();
         } catch (Throwable $throwable) {
-            $this->logger?->critical('The host state of a front request is unknown; the request answers 500.', ['exception' => $throwable]);
+            $this->logger->critical('The host state of a front request is unknown; the request answers 500.', ['exception' => $throwable]);
 
             return $this->responder->serverError($throwable, $request);
         }
@@ -373,7 +373,7 @@ final class PublicRouteRegistrar
 
             return $this->kernel->handle($request, $this->type);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The front route failed outside the kernel: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The front route failed outside the kernel: {exception}', ['exception' => $throwable]);
 
             return $this->responder->serverError($throwable, $request);
         }
@@ -388,7 +388,7 @@ final class PublicRouteRegistrar
             $this->responder->head($response);
             $this->responder->body($response);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The front response could not be emitted: {exception}', ['exception' => $throwable]);
+            $this->logger->error('The front response could not be emitted: {exception}', ['exception' => $throwable]);
         }
 
         // A sub-request calls no terminate (WP-007, rule 3).
@@ -396,7 +396,7 @@ final class PublicRouteRegistrar
             try {
                 $this->kernel->terminate($request, $response);
             } catch (Throwable $throwable) {
-                $this->logger?->error('The kernel failed to terminate a front request: {exception}', ['exception' => $throwable]);
+                $this->logger->error('The kernel failed to terminate a front request: {exception}', ['exception' => $throwable]);
             }
         }
 
