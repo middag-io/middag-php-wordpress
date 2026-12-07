@@ -34,8 +34,8 @@ use WP_Error;
  *
  * Only this class says which request is stateless: a REST request on which
  * WordPress validated a non-cookie credential (an application password, or a
- * bearer token the plugin's `bearerTokenCheck` confirms) and that carries no
- * login cookie. The verdict is a fact of the physical request, computed once,
+ * bearer token for which the plugin's `bearerTokenCheck` names the current
+ * user) and that carries no login cookie. The verdict is a fact of the physical request, computed once,
  * and answered only for a `Request` the request factory built with
  * `fromGlobals()` or `fromRestRequest()` and registered with {@see adopt()}.
  *
@@ -69,7 +69,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     private ArrayObject $verdict;
 
     /**
-     * @param null|Closure(): bool $bearerTokenCheck the plugin's answer to "a token plugin authenticated this request";
+     * @param null|Closure(): ?int $bearerTokenCheck the plugin's answer to "which user did the token of this request authenticate";
      *                                               the container passes a closure over `WpBearerTokenCheck`, which reads
      *                                               `WpPluginOptions::$bearerTokenCheck` at run time
      */
@@ -262,8 +262,15 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
             return false;
         }
 
+        // The check names the user the token authenticated. Only when that is
+        // the current user did the token set it: another determine_current_user
+        // filter (an SSO cookie that is not a WordPress login cookie) may have
+        // picked another user, and a cross-origin page can send both, so the
+        // request is then not stateless and its write needs the nonce.
         try {
-            return ($this->bearerTokenCheck)() === true;
+            $tokenUser = ($this->bearerTokenCheck)();
+
+            return \is_int($tokenUser) && $tokenUser > 0 && $tokenUser === get_current_user_id();
         } catch (Throwable $throwable) {
             $this->logger?->error('The bearer token check failed; the request is not stateless: {message}', ['message' => $throwable->getMessage()]);
 

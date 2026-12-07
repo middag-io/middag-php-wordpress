@@ -199,7 +199,7 @@ public function __construct(
     ?string $cacheGroup = null,               // resolved into public string $cacheGroup: the component name with '-' as '_' when null (WP-012)
     ?string $textDomain = null,               // resolved into public string $textDomain: the component name when null (WP-012)
     bool $failureTable = false,               // resolved into public ?string $failureTable: <tablePrefix>messenger_failures when true, null when nothing is async (WP-010)
-    public ?Closure $bearerTokenCheck = null, // Closure(): bool, "a token plugin authenticated this request" (WP-008 rule 7)
+    public ?Closure $bearerTokenCheck = null, // Closure(): ?int, the user the token of this request authenticated, or null (WP-008 rule 7)
     public ?string $vendorDirectory = null,   // the plugin's own vendor directory; <plugin directory>/vendor when null
     public ?string $containerDirectory = null,
 );

@@ -53,7 +53,9 @@ final readonly class WpPluginOptions
      * @param null|string  $cacheGroup         [a-z0-9_]{1,40}; the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
      * @param bool         $failureTable       true when the plugin has an async transport: its failure table is <table prefix>messenger_failures
-     * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
+     * @param null|Closure $bearerTokenCheck   Closure(): ?int, the id of the user the token of this request authenticated, or null;
+     *                                         confirm only when the token itself set the current user: it is the only
+     *                                         cross-origin guard of a write by a bearer token
      * @param null|string  $vendorDirectory    the plugin's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
