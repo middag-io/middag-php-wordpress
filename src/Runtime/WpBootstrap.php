@@ -36,6 +36,7 @@ use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -48,9 +49,17 @@ use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Kernel\ShutdownCleanup;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Logging\Contract\ActorResolverInterface;
+use Middag\Framework\Logging\Contract\OriginResolverInterface;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\RedactingLogger;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
@@ -93,10 +102,16 @@ use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
+use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
+use Middag\WordPress\Logging\DependencyInjection\WpLoggerChainPass;
+use Middag\WordPress\Logging\WpActorResolver;
+use Middag\WordPress\Logging\WpErrorLogLogger;
+use Middag\WordPress\Logging\WpOriginResolver;
+use Middag\WordPress\Logging\WpSecretRedactor;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -152,6 +167,12 @@ final readonly class WpBootstrap implements BootstrapInterface
     /** The id of the `\wpdb` factory. */
     public const string WPDB_ID = 'wpdb';
 
+    /** The id of the inner logger: the one a plugin replaces (WP-009, rule 5). */
+    public const string INNER_LOGGER_ID = 'middag.wordpress.logger.inner';
+
+    /** The WordPress key fragments the redactor adds to the framework's (WP-009, rule 7). */
+    public const array REDACTED_FRAGMENTS = ['nonce', 'cookie', 'session', 'wordpress_logged_in', 'wordpress_sec', 'salt', 'logged_in_key', 'user_pass', 'pass1', 'pass2', 'activation_key', 'rp_key', 'postpass'];
+
     /**
      * The library ids that WordPress code or the base kernel reads by id.
      *
@@ -159,6 +180,7 @@ final readonly class WpBootstrap implements BootstrapInterface
      */
     private const array HOST_ENTRIES = [
         AdminRouteRegistrar::class,
+        LoggerInterface::class,
         ConnectionAdapterInterface::class,
         WpBearerTokenCheck::class,
         WpCallbackGate::class,
@@ -196,7 +218,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(ConfigResolverInterface::class, WpConfigResolver::class);
         $builder->register(UserContextResolverInterface::class, WpUserContext::class);
         $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class);
-        $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class);
+        $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
+            ->setArguments([new Reference(LoggerInterface::class)]);
 
         // Database seam: $wpdb behind ConnectionAdapterInterface and its dialect.
         // WpTableNames is the one place that maps a logical table to its physical
@@ -220,6 +243,32 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
 
+        // The one debug decision (WP-009, rules 13 and 14): kernel.debug
+        // follows WP_DEBUG and governs the log level only (WP_DEBUG is part of
+        // the dump key); what a response shows follows the display of errors,
+        // read in the request.
+        $builder->setParameter('kernel.debug', WpDebug::fromConstants()->enabled);
+        $builder->addCompilerPass(new WpDebugDisplayPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+
+        $this->registerLogging($builder);
+
+        // The fatal error guard (WP-009, rule 16): registered by the serving
+        // plugin's main request only, once per process.
+        $builder->register(ShutdownCleanup::class, ShutdownCleanup::class)
+            ->setArguments([new Reference(LoggerInterface::class)]);
+        $builder->register(FatalErrorGuard::class, FatalErrorGuard::class)
+            ->setArguments([new Reference(LoggerInterface::class), new Reference(ShutdownCleanup::class), new Reference(ProfileCollectorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onKernelRequest', 'priority' => 4096]);
+
+        // The renderer of WordPress (WP-009, rule 1): its WpDebug is built in
+        // the request, so the display of errors is never compiled into the dump.
+        $builder->register(ExceptionRendererInterface::class, WpExceptionRenderer::class)
+            ->setArguments([
+                (new Definition(WpDebug::class))->setFactory([WpDebug::class, 'fromConstants']),
+                new Reference(ValidationErrorSerializer::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(ViolationKeyMap::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+
         // The native component of the plugin is its slug, read from that context.
         $builder->register(ComponentNameResolverInterface::class, WpComponentNameResolver::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
@@ -234,7 +283,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(TransportInterface::class, WpMailTransport::class)
             ->setArguments([
                 new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class),
             ]);
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
@@ -281,7 +330,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(LibraryVersionNoticeInterface::class, WpLibraryVersionNotice::class)
             ->setArguments([$this->component->componentName(), $this->options->vendorPath()]);
         $builder->register(LibraryVersionGuard::class, LibraryVersionGuard::class)
-            ->setArguments([new Definition(ErrorLogFallbackLogger::class), new Reference(LibraryVersionNoticeInterface::class)]);
+            ->setArguments([new Reference(LoggerInterface::class), new Reference(LibraryVersionNoticeInterface::class)]);
 
         $builder->register(CapabilityDefinitionLocator::class, CapabilityDefinitionLocator::class)->setAutowired(true);
 
@@ -302,10 +351,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpBearerTokenCheck::class, WpBearerTokenCheck::class);
         $builder->register(WpAuthenticator::class, WpAuthenticator::class)
             ->setArguments([
+                new Reference(LoggerInterface::class),
                 (new Definition(Closure::class))
                     ->setFactory([Closure::class, 'fromCallable'])
                     ->setArguments([new Reference(WpBearerTokenCheck::class)]),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
         $builder->setAlias(AuthenticatorInterface::class, WpAuthenticator::class);
         $builder->register(CsrfTokenVerifierInterface::class, WpNonceVerifier::class)
@@ -313,8 +362,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(CapabilityCheckerInterface::class, WpCapabilityChecker::class)
             ->setArguments([
                 new Reference(WpCapabilityMap::class),
+                new Reference(LoggerInterface::class),
                 new Reference(CapabilityDefinitionLocator::class),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
 
         // One route collection (WP-007, WP-008): the router's. The framework
@@ -347,7 +396,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // framework's ResponseEmitterInterface, the admin, front and REST
         // entries' emitter.
         $builder->register(WpResponseEmitter::class, WpResponseEmitter::class)
-            ->setArguments([new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+            ->setArguments([new Reference(LoggerInterface::class)]);
         $builder->setAlias(ResponseEmitterInterface::class, WpResponseEmitter::class);
 
         // The admin entry (WP-007, WP-008 rule 23): registered here, never
@@ -364,10 +413,10 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
                 new Reference(WpCapabilityMap::class),
                 new Reference(ExceptionRendererInterface::class),
+                new Reference(LoggerInterface::class),
                 new Reference(WpResponseEmitter::class),
                 new Reference(AdminPageFallbackInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpRequestFactory::class),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpAuthenticator::class),
             ]);
 
@@ -381,9 +430,9 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HttpKernelFactory::ACCESS_GATE_ID),
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
                 new Reference(WpRequestFactory::class),
+                new Reference(LoggerInterface::class),
                 new Reference(CapabilityCheckerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpAuthenticator::class),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpResponseEmitter::class),
                 null,
                 new Reference(HostComponentContextInterface::class),
@@ -418,7 +467,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
                 new Reference(WpRequestFactory::class),
                 new Reference(CsrfTokenVerifierInterface::class),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class),
                 new Reference(WpAuthenticator::class),
             ]);
 
@@ -442,9 +491,9 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HttpKernelFactory::KERNEL_ID),
                 new Reference(HttpKernelFactory::ACCESS_READER_ID),
                 new Reference(ExceptionRendererInterface::class),
+                new Reference(LoggerInterface::class),
                 new Reference(WpResponseEmitter::class),
                 new Reference(WpRequestFactory::class),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpAuthenticator::class),
             ]);
 
@@ -507,6 +556,37 @@ final readonly class WpBootstrap implements BootstrapInterface
     }
 
     /**
+     * The logger chain, the redactor and the actor and origin resolvers of
+     * WP-009 (rules 5 to 10). The inner logger is the one id a plugin
+     * replaces; {@see WpLoggerChainPass} keeps the two decorators.
+     */
+    private function registerLogging(ContainerBuilder $builder): void
+    {
+        $component = new Reference(HostComponentContextInterface::class);
+        $builder->register(ActorResolverInterface::class, WpActorResolver::class)->setArguments([$component]);
+        $builder->register(OriginResolverInterface::class, WpOriginResolver::class)->setArguments([$component]);
+
+        $builder->register(DefaultSecretRedactor::class, DefaultSecretRedactor::class)
+            ->setArguments([self::REDACTED_FRAGMENTS]);
+        $builder->register(WpSecretRedactor::class, WpSecretRedactor::class)
+            ->setArguments([new Reference(DefaultSecretRedactor::class)]);
+        $builder->setAlias(SecretRedactorInterface::class, WpSecretRedactor::class);
+
+        $builder->register(self::INNER_LOGGER_ID, WpErrorLogLogger::class)
+            ->setArguments([
+                $this->options->componentName,
+                new Reference(ActorResolverInterface::class),
+                new Reference(OriginResolverInterface::class),
+                WpDebug::fromConstants()->enabled,
+            ]);
+
+        $chain = (new Definition(FailSafeLogger::class))
+            ->setArguments([new Definition(RedactingLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)])]);
+        $builder->setDefinition(LoggerInterface::class, $chain);
+        $builder->addCompilerPass(new WpLoggerChainPass($chain, self::INNER_LOGGER_ID), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);
+    }
+
+    /**
      * The messenger of WordPress (WP-010): the two transport factories, the
      * task, the redelivery, the recurring scheduler, the hooks the base kernel
      * registers at boot step 7, the failed messages console and the pass that
@@ -517,7 +597,7 @@ final readonly class WpBootstrap implements BootstrapInterface
     private function configureMessenger(ContainerBuilder $builder): void
     {
         $component = $this->options->componentName;
-        $logger = new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+        $logger = new Reference(LoggerInterface::class);
 
         $builder->register(WpActionSchedulerTransportFactory::class, WpActionSchedulerTransportFactory::class)
             ->setArguments([$component])
@@ -547,9 +627,9 @@ final readonly class WpBootstrap implements BootstrapInterface
                 $component,
                 new ServiceClosureArgument(new Reference(WpMessengerTask::class)),
                 new ServiceClosureArgument(new Reference(WpRedelivery::class)),
+                $logger,
                 new ServiceClosureArgument(new Reference(WpFailureRoute::class)),
                 $this->options->maxRedeliveries,
-                $logger,
                 new ServiceClosureArgument(new Reference(WpRecurringScheduler::class)),
                 null,
             ]);

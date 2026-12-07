@@ -29,6 +29,7 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
@@ -237,7 +238,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
         ActionScheduler::store()->mark_failure((string) $action);
         do_action('action_scheduler_failed_execution', $action, new Exception('late'), 'integration');
-        self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile());
+        self::assertSame(0, (new WpRedelivery(self::GROUP, new NullLogger()))->reconcile());
 
         self::assertSame([$copy], self::actions(), 'one copy, whatever brings the original back to failed');
         self::assertSame([$action], self::actions('canceled'));
@@ -260,7 +261,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         self::assertSame([$action], self::actions('failed'), 'the late UPDATE won over the retire');
 
         do_action('action_scheduler_failed_action', $action, 300);
-        self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile());
+        self::assertSame(0, (new WpRedelivery(self::GROUP, new NullLogger()))->reconcile());
 
         self::assertSame([$copy], self::actions());
         self::assertSame([$action], self::actions('canceled'));
@@ -322,7 +323,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     {
         $this->bootPlugin();
         $action = $this->failedAction();
-        $second = new WpRedelivery(self::GROUP);
+        $second = new WpRedelivery(self::GROUP, new NullLogger());
         $interleaved = false;
         // A second runner sees the same failed id while the first one stores its copy.
         $race = static function () use ($action, $second, &$interleaved): void {
@@ -349,11 +350,11 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         // The runner died after its claim and before the copy.
         self::assertTrue(ActionSchedulerSupport::claimFailed($action));
         self::assertSame(ActionSchedulerSupport::STATUS_REDELIVERING, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SELECT status FROM ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions WHERE action_id = %d', $action)), 'the status fits the column');
-        self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile(), 'a fresh claim belongs to its runner');
+        self::assertSame(0, (new WpRedelivery(self::GROUP, new NullLogger()))->reconcile(), 'a fresh claim belongs to its runner');
 
         $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET last_attempt_gmt = %s WHERE action_id = %d', '2000-01-01 00:00:00', $action));
 
-        self::assertSame(1, (new WpRedelivery(self::GROUP))->reconcile());
+        self::assertSame(1, (new WpRedelivery(self::GROUP, new NullLogger()))->reconcile());
         self::assertCount(1, self::actions());
         self::assertSame(1, self::argumentOf(self::actions()[0])['redelivery']);
     }
@@ -450,7 +451,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         $id = as_enqueue_async_action(WpMessengerHooks::hookFor(self::GROUP), [['id' => 'h', 'origin' => 'action-scheduler', 'body' => $encoded['body'], 'headers' => $encoded['headers'], 'transport' => 'async', 'redelivery' => 2]], self::GROUP);
         ActionScheduler::store()->mark_failure((string) $id);
 
-        (new WpRedelivery(self::GROUP))->onFailedExecution($id);
+        (new WpRedelivery(self::GROUP, new NullLogger()))->onFailedExecution($id);
 
         $copy = self::argumentOf(self::actions()[0]);
         self::assertSame(3, $copy['redelivery']);

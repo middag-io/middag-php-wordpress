@@ -67,6 +67,8 @@ abstract class AdminEntryTestCase extends TestCase
         $GLOBALS['__wp_test_logged_in'] = true;
         $GLOBALS['__wp_test_user_id'] = 7;
         $GLOBALS['__wp_test_caps'] = [];
+        // admin_init runs in the admin: is_admin() is true for the whole request.
+        $GLOBALS['__wp_test_is_admin'] = true;
         $this->ended = false;
     }
 
@@ -83,6 +85,7 @@ abstract class AdminEntryTestCase extends TestCase
             $GLOBALS['__wp_test_logged_in'],
             $GLOBALS['__wp_test_user_id'],
             $GLOBALS['__wp_test_caps'],
+            $GLOBALS['__wp_test_is_admin'],
             $GLOBALS['__wp_test_current_action'],
             $GLOBALS['pagenow'],
         );
@@ -98,7 +101,7 @@ abstract class AdminEntryTestCase extends TestCase
      */
     protected static function useRecordingEmitter(ContainerBuilder $builder): void
     {
-        RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 8, 13, self::EMITTER_ID);
+        RecordingEmitter::wire($builder, AdminRouteRegistrar::class, 9, 13, self::EMITTER_ID);
     }
 
     /**

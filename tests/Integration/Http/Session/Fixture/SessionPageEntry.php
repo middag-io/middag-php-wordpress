@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Http\Session\Fixture;
 
 use Middag\WordPress\Http\WpResponseEmitter;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -96,6 +97,6 @@ final class SessionPageEntry
             }
         }
 
-        (new WpResponseEmitter())->emit($combined);
+        (new WpResponseEmitter(new NullLogger()))->emit($combined);
     }
 }

@@ -18,6 +18,7 @@ use Middag\WordPress\Runtime\WpComponentContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -82,7 +83,7 @@ final class WpSessionStorageTest extends TestCase
         return new WpSessionStorage(
             new WpComponentContext('session-unit', '1.0.0'),
             $stack,
-            new WpAuthenticator(),
+            new WpAuthenticator(new NullLogger()),
             sapi: 'fpm-fcgi',
             headersSent: static fn (): bool => false,
             sendHeader: static function (string $line): void {},

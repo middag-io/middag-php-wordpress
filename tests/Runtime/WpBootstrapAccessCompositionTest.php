@@ -668,7 +668,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
 
         yield 'request factory' => [3, '$requests', WpRequestFactory::class];
 
-        yield 'authenticator dropped' => [5, '$authenticator', null];
+        yield 'authenticator dropped' => [6, '$authenticator', null];
     }
 
     #[Test]
@@ -695,7 +695,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
 
         yield 'reader' => [3, '$reader', HttpKernelFactory::ACCESS_READER_ID];
 
-        yield 'request factory' => [6, '$requests', WpRequestFactory::class];
+        yield 'request factory' => [7, '$requests', WpRequestFactory::class];
 
         yield 'authenticator' => [8, '$authenticator', WpAuthenticator::class];
     }

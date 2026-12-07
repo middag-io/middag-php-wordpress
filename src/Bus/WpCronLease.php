@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -42,21 +41,11 @@ final class WpCronLease
     /** @var array<string, true> the ids this process already ran */
     private array $ran = [];
 
-    private readonly LoggerInterface $logger;
-
     /**
      * @param Closure(): WpMessengerTask     $task     the service closure of the task
      * @param null|Closure(): WpFailureRoute $failures the way to the failure table; null keeps redelivering past the cap
      */
-    public function __construct(
-        private readonly string $component,
-        private readonly Closure $task,
-        ?LoggerInterface $logger = null,
-        private readonly ?Closure $failures = null,
-        private readonly int $maxRedeliveries = WpRedelivery::DEFAULT_MAX_REDELIVERIES,
-    ) {
-        $this->logger = $logger ?? new ErrorLogFallbackLogger();
-    }
+    public function __construct(private readonly string $component, private readonly Closure $task, private readonly LoggerInterface $logger, private readonly ?Closure $failures = null, private readonly int $maxRedeliveries = WpRedelivery::DEFAULT_MAX_REDELIVERIES) {}
 
     /**
      * @param array<string, mixed> $argument

@@ -27,6 +27,7 @@ use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -57,7 +58,7 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
             $seen = array_map(static fn (array $event): array => $event['args'][0], self::cronEvents($this->hook));
 
             return (new BusWiring())->task();
-        });
+        }, new NullLogger());
 
         $this->runCronEventThrough($lease, $original);
 

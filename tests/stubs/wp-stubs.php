@@ -1661,11 +1661,27 @@ if (!function_exists('wp_doing_cron')) {
     }
 }
 
-// Stubbed wp_doing_ajax(): $__wp_test_doing_ajax.
+// Stubbed is_admin(): $__wp_test_is_admin, false by default.
+if (!function_exists('is_admin')) {
+    function is_admin(): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_is_admin'] ?? false);
+    }
+}
+
+// Stubbed wp_doing_ajax(): $__wp_test_doing_ajax, false by default.
 if (!function_exists('wp_doing_ajax')) {
     function wp_doing_ajax(): bool
     {
         return (bool) ($GLOBALS['__wp_test_doing_ajax'] ?? false);
+    }
+}
+
+// Stubbed wp_is_fatal_error_handler_enabled(): $__wp_test_fatal_handler, true by default as in WordPress.
+if (!function_exists('wp_is_fatal_error_handler_enabled')) {
+    function wp_is_fatal_error_handler_enabled(): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_fatal_handler'] ?? true);
     }
 }
 
@@ -2117,7 +2133,8 @@ if (!function_exists('is_user_member_of_blog')) {
 if (!function_exists('wp_login_url')) {
     function wp_login_url(string $redirect = '', bool $force_reauth = false): string
     {
-        return 'http://example.test/wp-login.php';
+        // As WordPress: the redirect target goes URL-encoded into redirect_to.
+        return 'http://example.test/wp-login.php' . ($redirect === '' ? '' : '?redirect_to=' . urlencode($redirect));
     }
 }
 

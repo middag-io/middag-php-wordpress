@@ -28,6 +28,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ControllerResolver;
+use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -105,6 +106,38 @@ final class WpSessionResponseListenerTest extends SessionTestCase
 
         self::assertSame([null], $seen, 'nothing was written when the inner handling ended');
         self::assertSame(['outer' => 'yes', 'inner' => 'yes'], $this->loggedInRecord('alice', $token)['data'][WpSessionStorage::bagKey(self::COMPONENT, 'attributes')] ?? null);
+    }
+
+    #[Test]
+    public function aSubRequestThatUsedTheSessionIsMarkedPrivate(): void
+    {
+        // FW-016: the framework's session cache control runs on the main
+        // request only; the adapter keeps a sub-request that used the session
+        // out of shared caches.
+        $used = $this->handle(static function (Request $request): Response {
+            $request->getSession()->set('guest', 'saved');
+
+            return new Response('fragment', 200, ['Cache-Control' => 'public, max-age=600, s-maxage=600']);
+        }, HttpKernelInterface::SUB_REQUEST);
+
+        self::assertTrue($used->headers->hasCacheControlDirective('private'));
+        self::assertSame('0', $used->headers->getCacheControlDirective('max-age'));
+        self::assertTrue($used->headers->hasCacheControlDirective('must-revalidate'));
+        self::assertFalse($used->headers->hasCacheControlDirective('public'));
+        self::assertFalse($used->headers->hasCacheControlDirective('s-maxage'));
+    }
+
+    #[Test]
+    public function aSubRequestThatOptedOutOrUsedNothingKeepsItsDirectives(): void
+    {
+        $optedOut = $this->handle(static function (Request $request): Response {
+            $request->getSession()->set('guest', 'saved');
+
+            return new Response('fragment', 200, ['Cache-Control' => 'public, max-age=600', AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER => 'true']);
+        }, HttpKernelInterface::SUB_REQUEST);
+
+        self::assertTrue($optedOut->headers->hasCacheControlDirective('public'), 'a route that opted out owns its cache control');
+        self::assertFalse($optedOut->headers->has(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER), 'the opt-out header never leaves');
     }
 
     #[Test]

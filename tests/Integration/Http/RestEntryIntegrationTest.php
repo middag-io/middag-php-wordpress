@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Integration\Http;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -46,6 +47,30 @@ final class RestEntryIntegrationTest extends RestFixtureTestCase
 
         self::assertSame(200, $listed->get_status());
         self::assertSame(['listed' => '3'], $listed->get_data());
+    }
+
+    #[Test]
+    public function aRestFailureReachesTheRendererAsJson(): void
+    {
+        // WP-009 rule 2: a REST request reaches the renderer with $isJson
+        // true, so a failure inside the kernel is the framework envelope.
+        $response = $this->dispatch('GET', '/explode');
+
+        self::assertSame(500, $response->get_status());
+        $data = $response->get_data();
+        self::assertIsArray($data);
+        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error'], array_diff_key($data, ['debug' => true]), "the generic message, never the throwable's");
+
+        // The detail of a 5xx follows the display of errors of this site (rule 3).
+        if (WpDebug::fromConstants()->displayEnabled) {
+            self::assertSame('The item store is down.', $data['debug']['message'] ?? null);
+            self::assertStringStartsWith('#0 ', (string) ($data['debug']['trace'] ?? ''));
+        } else {
+            self::assertArrayNotHasKey('debug', $data);
+        }
+
+        self::assertStringContainsString('no-store', (string) ($response->get_headers()['Cache-Control'] ?? ''));
+        self::assertSame(['explode'], ItemsController::$ran);
     }
 
     #[Test]

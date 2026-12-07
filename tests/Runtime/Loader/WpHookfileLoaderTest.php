@@ -16,6 +16,7 @@ use FilesystemIterator;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
@@ -88,6 +89,7 @@ final class WpHookfileLoaderTest extends TestCase
         $this->writeHook($this->contentDir . '/themes/' . $this->themeSlug . '/middaglib_hooks.php');
 
         $loader = new WpHookfileLoader(
+            new NullLogger(),
             contentDir: $this->contentDir,
             activeTheme: '',
         );
@@ -102,6 +104,7 @@ final class WpHookfileLoaderTest extends TestCase
         $GLOBALS['__middag_test_wp_filters']['middaglib_hookfiles'] = static fn (): array => ['/should/be/ignored.php'];
 
         $loader = new WpHookfileLoader(
+            new NullLogger(),
             filterName: 'custom_brand_hookfiles',
             contentDir: $this->contentDir,
             activeTheme: $this->themeSlug,
@@ -116,6 +119,7 @@ final class WpHookfileLoaderTest extends TestCase
         $theme_hook = $this->writeHook($this->contentDir . '/themes/' . $this->themeSlug . '/acme_hooks.php');
 
         $loader = new WpHookfileLoader(
+            new NullLogger(),
             contentDir: $this->contentDir,
             activeTheme: $this->themeSlug,
             hookfileName: 'acme_hooks.php',
@@ -134,6 +138,7 @@ final class WpHookfileLoaderTest extends TestCase
     private function loader(): WpHookfileLoader
     {
         return new WpHookfileLoader(
+            new NullLogger(),
             contentDir: $this->contentDir,
             activeTheme: $this->themeSlug,
         );

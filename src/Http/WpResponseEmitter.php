@@ -49,7 +49,7 @@ final readonly class WpResponseEmitter implements ResponseEmitterInterface
      * @param null|SapiInterface $sapi @internal the header side of the SAPI; PHP's own by default
      */
     public function __construct(
-        private ?LoggerInterface $logger = null,
+        private LoggerInterface $logger,
         private bool $inAdminShell = false,
         ?SapiInterface $sapi = null,
     ) {
@@ -74,9 +74,9 @@ final readonly class WpResponseEmitter implements ResponseEmitterInterface
             $context = ['location' => $sentAt, 'status' => $response->getStatusCode()];
 
             if ($this->inAdminShell) {
-                $this->logger?->debug('Headers were already sent at {location}; the status, headers and cookies of the response were not emitted.', $context);
+                $this->logger->debug('Headers were already sent at {location}; the status, headers and cookies of the response were not emitted.', $context);
             } else {
-                $this->logger?->warning('Headers were already sent at {location}; the status, headers and cookies of the response were not emitted.', $context);
+                $this->logger->warning('Headers were already sent at {location}; the status, headers and cookies of the response were not emitted.', $context);
             }
 
             return;

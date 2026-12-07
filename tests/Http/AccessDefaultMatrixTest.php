@@ -99,7 +99,7 @@ final class AccessDefaultMatrixTest extends AdminEntryTestCase
         OrdersController::$ran = [];
         $GLOBALS['__wp_test_rewrite_rules'] = [];
         FrontKernel::$change = static function (ContainerBuilder $builder): void {
-            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, 'test.front_matrix_emitter');
+            RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 6, 9, 'test.front_matrix_emitter');
         };
         FrontKernel::$routes = static function (PublicRouteRegistrar $public): void {
             $public->addRoute('undeclared', '/undeclared', OrdersController::class, 'undeclared', [], ['GET']);

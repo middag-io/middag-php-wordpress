@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 /**
  * Covers the default (non-injected) resolution branches of the loader:
@@ -36,7 +37,7 @@ final class WpHookfileLoaderCoverageTest extends TestCase
         // constant lookup returns null and discovery yields nothing.
         self::assertFalse(defined('WP_CONTENT_DIR'), 'guard: this test needs WP_CONTENT_DIR undefined');
 
-        $loader = new WpHookfileLoader();
+        $loader = new WpHookfileLoader(new NullLogger());
 
         self::assertSame([], $loader->discover());
     }
@@ -57,7 +58,7 @@ final class WpHookfileLoaderCoverageTest extends TestCase
         define('WP_CONTENT_DIR', $contentDir);
         $GLOBALS['__middag_test_wp_stylesheet'] = $themeSlug;
 
-        $loader = new WpHookfileLoader();
+        $loader = new WpHookfileLoader(new NullLogger());
         $paths = $loader->discover();
 
         self::assertContains($contentDir . '/middaglib_hooks.php', $paths);

@@ -14,7 +14,6 @@ namespace Middag\WordPress\Bus;
 
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Psr\Log\LoggerInterface;
@@ -43,8 +42,6 @@ use Throwable;
  */
 final readonly class WpMessengerTask
 {
-    private LoggerInterface $logger;
-
     /** @var list<string> */
     private array $transports;
 
@@ -56,7 +53,7 @@ final readonly class WpMessengerTask
     public function __construct(
         private WorkerFactory $factory,
         private SerializerInterface $serializer,
-        ?LoggerInterface $logger,
+        private LoggerInterface $logger,
         ?array $transports,
         private WpFailureRoute $failures,
     ) {
@@ -65,7 +62,6 @@ final readonly class WpMessengerTask
         }
 
         $this->transports = $transports;
-        $this->logger = $logger ?? new ErrorLogFallbackLogger();
     }
 
     /**

@@ -74,8 +74,8 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
      *                                               `WpPluginOptions::$bearerTokenCheck` at run time
      */
     public function __construct(
+        private LoggerInterface $logger,
         private ?Closure $bearerTokenCheck = null,
-        private ?LoggerInterface $logger = null,
     ) {
         $this->adopted = new WeakMap();
 
@@ -272,7 +272,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
 
             return \is_int($tokenUser) && $tokenUser > 0 && $tokenUser === get_current_user_id();
         } catch (Throwable $throwable) {
-            $this->logger?->error('The bearer token check failed; the request is not stateless: {message}', ['message' => $throwable->getMessage()]);
+            $this->logger->error('The bearer token check failed; the request is not stateless: {message}', ['message' => $throwable->getMessage()]);
 
             return false;
         }

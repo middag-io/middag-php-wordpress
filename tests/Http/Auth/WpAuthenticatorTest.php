@@ -20,6 +20,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use ReflectionMethod;
 use WP_Error;
 use WP_User;
@@ -45,15 +46,15 @@ final class WpAuthenticatorTest extends TestCase
     #[Test]
     public function implementsTheFrameworkInterface(): void
     {
-        self::assertInstanceOf(AuthenticatorInterface::class, new WpAuthenticator());
+        self::assertInstanceOf(AuthenticatorInterface::class, new WpAuthenticator(new NullLogger()));
         self::assertSame('?int', (string) (new ReflectionMethod(WpAuthenticator::class, 'id'))->getReturnType());
     }
 
     #[Test]
     public function idIsNullForAnonymous(): void
     {
-        self::assertNull((new WpAuthenticator())->id());
-        self::assertNull((new WpAuthenticator())->user());
+        self::assertNull((new WpAuthenticator(new NullLogger()))->id());
+        self::assertNull((new WpAuthenticator(new NullLogger()))->user());
     }
 
     #[Test]
@@ -68,7 +69,7 @@ final class WpAuthenticatorTest extends TestCase
         $user->roles = ['editor'];
         $GLOBALS['__wp_test_current_user'] = $user;
 
-        self::assertSame(['id' => 7, 'login' => 'ada', 'display_name' => 'Ada', 'email' => 'ada@example.com', 'roles' => ['editor']], (new WpAuthenticator())->user());
+        self::assertSame(['id' => 7, 'login' => 'ada', 'display_name' => 'Ada', 'email' => 'ada@example.com', 'roles' => ['editor']], (new WpAuthenticator(new NullLogger()))->user());
     }
 
     #[Test]
@@ -76,19 +77,19 @@ final class WpAuthenticatorTest extends TestCase
     {
         $this->logIn(7);
 
-        self::assertTrue((new WpAuthenticator())->check());
-        self::assertSame(7, (new WpAuthenticator())->id());
+        self::assertTrue((new WpAuthenticator(new NullLogger()))->check());
+        self::assertSame(7, (new WpAuthenticator(new NullLogger()))->id());
     }
 
     #[Test]
     public function theLoggedOutUserIsNotAuthenticated(): void
     {
-        self::assertFalse((new WpAuthenticator())->check());
+        self::assertFalse((new WpAuthenticator(new NullLogger()))->check());
 
         // Logged in with user 0 is not a real user.
         $GLOBALS['__wp_test_logged_in'] = true;
         $GLOBALS['__wp_test_user_id'] = 0;
-        self::assertFalse((new WpAuthenticator())->check());
+        self::assertFalse((new WpAuthenticator(new NullLogger()))->check());
     }
 
     #[Test]
@@ -98,7 +99,7 @@ final class WpAuthenticatorTest extends TestCase
         $GLOBALS['__wp_test_multisite'] = true;
         $GLOBALS['__wp_test_blog_members'] = [8];
 
-        self::assertFalse((new WpAuthenticator())->check());
+        self::assertFalse((new WpAuthenticator(new NullLogger()))->check());
     }
 
     #[Test]
@@ -109,14 +110,14 @@ final class WpAuthenticatorTest extends TestCase
         $GLOBALS['__wp_test_blog_members'] = [];
         $GLOBALS['__wp_test_super_admins'] = [7];
 
-        self::assertTrue((new WpAuthenticator())->check());
+        self::assertTrue((new WpAuthenticator(new NullLogger()))->check());
     }
 
     #[Test]
     #[DoesNotPerformAssertions]
     public function loginAndLogoutThrow(): void
     {
-        foreach ([static fn () => (new WpAuthenticator())->login(1), static fn () => (new WpAuthenticator())->logout()] as $call) {
+        foreach ([static fn () => (new WpAuthenticator(new NullLogger()))->login(1), static fn () => (new WpAuthenticator(new NullLogger()))->logout()] as $call) {
             try {
                 $call();
                 self::fail('WordPress owns the session.');
@@ -128,7 +129,7 @@ final class WpAuthenticatorTest extends TestCase
     #[Test]
     public function loginPathIsTheLoginUrl(): void
     {
-        self::assertSame(wp_login_url(), (new WpAuthenticator())->loginPath());
+        self::assertSame(wp_login_url(), (new WpAuthenticator(new NullLogger()))->loginPath());
     }
 
     #[Test]
@@ -138,7 +139,7 @@ final class WpAuthenticatorTest extends TestCase
 
         foreach (WpAuthenticator::NOT_AUTHENTICATED_CODES as $code) {
             foreach (['recorded', 'application password'] as $source) {
-                $authenticator = new WpAuthenticator();
+                $authenticator = new WpAuthenticator(new NullLogger());
                 $this->hostError($authenticator, $source, new WP_Error($code));
 
                 self::assertFalse($authenticator->check(), $code . ' ' . $source);
@@ -147,7 +148,7 @@ final class WpAuthenticatorTest extends TestCase
             }
         }
 
-        self::assertTrue((new WpAuthenticator())->check(), 'no error recorded');
+        self::assertTrue((new WpAuthenticator(new NullLogger()))->check(), 'no error recorded');
     }
 
     #[Test]
@@ -156,7 +157,7 @@ final class WpAuthenticatorTest extends TestCase
         $this->logIn(7);
 
         foreach (['recorded', 'application password'] as $source) {
-            $authenticator = new WpAuthenticator();
+            $authenticator = new WpAuthenticator(new NullLogger());
             $this->hostError($authenticator, $source, new WP_Error('acme_token_revoked'));
 
             try {
@@ -170,7 +171,7 @@ final class WpAuthenticatorTest extends TestCase
         }
 
         // A result that is not an error is not a host error.
-        $authenticator = new WpAuthenticator();
+        $authenticator = new WpAuthenticator(new NullLogger());
         self::assertTrue($authenticator->recordAuthenticationResult(true));
         self::assertTrue($authenticator->check());
     }

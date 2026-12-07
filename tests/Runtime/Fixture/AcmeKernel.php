@@ -76,7 +76,7 @@ final class AcmeKernel extends FixturePluginKernel
 
     protected static function hostEntries(): array
     {
-        return [self::MARKER, self::BROKEN_ENTRY, GreeterConsumer::class, HostEventBridgeInterface::class, ComponentNameResolverInterface::class, ...self::INFRASTRUCTURE_ENTRIES];
+        return [self::MARKER, self::BROKEN_ENTRY, GreeterConsumer::class, HostEventBridgeInterface::class, ComponentNameResolverInterface::class, ...self::INFRASTRUCTURE_ENTRIES, ...self::LOGGING_ENTRIES];
     }
 
     protected static function services(ContainerBuilder $builder): void

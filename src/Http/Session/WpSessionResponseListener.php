@@ -12,10 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Session;
 
+use DateTimeImmutable;
+use Middag\WordPress\Security\WpNonceVerifier;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
@@ -45,6 +48,10 @@ final readonly class WpSessionResponseListener
     #[AsEventListener(event: KernelEvents::RESPONSE, priority: self::PRIORITY)]
     public function onKernelResponse(ResponseEvent $event): void
     {
+        if (!$event->isMainRequest()) {
+            $this->keepASubRequestPrivate($event);
+        }
+
         if ($event->getRequest() !== $this->requests->getMainRequest() || !$this->storage->isStarted()) {
             return;
         }
@@ -72,5 +79,36 @@ final readonly class WpSessionResponseListener
         }
 
         $this->storage->sendCookie($cookie);
+    }
+
+    /**
+     * The framework's `SessionCacheControlListener` runs on the main request
+     * only (FW-016), so a sub-request response that used the plugin's session
+     * or embeds a nonce the verifier handed out is made private here, as that
+     * listener does: `private`, `max-age=0`, `must-revalidate`, no `s-maxage`,
+     * an `Expires` of now. A route that opted out of the cache control keeps
+     * its directives. The headers reach the client only through the entry's
+     * emitter, which sends none once output has started (a block or a
+     * shortcode inside a page WordPress already printed).
+     */
+    private function keepASubRequestPrivate(ResponseEvent $event): void
+    {
+        $response = $event->getResponse();
+
+        if ($response->headers->get(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER) !== null) {
+            $response->headers->remove(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER);
+
+            return;
+        }
+
+        if (!$this->storage->isStarted() && $event->getRequest()->attributes->get(WpNonceVerifier::TOKEN_ISSUED_ATTRIBUTE) !== true) {
+            return;
+        }
+
+        $response->setExpires(new DateTimeImmutable());
+        $response->setPrivate();
+        $response->setMaxAge(0);
+        $response->headers->removeCacheControlDirective('s-maxage');
+        $response->headers->addCacheControlDirective('must-revalidate');
     }
 }

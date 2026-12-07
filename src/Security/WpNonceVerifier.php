@@ -45,6 +45,13 @@ final class WpNonceVerifier extends AbstractCsrfTokenVerifier
     /** The action WordPress core verifies for a cookie-authenticated REST request. */
     public const string REST_ACTION = 'wp_rest';
 
+    /**
+     * The request attribute that says a nonce was handed out for this request,
+     * so a sub-request response that embeds it is made private (WP-013): the
+     * framework's session cache control runs on the main request only.
+     */
+    public const string TOKEN_ISSUED_ATTRIBUTE = '_middaglib_nonce_issued';
+
     public function __construct(
         private readonly HostComponentContextInterface $component,
         private readonly WpAuthenticator $authenticator,
@@ -52,6 +59,8 @@ final class WpNonceVerifier extends AbstractCsrfTokenVerifier
 
     public function getToken(Request $request, string $tokenId): string
     {
+        $request->attributes->set(self::TOKEN_ISSUED_ATTRIBUTE, true);
+
         return SecuritySupport::createNonce($this->actionFor($request, $tokenId));
     }
 

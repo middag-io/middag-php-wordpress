@@ -69,6 +69,6 @@ final class FrontFixtureKernel extends FixturePluginKernel
             return;
         }
 
-        RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, self::EMITTER_ID);
+        RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 6, 9, self::EMITTER_ID);
     }
 }

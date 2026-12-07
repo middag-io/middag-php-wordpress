@@ -21,6 +21,7 @@ use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -128,7 +129,7 @@ final class WpNonceVerifierConformanceTest extends CsrfTokenVerifierConformanceT
      */
     protected function anotherSessionVerifier(): CsrfTokenVerifierInterface
     {
-        return new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator());
+        return new WpNonceVerifier(new WpComponentContext('other', '1.0.0'), new WpAuthenticator(new NullLogger()));
     }
 
     /**
@@ -145,7 +146,7 @@ final class WpNonceVerifierConformanceTest extends CsrfTokenVerifierConformanceT
 
     private function authenticator(): WpAuthenticator
     {
-        return $this->authenticator ??= new WpAuthenticator(fn (): ?int => $this->bearerUser);
+        return $this->authenticator ??= new WpAuthenticator(new NullLogger(), fn (): ?int => $this->bearerUser);
     }
 
     private function bearerRequest(int $tokenUser): Request

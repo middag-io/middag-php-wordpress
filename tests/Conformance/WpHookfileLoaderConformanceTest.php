@@ -16,6 +16,7 @@ use Middag\Framework\Kernel\Conformance\HookfileLoaderConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Log\NullLogger;
 
 /**
  * The factory points the loader's path filter at $directory: the filter
@@ -42,6 +43,6 @@ final class WpHookfileLoaderConformanceTest extends HookfileLoaderConformanceTes
     {
         $GLOBALS['__middag_test_wp_filters'][self::FILTER] = static fn (array $paths): array => array_merge($paths, glob($directory . '/*.php') ?: []);
 
-        return new WpHookfileLoader(filterName: self::FILTER, contentDir: '', activeTheme: '');
+        return new WpHookfileLoader(new NullLogger(), filterName: self::FILTER, contentDir: '', activeTheme: '');
     }
 }

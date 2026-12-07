@@ -981,6 +981,69 @@ response, and it arms no `terminate()`.
 - `WpRestKernel` takes an optional `HostComponentContextInterface` as its
   last argument; the container passes the plugin's.
 
+## Errors and logging
+
+WP-009. The container's `LoggerInterface` is
+`FailSafeLogger(RedactingLogger(inner))`: a plugin replaces the inner logger
+(`middag.wordpress.logger.inner`, a `WpErrorLogLogger` by default), and a
+plugin that binds `LoggerInterface` itself, by definition or alias, replaces
+the inner logger too. The redaction and fail-safe decorators always stay.
+`LoggerInterface` is a host entry. Every adapter class that logs takes the
+logger by constructor, with no null and no default; only the kernel before its
+container exists writes through the framework's `ErrorLogFallbackLogger`.
+`Runtime\WpLoggerChainTest`, `Logging\WpSecretRedactionTest`,
+`Architecture\LoggerInjectionTest`.
+
+Debug: `kernel.debug` follows `WP_DEBUG === true` and governs the log level
+only; before, it was always false. What a response shows follows the display
+of errors (`WP_DEBUG_DISPLAY`), read in the request: the `debug` member that
+`ApiResponses::errorResponse()` attaches to a 5xx, the raw 5xx message the
+exception render listener hands to a renderer, and the router's debug page. A
+site with `WP_DEBUG` on and `WP_DEBUG_DISPLAY` off logs at debug level and
+answers no detail.
+
+Added: `Security\WpNonceVerifier::TOKEN_ISSUED_ATTRIBUTE`,
+`Runtime\WpBootstrap::INNER_LOGGER_ID` and
+`Runtime\WpBootstrap::REDACTED_FRAGMENTS` (public constants of `@api`
+classes), `Http\WpExceptionRenderer`, `Logging\WpActorResolver`,
+`Logging\WpOriginResolver`.
+
+A plugin that decorates `LoggerInterface` with `decorates:` wraps the chain
+from outside and receives records before the redaction; replace
+`middag.wordpress.logger.inner` instead.
+
+### Consumer impact
+
+The logger is a required constructor argument of these classes. Where
+optional arguments came before it, it moves ahead of them. The container
+passes its own; code that builds one of them with `new` passes a
+`LoggerInterface`:
+
+| Class | Before | Now |
+|---|---|---|
+| `Admin\AdminRouteRegistrar` | `…, $renderer, WpResponseEmitter $emitter = new WpResponseEmitter(), $fallback, $requests, ?LoggerInterface $logger = null, $authenticator, $end` | `…, $renderer, LoggerInterface $logger, ?WpResponseEmitter $emitter = null, $fallback, $requests, $authenticator, $end` |
+| `Http\Routing\PublicRouteRegistrar` | `…, $renderer, WpResponseEmitter $emitter = new WpResponseEmitter(), $requests, ?LoggerInterface $logger = null, $authenticator, $end` | `…, $renderer, LoggerInterface $logger, ?WpResponseEmitter $emitter = null, $requests, $authenticator, $end` |
+| `Http\WpRestKernel` | `$kernel, $gate, $reader, $requests, $capabilities = null, $authenticator = null, ?LoggerInterface $logger = null, …` | `$kernel, $gate, $reader, $requests, LoggerInterface $logger, $capabilities = null, $authenticator = null, …` |
+| `Http\WpResponseEmitter` | `?LoggerInterface $logger = null, $inAdminShell = false, …` | `LoggerInterface $logger, $inAdminShell = false, …` |
+| `Http\Auth\WpAuthenticator` | `?Closure $bearerTokenCheck = null, ?LoggerInterface $logger = null` | `LoggerInterface $logger, ?Closure $bearerTokenCheck = null` |
+| `Security\WpCapabilityChecker` | `$map, ?CapabilityDefinitionLocator $definitions = null, ?LoggerInterface $logger = null` | `$map, LoggerInterface $logger, ?CapabilityDefinitionLocator $definitions = null` |
+| `Security\WpCallbackGate` | `…, $nonces, ?LoggerInterface $logger = null, $authenticator = null` | `…, $nonces, LoggerInterface $logger, $authenticator = null` |
+| `Bus\WpFailureTransportFactory` | `$wpdb, ?LoggerInterface $logger = null` | `$wpdb, LoggerInterface $logger` |
+| `Bus\WpRecurringScheduler` | `…, $bus, ?LoggerInterface $logger = null` | `…, $bus, LoggerInterface $logger` |
+| `Runtime\Loader\WpHookfileLoader` | `$filterName = …, $contentDir = null, $activeTheme = null, LoggerInterface $logger = new NullLogger(), $hookfileName = …` | `LoggerInterface $logger, $filterName = …, $contentDir = null, $activeTheme = null, $hookfileName = …` |
+
+Fatal errors (WP-009, rule 16): the serving plugin's main request registers
+the framework's `ShutdownCleanup` and a fatal error guard once per process. A
+guest plugin never does. With WordPress's own fatal handler enabled the guard
+only logs the framework's line with its reference; with it disabled the
+guard answers the framework's 500 envelope or page, with detail only when
+`WP_DEBUG_DISPLAY` shows errors. Before, the adapter registered neither.
+
+The `@internal` `WpCronLease`, `WpFailureRoute`, `WpMessengerHooks`,
+`WpMessengerTask` and `WpRedelivery` no longer fall back to `error_log()`
+outside the redacting chain. Before, a class built without a logger dropped
+its records or wrote them unredacted; now every record goes through the chain.
+
 ## Access and CSRF guarantees
 
 Each guarantee names the tests that prove it; a test under
@@ -1190,6 +1253,21 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   hooks and sweep. `Integration\Runtime\TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix`,
   `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,
   `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOnePluginIsNotConsumedByTheOther`.
+
+
+A sub-request response (a guest plugin's page or block inside another
+plugin's request, a REST batch item, a nested `rest_do_request()`) that used
+the plugin's session or embeds a nonce from `WpNonceVerifier::getToken()` is
+`private`, `max-age=0`, `must-revalidate`, as the framework does for the main
+request; the opt-out header is honoured.
+`Runtime\ServingPluginTest::aSubRequestThatEmbedsATokenIsMarkedPrivate`.
+
+Consumer impact: before, such a sub-request response kept its own directives,
+`public` or a `max-age` included, and a shared cache could store a page with
+one visitor's nonce or session data. A guest route that must stay cacheable
+sets the `Symfony-Session-NoAutoCacheControl` header and owns the
+consequences. `WpNonceVerifier::getToken()` now marks the request it is given
+(`TOKEN_ISSUED_ATTRIBUTE`).
 
 ## Messenger guarantees
 
@@ -1688,6 +1766,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Session\WpSessionGarbageCollector`
 - `Middag\WordPress\Http\Session\WpSessionHooks`
 - `Middag\WordPress\Http\Session\WpSessionStorage`
+- `Middag\WordPress\Http\WpExceptionRenderer`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpResponseEmitter`
 - `Middag\WordPress\Http\WpRestKernel`
@@ -1695,7 +1774,9 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Logging
 
+- `Middag\WordPress\Logging\WpActorResolver`
 - `Middag\WordPress\Logging\WpErrorLogLogger`
+- `Middag\WordPress\Logging\WpOriginResolver`
 
 ### Mail
 

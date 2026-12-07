@@ -67,7 +67,7 @@ final class OtherKernel extends FixturePluginKernel
 
     protected static function hostEntries(): array
     {
-        return [AcmeKernel::MARKER, HostEventBridgeInterface::class, ComponentNameResolverInterface::class, ...self::INFRASTRUCTURE_ENTRIES];
+        return [AcmeKernel::MARKER, HostEventBridgeInterface::class, ComponentNameResolverInterface::class, ...self::INFRASTRUCTURE_ENTRIES, ...self::LOGGING_ENTRIES];
     }
 
     protected static function services(ContainerBuilder $builder): void
