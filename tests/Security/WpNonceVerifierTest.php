@@ -138,12 +138,38 @@ final class WpNonceVerifierTest extends TestCase
             // An application password WordPress validated, no token sent.
             self::assertTrue($verifier->isRequestValid($factory->fromRestRequest($this->restPost()), 'middag'));
 
-            // The origin check runs first: another origin is refused.
+            // It arrives as HTTP Basic, which the browser sends again by
+            // itself: the origin check runs first and another origin is refused.
             self::assertFalse($verifier->isRequestValid($factory->fromRestRequest($this->restPost('https://evil.example.test')), 'middag'));
 
             // Without the host session storage the hook is never asked.
             $unwired = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
             self::assertFalse($unwired->isRequestValid($factory->fromRestRequest($this->restPost()), 'middag'));
+        });
+    }
+
+    #[Test]
+    public function aBearerThePluginConfirmsIsValidFromAnyOrigin(): void
+    {
+        $this->statelessGlobals(function (): void {
+            // No application password and no Basic: a bearer token the
+            // plugin's check confirms, which a browser never attaches by itself.
+            unset($GLOBALS['__wp_test_app_password'], $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']);
+            $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
+            $authenticator = new WpAuthenticator(static fn (): int => 7);
+            $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
+            $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
+
+            $factory = new WpRequestFactory(false, $authenticator);
+
+            self::assertTrue($verifier->isRequestValid($factory->fromRestRequest($this->restPost('https://elsewhere.example')), 'middag'));
+
+            // The same bearer with Basic credentials beside it is checked for its origin.
+            $_SERVER['PHP_AUTH_USER'] = 'admin';
+            $withBasic = new WpAuthenticator(static fn (): int => 7);
+            $basicVerifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $withBasic);
+            $basicVerifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $withBasic));
+            self::assertFalse($basicVerifier->isRequestValid((new WpRequestFactory(false, $withBasic))->fromRestRequest($this->restPost('https://elsewhere.example')), 'middag'));
         });
     }
 
@@ -188,7 +214,8 @@ final class WpNonceVerifierTest extends TestCase
         $GLOBALS['__wp_test_user_id'] = 7;
         $GLOBALS['__wp_test_app_password'] = 'b2b1c5c0-0000-4000-8000-000000000001';
         $_COOKIE = [];
-        $_SERVER = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/wp-json/acme/v1/items'];
+        // WordPress reads an application password from HTTP Basic.
+        $_SERVER = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/wp-json/acme/v1/items', 'PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => 'abcd efgh ijkl mnop qrst uvwx'];
 
         try {
             $test();

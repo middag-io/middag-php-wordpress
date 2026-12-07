@@ -192,10 +192,11 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::assertSame(['name' => 'x'], json_decode($body, true));
         self::assertSame([], $this->setCookies($headers), 'A stateless write sets no cookie.');
 
-        // A browser header naming another origin is still refused.
-        [$status, $body] = $this->write([$bearer, 'Origin: https://evil.example']);
-        self::assertSame(403, $status, $body);
-        self::assertSame('csrf_token_mismatch', $this->code($body));
+        // A browser never attaches a bearer token by itself, so the write is
+        // accepted from another origin too: the origin check guards ambient
+        // credentials, a cookie or HTTP Basic, only.
+        [$status, $body] = $this->write([$bearer, 'Origin: https://elsewhere.example']);
+        self::assertSame(200, $status, $body);
 
         // A token the plugin authenticates but the plugin's check does not
         // confirm is cookie-based: the write needs the nonce.
@@ -340,6 +341,38 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         [$status, $body] = $this->write($ambient);
         self::assertSame(403, $status, $body);
         self::assertSame('csrf_token_mismatch', $this->code($body));
+    }
+
+    #[Test]
+    public function aConfirmedBearerFromAnotherOriginIsStatelessOnlyAsTheUserItsTokenSet(): void
+    {
+        $evil = 'Origin: https://evil.example';
+        $attackerToken = 'Authorization: Bearer ' . self::$bearerToken . RestFixtureKernel::AS_USER_SUFFIX . $this->plainLogin();
+        $victimSso = 'Cookie: ' . RestFixtureKernel::SSO_COOKIE . '=admin';
+
+        // The attack: a page of another origin sends the attacker's own
+        // confirmed token and, with credentials: 'include', the victim's SSO
+        // cookie, which is no WordPress login cookie. The SSO plugin signs in
+        // the victim after the token plugin, so the token did not set the
+        // current user: the write needs the nonce.
+        [$status, $body] = $this->write([$attackerToken, $victimSso, $evil]);
+        self::assertSame(403, $status, $body);
+        self::assertSame('csrf_token_mismatch', $this->code($body));
+
+        // The same token with a valid WordPress login cookie of the victim:
+        // the login cookie keeps the request cookie-based, and with no nonce
+        // WordPress demotes it to the logged-out user, so the write never runs.
+        $admin = get_user_by('login', 'admin');
+        self::assertInstanceOf(WP_User::class, $admin);
+        $victimLogin = 'Cookie: ' . LOGGED_IN_COOKIE . '=' . rawurlencode(wp_generate_auth_cookie($admin->ID, time() + 3600, 'logged_in'));
+        [$status, $body] = $this->write([$attackerToken, $victimLogin, $evil]);
+        self::assertSame(401, $status, $body);
+        self::assertSame('unauthorized', $this->code($body));
+
+        // The token of the current user: the SSO cookie names the same user
+        // the token set, so the write is stateless from another origin too.
+        [$status, $body] = $this->write(['Authorization: Bearer ' . self::$bearerToken, $victimSso, $evil]);
+        self::assertSame(200, $status, $body);
     }
 
     #[Test]

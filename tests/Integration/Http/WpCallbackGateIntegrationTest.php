@@ -119,7 +119,7 @@ final class WpCallbackGateIntegrationTest extends TestCase
     #[Test]
     public function aForgedGetToAnAdminPostHandlerDoesNothing(): void
     {
-        $nonce = wp_create_nonce(FrontFixtureKernel::COMPONENT . ':middag');
+        $nonce = wp_create_nonce(FrontFixtureKernel::COMPONENT . ':front_it');
 
         self::assertSame(405, $this->fire('admin_post_callback_it_approve', 'GET', ['_wpnonce' => $nonce]));
         self::assertSame(403, $this->fire('admin_post_callback_it_approve', 'POST', [], ['_wpnonce' => 'forged']));
@@ -144,7 +144,7 @@ final class WpCallbackGateIntegrationTest extends TestCase
         self::assertIsString($query['_wpnonce'] ?? null);
 
         self::assertSame(403, $this->fire('admin_post_callback_it_link', 'GET', ['action' => 'callback_it_link']));
-        self::assertSame(403, $this->fire('admin_post_callback_it_link', 'GET', ['action' => 'callback_it_link', '_wpnonce' => wp_create_nonce(FrontFixtureKernel::COMPONENT . ':middag')]));
+        self::assertSame(403, $this->fire('admin_post_callback_it_link', 'GET', ['action' => 'callback_it_link', '_wpnonce' => wp_create_nonce(FrontFixtureKernel::COMPONENT . ':front_it')]));
         self::assertSame([], $this->ran);
 
         self::assertNull($this->fire('admin_post_callback_it_link', 'GET', $query));

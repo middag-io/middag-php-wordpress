@@ -29,7 +29,7 @@ final class DumpKernel extends FixturePluginKernel
 
     public static ?string $directory = null;
 
-    /** @var null|Closure(): bool the plugin's bearer token check, or null for none */
+    /** @var null|Closure(): ?int the plugin's bearer token check, or null for none */
     public static ?Closure $bearerTokenCheck = null;
 
     /** @var null|Closure(ContainerBuilder): void the change services() makes, or null to keep the bootstrap wiring */

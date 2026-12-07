@@ -119,13 +119,13 @@ final class RestNonceTest extends TestCase
     {
         foreach (['Basic YWRtaW46c2VjcmV0', 'Bearer opaque-token'] as $authorization) {
             $this->physical(applicationPassword: true, authorization: $authorization, loginCookie: true);
-            $result = $this->authorize($this->restRequest(), static fn (): bool => true);
+            $result = $this->authorize($this->restRequest(), static fn (): int => 7);
             self::assertInstanceOf(WP_Error::class, $result, $authorization);
             self::assertSame('csrf_token_mismatch', $result->get_error_code(), $authorization);
 
             // With the wp_rest nonce the same cookie request is accepted.
             $this->physical(applicationPassword: true, authorization: $authorization, loginCookie: true);
-            self::assertTrue($this->authorize($this->restRequest(nonce: wp_create_nonce('wp_rest')), static fn (): bool => true), $authorization);
+            self::assertTrue($this->authorize($this->restRequest(nonce: wp_create_nonce('wp_rest')), static fn (): int => 7), $authorization);
         }
     }
 
@@ -149,12 +149,12 @@ final class RestNonceTest extends TestCase
         // true does not turn stateless: the origin check refuses it, a valid
         // nonce included.
         $this->physical(applicationPassword: false, authorization: 'Bearer x', loginCookie: true);
-        $authenticator = new WpAuthenticator(static fn (): bool => true);
+        $authenticator = new WpAuthenticator(static fn (): int => 7);
         $request = $this->restRequest(origin: 'https://evil.example.test', nonce: wp_create_nonce('wp_rest'));
         self::assertFalse($authenticator->isStateless((new WpRequestFactory(false, $authenticator))->fromRestRequest($request)));
 
         $this->physical(applicationPassword: false, authorization: 'Bearer x', loginCookie: true);
-        $result = $this->authorize($this->restRequest(origin: 'https://evil.example.test', nonce: wp_create_nonce('wp_rest')), static fn (): bool => true);
+        $result = $this->authorize($this->restRequest(origin: 'https://evil.example.test', nonce: wp_create_nonce('wp_rest')), static fn (): int => 7);
         self::assertInstanceOf(WP_Error::class, $result);
         self::assertSame('csrf_token_mismatch', $result->get_error_code());
 
@@ -263,7 +263,7 @@ final class RestNonceTest extends TestCase
      * The permission callback of a kernel whose verifier has the host
      * session storage, as the bootstrap wires it.
      *
-     * @param null|Closure(): bool $bearerTokenCheck
+     * @param null|Closure(): ?int $bearerTokenCheck
      */
     private function authorize(ConfigurableRestRequest $request, ?Closure $bearerTokenCheck = null): true|WP_Error
     {

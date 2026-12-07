@@ -69,7 +69,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
     #[Test]
     public function aBearerThePluginConfirmsIsStatelessAndNeedsNoNonce(): void
     {
-        DumpKernel::$bearerTokenCheck = static fn (): bool => true;
+        DumpKernel::$bearerTokenCheck = static fn (): int => 7;
         DumpKernel::init();
 
         [$authenticator, $verifier] = $this->ports();
@@ -101,7 +101,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
     #[Test]
     public function aCheckThatAnswersFalseOrThrowsIsCookieBasedAndNeedsTheNonce(): void
     {
-        DumpKernel::$bearerTokenCheck = static fn (): bool => false;
+        DumpKernel::$bearerTokenCheck = static fn (): ?int => null;
         DumpKernel::init();
         [$authenticator, $verifier] = $this->ports();
         $request = $this->adoptedRequest($authenticator);
@@ -109,7 +109,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
         self::assertFalse($verifier->isRequestValid($request, 'orders'), 'A bearer the check refuses needs the nonce.');
 
         WpKernel::resetAll();
-        DumpKernel::$bearerTokenCheck = static fn (): bool => throw new RuntimeException('token plugin down');
+        DumpKernel::$bearerTokenCheck = static fn (): never => throw new RuntimeException('token plugin down');
         DumpKernel::$directory = null;
         DumpKernel::init();
         [$authenticator, $verifier] = $this->ports();
@@ -125,7 +125,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
         // A salt of its own: the warm boot declares the dumped class of this
         // key, which no other test of the process may reuse.
         $GLOBALS['__wp_test_salt'] = ['auth' => $marker . '-salt'];
-        DumpKernel::$bearerTokenCheck = static fn (): bool => $marker !== '';
+        DumpKernel::$bearerTokenCheck = static fn (): int => $marker !== '' ? 7 : null;
         DumpKernel::init();
         self::assertInstanceOf(ContainerBuilder::class, DumpKernel::container());
 
@@ -137,7 +137,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
 
         // The warm boot includes the dump and binds the option it reads now.
         WpKernel::resetAll();
-        DumpKernel::$bearerTokenCheck = static fn (): bool => false;
+        DumpKernel::$bearerTokenCheck = static fn (): ?int => null;
         DumpKernel::init();
         self::assertNotInstanceOf(ContainerBuilder::class, DumpKernel::container());
 
@@ -149,10 +149,17 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
     public function theHolderIsBoundOnceAndFailsClosedUnbound(): void
     {
         $holder = new WpBearerTokenCheck();
-        self::assertFalse($holder());
+        self::assertNull($holder());
 
-        $holder->bind(static fn (): bool => true);
-        self::assertTrue($holder());
+        $holder->bind(static fn (): int => 7);
+        self::assertSame(7, $holder());
+
+        // Only a positive integer names a user: anything else is no user.
+        foreach ([true, 0, -3, '7', 7.0] as $answer) {
+            $loose = new WpBearerTokenCheck();
+            $loose->bind(static fn (): mixed => $answer);
+            self::assertNull($loose(), var_export($answer, true));
+        }
 
         $this->expectException(LogicException::class);
         $holder->bind(null);

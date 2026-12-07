@@ -618,13 +618,47 @@ What a plugin built on this adapter does when it moves to the kernel:
   `CURLOPT_HSTS_CTRL`, `CURLOPT_REQUEST_TARGET`, matched by curl's option
   number), with Symfony's `InvalidArgumentException` (a
   `TransportExceptionInterface`);
+- expect the HTTP client to refuse a redirect from https to http, to the
+  same host too, and a site proxy (`WP_PROXY_HOST`) at a link-local, cloud
+  metadata or host-agent address, given as an IP literal or as a name; a
+  proxy at a private or loopback address is still accepted;
+- expect a route without its own `#[Csrf(id: ...)]` to check the plugin's
+  default token id, from `middag-io/framework` 2.0.0-rc.15: the component
+  name in lower case with every character outside `[a-z0-9_]` turned into
+  `_`. Its page nonce action is `<componentName>:<id>` (`acme-shop:acme_shop`),
+  no longer `<componentName>:middag`. The `csrfToken` prop carries the new
+  nonce; a page rendered before the update, or a client that builds the
+  nonce itself with `wp_create_nonce('<componentName>:middag')`, gets a 403
+  until it reads the prop again. REST is unchanged: its action is `wp_rest`;
+- return from `WpPluginOptions::$bearerTokenCheck` the id of the user the
+  token of the request authenticated, or null, instead of a `bool`
+  (`Closure(): ?int`): the request is stateless only when that id is the
+  current user's (`get_current_user_id()`), so the token itself set the
+  user. Confirm only then: another `determine_current_user` filter, such as
+  an SSO plugin that signs in from its own cookie, can pick another user,
+  and a page of another origin can send that cookie with an attacker's
+  token. A check that still returns `true` confirms nothing, so its writes
+  need the nonce until it returns the user id;
+- expect a REST write by a bearer token that the plugin's
+  `bearerTokenCheck` confirms, with no login cookie and no HTTP Basic, to be
+  accepted from another origin too: without an ambient credential the
+  framework asks the stateless hook before the same-origin check, since a
+  browser never attaches a bearer token by itself. A request that carries
+  HTTP Basic (an application password) or a credential the server fills in
+  (`PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE`, `REMOTE_USER`, their
+  `REDIRECT_` copies, or a verified TLS client certificate,
+  `SSL_CLIENT_VERIFY=SUCCESS`, read from the request, `$_SERVER` and
+  `$_ENV`) still passes the origin check first, so an application password
+  behaves as before. An identity a proxy injects as a request header
+  (`X-Forwarded-User` and the like) is not detected;
 - rename the uses of the names that said "product" to "plugin", with no
   alias: `Runtime\WpProductOptions` is `Runtime\WpPluginOptions`, the kernel's
   `product()` is `plugin()`, `WpSchemaUpgrader::forProduct()` is
   `forPlugin()`, and `PluginSchemaConformanceTestCase::productPrefix()` is
   `pluginPrefix()`; the named constructor arguments that said `product` (for
-  example `$productKernel`) say `plugin`, and the kernel's log messages name
-  the plugin under the `plugin` context key. WooCommerce's own names
+  example `Database\WpTableNames::__construct($pluginPrefix)`, which was
+  `$productPrefix`, and `$pluginKernel`) say `plugin`, and the kernel's log
+  messages name the plugin under the `plugin` context key. WooCommerce's own names
   (`Domain\WooCommerce\ProductReference` and the product capabilities of
   `WooCommerceCapability`) keep the word;
 - replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
