@@ -43,7 +43,7 @@ composition root that wires it in.
 |---|---|
 | PHP | `^8.3`: 8.3 to 8.6, with `ext-json` |
 | Symfony | `^7.4 \|\| ^8.1` for every Symfony component it requires. PHP 8.3 resolves Symfony 7.4; PHP 8.4 to 8.6 can resolve 8.x |
-| `middag-io/framework` | `^2.0.0-rc.13` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
+| `middag-io/framework` | `^2.0.0-rc.14` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
 | WordPress | 7.0 and 7.1: the latest major and the previous one. The previous major leaves 6 months after the new major ships; a courtesy backport by WordPress does not extend that. Within the PHP versions each one supports |
 | Database | MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4 (the LTS series of each), as `$wpdb` reaches them |
 
