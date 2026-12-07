@@ -13,7 +13,7 @@
 # WORDPRESS_DB_PASSWORD. The database itself is installed by the integration
 # bootstrap. It also installs Action Scheduler (the version and SHA-256 pinned
 # below, from downloads.wordpress.org) as a plugin of the tree and a
-# must-use loader that includes it before plugins_loaded, as a product that
+# must-use loader that includes it before plugins_loaded, as a plugin that
 # ships it does from its main file (WP-010). Prints the target directory on
 # success.
 
@@ -96,7 +96,7 @@ cat >"$target/wp-content/mu-plugins/action-scheduler-loader.php" <<'PHP'
 <?php
 
 // Written by bin/wp-integration-setup.sh: loads Action Scheduler before
-// plugins_loaded, as a product that ships it does from its main file. The
+// plugins_loaded, as a plugin that ships it does from its main file. The
 // installer of the suite runs without it.
 if (!defined('WP_INSTALLING') || !WP_INSTALLING) {
     require_once WP_CONTENT_DIR . '/plugins/action-scheduler/action-scheduler.php';
