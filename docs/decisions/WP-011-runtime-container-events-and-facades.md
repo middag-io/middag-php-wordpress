@@ -154,6 +154,7 @@ abstract class WpKernel implements HostKernelInterface
     final public static function activate(): void;
     final public static function deactivate(): void;
     final public static function uninstall(): void;
+    final public static function diagnosticChecks(): array;   // list<DiagnosticCheckInterface> the plugin's options imply (WP-010, rule 22); reads no container
     final public static function resetAll(): void;   // tests only
 
     // What the plugin supplies.

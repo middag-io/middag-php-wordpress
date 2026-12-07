@@ -43,12 +43,15 @@ use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
+use Middag\WordPress\Diagnostics\FailureTableCheck;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Support\CronSupport;
+use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
@@ -58,6 +61,7 @@ use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 use Throwable;
+use wpdb;
 
 /**
  * The adapter's base kernel. Each plugin declares one
@@ -341,6 +345,22 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         self::$kernels = [];
+    }
+
+    /**
+     * The diagnostic checks the plugin's options imply, run by the boot
+     * report and `doctor` after the kernel check (WP-010, rule 22): the
+     * failure table check when the plugin has a failure table. It reads no
+     * container, so a plugin whose boot failed still reports a missing table.
+     *
+     * @return list<DiagnosticCheckInterface>
+     */
+    final public static function diagnosticChecks(): array
+    {
+        $table = self::pluginOptions()->failureTable;
+        $wpdb = GlobalsSupport::wpdb();
+
+        return $table === null || !$wpdb instanceof wpdb ? [] : [new FailureTableCheck($wpdb, $table)];
     }
 
     /**
