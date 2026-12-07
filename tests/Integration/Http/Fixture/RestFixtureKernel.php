@@ -49,8 +49,14 @@ final class RestFixtureKernel extends FixturePluginKernel
     /** A token with this suffix is authenticated by the token plugin but not confirmed to the plugin. */
     public const string UNCONFIRMED_SUFFIX = '.unconfirmed';
 
-    /** Set by the token plugin of rest-server.php when it authenticated the request by a confirmed token. */
-    public static bool $bearerConfirmed = false;
+    /** A token with this suffix and a user login after it is authenticated and confirmed as that user. */
+    public const string AS_USER_SUFFIX = '.as-';
+
+    /** The cookie of the SSO plugin of rest-server.php: not a WordPress login cookie, its value a user login. */
+    public const string SSO_COOKIE = 'rest_fixture_sso';
+
+    /** Set by the token plugin of rest-server.php to the user a confirmed token authenticated. */
+    public static ?int $bearerUser = null;
 
     /** False in rest-server.php for a request that asks for a plugin without a bearer token check. */
     public static bool $withBearerCheck = true;
@@ -62,7 +68,7 @@ final class RestFixtureKernel extends FixturePluginKernel
             componentName: self::COMPONENT,
             tablePrefix: 'rest_fixture_',
             capabilities: new WpCapabilityMap(self::CAPABILITIES, array_values(self::CAPABILITIES)),
-            bearerTokenCheck: self::$withBearerCheck ? static fn (): bool => self::$bearerConfirmed : null,
+            bearerTokenCheck: self::$withBearerCheck ? static fn (): ?int => self::$bearerUser : null,
         );
     }
 

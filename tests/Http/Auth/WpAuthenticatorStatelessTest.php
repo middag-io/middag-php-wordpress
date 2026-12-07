@@ -96,18 +96,34 @@ final class WpAuthenticatorStatelessTest extends TestCase
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
 
         self::assertFalse($this->verdict(), 'Without the plugin check a bearer is never stateless.');
-        self::assertFalse($this->verdict(static fn (): bool => false));
+        self::assertFalse($this->verdict(static fn (): ?int => null));
         self::assertFalse($this->verdict(static fn (): never => throw new RuntimeException('The token plugin is down.')));
-        self::assertTrue($this->verdict(static fn (): bool => true));
+        self::assertTrue($this->verdict(static fn (): int => 7));
 
         // The check answers for a bearer token only: another scheme is never stateless.
         $_SERVER['HTTP_AUTHORIZATION'] = 'Basic YWRtaW46c2VjcmV0';
-        self::assertFalse($this->verdict(static fn (): bool => true));
+        self::assertFalse($this->verdict(static fn (): int => 7));
 
         // The redirect form of the header some servers set reads the same.
         unset($_SERVER['HTTP_AUTHORIZATION']);
         $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'bearer opaque-token';
-        self::assertTrue($this->verdict(static fn (): bool => true));
+        self::assertTrue($this->verdict(static fn (): int => 7));
+    }
+
+    #[Test]
+    public function aBearerIsStatelessOnlyWhenItsTokenSetTheCurrentUser(): void
+    {
+        // Another determine_current_user filter (an SSO cookie that is not a
+        // WordPress login cookie) picked user 7, and a page of another origin
+        // added the attacker's own token, which the token plugin knows as
+        // user 8: the token did not set the current user.
+        unset($GLOBALS['__wp_test_app_password']);
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer attacker-token';
+
+        self::assertFalse($this->verdict(static fn (): int => 8), 'The token names another user than the current one.');
+        self::assertFalse($this->verdict(static fn (): mixed => true), 'A check that names no user confirms nothing.');
+        self::assertFalse($this->verdict(static fn (): int => 0));
+        self::assertTrue($this->verdict(static fn (): int => 7), 'The token names the current user.');
     }
 
     #[Test]
@@ -121,7 +137,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
         $_SERVER['REMOTE_USER'] = 'editor';
 
         self::assertFalse($this->verdict());
-        self::assertFalse($this->verdict(static fn (): bool => false));
+        self::assertFalse($this->verdict(static fn (): ?int => null));
     }
 
     #[Test]
@@ -171,7 +187,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
         $GLOBALS['__wp_test_logged_in'] = false;
         $GLOBALS['__wp_test_user_id'] = 0;
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
-        self::assertFalse($this->verdict(static fn (): bool => true));
+        self::assertFalse($this->verdict(static fn (): int => 7));
     }
 
     #[Test]
@@ -189,7 +205,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
     public function adminAndFrontAreNeverStateless(): void
     {
         $GLOBALS['__wp_test_serving_rest'] = false;
-        $authenticator = new WpAuthenticator(static fn (): bool => true);
+        $authenticator = new WpAuthenticator(static fn (): int => 7);
         $factory = new WpRequestFactory(false, $authenticator);
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
 
@@ -217,7 +233,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
 
         self::assertFalse($this->verdict(), 'An application password with a login cookie is cookie-based.');
-        self::assertFalse($this->verdict(static fn (): bool => true), 'A confirmed bearer with a login cookie is cookie-based.');
+        self::assertFalse($this->verdict(static fn (): int => 7), 'A confirmed bearer with a login cookie is cookie-based.');
     }
 
     #[Test]
@@ -245,7 +261,7 @@ final class WpAuthenticatorStatelessTest extends TestCase
      * The verdict of a new authenticator for a request its factory built
      * from the physical request.
      *
-     * @param null|Closure(): bool $bearerTokenCheck
+     * @param null|Closure(): ?int $bearerTokenCheck
      */
     private function verdict(?Closure $bearerTokenCheck = null): bool
     {

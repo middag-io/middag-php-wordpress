@@ -26,7 +26,7 @@ use Middag\WordPress\Runtime\WpPluginOptions;
  * dump can express; the base kernel binds the plugin's closure once, right
  * after it has the container, on the cold and on the warm path, before
  * anything reads the authenticator. Unbound, or bound to null, it answers
- * false, so a `Bearer` header is never stateless without the plugin's own
+ * no user, so a `Bearer` header is never stateless without the plugin's own
  * check.
  *
  * @internal
@@ -38,17 +38,20 @@ final class WpBearerTokenCheck
     private bool $bound = false;
 
     /**
-     * The plugin's answer to "a token plugin authenticated this request":
-     * true only when its check returns true. Its exception reaches the
-     * authenticator, which logs it and answers "not stateless".
+     * The plugin's answer to "which user did the token of this request
+     * authenticate": the id its check returns when it is a positive integer,
+     * null for anything else. Its exception reaches the authenticator, which
+     * logs it and answers "not stateless".
      */
-    public function __invoke(): bool
+    public function __invoke(): ?int
     {
-        return $this->check instanceof Closure && ($this->check)() === true;
+        $user = $this->check instanceof Closure ? ($this->check)() : null;
+
+        return \is_int($user) && $user > 0 ? $user : null;
     }
 
     /**
-     * @param null|Closure(): bool $check the plugin's `bearerTokenCheck`
+     * @param null|Closure(): ?int $check the plugin's `bearerTokenCheck`
      *
      * @throws LogicException when the check is already bound
      */

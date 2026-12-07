@@ -630,15 +630,27 @@ What a plugin built on this adapter does when it moves to the kernel:
   nonce; a page rendered before the update, or a client that builds the
   nonce itself with `wp_create_nonce('<componentName>:middag')`, gets a 403
   until it reads the prop again. REST is unchanged: its action is `wp_rest`;
+- return from `WpPluginOptions::$bearerTokenCheck` the id of the user the
+  token of the request authenticated, or null, instead of a `bool`
+  (`Closure(): ?int`): the request is stateless only when that id is the
+  current user's (`get_current_user_id()`), so the token itself set the
+  user. Confirm only then: another `determine_current_user` filter, such as
+  an SSO plugin that signs in from its own cookie, can pick another user,
+  and a page of another origin can send that cookie with an attacker's
+  token. A check that still returns `true` confirms nothing, so its writes
+  need the nonce until it returns the user id;
 - expect a REST write by a bearer token that the plugin's
   `bearerTokenCheck` confirms, with no login cookie and no HTTP Basic, to be
   accepted from another origin too: without an ambient credential the
   framework asks the stateless hook before the same-origin check, since a
   browser never attaches a bearer token by itself. A request that carries
   HTTP Basic (an application password) or a credential the server fills in
-  (`PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE`, `REMOTE_USER`) still
-  passes the origin check first, so an application password behaves as
-  before;
+  (`PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE`, `REMOTE_USER`, their
+  `REDIRECT_` copies, or a verified TLS client certificate,
+  `SSL_CLIENT_VERIFY=SUCCESS`, read from the request, `$_SERVER` and
+  `$_ENV`) still passes the origin check first, so an application password
+  behaves as before. An identity a proxy injects as a request header
+  (`X-Forwarded-User` and the like) is not detected;
 - rename the uses of the names that said "product" to "plugin", with no
   alias: `Runtime\WpProductOptions` is `Runtime\WpPluginOptions`, the kernel's
   `product()` is `plugin()`, `WpSchemaUpgrader::forProduct()` is
