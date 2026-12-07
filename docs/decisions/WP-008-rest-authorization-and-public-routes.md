@@ -455,6 +455,8 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 
 ## Consumer impact
 
+- `Domain\User\UserRepository::currentUserCan()` is removed (rule 1): a domain repository decides no access. To decide access, declare `#[Auth]` on the route or ask the framework's one access function (FW-020) through the gate; for an informative read, call WordPress's own `current_user_can()` in the plugin's code.
+
 **WordPress plugins (consumer plugins)**
 - The plugin passes its `WpCapabilityMap` in `WpPluginOptions` (`WP-011`), with `CapabilityRegistrar::declared()` as `$own`. Every route that is not public declares a capability; a route that only required login grants a capability of the plugin to the roles that should reach it. A declaration `#[Auth(capabilities: ['manage_options'])]` that names a core capability fails the boot; the plugin grants its own capability to the role and maps the key.
 - Every route requires login. A plugin runs `WpRouteAccessReport::rows()` (or `middag:routes:access --changed`) before it adopts the gate, adds `#[Auth]` or `#[Auth(login: false)]` to every route that was open, and commits the JSON that CI diffs.

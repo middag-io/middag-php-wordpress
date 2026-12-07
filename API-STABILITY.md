@@ -1289,6 +1289,13 @@ cookie does not log it in and a route that requires login answers 401. A
 plugin that must not expose a public route to JSONP turns it off with
 `rest_jsonp_enabled`.
 
+
+Removed: `Domain\User\UserRepository::currentUserCan()`. No class other than
+the framework gate decides login, capability or CSRF (WP-008, rule 1),
+`Architecture\NoSecondGateTest::onlyTheFrameworkGateDecidesAccess`. To decide
+access, declare `#[Auth]` or go through the gate (FW-020); for an informative
+read, call WordPress's `current_user_can()` in the plugin's code.
+
 ## Session and flash guarantees
 
 Each guarantee names the tests that prove it; the tests under
