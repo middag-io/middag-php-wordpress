@@ -40,13 +40,13 @@ final class NestingController implements RestControllerInterface
      */
     public function nest(): array
     {
-        $before = self::shutdownCallbacks();
+        $before = $this->shutdownCallbacks();
         $inner = rest_do_request(new WP_REST_Request('GET', '/' . RestFixtureKernel::COMPONENT . '/v1/ping'));
 
-        return ['inner_status' => $inner->get_status(), 'serving' => WpKernel::servingComponent(), 'armed_by_inner' => self::shutdownCallbacks() - $before];
+        return ['inner_status' => $inner->get_status(), 'serving' => WpKernel::servingComponent(), 'armed_by_inner' => $this->shutdownCallbacks() - $before];
     }
 
-    private static function shutdownCallbacks(): int
+    private function shutdownCallbacks(): int
     {
         $hook = $GLOBALS['wp_filter']['shutdown'] ?? null;
 
