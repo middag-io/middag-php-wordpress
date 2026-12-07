@@ -27,10 +27,12 @@ use Middag\WordPress\Tests\Http\TerminateSignal;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\Front\TokenPageController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontTwinKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RequestTypeRecorder;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use WP_REST_Request;
@@ -298,6 +300,44 @@ final class ServingPluginTest extends FrontEntryTestCase
         $this->templateRedirectCatching();
 
         self::assertSame([['admin-fixture', 'main'], [FrontKernel::COMPONENT, 'sub']], RequestTypeRecorder::$handled);
+    }
+
+    #[Test]
+    #[DataProvider('guestPages')]
+    public function aSubRequestThatEmbedsATokenIsMarkedPrivate(string $path, bool $private): void
+    {
+        FrontKernel::$routes = static function (PublicRouteRegistrar $public): void {
+            $public->addRoute('form', '/token/form', TokenPageController::class, 'form', [], ['GET']);
+            $public->addRoute('plain', '/token/plain', TokenPageController::class, 'plain', [], ['GET']);
+        };
+        $this->serveTheAdminPage();
+        // The guest's public page, reached in the served request: a sub-request,
+        // which the framework's session cache control (main request only) skips.
+        $this->boot();
+        $this->request($path);
+        $this->templateRedirectCatching();
+
+        self::assertSame([['admin-fixture', 'main'], [FrontKernel::COMPONENT, 'sub']], RequestTypeRecorder::$handled);
+        self::assertSame(200, $this->emitter()->status);
+        $cacheControl = $this->emitter()->headers['Cache-Control'][0] ?? '';
+
+        if ($private) {
+            self::assertStringContainsString('private', $cacheControl, 'a sub-request response that embeds a token or used the session is never stored by a shared cache');
+            self::assertStringContainsString('max-age=0', $cacheControl);
+            self::assertStringNotContainsString('public', $cacheControl);
+        } else {
+            self::assertStringContainsString('public', $cacheControl, 'a page that embeds neither keeps its directives');
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function guestPages(): iterable
+    {
+        yield 'a form with a nonce' => ['/token/form', true];
+
+        yield 'neither' => ['/token/plain', false];
     }
 
     #[Test]

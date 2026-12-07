@@ -1229,6 +1229,21 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,
   `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOnePluginIsNotConsumedByTheOther`.
 
+
+A sub-request response (a guest plugin's page or block inside another
+plugin's request, a REST batch item, a nested `rest_do_request()`) that used
+the plugin's session or embeds a nonce from `WpNonceVerifier::getToken()` is
+`private`, `max-age=0`, `must-revalidate`, as the framework does for the main
+request; the opt-out header is honoured.
+`Runtime\ServingPluginTest::aSubRequestThatEmbedsATokenIsMarkedPrivate`.
+
+Consumer impact: before, such a sub-request response kept its own directives,
+`public` or a `max-age` included, and a shared cache could store a page with
+one visitor's nonce or session data. A guest route that must stay cacheable
+sets the `Symfony-Session-NoAutoCacheControl` header and owns the
+consequences. `WpNonceVerifier::getToken()` now marks the request it is given
+(`TOKEN_ISSUED_ATTRIBUTE`).
+
 ## Messenger guarantees
 
 Each guarantee names the tests that prove it (WP-010); the tests under
