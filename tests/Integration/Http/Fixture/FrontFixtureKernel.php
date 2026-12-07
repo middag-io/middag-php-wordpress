@@ -17,6 +17,7 @@ use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Front\PagesController;
+use Middag\WordPress\Tests\Integration\Http\Fixture\Front\WizardController;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -46,6 +47,7 @@ final class FrontFixtureKernel extends FixturePluginKernel
     {
         $public->addRoute('order', '/front-it/orders/{id}', PagesController::class, 'order', ['id' => '\d+'], ['GET']);
         $public->addRoute('welcome', '/front-it/welcome', PagesController::class, 'welcome', [], ['GET']);
+        $public->addRoute('wizard', '/front-it/wizard', WizardController::class, 'wizard', [], ['GET']);
     }
 
     protected static function plugin(): WpPluginOptions

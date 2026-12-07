@@ -206,6 +206,7 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
         self::assertSame(WpSurface::Admin->value, $request->attributes->get(WpRequestFactory::SURFACE_ATTRIBUTE), 'built by WpRequestFactory::fromGlobals(WpSurface::Admin)');
         self::assertSame('/things/data', $request->getPathInfo(), 'then retargeted by forRoute()');
         self::assertSame('physical', $request->query->get('probe'), 'with the bags of the physical request');
+        self::assertSame($_SERVER['REQUEST_URI'], $request->getRequestUri(), "and the browser's URL, the url of an Inertia page");
         self::assertSame(['data'], ThingsController::$ran);
     }
 

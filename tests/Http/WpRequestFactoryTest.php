@@ -323,8 +323,8 @@ final class WpRequestFactoryTest extends TestCase
 
         $routed = $factory->forRoute($physical, '/things/1');
 
-        self::assertSame('/things/1', $routed->getRequestUri());
         self::assertSame('/things/1', $routed->getPathInfo());
+        self::assertSame($physical->getRequestUri(), $routed->getRequestUri(), "the request URI stays the browser's");
         self::assertSame($physical->query->all(), $routed->query->all());
         self::assertSame($physical->request->all(), $routed->request->all());
         self::assertSame($physical->cookies->all(), $routed->cookies->all());
@@ -370,9 +370,29 @@ final class WpRequestFactoryTest extends TestCase
 
         $routed = $factory->forRoute($physical, '/things/1');
 
-        self::assertSame('/things/1', $routed->getRequestUri());
         self::assertSame('/things/1', $routed->getPathInfo());
         self::assertSame('/things/report', $physical->getPathInfo());
+    }
+
+    #[Test]
+    public function aRoutedRequestKeepsTheBrowsersUrlWithItsQuery(): void
+    {
+        // The URL the browser is on: an Inertia page carries it as its url,
+        // and the client requests it again on the next visit (WP-007).
+        $_GET = ['page' => 'acme', 'route' => '/tickets/new', 'step' => '2'];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=acme&route=%2Ftickets%2Fnew&step=2';
+        $_SERVER['SCRIPT_NAME'] = '/wp-admin/admin.php';
+        $_SERVER['PHP_SELF'] = '/wp-admin/admin.php';
+        $factory = new WpRequestFactory();
+        $physical = $factory->fromGlobals(WpSurface::Admin);
+
+        $routed = $factory->forRoute($physical, '/tickets/new');
+
+        self::assertSame('/wp-admin/admin.php?page=acme&route=%2Ftickets%2Fnew&step=2', $routed->getRequestUri());
+        self::assertSame('/tickets/new', $routed->getPathInfo(), 'the route matches on the route path');
+        self::assertSame('', $routed->getBaseUrl());
+        self::assertSame('2', $routed->query->get('step'));
     }
 
     #[Test]
