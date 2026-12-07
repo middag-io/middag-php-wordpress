@@ -39,7 +39,10 @@ final class WpHostReceiverConformanceTest extends HostReceiverConformanceTestCas
     protected function createReceiver(): TransportInterface
     {
         $this->logger = new RecordingLogger();
-        $this->queue = new ActionQueue($this->transportName(), new CommandSerializer(), $this->logger, static fn (): int => time());
+        // One frozen second for the whole test: a real clock could cross a
+        // second between the send and the read, and the kit never waits.
+        $now = time();
+        $this->queue = new ActionQueue($this->transportName(), new CommandSerializer(), $this->logger, static fn (): int => $now);
 
         return $this->queue;
     }
