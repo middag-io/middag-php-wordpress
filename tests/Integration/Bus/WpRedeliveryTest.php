@@ -224,6 +224,100 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     }
 
     #[Test]
+    public function aRetiredOriginalThatFailsAgainIsNotCopiedTwice(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        do_action('action_scheduler_failed_action', $action, 300);
+        [$copy] = self::actions();
+
+        // Action Scheduler marks the retired original failed again: a fatal
+        // error past max_execution_time, or a rethrow reported late.
+        ActionScheduler::store()->mark_failure((string) $action);
+        do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+        ActionScheduler::store()->mark_failure((string) $action);
+        do_action('action_scheduler_failed_execution', $action, new Exception('late'), 'integration');
+        self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile());
+
+        self::assertSame([$copy], self::actions(), 'one copy, whatever brings the original back to failed');
+        self::assertSame([$action], self::actions('canceled'));
+        self::assertContains(sprintf('Failed again after it was handled (Redelivered as action %d (redelivery 1)); not redelivered again.', $copy), $this->logsOf($action));
+    }
+
+    #[Test]
+    public function aLateFailureBetweenTheClaimAndTheRetireMakesNoSecondCopy(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        $late = static function () use ($action): void {
+            // The copy is stored and the original is still claimed.
+            ActionScheduler::store()->mark_failure((string) $action);
+        };
+        add_action('action_scheduler_stored_action', $late);
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+        remove_action('action_scheduler_stored_action', $late);
+        [$copy] = self::actions();
+        self::assertSame([$action], self::actions('failed'), 'the late UPDATE won over the retire');
+
+        do_action('action_scheduler_failed_action', $action, 300);
+        self::assertSame(0, (new WpRedelivery(self::GROUP))->reconcile());
+
+        self::assertSame([$copy], self::actions());
+        self::assertSame([$action], self::actions('canceled'));
+    }
+
+    #[Test]
+    public function aCopyWhoseRunnerDiedBeforeTheRetireIsFoundBySupersedes(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        // The runner stored the copy and died before its log line and retire.
+        $copy = as_schedule_single_action(time() + 60, WpMessengerHooks::hookFor(self::GROUP), [WpRedelivery::copy(self::argumentOf($action), 1, $action)], self::GROUP);
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertSame([$copy], self::actions(), 'the copy that names the original is the only one');
+        self::assertSame([$action], self::actions('canceled'));
+    }
+
+    #[Test]
+    public function aShortCopyStoredWholeInArgsIsFoundBySupersedes(): void
+    {
+        $this->bootPlugin();
+        $hook = WpMessengerHooks::hookFor(self::GROUP);
+        // A malformed argument short enough for the args column: no message,
+        // so a redelivery retires it; the copy search must read that column too.
+        $original = as_schedule_single_action(time(), $hook, [['id' => 'short']], self::GROUP);
+        ActionScheduler::store()->mark_failure((string) $original);
+        $copy = as_schedule_single_action(time() + 60, $hook, [[WpRedelivery::SUPERSEDES => $original]], self::GROUP);
+        self::assertNull($GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SELECT extended_args FROM ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions WHERE action_id = %d', $copy)), 'stored whole in args');
+
+        do_action('action_scheduler_failed_execution', $original, new Exception('x'), 'integration');
+
+        self::assertSame([$copy], self::actions());
+        self::assertContains(sprintf('Failed again after it was handled (Redelivered as action %d); not redelivered again.', $copy), $this->logsOf($original));
+    }
+
+    #[Test]
+    public function anOriginalSentToTheFailureTableThatFailsAgainKeepsOneRow(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        $argument = self::argumentOf($action);
+        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET extended_args = %s WHERE action_id = %d', wp_json_encode([['redelivery' => WpRedelivery::DEFAULT_MAX_REDELIVERIES] + $argument]), $action));
+        self::assertSame(WpRedelivery::DEFAULT_MAX_REDELIVERIES, self::argumentOf($action)['redelivery']);
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+        ActionScheduler::store()->mark_failure((string) $action);
+        do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+
+        self::assertSame([], self::actions());
+        self::assertSame([$action], self::actions('canceled'));
+        $kept = [...(new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger()))->all()];
+        self::assertCount(1, $kept, 'one row in the failure table');
+    }
+
+    #[Test]
     public function twoRunnersRedeliverOneFailedActionOnce(): void
     {
         $this->bootPlugin();
@@ -407,6 +501,14 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         wp_unschedule_event($original['timestamp'], $hook, $original['args']);
 
         self::assertTrue(WpCronLease::hasPendingLease($hook, $original['args'][0]['id']), 'the lease of send() is still pending: it is the next attempt');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function logsOf(int $action): array
+    {
+        return array_map(static fn (ActionScheduler_LogEntry $entry): string => $entry->get_message(), ActionScheduler::logger()->get_logs((string) $action));
     }
 
     /**

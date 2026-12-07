@@ -17,6 +17,7 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpCronLease;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserId;
 use Middag\WordPress\Exception\WpTransportException;
@@ -129,6 +130,41 @@ final class WpActionSchedulerTransportTest extends TestCase
     }
 
     #[Test]
+    public function aMessageOfExactlyTheLimitIsAcceptedAndOneCharacterMoreIsRefused(): void
+    {
+        $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
+        self::assertSame(7936, $limit);
+
+        // Without Action Scheduler the transport measures the lease, the
+        // largest argument it writes for the message.
+        $argument = $this->sentArgument($this->valueOfLength($limit));
+        self::assertSame($limit, $this->leaseLength($argument), 'accepted at the limit');
+
+        $this->expectException(WpTransportException::class);
+        $this->expectExceptionMessageMatches('/encodes to 7937 characters, above the 7936 a message may take/');
+
+        $this->sentArgument($this->valueOfLength($limit + 1));
+    }
+
+    #[Test]
+    public function theCopyOfAMessageAtTheLimitFitsWithANineteenDigitActionId(): void
+    {
+        $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
+        // The argument an Action Scheduler action holds, padded to the limit.
+        $argument = ['origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER] + $this->sentArgument('x');
+        $argument['headers']['X-Pad'] = '';
+        $argument['headers']['X-Pad'] = str_repeat('p', $limit - \strlen((string) wp_json_encode([$argument])));
+        self::assertSame($limit, \strlen((string) wp_json_encode([$argument])));
+        self::assertSame(19, \strlen((string) PHP_INT_MAX));
+
+        // The largest action id PHP holds and a three-digit redelivery number.
+        $copy = WpRedelivery::copy($argument, 999, PHP_INT_MAX);
+
+        self::assertSame(PHP_INT_MAX, $copy[WpRedelivery::SUPERSEDES]);
+        self::assertLessThanOrEqual(WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH, \strlen((string) wp_json_encode([$copy])));
+    }
+
+    #[Test]
     public function fallsBackToASingleWpCronEvent(): void
     {
         $envelope = $this->transport(false)->send(new Envelope(new ConformanceCommand('x'), [new DelayStamp(1500)]));
@@ -176,6 +212,39 @@ final class WpActionSchedulerTransportTest extends TestCase
         $transport->ack($envelope);
         $transport->reject($envelope);
         self::assertSame([], $GLOBALS['__wp_test_scheduled_events']);
+    }
+
+    /**
+     * The argument the transport wrote for a command carrying `$value`.
+     *
+     * @return array<string, mixed>
+     */
+    private function sentArgument(string $value): array
+    {
+        $GLOBALS['__wp_test_scheduled_events'] = [];
+        $this->transport(false)->send(new Envelope(new ConformanceCommand($value)));
+
+        return $GLOBALS['__wp_test_scheduled_events'][0]['args'][0];
+    }
+
+    /**
+     * A value whose lease encodes to exactly `$length` characters: each `a`
+     * of the value adds one.
+     */
+    private function valueOfLength(int $length): string
+    {
+        $base = $this->leaseLength($this->sentArgument(''));
+        self::assertSame($base + 1, $this->leaseLength($this->sentArgument('a')), 'one character of the value is one character of the lease');
+
+        return str_repeat('a', $length - $base);
+    }
+
+    /**
+     * @param array<string, mixed> $argument
+     */
+    private function leaseLength(array $argument): int
+    {
+        return \strlen((string) wp_json_encode([WpCronLease::leaseOf($argument)]));
     }
 
     private function transport(bool $actionScheduler): WpActionSchedulerTransport
