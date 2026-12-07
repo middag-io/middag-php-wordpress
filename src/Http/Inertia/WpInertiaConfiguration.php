@@ -19,12 +19,12 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The product's Inertia configuration (WP-011, "Inertia has one writer").
+ * The plugin's Inertia configuration (WP-011, "Inertia has one writer").
  *
  * `WpBootstrap::configure()` binds `InertiaConfiguration` to {@see create()}
  * as a runtime factory, so the dumped container holds the call and never a
  * closure. The framework's `InertiaRequestListener` writes it on the main
- * request the product's kernel serves: the asset version of the component,
+ * request the plugin's kernel serves: the asset version of the component,
  * the mount id `<component>-app` and the wp-admin HTML shell.
  *
  * @internal

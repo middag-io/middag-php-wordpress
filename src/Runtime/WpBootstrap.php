@@ -32,6 +32,7 @@ use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
@@ -159,14 +160,14 @@ final readonly class WpBootstrap implements BootstrapInterface
     ];
 
     /**
-     * @param HostComponentContextInterface $component the product's component context
-     * @param WpProductOptions              $options   the product's values; the table
+     * @param HostComponentContextInterface $component the plugin's component context
+     * @param WpPluginOptions               $options   the plugin's values; the table
      *                                                 prefix comes from them, already
      *                                                 validated as `[a-z0-9_]+`, never empty
      */
     public function __construct(
         private HostComponentContextInterface $component,
-        private WpProductOptions $options,
+        private WpPluginOptions $options,
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -179,7 +180,7 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         // Database seam: $wpdb behind ConnectionAdapterInterface and its dialect.
         // WpTableNames is the one place that maps a logical table to its physical
-        // name (site prefix and the product prefix); the dialect is the adapter's.
+        // name (site prefix and the plugin prefix); the dialect is the adapter's.
         $builder->register(self::WPDB_ID, wpdb::class)->setFactory([WpGlobals::class, 'wpdb']);
         $builder->register(WpTableNames::class, WpTableNames::class)
             ->setArguments([new Reference(self::WPDB_ID), $this->options->tablePrefix]);
@@ -191,15 +192,19 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(ConnectionAdapterInterface::class)]);
 
         // Infrastructure ends that already exist. Each takes the identity of the
-        // product from its options, so two plugins never share a prefix, a group,
+        // plugin from its options, so two plugins never share a prefix, a group,
         // a version option or an uploads directory.
         // WordPress is the host and the plugin is the component: the context is
-        // built from the product's component name and its plugin file (the
+        // built from the plugin's component name and its plugin file (the
         // directory is the base path); the asset version is the plugin's own.
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
 
-        // The translator reads only the product's text domain; the framework
+        // The native component of the plugin is its slug, read from that context.
+        $builder->register(ComponentNameResolverInterface::class, WpComponentNameResolver::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)]);
+
+        // The translator reads only the plugin's text domain; the framework
         // hands it to the Validator and to the violation key map (WP-012 rule 36).
         $builder->register(TranslatorInterface::class, WpTranslator::class)
             ->setArguments([new Reference(HostComponentContextInterface::class), $this->options->textDomain]);
@@ -240,14 +245,14 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(VersionTrackerInterface::class, VersionTracker::class)
             ->setArguments([$this->options->versionOption()]);
         // The protected store (WP-006 row 8): a private directory with the
-        // controls of the container dump, under uploads unless the product
+        // controls of the container dump, under uploads unless the plugin
         // passes its own directory.
         $builder->register(FilesystemInterface::class, WpPrivateFilesystem::class)
             ->setArguments([WpPrivateDirectory::pluginSlug($this->options->pluginFile), $this->options->privateDirectory, \dirname($this->options->pluginFile)]);
         $builder->register(CacheBindings::SERVICE_ID, WpObjectCacheAdapter::class)
             ->setArguments([$this->options->cacheGroup]);
 
-        // The string-hook registry behind the product's hook facade; the
+        // The string-hook registry behind the plugin's hook facade; the
         // framework defaults return the facade once it is bound.
         $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true);
 
@@ -262,7 +267,7 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         // Access (WP-008, rule 2): the framework's gate decides login and
         // capability over these two ports; binding the authenticator makes the
-        // default "login required". The map is the product's, dumped as data.
+        // default "login required". The map is the plugin's, dumped as data.
         $map = $this->options->capabilities;
         $builder->register(WpCapabilityMap::class, WpCapabilityMap::class)
             ->setArguments([
@@ -270,9 +275,9 @@ final readonly class WpBootstrap implements BootstrapInterface
                 array_values($map->all()),
                 array_values(array_filter(array_keys($map->all()), $map->isObjectScoped(...))),
             ]);
-        // The product's bearerTokenCheck is a closure, which a dump cannot
+        // The plugin's bearerTokenCheck is a closure, which a dump cannot
         // hold: the authenticator gets a closure over the holder, a call the
-        // dump expresses, and the base kernel binds the product's closure at
+        // dump expresses, and the base kernel binds the plugin's closure at
         // run time (WP-008, rule 7).
         $builder->register(WpBearerTokenCheck::class, WpBearerTokenCheck::class);
         $builder->register(WpAuthenticator::class, WpAuthenticator::class)
@@ -296,7 +301,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // registers an empty RouteCollection only when the host binds none, and
         // its RouterListener, CorsListener and route access command read that
         // id; binding it to the router's own collection makes the kernel match,
-        // the CORS preflight and the access report read the routes the product
+        // the CORS preflight and the access report read the routes the plugin
         // added to the router, and AdminRouteRegistrar matches the same object.
         $builder->register(WpRouter::class, WpRouter::class);
         $builder->setAlias(RouterInterface::class, WpRouter::class);
@@ -320,7 +325,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // The admin entry (WP-007, WP-008 rule 23): registered here, never
         // autowired, so its matcher is the kernel's URL matcher, its kernel
         // the reference to `http_kernel` and its gate the kernel's access
-        // gate; WpAccessCheck verifies the three after the compile. The product binds AdminPageFallbackInterface or not.
+        // gate; WpAccessCheck verifies the three after the compile. The plugin binds AdminPageFallbackInterface or not.
         $builder->register(AdminRouteRegistrar::class, AdminRouteRegistrar::class)
             ->setArguments([
                 new Reference(HostComponentContextInterface::class),
@@ -386,15 +391,15 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(WpAuthenticator::class),
             ]);
 
-        // The registrars of the user callbacks the library adds for a product
+        // The registrars of the user callbacks the library adds for a plugin
         // (WP-008, rule 24): privacy exporters and erasers, Settings screens.
-        // Both ask the callback gate; the product reads them by id.
+        // Both ask the callback gate; the plugin reads them by id.
         $builder->register(PrivacyRegistrar::class, PrivacyRegistrar::class)
             ->setArguments([new Reference(WpCallbackGate::class)]);
         $builder->register(SettingsPageRegistrar::class, SettingsPageRegistrar::class)
             ->setArguments([new Reference(WpCapabilityMap::class), new Reference(WpCallbackGate::class)]);
 
-        // The front entry (WP-008 rules 20 to 22): the product adds its routes
+        // The front entry (WP-008 rules 20 to 22): the plugin adds its routes
         // and calls register() on `init`; WpKernel::handle() dispatches on
         // `template_redirect` through `http_kernel`, whose access listener
         // decides with the gate; WpAccessCheck verifies the kernel after the
@@ -453,7 +458,7 @@ final readonly class WpBootstrap implements BootstrapInterface
     }
 
     /**
-     * The product's values and the debug flag, read at call time: the flag is
+     * The plugin's values and the debug flag, read at call time: the flag is
      * never compiled into a container definition.
      *
      * @return array{componentName: string, tablePrefix: string, cacheGroup: string, textDomain: string, failureTable: ?string, debug: bool}
@@ -471,8 +476,8 @@ final readonly class WpBootstrap implements BootstrapInterface
     }
 
     /**
-     * The product's session (WP-013): a `HostSession` over its
-     * {@see WpSessionStorage}, with bag keys of the product, the framework's
+     * The plugin's session (WP-013): a `HostSession` over its
+     * {@see WpSessionStorage}, with bag keys of the plugin, the framework's
      * session listeners (no save listener of the framework: the adapter's
      * {@see WpSessionResponseListener} writes once, on the outermost
      * handling), the flash consumed only by a response that shows it

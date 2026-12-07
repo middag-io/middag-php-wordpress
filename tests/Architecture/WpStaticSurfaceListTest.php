@@ -27,7 +27,7 @@ use ReflectionClass;
  *
  * A static property is process-wide state shared by every plugin of the
  * request. The only static points of `src/` are the closed list of
- * {@see WpKernel} below, each keyed by product and reset by
+ * {@see WpKernel} below, each keyed by plugin and reset by
  * {@see WpKernel::resetAll()}. A static point anywhere else, or one added to
  * WpKernel without joining the list, fails this test.
  *

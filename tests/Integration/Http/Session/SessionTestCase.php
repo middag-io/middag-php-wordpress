@@ -110,7 +110,7 @@ abstract class SessionTestCase extends TestCase
     }
 
     /**
-     * A session as the framework builds it: a `HostSession` with the product's bag keys.
+     * A session as the framework builds it: a `HostSession` with the plugin's bag keys.
      */
     protected function session(WpSessionStorage $storage, string $component = self::COMPONENT, ?FlashBagInterface $flashes = null): HostSession
     {

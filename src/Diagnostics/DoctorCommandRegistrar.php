@@ -19,7 +19,7 @@ use WP_CLI;
  * Registers the {@see DoctorCommand} with WP-CLI under a consumer-chosen root.
  *
  * The command root is configurable and defaults to the neutral library marker
- * (`wp middaglib doctor`), which names no product; a consumer passes its own
+ * (`wp middaglib doctor`), which names no plugin; a consumer passes its own
  * root (for example `acme` for `wp acme doctor`). Outside WP-CLI,
  * {@see register()} does nothing and returns false, so it is safe to call from
  * a plugin file on every request.

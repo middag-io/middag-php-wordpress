@@ -12,24 +12,24 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
 
 /**
- * Product whose activation and uninstall steps are recorded, with tables.
+ * Plugin whose activation and uninstall steps are recorded, with tables.
  *
  * @internal
  */
-final class LifecycleKernel extends FixtureProductKernel
+final class LifecycleKernel extends FixturePluginKernel
 {
     /** @var list<string> */
     public static array $calls = [];
 
     public static int $schemaVersion = 0;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: 'lifecycle',
             tablePrefix: 'lifecycle_',

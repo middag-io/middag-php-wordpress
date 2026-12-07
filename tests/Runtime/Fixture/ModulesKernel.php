@@ -12,14 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 
 /**
- * A product whose one module row is the module set a test chooses.
+ * A plugin whose one module row is the module set a test chooses.
  *
  * @internal
  */
-final class ModulesKernel extends FixtureProductKernel
+final class ModulesKernel extends FixturePluginKernel
 {
     public const string ORDERED = 'Ordered';
 
@@ -33,9 +33,9 @@ final class ModulesKernel extends FixtureProductKernel
 
     public static string $set = self::ORDERED;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'modules', tablePrefix: 'modules_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'modules', tablePrefix: 'modules_');
     }
 
     protected static function moduleDirectories(): array

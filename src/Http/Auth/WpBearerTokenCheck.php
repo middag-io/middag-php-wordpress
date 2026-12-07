@@ -14,19 +14,19 @@ namespace Middag\WordPress\Http\Auth;
 
 use Closure;
 use LogicException;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 
 /**
- * Carries the product's `bearerTokenCheck` to {@see WpAuthenticator} at run
+ * Carries the plugin's `bearerTokenCheck` to {@see WpAuthenticator} at run
  * time (WP-008, rule 7).
  *
- * The check is a closure of {@see WpProductOptions}, and a dumped container
+ * The check is a closure of {@see WpPluginOptions}, and a dumped container
  * cannot hold a closure. The container builds this holder with no argument
  * and hands the authenticator a closure over {@see __invoke()}, a call the
- * dump can express; the base kernel binds the product's closure once, right
+ * dump can express; the base kernel binds the plugin's closure once, right
  * after it has the container, on the cold and on the warm path, before
  * anything reads the authenticator. Unbound, or bound to null, it answers
- * false, so a `Bearer` header is never stateless without the product's own
+ * false, so a `Bearer` header is never stateless without the plugin's own
  * check.
  *
  * @internal
@@ -38,7 +38,7 @@ final class WpBearerTokenCheck
     private bool $bound = false;
 
     /**
-     * The product's answer to "a token plugin authenticated this request":
+     * The plugin's answer to "a token plugin authenticated this request":
      * true only when its check returns true. Its exception reaches the
      * authenticator, which logs it and answers "not stateless".
      */
@@ -48,7 +48,7 @@ final class WpBearerTokenCheck
     }
 
     /**
-     * @param null|Closure(): bool $check the product's `bearerTokenCheck`
+     * @param null|Closure(): bool $check the plugin's `bearerTokenCheck`
      *
      * @throws LogicException when the check is already bound
      */

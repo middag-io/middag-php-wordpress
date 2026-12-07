@@ -32,7 +32,7 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 
 /**
  * The WordPress ports of the framework's access kit: the gate the fixture
- * product's container compiles, its authenticator, checker and verifier, and
+ * plugin's container compiles, its authenticator, checker and verifier, and
  * the WordPress state the kit's callers stand for. A class that uses it
  * supplies `request()`.
  *
@@ -69,7 +69,7 @@ trait WpAccessKit
     }
 
     /**
-     * The compiled gate for the product's own ports; a gate over other
+     * The compiled gate for the plugin's own ports; a gate over other
      * ports is built with the compiled verifier and the default the kit
      * requires.
      */
@@ -135,7 +135,7 @@ trait WpAccessKit
     }
 
     /**
-     * A new verifier of the product, for the kit's stateless cases.
+     * A new verifier of the plugin, for the kit's stateless cases.
      */
     protected function hostCsrfVerifier(): ?AbstractCsrfTokenVerifier
     {
@@ -159,7 +159,7 @@ trait WpAccessKit
     }
 
     /**
-     * The product's request factory, the one the entries build with.
+     * The plugin's request factory, the one the entries build with.
      */
     protected function factory(): WpRequestFactory
     {

@@ -130,7 +130,7 @@ final class NoUnusedRuntimeDependencyTest extends TestCase
             }
         }
 
-        // A test case the package ships for the products' own test suites
+        // A test case the package ships for the plugins' own test suites
         // (src/**/Conformance/, as the framework's kits) imports PHPUnit,
         // which those suites install as a dev dependency; nothing else may.
         preg_match_all('/^use ([A-Za-z_][A-Za-z0-9_]*(?:\\\[A-Za-z_][A-Za-z0-9_]*)+)/m', $this->sourceCode(true), $kitImports);

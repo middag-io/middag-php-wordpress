@@ -18,7 +18,7 @@ use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -32,7 +32,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * WP-012 rule 36: the Validator and the violation keys use the product's
+ * WP-012 rule 36: the Validator and the violation keys use the plugin's
  * translator.
  *
  * @internal
@@ -44,7 +44,7 @@ final class WpViolationKeyBindingTest extends TestCase
     use TranslatorStubState;
 
     #[Test]
-    public function keysResolveInTheProductTextDomain(): void
+    public function keysResolveInThePluginTextDomain(): void
     {
         $GLOBALS['__wp_test_translations']['acme']['This value should not be blank.'] = 'Não pode ficar vazio.';
         $GLOBALS['__wp_test_translations']['acme']['validation.not_blank'] = 'Obrigatório.';
@@ -52,7 +52,7 @@ final class WpViolationKeyBindingTest extends TestCase
         $builder = new ContainerBuilder();
         (new WpBootstrap(
             new WpComponentContext('acme', '1.0.0'),
-            new WpProductOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_'),
+            new WpPluginOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_'),
         ))->configure($builder);
         FrameworkDefaults::register($builder, [], false);
         KernelPasses::register($builder);

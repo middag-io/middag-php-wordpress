@@ -21,8 +21,8 @@ use PHPUnit\Framework\Attributes\Test;
 use WP_REST_Request;
 
 /**
- * The REST entry of a composed product on a real WordPress: both registrars
- * register through the REST kernel, the route callback runs the product's
+ * The REST entry of a composed plugin on a real WordPress: both registrars
+ * register through the REST kernel, the route callback runs the plugin's
  * framework kernel, and arguments come from the converted request.
  *
  * @internal

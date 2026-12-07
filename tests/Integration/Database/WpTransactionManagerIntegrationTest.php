@@ -361,7 +361,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     #[Test]
     public function aDeadlockSentStraightThroughWpdbWithNoNestedBoundaryIsNeverReportedAsCommitted(): void
     {
-        // WordPress core writes through $wpdb inside a product's boundary and
+        // WordPress core writes through $wpdb inside a plugin's boundary and
         // swallows the error: the work returns, and no savepoint of a nested
         // boundary fails. The outermost boundary's own savepoint is gone, so
         // its release fails and the boundary does not commit.

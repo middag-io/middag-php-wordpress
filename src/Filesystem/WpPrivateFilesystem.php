@@ -19,7 +19,7 @@ use Middag\WordPress\Runtime\WpPrivateDirectory;
 use ReflectionClass;
 
 /**
- * The protected store of a product: the WordPress end of the framework
+ * The protected store of a plugin: the WordPress end of the framework
  * filesystem port (WP-006, row 8).
  *
  * The store is a private directory with the controls of the container dump
@@ -32,8 +32,8 @@ use ReflectionClass;
  * slug>-<segment>`, where the segment is 128 random bits the site draws
  * once (the option {@see self::SEGMENT_OPTION}), so no URL of a stored
  * file can be guessed from the public plugin slug; the area directory
- * holds the deny files too, so it lists no store. A product passes another directory as
- * `WpProductOptions::$privateDirectory`, which it exposes as a constant and
+ * holds the deny files too, so it lists no store. A plugin passes another directory as
+ * `WpPluginOptions::$privateDirectory`, which it exposes as a constant and
  * points outside the web root where the host allows it.
  *
  * A path is relative to the store. A path with a NUL byte or a `..` segment,
@@ -67,7 +67,7 @@ use ReflectionClass;
  *
  * The store gives no confidentiality or integrity beyond the web
  * server's denial and the file modes: nothing is encrypted and nothing
- * carries a MAC. A product encrypts a secret itself before it writes it.
+ * carries a MAC. A plugin encrypts a secret itself before it writes it.
  *
  * Without a usable directory every call throws
  * {@see MiddagInfrastructureException}: the store never falls back to an
@@ -77,7 +77,7 @@ use ReflectionClass;
  */
 final class WpPrivateFilesystem implements FilesystemInterface
 {
-    /** The directory under uploads that holds the stores of every product. */
+    /** The directory under uploads that holds the stores of every plugin. */
     public const string AREA = 'middaglib-private';
 
     /**
@@ -112,7 +112,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
     /**
      * @param string      $pluginSlug the plugin slug (`^[a-z0-9][a-z0-9_-]*$`), the store's name under uploads
-     * @param null|string $directory  the product's override; the uploads default when null
+     * @param null|string $directory  the plugin's override; the uploads default when null
      * @param null|string $basePath   the plugin's own directory, never a place for the store
      */
     public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null)
@@ -277,7 +277,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
         $root = $this->area instanceof WpPrivateDirectory && $this->area->prepare() === null ? null : $this->place->prepare();
 
         if ($root === null) {
-            throw new MiddagInfrastructureException(sprintf('The protected store of "%s" has no usable directory: it is missing, refused by its mode, owner or place, or not writable. Set WpProductOptions::$privateDirectory to a private directory outside the web root.', $this->pluginSlug));
+            throw new MiddagInfrastructureException(sprintf('The protected store of "%s" has no usable directory: it is missing, refused by its mode, owner or place, or not writable. Set WpPluginOptions::$privateDirectory to a private directory outside the web root.', $this->pluginSlug));
         }
 
         $current = $root;

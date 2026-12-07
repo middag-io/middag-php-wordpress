@@ -19,7 +19,7 @@ use Middag\WordPress\Http\Client\WpHttpOptions;
 use Middag\WordPress\Http\Client\WpSiteProxyHttpClient;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -46,7 +46,7 @@ final class WpHttpClientBindingTest extends TestCase
     {
         $builder = new ContainerBuilder();
         $pluginFile = '/var/www/wp-content/plugins/acme/acme.php';
-        (new WpBootstrap(new WpComponentContext('acme', '1.0.0', \dirname($pluginFile)), new WpProductOptions($pluginFile, 'acme', 'acme_')))->configure($builder);
+        (new WpBootstrap(new WpComponentContext('acme', '1.0.0', \dirname($pluginFile)), new WpPluginOptions($pluginFile, 'acme', 'acme_')))->configure($builder);
 
         $definition = $builder->findDefinition(HttpClientInterface::class);
         self::assertSame([WpHttpClientFactory::class, 'create'], $definition->getFactory());

@@ -39,7 +39,7 @@ final class FixtureDomainSchemaTest extends PluginSchemaConformanceTestCase
         ];
     }
 
-    protected function productPrefix(): string
+    protected function pluginPrefix(): string
     {
         return 'acme_kit_';
     }

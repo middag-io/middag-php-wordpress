@@ -17,7 +17,7 @@ use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use wpdb;
 
 /**
@@ -52,7 +52,7 @@ final readonly class WpSchemaUpgrader
     }
 
     /**
-     * Builds the whole chain of the product with plain objects and no
+     * Builds the whole chain of the plugin with plain objects and no
      * container: the table names, the schema of `$schemaClasses`, the
      * `dbDelta()` adapter, the version tracker and the runner. It is what the
      * activation and the boot run, so neither needs the container.
@@ -60,9 +60,9 @@ final readonly class WpSchemaUpgrader
      * @param list<class-string> $schemaClasses classes carrying the schema attributes
      *
      * @throws LogicException           when `$wpdb` is not loaded
-     * @throws InvalidArgumentException when the product has no tables (`schemaVersion` 0)
+     * @throws InvalidArgumentException when the plugin has no tables (`schemaVersion` 0)
      */
-    public static function forProduct(WpProductOptions $options, array $schemaClasses): self
+    public static function forPlugin(WpPluginOptions $options, array $schemaClasses): self
     {
         $wpdb = $GLOBALS['wpdb'] ?? null;
 

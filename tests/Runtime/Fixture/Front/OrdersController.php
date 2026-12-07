@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 
 /**
- * A product controller with front routes: an order page that needs a
+ * A plugin controller with front routes: an order page that needs a
  * capability and takes its id from the path, a public page, a public form
  * that needs the nonce, a public webhook that opted out of CSRF, and an
  * action that declares nothing (refused as a front route).

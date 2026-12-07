@@ -24,7 +24,7 @@ use Middag\WordPress\Security\WpCapabilityMap;
  * base of the routes it owns: a route outside it is not served through this
  * page (WP-008, rule 23).
  *
- * `capabilityKey` is a domain capability key of the product's
+ * `capabilityKey` is a domain capability key of the plugin's
  * {@see WpCapabilityMap}, never a WordPress capability: the registrar passes
  * the mapped capability to the menu, and the kernel's access gate decides
  * every request of the page on this key joined with the action's `#[Auth]`

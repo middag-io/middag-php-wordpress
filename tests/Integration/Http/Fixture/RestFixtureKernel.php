@@ -15,23 +15,23 @@ namespace Middag\WordPress\Tests\Integration\Http\Fixture;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Runtime\WpBootstrap;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ListedItemsController;
-use Middag\WordPress\Tests\Runtime\Fixture\FixtureProductKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product booted on a real WordPress with REST routes on both registrars:
+ * A plugin booted on a real WordPress with REST routes on both registrars:
  * its controllers are discovered from `Fixture/Rest`, and its `wire()`
  * registers them on `rest_api_init`. Its logger records what the REST entry
  * logs.
  *
  * @internal
  */
-final class RestFixtureKernel extends FixtureProductKernel
+final class RestFixtureKernel extends FixturePluginKernel
 {
     public const string COMPONENT = 'rest-fixture';
 
@@ -46,18 +46,18 @@ final class RestFixtureKernel extends FixtureProductKernel
     /** The environment variable that gives the token plugin of rest-server.php its token. */
     public const string BEARER_TOKEN_ENV = 'MIDDAG_REST_FIXTURE_BEARER_TOKEN';
 
-    /** A token with this suffix is authenticated by the token plugin but not confirmed to the product. */
+    /** A token with this suffix is authenticated by the token plugin but not confirmed to the plugin. */
     public const string UNCONFIRMED_SUFFIX = '.unconfirmed';
 
     /** Set by the token plugin of rest-server.php when it authenticated the request by a confirmed token. */
     public static bool $bearerConfirmed = false;
 
-    /** False in rest-server.php for a request that asks for a product without a bearer token check. */
+    /** False in rest-server.php for a request that asks for a plugin without a bearer token check. */
     public static bool $withBearerCheck = true;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: self::COMPONENT,
             tablePrefix: 'rest_fixture_',

@@ -21,7 +21,7 @@ use wpdb;
 /**
  * clear() of one group on the transient backend of a real WordPress never
  * deletes the transients of a group whose name starts with it ("acme" and
- * "acme_shop", the groups of the products "acme" and "acme-shop"), whether
+ * "acme_shop", the groups of the plugins "acme" and "acme-shop"), whether
  * the cleared group has a stored namespace version or not.
  *
  * @internal

@@ -30,7 +30,7 @@ concurrency:
 # classes and functions are global names, which the check never reads, so no
 # host namespace is listed. The one allowed namespace outside the packages is
 # PHPUnit\Framework: the conformance test case under src/ extends PHPUnit's
-# TestCase and runs only in a product's own test suite, so phpunit/phpunit is
+# TestCase and runs only in a plugin's own test suite, so phpunit/phpunit is
 # a suggestion in composer.json, never a runtime requirement (as in
 # middag-io/framework).
 env:

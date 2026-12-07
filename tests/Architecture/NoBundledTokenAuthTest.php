@@ -24,7 +24,7 @@ use RecursiveIteratorIterator;
  * Architecture guard: the library must not bundle application-token / JWT
  * authentication. That flow (issue/verify/refresh access + refresh tokens,
  * org/roles/scopes claims) is consumer code: a token plugin authenticates
- * through WordPress's `determine_current_user`, and the product's
+ * through WordPress's `determine_current_user`, and the plugin's
  * `bearerTokenCheck` tells the authenticator it did (WP-008, rule 7). It must
  * never regress back into this Apache-2.0 library.
  *

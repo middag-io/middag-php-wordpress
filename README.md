@@ -26,15 +26,15 @@ composition root that wires it in.
 
 ### What it does not include
 
-- No product features or governed domain capabilities (item storage, query
+- No plugin features or governed domain capabilities (item storage, query
   engine, audit and activity feeds, payments, CRM and similar).
 - No dependency on a MIDDAG package other than the OSS `middag-io/framework`
   and `middag-io/ui`. The `AdapterPluginIsolationTest` guard test (part of
   `composer test`) allows only the OSS MIDDAG namespaces in `src/`.
 - No bearer-token or JWT code: a token plugin authenticates the request through
-  WordPress's `determine_current_user`, and a product that accepts its bearer
+  WordPress's `determine_current_user`, and a plugin that accepts its bearer
   tokens confirms them with the `bearerTokenCheck` closure of
-  `WpProductOptions`, which the kernel hands to `WpAuthenticator` at run time.
+  `WpPluginOptions`, which the kernel hands to `WpAuthenticator` at run time.
 - No bundled WordPress plugin. You wire the adapter into your own plugin.
 
 ## Requirements
@@ -43,7 +43,7 @@ composition root that wires it in.
 |---|---|
 | PHP | `^8.3`: 8.3 to 8.6, with `ext-json` |
 | Symfony | `^7.4 \|\| ^8.1` for every Symfony component it requires. PHP 8.3 resolves Symfony 7.4; PHP 8.4 to 8.6 can resolve 8.x |
-| `middag-io/framework` | `^2.0.0-rc.13` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
+| `middag-io/framework` | `^2.0.0-rc.14` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
 | WordPress | 7.0 and 7.1: the latest major and the previous one. The previous major leaves 6 months after the new major ships; a courtesy backport by WordPress does not extend that. Within the PHP versions each one supports |
 | Database | MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4 (the LTS series of each), as `$wpdb` reaches them |
 
@@ -72,11 +72,11 @@ frontend toolkit that backs this adapter's Inertia frontend glue.
 
 A WordPress plugin declares one kernel class,
 `final class Kernel extends \Middag\WordPress\Runtime\WpKernel`, and returns
-its values from `product()` as a `WpProductOptions` (plugin file, component
+its values from `plugin()` as a `WpPluginOptions` (plugin file, component
 name, table prefix, schema version, capability map). The main file calls
 `Kernel::init()` on `plugins_loaded` and registers `Kernel::activate()` and
 `Kernel::deactivate()` with WordPress; `uninstall.php` calls
-`Kernel::uninstall()`. The base kernel keeps one instance per product class,
+`Kernel::uninstall()`. The base kernel keeps one instance per plugin class,
 so two plugins built on the adapter never share a kernel or a container in one
 request. Activation never boots: it upgrades the schema with plain objects and
 runs your static `onActivate()`. See
@@ -111,9 +111,9 @@ protected function wire(): void
 
 **The admin entry** ([WP-007](docs/decisions/WP-007-http-entry-and-emission.md),
 [WP-008](docs/decisions/WP-008-rest-authorization-and-public-routes.md) rule 23).
-The library registers `AdminRouteRegistrar` on the product's `http_kernel` and
+The library registers `AdminRouteRegistrar` on the plugin's `http_kernel` and
 its access gate; the post-compile access check refuses a container that points
-it elsewhere. Each page carries a domain capability key of the product's
+it elsewhere. Each page carries a domain capability key of the plugin's
 `WpCapabilityMap` (a sub-page with a null key uses the main page's); the menu
 receives the mapped WordPress capability, and an unmapped key is a
 `LogicException` at registration. The admin page's routes are the routes of
@@ -121,7 +121,7 @@ receives the mapped WordPress capability, and an unmapped key is a
 must be a service the container passed to `scanAnnotations()` has (list it in
 `hostEntries()` to read it from `static::container()`).
 
-- `handleEarlyRequest()` acts only on `admin.php` with a page slug this product
+- `handleEarlyRequest()` acts only on `admin.php` with a page slug this plugin
   registered, never in `admin-post.php` or `admin-ajax.php`, and handles the
   request once. The request's path is the `route` query value, or the page's
   route base.
@@ -134,7 +134,7 @@ must be a service the container passed to `scanAnnotations()` has (list it in
 - The kernel's gate decides once on the page's key joined with the action's
   `#[Auth]` and `#[Csrf]`: a route without a capability of its own is still
   behind its page's. A refusal is the framework's 401 or 403.
-- A safe request on a path of the page that matches no route renders the product's
+- A safe request on a path of the page that matches no route renders the plugin's
   `AdminPageFallbackInterface`, bound in `services()`
   (`$builder->setAlias(AdminPageFallbackInterface::class, OrdersHome::class)`);
   without one, or for a POST, the entry answers 404 (405 when the page's route
@@ -154,7 +154,7 @@ requires login must declare a capability of the map, and only
 `#[Auth(login: false)]` opens one; a public POST still needs the nonce unless
 the action also declares `#[Csrf(disabled: true)]`. WordPress's rewrite rule
 is only the trigger: the route runs when WordPress matched that rule for this
-product, never because a query variable names it, and Symfony takes the
+plugin, never because a query variable names it, and Symfony takes the
 captures from the path. `register()` flushes the rewrite rules once when they
 changed. Front routes need pretty permalinks.
 
@@ -181,7 +181,7 @@ callback returns its empty value. A GET action link is built with
 needs `nonceOnSafeMethod` spelled out (`false` for a page that only renders),
 or it throws `LogicException`.
 
-The library gates the user callbacks it registers for a product the same
+The library gates the user callbacks it registers for a plugin the same
 way. `PrivacyRegistrar` (`Kernel::get(PrivacyRegistrar::class)`) runs a
 provider's `export()` or `erase()` only when the gate grants that method,
 which carries its own `#[Auth(capabilities: [...])]`: a refused exporter or
@@ -192,7 +192,7 @@ map, with no default, for `register()` and `addPage()`: the `options.php`
 save checks the mapped capability (`option_page_capability_<group>`), the
 menu carries it, and the page callback calls `enforce()` with
 `['GET', 'HEAD']` and `nonceOnSafeMethod: false` before it renders. The
-option group and its options are the product's own: `register()` refuses
+option group and its options are the plugin's own: `register()` refuses
 WordPress's groups (`general`, `reading`, `options` and the rest of
 `options.php`), whose save must stay at `manage_options`, and a field named
 after an option of WordPress (`default_role`, `users_can_register`,
@@ -208,7 +208,7 @@ $this->on('admin_menu', static fn () => static::get(SettingsPageRegistrar::class
 
 The library registers no block `render_callback`, no `register_rest_field()`
 callback, no meta `auth_callback` and no heartbeat handler, and
-`HostCallbackTableTest` refuses one in its own code. A product that
+`HostCallbackTableTest` refuses one in its own code. A plugin that
 registers one gates it itself: a block render returns `''` on a refusal of
 `isGranted()`. `WpCallbackGate` decides no REST request, so a
 `register_rest_field()` callback has no gated helper yet; serve the field
@@ -236,7 +236,7 @@ What the host must still do at boot:
   framework's `HostContext::set()`: that slot is one per PHP process, and with
   several plugins in one request the last plugin to boot would win.
 - **Pass your own names.** Every adapter default uses the neutral `middaglib`
-  marker, which names no product. Bind the classes with your plugin's own
+  marker, which names no plugin. Bind the classes with your plugin's own
   values:
 
   | Class | Default | Constructor argument |
@@ -245,7 +245,7 @@ What the host must still do at boot:
   | `WpHostEventBridge` | hook prefix `middaglib/` | `$hookPrefix` |
   | `WpHookfileLoader` | filter `middaglib_hookfiles`, file `middaglib_hooks.php` | `$filterName`, `$hookfileName` |
   | `WpTranslator` | text domain = the component name | `$textDomain` |
-  | `WpObjectCacheAdapter` (`cache.app`) | the component name, `-` as `_` | `WpProductOptions::$cacheGroup` |
+  | `WpObjectCacheAdapter` (`cache.app`) | the component name, `-` as `_` | `WpPluginOptions::$cacheGroup` |
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
 
@@ -258,7 +258,7 @@ What the host must still do at boot:
   deny files for Apache (read only when AllowOverride allows AuthConfig)
   and IIS; on nginx add the two `location` rules of
   [API-STABILITY.md](API-STABILITY.md#protected-store), or point
-  `WpProductOptions::$privateDirectory` and `$containerDirectory` outside the
+  `WpPluginOptions::$privateDirectory` and `$containerDirectory` outside the
   web root. The protected store gives no confidentiality or integrity beyond
   the web server's denial: it encrypts nothing and adds no MAC, so encrypt a
   secret before you write it. It stores a name only when every extension
@@ -291,7 +291,7 @@ A REST controller is a service tagged `middag.rest_controller` (a
 the framework gate (`AccessGate::decide()`) on the request the factory
 converted: login, then capability, then the `wp_rest` nonce, with 401
 `unauthorized`, 403 `forbidden` and 403 `csrf_token_mismatch`. A stateless
-write (an application password, or a bearer token the product's
+write (an application password, or a bearer token the plugin's
 `bearerTokenCheck` confirms, with no login cookie) needs no nonce: the
 capability still applies, and a browser header that names another origin is
 still refused. A route without
@@ -301,7 +301,7 @@ login and declares no capability. CORS headers come only from the route's
 `#[Cors]`, never from WordPress's echo of any origin, and a preflight is
 answered before the gate decides. The action reads the converted request
 (captures as named arguments, `#[MapRequestPayload]`), never `get_param()`.
-Capabilities are domain keys of the product's `WpCapabilityMap`, checked with
+Capabilities are domain keys of the plugin's `WpCapabilityMap`, checked with
 `current_user_can()` for the user WordPress resolved. The object id of a meta
 capability is the requirement's `instanceid` option, else the `instanceid` of
 its capability definition's options, else the declaring `#[Auth]`'s
@@ -329,7 +329,7 @@ for the details.
 
 Logging needs no priming: a class of the adapter that logs takes
 `Psr\Log\LoggerInterface` by constructor, and the container injects the
-product's logger.
+plugin's logger.
 
 ### Boot diagnostics
 
@@ -407,7 +407,7 @@ versions belong to this adapter. See [`API-STABILITY.md`](API-STABILITY.md) and
 
 ## Maintenance
 
-The `middag-php-*` libraries are maintained by MIDDAG for its own products.
+The `middag-php-*` libraries are maintained by MIDDAG for its own plugins.
 Issues and pull requests from outside are handled on a best-effort basis, with
 no response-time commitment. Security reports follow
 [`SECURITY.md`](SECURITY.md). Conduct reports and open-source questions go to opensource@middag.io;

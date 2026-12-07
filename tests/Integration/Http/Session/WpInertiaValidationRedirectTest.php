@@ -72,7 +72,7 @@ final class WpInertiaValidationRedirectTest extends SessionHttpTestCase
         $this->logInJar('alice');
 
         self::assertSame($this->nonce(), $this->shared()['csrfToken']);
-        self::assertNotSame($this->nonce('other'), $this->shared()['csrfToken'], "the action is the product's");
+        self::assertNotSame($this->nonce('other'), $this->shared()['csrfToken'], "the action is the plugin's");
     }
 
     #[Test]

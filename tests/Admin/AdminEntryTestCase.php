@@ -32,7 +32,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 
 /**
- * Drives the admin entry of a booted product end to end: the real compiled
+ * Drives the admin entry of a booted plugin end to end: the real compiled
  * container of {@see AdminKernel}, its `http_kernel`, its access gate over the
  * WordPress ports, and the hooks its `wire()` adds. Only the registrar's
  * emitter is a recording double, so the status, headers and body that leave
@@ -115,7 +115,7 @@ abstract class AdminEntryTestCase extends TestCase
     }
 
     /**
-     * Boot the product and fire `admin_menu`, as `wp-admin/menu.php` does
+     * Boot the plugin and fire `admin_menu`, as `wp-admin/menu.php` does
      * before `admin_init`.
      */
     protected function boot(): void
@@ -126,7 +126,7 @@ abstract class AdminEntryTestCase extends TestCase
     }
 
     /**
-     * A new request: a fresh boot of the product, as WordPress boots it once
+     * A new request: a fresh boot of the plugin, as WordPress boots it once
      * per request.
      */
     protected function reboot(): void
@@ -204,7 +204,7 @@ abstract class AdminEntryTestCase extends TestCase
     }
 
     /**
-     * The nonce of the product's default CSRF token id (WP-004, rule 3).
+     * The nonce of the plugin's default CSRF token id (WP-004, rule 3).
      */
     protected function nonce(): string
     {
@@ -229,7 +229,7 @@ abstract class AdminEntryTestCase extends TestCase
      * (but `Date`), body, whether it ended, the actions and fallback calls.
      *
      * @param array<string, string> $server
-     * @param null|Closure(): void  $afterBoot a change to the booted product before the request
+     * @param null|Closure(): void  $afterBoot a change to the booted plugin before the request
      *
      * @return array{status: null|int, headers: array<string, list<string>>, body: string, ended: bool, ran: list<string>, fallback: list<array{0: string, 1: string}>}
      */

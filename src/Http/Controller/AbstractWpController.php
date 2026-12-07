@@ -30,7 +30,7 @@ use Symfony\Component\HttpFoundation\Response;
  *   instead of wiring Inertia by hand.
  *
  * It carries no access member: login and capability are decided by the
- * framework's access gate in the product's kernel, over `WpAuthenticator` and
+ * framework's access gate in the plugin's kernel, over `WpAuthenticator` and
  * `WpCapabilityChecker` (WP-001, WP-008).
  *
  * It deliberately carries NO Moodle-only concerns (sesskey, context objects,

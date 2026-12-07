@@ -30,7 +30,7 @@ use Throwable;
 
 /**
  * WP-011, "Facades": a facade class on the default slot is refused at the
- * first boot, read with `AbstractFacade::slotOf()`; an occupied product slot
+ * first boot, read with `AbstractFacade::slotOf()`; an occupied plugin slot
  * is replaced with a warning.
  *
  * @internal
@@ -60,7 +60,7 @@ final class FacadeSlotBootTest extends TestCase
     }
 
     #[Test]
-    public function aProductOnTheDefaultFacadeSlotIsRefusedAtBoot(): void
+    public function aPluginOnTheDefaultFacadeSlotIsRefusedAtBoot(): void
     {
         $cause = $this->bootFailure(DefaultSlotKernel::class);
 
@@ -88,7 +88,7 @@ final class FacadeSlotBootTest extends TestCase
         AcmeKernel::init();
 
         // The boot is not refused: the kernel stands and the framework warns.
-        self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->product ?? null);
+        self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->plugin ?? null);
         self::assertStringContainsString('already held another container', (string) file_get_contents($this->log));
     }
 

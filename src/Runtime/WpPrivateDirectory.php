@@ -18,7 +18,7 @@ use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 /**
  * A directory of the adapter that the web server must never serve and that
  * no other local user may change: the dump of the compiled container
- * ({@see WpContainerCache}) and the protected store of a product
+ * ({@see WpContainerCache}) and the protected store of a plugin
  * ({@see WpPrivateFilesystem}) both live in
  * one (WP-011, "Compiled container and its dump", controls b and d).
  *

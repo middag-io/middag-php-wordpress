@@ -21,7 +21,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * A fresh dump directory per test, set as the product's container
+ * A fresh dump directory per test, set as the plugin's container
  * directory. It lives under the directory named by the environment variable
  * `MIDDAG_TEST_DUMP_BASE` when set (an absolute path under no system
  * temporary directory), else under the repository's gitignored `.cache/`,

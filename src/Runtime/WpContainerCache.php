@@ -21,12 +21,12 @@ use Symfony\Component\Config\ConfigCache;
 use Symfony\Component\Config\Resource\ResourceInterface;
 
 /**
- * The dump of a product's compiled container (WP-011, "Compiled container and
+ * The dump of a plugin's compiled container (WP-011, "Compiled container and
  * its dump").
  *
  * One file per key, named and classed after the component and the key
  * (`MiddagWpContainer_<component>_<tag>_<key>`, the tag a hash of the
- * component name, so each product prunes and clears only its own files), in a
+ * component name, so each plugin prunes and clears only its own files), in a
  * directory that is never the plugin's nor the system temporary one. Five
  * controls hold: the file starts with the `ABSPATH` guard; the directory holds
  * three deny files (`index.php`, `.htaccess`, `web.config`) and the nginx rule
@@ -244,7 +244,7 @@ final readonly class WpContainerCache
      * without the sticky bit or another user than the PHP process and root
      * owns, is inside a plugins directory or a system temporary directory, is
      * owned by another user than the PHP process, or cannot be created. The default
-     * directory and the product's override are held to the same rules, on
+     * directory and the plugin's override are held to the same rules, on
      * the configured path and on the path it resolves to.
      */
     public function ensureDirectory(): bool
@@ -254,7 +254,7 @@ final readonly class WpContainerCache
 
     /**
      * Remove the dump files of every other key of this component. The dumps
-     * of another product in the same directory stay.
+     * of another plugin in the same directory stay.
      */
     public function prune(): void
     {
@@ -277,7 +277,7 @@ final readonly class WpContainerCache
 
     /**
      * Remove every dump file of this component; the directory, its deny
-     * files and the dumps of another product in it stay. Nothing happens
+     * files and the dumps of another plugin in it stay. Nothing happens
      * when the directory is refused.
      */
     public function clear(): void
@@ -370,7 +370,7 @@ final readonly class WpContainerCache
     }
 
     /**
-     * Every dump file of the checked directory, of any product.
+     * Every dump file of the checked directory, of any plugin.
      *
      * The directory is listed with `scandir()` and each name matched in
      * PHP, never through `glob()`: a directory path holding a glob

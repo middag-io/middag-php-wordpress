@@ -50,7 +50,7 @@ use Middag\WordPress\Support\HookSupport;
  *   two hook namespaces for host events and never hear each other.
  *
  * The hook prefix is a constructor argument. Its default is the neutral
- * library marker `middaglib/`, which names no product: a consumer passes the
+ * library marker `middaglib/`, which names no plugin: a consumer passes the
  * prefix of its own public hook surface in its composition root.
  *
  * @api

@@ -28,8 +28,8 @@ use RecursiveIteratorIterator;
  * must be one of the OSS namespaces below. Any other `Middag\` namespace fails
  * the build. The rule is an allowlist: it names no other package.
  *
- * Product names in string literals (table names, hooks, defaults) are guarded
- * by {@see Architecture\NoProductNamedDefaultTest}.
+ * Plugin names in string literals (table names, hooks, defaults) are guarded
+ * by {@see Architecture\NoPluginNamedDefaultTest}.
  *
  * @internal
  */

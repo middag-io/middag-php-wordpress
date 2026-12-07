@@ -28,12 +28,12 @@ use wpdb;
  * When the messages hold a type change or a default change, the adapter throws
  * a {@see MiddagPersistenceException} naming the column and runs nothing, so an
  * upgrade stays additive and never alters an existing column; a type or default
- * change is a step the product writes in its own upgrade code. Otherwise it
+ * change is a step the plugin writes in its own upgrade code. Otherwise it
  * runs `dbDelta($sql)`.
  *
  * The existence checks use `SHOW TABLES LIKE`, `SHOW COLUMNS` and `SHOW INDEX`
  * with `$wpdb->prepare()` and `$wpdb->esc_like()`. `dropTable()` and its
- * siblings exist for a product's `uninstall.php`; no upgrade path calls them.
+ * siblings exist for a plugin's `uninstall.php`; no upgrade path calls them.
  *
  * Table names given to this adapter are logical or physical: {@see WpTableNames}
  * makes both the same physical name.

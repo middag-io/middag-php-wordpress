@@ -81,14 +81,14 @@ final class TwoPluginsOneRequestTest extends SessionHttpTestCase
     }
 
     #[Test]
-    public function flashOfOneProductIsNotConsumedByTheOther(): void
+    public function flashOfOnePluginIsNotConsumedByTheOther(): void
     {
         $this->logInJar('bob');
         $this->flashThrough('fixture', 'a');
         $this->flashThrough('other', 'b');
 
         self::assertSame(['success' => ['a']], $this->shared('fixture')['flash']);
-        self::assertSame(['success' => ['b']], $this->shared('other')['flash'], 'reading the first product left the second one alone');
+        self::assertSame(['success' => ['b']], $this->shared('other')['flash'], 'reading the first plugin left the second one alone');
         self::assertSame([], $this->shared('fixture')['flash']);
         self::assertSame([], $this->shared('other')['flash']);
     }

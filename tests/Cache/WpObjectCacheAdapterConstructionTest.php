@@ -17,7 +17,7 @@ use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -58,11 +58,11 @@ final class WpObjectCacheAdapterConstructionTest extends TestCase
         self::assertInstanceOf(AbstractAdapter::class, new WpObjectCacheAdapter('acme'));
         self::assertInstanceOf(AbstractAdapter::class, new WpObjectCacheAdapter(str_repeat('a', 40)));
 
-        // WpBootstrap::configure() binds cache.app over the product's group option.
+        // WpBootstrap::configure() binds cache.app over the plugin's group option.
         foreach ([[null, 'acme_orders'], ['orders_cache', 'orders_cache']] as [$group, $expected]) {
             $builder = new ContainerBuilder();
             $pluginFile = '/srv/plugins/acme-orders/acme-orders.php';
-            (new WpBootstrap(new WpComponentContext('acme-orders', '1.0.0', \dirname($pluginFile)), new WpProductOptions($pluginFile, 'acme-orders', 'acme_', cacheGroup: $group)))->configure($builder);
+            (new WpBootstrap(new WpComponentContext('acme-orders', '1.0.0', \dirname($pluginFile)), new WpPluginOptions($pluginFile, 'acme-orders', 'acme_', cacheGroup: $group)))->configure($builder);
 
             $definition = $builder->getDefinition(CacheBindings::SERVICE_ID);
             self::assertSame(WpObjectCacheAdapter::class, $definition->getClass());

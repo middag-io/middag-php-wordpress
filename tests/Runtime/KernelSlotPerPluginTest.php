@@ -27,7 +27,7 @@ use stdClass;
  * @internal
  */
 #[CoversClass(WpKernel::class)]
-final class KernelSlotPerProductTest extends TestCase
+final class KernelSlotPerPluginTest extends TestCase
 {
     protected function setUp(): void
     {
@@ -42,7 +42,7 @@ final class KernelSlotPerProductTest extends TestCase
     }
 
     #[Test]
-    public function twoProductKernelsKeepTheirOwnInstance(): void
+    public function twoPluginKernelsKeepTheirOwnInstance(): void
     {
         AcmeKernel::init();
         OtherKernel::init();
@@ -59,18 +59,18 @@ final class KernelSlotPerProductTest extends TestCase
     }
 
     #[Test]
-    public function aStaticEntryNeverReadsAnotherProductsKernel(): void
+    public function aStaticEntryNeverReadsAnotherPluginsKernel(): void
     {
         AcmeKernel::init();
 
         $marker = AcmeKernel::get(AcmeKernel::MARKER);
         self::assertInstanceOf(stdClass::class, $marker);
-        self::assertSame('acme', $marker->product);
+        self::assertSame('acme', $marker->plugin);
 
-        // The other product has not booted: it never falls back to the booted one.
+        // The other plugin has not booted: it never falls back to the booted one.
         try {
             OtherKernel::container();
-            self::fail("A product that has not booted must not answer with another product's container.");
+            self::fail("A plugin that has not booted must not answer with another plugin's container.");
         } catch (KernelBootException $kernelBootException) {
             self::assertSame(OtherKernel::class, $kernelBootException->kernelClass);
         }
@@ -78,7 +78,7 @@ final class KernelSlotPerProductTest extends TestCase
         OtherKernel::init();
         $otherMarker = OtherKernel::get(AcmeKernel::MARKER);
         self::assertInstanceOf(stdClass::class, $otherMarker);
-        self::assertSame('other', $otherMarker->product);
+        self::assertSame('other', $otherMarker->plugin);
         self::assertSame($marker, AcmeKernel::get(AcmeKernel::MARKER));
     }
 
@@ -87,7 +87,7 @@ final class KernelSlotPerProductTest extends TestCase
     public function aStaticEntryOnTheBaseClassThrows(string $entry): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('call the entry on the product kernel class');
+        $this->expectExceptionMessage('call the entry on the plugin kernel class');
 
         match ($entry) {
             'init' => WpKernel::init(),

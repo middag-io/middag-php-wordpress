@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The product's fallback page, aliased to the interface in the product's
+ * The plugin's fallback page, aliased to the interface in the plugin's
  * `services()`.
  *
  * @internal

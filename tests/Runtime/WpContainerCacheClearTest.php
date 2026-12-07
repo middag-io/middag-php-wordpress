@@ -60,7 +60,7 @@ final class WpContainerCacheClearTest extends DumpTestCase
     }
 
     #[Test]
-    public function twoProductsInOneDirectoryPruneAndClearOnlyTheirOwnDumps(): void
+    public function twoPluginsInOneDirectoryPruneAndClearOnlyTheirOwnDumps(): void
     {
         // `shop` is a prefix of `shop_pro`, and `shop-pro` and `shop_pro`
         // share one class name part.
@@ -100,8 +100,8 @@ final class WpContainerCacheClearTest extends DumpTestCase
         self::assertFileExists((string) $current['shop']->path());
         self::assertFileExists((string) $current['shop-pro']->path());
 
-        // remove() takes this product's dumps; the directory and its deny
-        // files stay while another product's dump is in it.
+        // remove() takes this plugin's dumps; the directory and its deny
+        // files stay while another plugin's dump is in it.
         $current['shop']->remove();
 
         self::assertFileDoesNotExist((string) $current['shop']->path());
@@ -125,7 +125,7 @@ final class WpContainerCacheClearTest extends DumpTestCase
     }
 
     #[Test]
-    public function uninstallKeepsAnotherProductsDump(): void
+    public function uninstallKeepsAnotherPluginsDump(): void
     {
         DumpKernel::init();
         $other = $this->directory . '/' . $this->cache('other', '0123456789abcdef')->className() . '.php';
@@ -183,7 +183,7 @@ final class WpContainerCacheClearTest extends DumpTestCase
     }
 
     #[Test]
-    public function aProductNamedAfterAnotherProductsTagPrunesNothingOfIt(): void
+    public function aPluginNamedAfterAnotherPluginsTagPrunesNothingOfIt(): void
     {
         // `shop_<tag of shop>` would read `shop`'s current names as its own
         // names before the tag.
@@ -216,7 +216,7 @@ final class WpContainerCacheClearTest extends DumpTestCase
         file_put_contents($legacy . '.meta', '');
 
         // clear() (deactivate) and remove() (uninstall) leave it, and it
-        // keeps the directory like another product's dump.
+        // keeps the directory like another plugin's dump.
         $dash->clear();
         $underscore->clear();
         $dash->remove();

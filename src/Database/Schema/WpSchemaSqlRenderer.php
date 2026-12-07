@@ -39,7 +39,7 @@ final class WpSchemaSqlRenderer
 
     /**
      * @param array<string, mixed> $descriptor     table descriptor (`columns`, `keys`, `indexes`)
-     * @param string               $physicalName   table name with the site and product prefixes
+     * @param string               $physicalName   table name with the site and plugin prefixes
      * @param string               $charsetCollate value of `$wpdb->get_charset_collate()`
      *
      * @throws InvalidArgumentException when a name is not a bare identifier or an index has no columns

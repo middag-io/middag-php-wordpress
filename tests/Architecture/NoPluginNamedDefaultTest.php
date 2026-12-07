@@ -21,14 +21,14 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * Architecture guard (WP-002): no default in `src/` names a product. A
+ * Architecture guard (WP-002): no default in `src/` names a plugin. A
  * consumer that configures nothing must not inherit a vendor's hook names,
- * text domain, option prefixes or cache groups, and every product (MIDDAG's
+ * text domain, option prefixes or cache groups, and every plugin (MIDDAG's
  * own included) passes its own values in its composition root.
  *
  * The scan covers every string literal and every comment and docblock of
- * `src/`, so an example in a docblock cannot teach a product name either. It
- * is case-sensitive and looks for the lowercase product name. Allowed forms:
+ * `src/`, so an example in a docblock cannot teach a plugin name either. It
+ * is case-sensitive and looks for the lowercase plugin name. Allowed forms:
  *
  * - `middaglib`, the neutral library marker ("came from this library, not
  *   configured"), used by every neutral default;
@@ -38,22 +38,22 @@ use RecursiveIteratorIterator;
  *   (`middag.host_entry`, `middag.controller_locator`), which the adapter
  *   must name to bind to them.
  *
- * The PHP namespace (`Middag\`) and the uppercase product name are not
+ * The PHP namespace (`Middag\`) and the uppercase plugin name are not
  * matched. The guard fails closed when `src/` holds no PHP file.
  *
  * @internal
  */
 #[CoversNothing]
-final class NoProductNamedDefaultTest extends TestCase
+final class NoPluginNamedDefaultTest extends TestCase
 {
-    private const string PRODUCT_NAME = '/middag(?!lib|-io|\.[a-z][a-z_.]*)/';
+    private const string PLUGIN_NAME = '/middag(?!lib|-io|\.[a-z][a-z_.]*)/';
 
     /** @var list<int> */
     private const array SCANNED_TOKENS = [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_COMMENT, T_DOC_COMMENT];
 
     #[Test]
     #[DataProvider('sourceFileProvider')]
-    public function sourceFileNamesNoProduct(string $path): void
+    public function sourceFileNamesNoPlugin(string $path): void
     {
         $violations = [];
 
@@ -66,13 +66,13 @@ final class NoProductNamedDefaultTest extends TestCase
                 continue;
             }
 
-            if (preg_match(self::PRODUCT_NAME, $token[1]) === 1) {
+            if (preg_match(self::PLUGIN_NAME, $token[1]) === 1) {
                 $violations[] = sprintf('line %d: %s', $token[2], trim($token[1]));
             }
         }
 
         self::assertSame([], $violations, sprintf(
-            '%s names a product in a default, string or comment; use the neutral marker middaglib or a neutral example (acme):%s%s',
+            '%s names a plugin in a default, string or comment; use the neutral marker middaglib or a neutral example (acme):%s%s',
             basename($path),
             PHP_EOL,
             implode(PHP_EOL, $violations),
@@ -106,14 +106,14 @@ final class NoProductNamedDefaultTest extends TestCase
     }
 
     #[Test]
-    public function theGuardDetectsAProductNameAndAllowsTheNeutralForms(): void
+    public function theGuardDetectsAPluginNameAndAllowsTheNeutralForms(): void
     {
-        self::assertMatchesRegularExpression(self::PRODUCT_NAME, "'middag/'");
-        self::assertMatchesRegularExpression(self::PRODUCT_NAME, "'middag_hooks.php'");
-        self::assertMatchesRegularExpression(self::PRODUCT_NAME, '// loads middag_hookfiles');
-        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, "'middaglib_hookfiles'");
-        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, "'middag.host_entry'");
-        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * @author      MIDDAG <opensource@middag.io>');
-        self::assertDoesNotMatchRegularExpression(self::PRODUCT_NAME, ' * middag-io/wordpress, see https://docs.middag.dev');
+        self::assertMatchesRegularExpression(self::PLUGIN_NAME, "'middag/'");
+        self::assertMatchesRegularExpression(self::PLUGIN_NAME, "'middag_hooks.php'");
+        self::assertMatchesRegularExpression(self::PLUGIN_NAME, '// loads middag_hookfiles');
+        self::assertDoesNotMatchRegularExpression(self::PLUGIN_NAME, "'middaglib_hookfiles'");
+        self::assertDoesNotMatchRegularExpression(self::PLUGIN_NAME, "'middag.host_entry'");
+        self::assertDoesNotMatchRegularExpression(self::PLUGIN_NAME, ' * @author      MIDDAG <opensource@middag.io>');
+        self::assertDoesNotMatchRegularExpression(self::PLUGIN_NAME, ' * middag-io/wordpress, see https://docs.middag.dev');
     }
 }

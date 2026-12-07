@@ -186,7 +186,7 @@ final class WpModulesTest extends TestCase
     {
         // DeltaHooks shares its namespace with enabled modules and needs
         // `delta.client`, which only the disabled DeltaModule's extension
-        // defines: it stays out of the compile, so the product boots.
+        // defines: it stays out of the compile, so the plugin boots.
         ModulesKernel::init();
         $container = ModulesKernel::container();
         self::assertInstanceOf(ContainerBuilder::class, $container);

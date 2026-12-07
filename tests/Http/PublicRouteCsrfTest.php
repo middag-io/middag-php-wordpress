@@ -40,28 +40,28 @@ final class PublicRouteCsrfTest extends FrontEntryTestCase
         self::assertSame(403, $this->emitter()->status);
         self::assertStringContainsString('csrf_token_mismatch', $this->emitter()->body);
 
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         $this->request('/hello/submit', 'POST', [], ['_wpnonce' => 'forged'], ['HTTP_ORIGIN' => 'https://example.test', ...$json]);
         $this->templateRedirect();
         self::assertSame(403, $this->emitter()->status);
 
         // A valid nonce from another origin is refused too.
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         $this->request('/hello/submit', 'POST', [], ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://evil.example', ...$json]);
         $this->templateRedirect();
         self::assertSame(403, $this->emitter()->status);
         self::assertSame([], OrdersController::$ran);
 
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         $this->request('/hello/submit', 'POST', [], ['_wpnonce' => $this->nonce()], ['HTTP_ORIGIN' => 'https://example.test', ...$json]);
         $this->templateRedirect();
         self::assertSame(204, $this->emitter()->status);
 
         // The webhook opted out of CSRF: no nonce, any origin.
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         $this->request('/hooks/github', 'POST', [], [], ['HTTP_ORIGIN' => 'https://github.example', ...$json]);
         $this->templateRedirect();

@@ -19,7 +19,7 @@ use WP_Session_Tokens;
 
 /**
  * The session over real HTTP: a `php -S` server serves the suite's WordPress
- * with two products ({@see SessionFixtureKernel},
+ * with two plugins ({@see SessionFixtureKernel},
  * {@see OtherSessionKernel}) and the test is the browser, with a
  * cookie jar of its own. The headers and cookies read here are the ones PHP
  * sent.
@@ -153,25 +153,25 @@ abstract class SessionHttpTestCase extends SessionTestCase
     }
 
     /**
-     * A page of a product: `fixture`, `other` or `both`.
+     * A page of a plugin: `fixture`, `other` or `both`.
      *
      * @param array<string, string> $form
      *
      * @return array{status: int, headers: array<string, list<string>>, cookies: array<string, string>, body: string}
      */
-    protected function page(string $product, string $method, string $path, array $form = []): array
+    protected function page(string $plugin, string $method, string $path, array $form = []): array
     {
-        return $this->http($method, '/session/' . $product . $path, $form);
+        return $this->http($method, '/session/' . $plugin . $path, $form);
     }
 
     /**
-     * The `flash`, `errors` and `csrfToken` a product's page shared.
+     * The `flash`, `errors` and `csrfToken` a plugin's page shared.
      *
      * @return array<string, mixed>
      */
-    protected function shared(string $product = 'fixture'): array
+    protected function shared(string $plugin = 'fixture'): array
     {
-        $response = $this->page($product, 'GET', '/page');
+        $response = $this->page($plugin, 'GET', '/page');
         self::assertSame(200, $response['status'], $response['body']);
         $data = json_decode($response['body'], true);
         self::assertIsArray($data);
@@ -180,22 +180,22 @@ abstract class SessionHttpTestCase extends SessionTestCase
     }
 
     /**
-     * Posts a flash message through a product's page, with the product's nonce.
+     * Posts a flash message through a plugin's page, with the plugin's nonce.
      */
-    protected function flashThrough(string $product, string $text): void
+    protected function flashThrough(string $plugin, string $text): void
     {
-        $response = $this->page($product, 'POST', '/flash', ['text' => $text, '_wpnonce' => $this->nonce($product)]);
+        $response = $this->page($plugin, 'POST', '/flash', ['text' => $text, '_wpnonce' => $this->nonce($plugin)]);
         self::assertSame(303, $response['status'], $response['body']);
     }
 
     /**
-     * The page nonce of a product for the browser of the jar, computed here
+     * The page nonce of a plugin for the browser of the jar, computed here
      * as WordPress computes it for the same user and session token: reading
      * a page to get it would read the flash too.
      */
-    protected function nonce(string $product = 'fixture'): string
+    protected function nonce(string $plugin = 'fixture'): string
     {
-        $component = $product === 'other' ? OtherSessionKernel::COMPONENT : SessionFixtureKernel::COMPONENT;
+        $component = $plugin === 'other' ? OtherSessionKernel::COMPONENT : SessionFixtureKernel::COMPONENT;
         // The server may have written the user's session tokens.
         wp_cache_flush();
         $cookie = $this->jar[LOGGED_IN_COOKIE] ?? null;

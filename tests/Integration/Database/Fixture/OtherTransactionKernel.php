@@ -17,7 +17,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\OtherHookFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
 
 /**
- * A product with its own facade and Model slots.
+ * A plugin with its own facade and Model slots.
  *
  * @internal
  */

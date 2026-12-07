@@ -40,7 +40,7 @@ use ReflectionProperty;
 /**
  * WP-012 rule 1: no class of the infrastructure ports holds a static
  * property, reads the process-wide `HostContext` slot or takes the neutral
- * `middaglib` marker as the default of a constructor argument: every product
+ * `middaglib` marker as the default of a constructor argument: every plugin
  * value comes by constructor.
  *
  * @internal
@@ -79,7 +79,7 @@ final class NoStateInInfrastructureTest extends TestCase
                 $offenders[] = $class . ' reads HostContext';
             }
 
-            // A product value never defaults to the neutral marker.
+            // A plugin value never defaults to the neutral marker.
             foreach ($reflection->getConstructor()?->getParameters() ?? [] as $parameter) {
                 if ($parameter->isDefaultValueAvailable() && \is_string($parameter->getDefaultValue()) && str_contains($parameter->getDefaultValue(), 'middaglib')) {
                     $offenders[] = $class . '::__construct($' . $parameter->getName() . ') defaults to the marker';

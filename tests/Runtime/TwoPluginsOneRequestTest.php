@@ -20,6 +20,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
@@ -56,7 +57,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * WP-011, "Two plugins in one process": two product kernels booted in one
+ * WP-011, "Two plugins in one process": two plugin kernels booted in one
  * request keep their own instance, container, facade slot, Model slot, swaps,
  * routes, host events and dump class, and a broken one leaves the other
  * working. The rows of the later lots add their methods here.
@@ -116,8 +117,8 @@ final class TwoPluginsOneRequestTest extends TestCase
         OtherKernel::init();
 
         self::assertNotSame(AcmeKernel::container(), OtherKernel::container());
-        self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->product);
-        self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->product);
+        self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->plugin);
+        self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->plugin);
         self::assertSame('acme', AcmeKernel::get(WpKernel::class)->component()->componentName());
         self::assertSame('other', OtherKernel::get(WpKernel::class)->component()->componentName());
     }
@@ -156,8 +157,8 @@ final class TwoPluginsOneRequestTest extends TestCase
         OtherKernel::init();
 
         // The admin menu slug is the component name and the submenu slug
-        // `<component>-<suffix>`; each product's registrar, registered by the
-        // library, dispatches through its own product's kernel.
+        // `<component>-<suffix>`; each plugin's registrar, registered by the
+        // library, dispatches through its own plugin's kernel.
         $acmeAdmin = AcmeKernel::get(AdminRouteRegistrar::class);
         $otherAdmin = OtherKernel::get(AdminRouteRegistrar::class);
         self::assertInstanceOf(AdminRouteRegistrar::class, $acmeAdmin);
@@ -212,6 +213,16 @@ final class TwoPluginsOneRequestTest extends TestCase
     }
 
     #[Test]
+    public function eachPluginResolvesItsOwnSlugAsTheNativeComponent(): void
+    {
+        AcmeKernel::init();
+        OtherKernel::init();
+
+        self::assertSame('acme', AcmeKernel::get(ComponentNameResolverInterface::class)->nativeComponent());
+        self::assertSame('other', OtherKernel::get(ComponentNameResolverInterface::class)->nativeComponent());
+    }
+
+    #[Test]
     public function hostEventsOfOnePluginAreNotHeardByTheOther(): void
     {
         AcmeKernel::init();
@@ -242,7 +253,7 @@ final class TwoPluginsOneRequestTest extends TestCase
     #[Test]
     public function theDumpedClassesDoNotCollide(): void
     {
-        // Each product in its own plugin directory, both dumping into one
+        // Each plugin in its own plugin directory, both dumping into one
         // directory: the cold boots write two dumps and neither prunes the
         // other's, and both warm boots of the next request include their own.
         $root = DumpTestCase::base() . '/middag-two-' . bin2hex(random_bytes(6));
@@ -277,8 +288,8 @@ final class TwoPluginsOneRequestTest extends TestCase
             sort($loaded);
             sort($written);
             self::assertSame($written, $loaded);
-            self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->product);
-            self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->product);
+            self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->plugin);
+            self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->plugin);
             self::assertSame('hello', AcmeGreeterFacade::getFacadeRoot()->greet());
             self::assertSame('bonjour', OtherGreeterFacade::getFacadeRoot()->greet());
         } finally {
@@ -307,16 +318,16 @@ final class TwoPluginsOneRequestTest extends TestCase
         FaultyKernel::init();
         OtherKernel::init();
 
-        self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->product);
+        self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->plugin);
         self::assertSame('hello', AcmeGreeterFacade::getFacadeRoot()->greet());
-        self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->product);
+        self::assertSame('other', OtherKernel::get(AcmeKernel::MARKER)->plugin);
         self::assertSame('bonjour', OtherGreeterFacade::getFacadeRoot()->greet());
 
         try {
             FaultyKernel::container();
-            self::fail('A broken product has no container.');
+            self::fail('A broken plugin has no container.');
         } catch (RuntimeException) {
-            self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->product);
+            self::assertSame('acme', AcmeKernel::get(AcmeKernel::MARKER)->plugin);
         }
     }
 
@@ -343,22 +354,22 @@ final class TwoPluginsOneRequestTest extends TestCase
     }
 
     #[Test]
-    public function eachProductDecidesWithItsOwnMapAndNonce(): void
+    public function eachPluginDecidesWithItsOwnMapAndNonce(): void
     {
-        $this->bootTheAccessProducts();
+        $this->bootTheAccessPlugins();
         $kit = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('known.capability'))], AccessSource::Declared);
         $orders = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('orders.view'))], AccessSource::Declared);
 
         try {
-            // The user holds the capability of one product only: each gate
-            // reads its own map, and a key of the other product is unknown.
+            // The user holds the capability of one plugin only: each gate
+            // reads its own map, and a key of the other plugin is unknown.
             $GLOBALS['__wp_test_caps'] = [AccessKitKernel::CAPABILITIES['known.capability'] => true];
             self::assertSame(AccessOutcome::Granted, $this->gateOf(AccessKitKernel::class)->decide($kit, $this->page('GET')));
             self::assertSame(AccessOutcome::CapabilityDenied, $this->gateOf(FrontKernel::class)->decide($kit, $this->page('GET')));
             self::assertSame(AccessOutcome::CapabilityDenied, $this->gateOf(FrontKernel::class)->decide($orders, $this->page('GET')));
             self::assertSame(AccessOutcome::CapabilityDenied, $this->gateOf(AccessKitKernel::class)->decide($orders, $this->page('GET')));
 
-            // Each page nonce is its own product's: the other refuses it.
+            // Each page nonce is its own plugin's: the other refuses it.
             $GLOBALS['__wp_test_caps'][FrontKernel::CAPABILITIES['orders.view']] = true;
             $kitNonce = wp_create_nonce(AccessKitKernel::COMPONENT . ':middag');
             $frontNonce = wp_create_nonce(FrontKernel::COMPONENT . ':middag');
@@ -368,28 +379,28 @@ final class TwoPluginsOneRequestTest extends TestCase
             self::assertSame(AccessOutcome::Granted, $this->gateOf(FrontKernel::class)->decide($orders, $this->page('POST', $frontNonce)));
             self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf(AccessKitKernel::class)->decide($kit, $this->page('POST', $frontNonce)));
         } finally {
-            $this->forgetTheAccessProducts();
+            $this->forgetTheAccessPlugins();
         }
     }
 
     #[Test]
     public function aWpRestNonceIsAcceptedByBoth(): void
     {
-        $this->bootTheAccessProducts();
+        $this->bootTheAccessPlugins();
         $GLOBALS['__wp_test_caps'] = [AccessKitKernel::CAPABILITIES['known.capability'] => true, FrontKernel::CAPABILITIES['orders.view'] => true];
 
         try {
             // wp_rest is the one action WordPress core verifies for a REST
-            // cookie caller: every product accepts it on REST, never on a page.
+            // cookie caller: every plugin accepts it on REST, never on a page.
             $nonce = wp_create_nonce(WpNonceVerifier::REST_ACTION);
 
-            foreach ([AccessKitKernel::class => 'known.capability', FrontKernel::class => 'orders.view'] as $product => $key) {
+            foreach ([AccessKitKernel::class => 'known.capability', FrontKernel::class => 'orders.view'] as $plugin => $key) {
                 $requirements = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference($key))], AccessSource::Declared);
-                self::assertSame(AccessOutcome::Granted, $this->gateOf($product)->decide($requirements, $this->rest($nonce)), $product);
-                self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf($product)->decide($requirements, $this->page('POST', $nonce)), $product);
+                self::assertSame(AccessOutcome::Granted, $this->gateOf($plugin)->decide($requirements, $this->rest($nonce)), $plugin);
+                self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf($plugin)->decide($requirements, $this->page('POST', $nonce)), $plugin);
             }
         } finally {
-            $this->forgetTheAccessProducts();
+            $this->forgetTheAccessPlugins();
         }
     }
 
@@ -424,7 +435,7 @@ final class TwoPluginsOneRequestTest extends TestCase
         unset($GLOBALS['__wp_test_transients'], $GLOBALS['__wp_test_transient_deadline']);
     }
 
-    private function bootTheAccessProducts(): void
+    private function bootTheAccessPlugins(): void
     {
         $GLOBALS['__wp_test_did_action'] = ['init' => 1];
         $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test'];
@@ -434,7 +445,7 @@ final class TwoPluginsOneRequestTest extends TestCase
         FrontKernel::init();
     }
 
-    private function forgetTheAccessProducts(): void
+    private function forgetTheAccessPlugins(): void
     {
         unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_serving_rest'], $_SERVER['HTTP_ORIGIN']);
         $_SERVER['REQUEST_METHOD'] = 'GET';
@@ -442,11 +453,11 @@ final class TwoPluginsOneRequestTest extends TestCase
     }
 
     /**
-     * @param class-string<WpKernel> $product
+     * @param class-string<WpKernel> $plugin
      */
-    private function gateOf(string $product): AccessGate
+    private function gateOf(string $plugin): AccessGate
     {
-        $gate = $product::get(HttpKernelFactory::ACCESS_GATE_ID);
+        $gate = $plugin::get(HttpKernelFactory::ACCESS_GATE_ID);
         self::assertInstanceOf(AccessGate::class, $gate);
 
         return $gate;

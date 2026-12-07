@@ -22,9 +22,9 @@ use PHPUnit\Framework\TestCase;
 use wpdb;
 
 /**
- * The framework's Model over `$wpdb` on a real database: the product's
+ * The framework's Model over `$wpdb` on a real database: the plugin's
  * Model slot resolves the WordPress connection adapter, whose table names
- * carry the site and product prefixes, and a model is written, read,
+ * carry the site and plugin prefixes, and a model is written, read,
  * queried, updated and deleted through it.
  *
  * @internal
@@ -54,7 +54,7 @@ final class ModelOverWpdbTest extends TestCase
     }
 
     #[Test]
-    public function aProductModelReadsAndWritesThroughWpdb(): void
+    public function aPluginModelReadsAndWritesThroughWpdb(): void
     {
         $first = NoteModel::create(['title' => "it's 100%", 'body' => '%s %1$s', 'rank' => 2]);
         NoteModel::create(['title' => 'second', 'body' => null, 'rank' => 1]);

@@ -36,7 +36,7 @@ use WpDieSignal;
  * carries the nonce of its token id; a callback that only returns a value
  * returns its empty value on a refusal.
  *
- * The gate is the one the product's compiled container holds.
+ * The gate is the one the plugin's compiled container holds.
  *
  * @internal
  */

@@ -30,19 +30,19 @@ use Middag\WordPress\Support\SettingsSupport;
  * `add_settings_section()` and `add_settings_field()` (rendered by
  * {@see FieldRenderer}).
  *
- * Each tab registers under `{page}-{tabSlug}`; the product's render renders
+ * Each tab registers under `{page}-{tabSlug}`; the plugin's render renders
  * the active tab with `settings_fields($optionGroup)` +
  * `do_settings_sections("{page}-{tabSlug}")`. Replaces the hand-rolled
  * settings frameworks every plugin reinvents.
  *
  * Access (WP-008, rule 23, "Settings screens"): {@see register()} takes a
- * domain capability key of the product's {@see WpCapabilityMap}, with no
+ * domain capability key of the plugin's {@see WpCapabilityMap}, with no
  * default; an unmapped key is a `LogicException`, and so is one of
  * WordPress's own option groups ({@see self::WORDPRESS_OPTION_GROUPS}), whose
  * save must stay at `manage_options`. The mapped capability is
  * the one every setting's save rechecks, and the registrar filters
  * `option_page_capability_<optionGroup>` to it, so WordPress's own
- * `options.php` checks the product's capability instead of
+ * `options.php` checks the plugin's capability instead of
  * `manage_options`. {@see addPage()} adds the page to the menu with the
  * mapped capability of its key, and its page callback asks
  * {@see WpCallbackGate::enforce()} for the page's named domain action, with
@@ -53,7 +53,7 @@ use Middag\WordPress\Support\SettingsSupport;
  * group and writes null to the ones missing from the form, so a group shared by
  * several tabs makes saving one tab erase the fields of the others.
  *
- * The library registers it in the product's container; read it by id
+ * The library registers it in the plugin's container; read it by id
  * (`Kernel::get(SettingsPageRegistrar::class)`). The staging
  * {@see SettingsRegistrar} (an implementation detail) defaults to a fresh
  * instance, so consumers never name it.
@@ -66,7 +66,7 @@ final readonly class SettingsPageRegistrar
      * The option groups of WordPress's own settings screens
      * (`wp-admin/options.php`), which {@see register()} refuses: `options.php`
      * checks only `option_page_capability_<group>` before it saves a group, so
-     * lowering one of these would let the product's capability write core
+     * lowering one of these would let the plugin's capability write core
      * options (`users_can_register` and `default_role` in `general`, any option
      * listed in `page_options` in `options`).
      *
@@ -79,7 +79,7 @@ final readonly class SettingsPageRegistrar
      * of `wp-admin/options.php`), which {@see register()} refuses as a field
      * name: `options.php` saves every option a group lists with the group's
      * capability, so a field named `default_role` or `users_can_register` in
-     * a group of the product would let the product's capability write it.
+     * a group of the plugin would let the plugin's capability write it.
      *
      * @var list<non-empty-string>
      */
@@ -197,7 +197,7 @@ final readonly class SettingsPageRegistrar
      * @param non-empty-string $page          settings page slug ({@see addPage()} adds it to the menu)
      * @param non-empty-string $optionGroup   register_setting() option group; use a distinct group for each tab (see the class docblock)
      * @param list<Tab>        $tabs
-     * @param string           $capabilityKey the domain capability key that may write the options, mapped through the product's capability map
+     * @param string           $capabilityKey the domain capability key that may write the options, mapped through the plugin's capability map
      *
      * @throws LogicException for a key the capability map does not hold, for one of WordPress's own option groups ({@see self::WORDPRESS_OPTION_GROUPS}), or for a field named after an option of WordPress ({@see self::WORDPRESS_OPTIONS}, {@see self::WORDPRESS_PROTECTED_OPTIONS}) or of another group
      */
@@ -207,7 +207,7 @@ final readonly class SettingsPageRegistrar
 
         if (\in_array($optionGroup, self::WORDPRESS_OPTION_GROUPS, true)) {
             throw new LogicException(sprintf(
-                'The settings page "%s" names the option group "%s", which is one of WordPress\'s own settings screens; its save capability stays manage_options, so use a group of the product.',
+                'The settings page "%s" names the option group "%s", which is one of WordPress\'s own settings screens; its save capability stays manage_options, so use a group of the plugin.',
                 $page,
                 $optionGroup,
             ));
@@ -301,7 +301,7 @@ final readonly class SettingsPageRegistrar
 
     /**
      * Refuse a field that would save an option of WordPress, or an option
-     * another group registered, with the product's capability.
+     * another group registered, with the plugin's capability.
      *
      * @throws LogicException for an option of WordPress or of another group
      */
@@ -310,7 +310,7 @@ final readonly class SettingsPageRegistrar
         // The role table is `<table prefix>user_roles`, whatever the prefix.
         if (\in_array($optionName, self::WORDPRESS_OPTIONS, true) || \in_array($optionName, self::WORDPRESS_PROTECTED_OPTIONS, true) || str_ends_with($optionName, 'user_roles')) {
             throw new LogicException(sprintf(
-                'The settings page "%s" has a field "%s", which is an option of WordPress; options.php would save it with the product\'s capability, so name the product\'s own option.',
+                'The settings page "%s" has a field "%s", which is an option of WordPress; options.php would save it with the plugin\'s capability, so name the plugin\'s own option.',
                 $page,
                 $optionName,
             ));

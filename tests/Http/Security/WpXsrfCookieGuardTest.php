@@ -32,7 +32,7 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
- * WP-004, rule 14: no `XSRF-TOKEN` cookie leaves a WordPress product.
+ * WP-004, rule 14: no `XSRF-TOKEN` cookie leaves a WordPress plugin.
  *
  * @internal
  */
@@ -55,7 +55,7 @@ final class WpXsrfCookieGuardTest extends AdminEntryTestCase
             }
         }
 
-        // In a booted product the framework's cookie listener writes the
+        // In a booted plugin the framework's cookie listener writes the
         // cookie at -100, and the response of the kernel carries none.
         AdminKernel::$change = static function (ContainerBuilder $builder): void {
             self::useRecordingEmitter($builder);

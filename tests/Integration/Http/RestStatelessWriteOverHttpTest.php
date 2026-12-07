@@ -27,14 +27,14 @@ use WP_User;
 
 /**
  * WP-004 rule 7 and WP-008 rule 14, over real HTTP: a write authenticated by
- * an application password, or by a bearer token that the product's
+ * an application password, or by a bearer token that the plugin's
  * `bearerTokenCheck` confirms, with no login cookie and no `X-WP-Nonce`, is
  * stateless and needs no nonce, because the host session storage of WP-013
  * reports no session for it and the CSRF check asks the verifier's stateless
  * hook. The exemption is narrow: the capability still applies, a browser
  * header naming another origin is still refused, a login cookie keeps the
  * request cookie-based whatever `Authorization` header comes with it, and
- * the product's own session cookie neither opens a session nor makes the
+ * the plugin's own session cookie neither opens a session nor makes the
  * request cookie-based.
  *
  * @internal
@@ -76,7 +76,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::$password = $password;
         self::$uuid = $item['uuid'];
 
-        // A user with no capability of the product, with a password of their own.
+        // A user with no capability of the plugin, with a password of their own.
         $plain = wp_insert_user(['user_login' => 'stateless-plain-' . bin2hex(random_bytes(3)), 'user_pass' => wp_generate_password(24), 'role' => 'subscriber']);
         self::assertIsInt($plain);
         self::$plainUser = $plain;
@@ -172,7 +172,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
     }
 
     #[Test]
-    public function aBearerTheProductConfirmsWritesWithNoNonce(): void
+    public function aBearerThePluginConfirmsWritesWithNoNonce(): void
     {
         $bearer = 'Authorization: Bearer ' . self::$bearerToken;
 
@@ -185,7 +185,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::assertSame(401, $status);
         self::assertSame('unauthorized', $this->code($body));
 
-        // The product's bearerTokenCheck confirms it, so the write is
+        // The plugin's bearerTokenCheck confirms it, so the write is
         // stateless: no nonce, the action runs, no cookie is set.
         [$status, $body, $headers] = $this->write([$bearer]);
         self::assertSame(200, $status, $body);
@@ -197,7 +197,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::assertSame(403, $status, $body);
         self::assertSame('csrf_token_mismatch', $this->code($body));
 
-        // A token the plugin authenticates but the product's check does not
+        // A token the plugin authenticates but the plugin's check does not
         // confirm is cookie-based: the write needs the nonce.
         [$status] = $this->request('GET', self::NS . '/items/5', [$bearer . RestFixtureKernel::UNCONFIRMED_SUFFIX]);
         self::assertSame(200, $status);
@@ -343,7 +343,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
     }
 
     #[Test]
-    public function aConfirmedBearerIsNeverStatelessWithoutTheCheckOfTheProduct(): void
+    public function aConfirmedBearerIsNeverStatelessWithoutTheCheckOfThePlugin(): void
     {
         $bearer = 'Authorization: Bearer ' . self::$bearerToken;
         $noCheck = 'X-Rest-Fixture-No-Bearer-Check: 1';
@@ -357,7 +357,7 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::assertSame(403, $status, $body);
         self::assertSame('csrf_token_mismatch', $this->code($body));
 
-        // The same token with the check of the product is stateless.
+        // The same token with the check of the plugin is stateless.
         [$status, $body] = $this->write([$bearer]);
         self::assertSame(200, $status, $body);
     }
@@ -403,10 +403,10 @@ final class RestStatelessWriteOverHttpTest extends TestCase
     }
 
     #[Test]
-    public function theProductSessionCookieDoesNotMakeAnApplicationPasswordWriteCookieBased(): void
+    public function thePluginSessionCookieDoesNotMakeAnApplicationPasswordWriteCookieBased(): void
     {
-        // The product's own anonymous session cookie, correctly signed, as a
-        // browser that visited the product before would send it.
+        // The plugin's own anonymous session cookie, correctly signed, as a
+        // browser that visited the plugin before would send it.
         $cookie = new WpSessionCookie(WpSessionStorage::componentHash(RestFixtureKernel::COMPONENT));
         $id = $cookie->issue();
         $header = 'Cookie: ' . $cookie->name() . '=' . rawurlencode($cookie->value($id));

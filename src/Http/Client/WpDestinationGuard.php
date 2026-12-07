@@ -20,7 +20,7 @@ use Middag\WordPress\Support\HookSupport;
 use Symfony\Component\HttpClient\Exception\TransportException;
 
 /**
- * Where an outgoing request of a WordPress product may connect (WP-012,
+ * Where an outgoing request of a WordPress plugin may connect (WP-012,
  * rules 16 to 20), for the framework's {@see GuardedHttpClient}.
  *
  * {@see self::pin()} runs before the first request and before every redirect

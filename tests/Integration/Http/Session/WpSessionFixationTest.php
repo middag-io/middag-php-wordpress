@@ -33,7 +33,7 @@ final class WpSessionFixationTest extends SessionHttpTestCase
     {
         $name = '_middaglib_sid_' . WpSessionStorage::componentHash(SessionFixtureKernel::COMPONENT);
 
-        // The attacker gets an anonymous session of the product and its cookie.
+        // The attacker gets an anonymous session of the plugin and its cookie.
         $this->flashThrough('fixture', 'planted');
         $planted = $this->jar[$name] ?? null;
         self::assertIsString($planted);

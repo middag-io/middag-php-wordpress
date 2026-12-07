@@ -12,22 +12,22 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Fixture\Billing\Invoice;
 
 /**
- * A product whose module holds a file discovery refuses, kept out
+ * A plugin whose module holds a file discovery refuses, kept out
  * by the row's `exclude` while {@see $exclude} is true.
  *
  * @internal
  */
-final class BillingKernel extends FixtureProductKernel
+final class BillingKernel extends FixturePluginKernel
 {
     public static bool $exclude = true;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'billing', tablePrefix: 'billing_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'billing', tablePrefix: 'billing_');
     }
 
     protected static function moduleDirectories(): array

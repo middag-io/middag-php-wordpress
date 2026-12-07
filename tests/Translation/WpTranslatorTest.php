@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The unit test of the translator (WP-012, items 29 to 36): `trans()` and
- * `has()` over the product's text domain.
+ * `has()` over the plugin's text domain.
  *
  * @internal
  */

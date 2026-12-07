@@ -24,7 +24,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * module loader's `middag.modules` and the adapter's
  * `middag.modules.discovered` hold class names, never a site value). Any
  * other parameter fails the compile and names itself, so no value of
- * `wp-config.php` or of an option reaches the file. A product reads its
+ * `wp-config.php` or of an option reaches the file. A plugin reads its
  * configuration at run time through `ConfigResolverInterface`.
  *
  * @internal

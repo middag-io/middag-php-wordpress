@@ -36,7 +36,7 @@ use WP_Hook;
 /**
  * WP-011, "Hook snapshot" and "Failure": a failed boot is caught once per
  * process, leaves no hook of its own and no slot, logs one `critical` line and
- * keeps every other product running.
+ * keeps every other plugin running.
  *
  * @internal
  */
@@ -223,7 +223,7 @@ final class KernelBootFailureTest extends TestCase
     #[Test]
     public function anotherPluginsHookAddedDuringTheBootIsKept(): void
     {
-        // This test file plays another plugin: outside the product and the library.
+        // This test file plays another plugin: outside the plugin and the library.
         $theirs = static function (): void {};
         FaultyKernel::$duringWire = static function () use ($theirs): void {
             add_action('init', $theirs, 3);
@@ -269,7 +269,7 @@ final class KernelBootFailureTest extends TestCase
         FaultyKernel::handle(...);
 
         // Only the critical lines: the version guard may add its own warning
-        // the first time a product boots in the process.
+        // the first time a plugin boots in the process.
         $lines = array_values(array_filter(explode("\n", (string) file_get_contents($this->log)), static fn (string $line): bool => str_contains($line, 'critical')));
 
         self::assertCount(1, $lines);
@@ -290,13 +290,13 @@ final class KernelBootFailureTest extends TestCase
     }
 
     #[Test]
-    public function aBrokenProductDoesNotBreakAnotherProductsPage(): void
+    public function aBrokenPluginDoesNotBreakAnotherPluginsPage(): void
     {
         AcmeKernel::init();
         FaultyKernel::init();
 
         self::assertInstanceOf(stdClass::class, AcmeKernel::get(AcmeKernel::MARKER));
-        // Acme's wire() hook on init stays; the broken product's is gone.
+        // Acme's wire() hook on init stays; the broken plugin's is gone.
         self::assertCount(1, array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)));
         self::assertNotNull(WpHookSnapshot::fileOf(array_values(array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)))[0]['function']));
     }

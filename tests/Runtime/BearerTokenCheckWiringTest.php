@@ -30,8 +30,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * WP-008 rule 7 and WP-011 ("`WpBootstrap`", ports): the product's
- * `WpProductOptions::$bearerTokenCheck` reaches `WpAuthenticator` at run
+ * WP-008 rule 7 and WP-011 ("`WpBootstrap`", ports): the plugin's
+ * `WpPluginOptions::$bearerTokenCheck` reaches `WpAuthenticator` at run
  * time, on the cold and on the warm path, and the dump holds no closure.
  *
  * @internal
@@ -67,7 +67,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
     }
 
     #[Test]
-    public function aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce(): void
+    public function aBearerThePluginConfirmsIsStatelessAndNeedsNoNonce(): void
     {
         DumpKernel::$bearerTokenCheck = static fn (): bool => true;
         DumpKernel::init();
@@ -133,7 +133,7 @@ final class BearerTokenCheckWiringTest extends DumpTestCase
         self::assertCount(1, $files);
         $dump = (string) file_get_contents($files[0]);
         self::assertStringNotContainsString('bearer-marker-', $dump);
-        self::assertStringNotContainsString('BearerTokenCheckWiringTest', $dump, 'No closure of the product is compiled into the dump.');
+        self::assertStringNotContainsString('BearerTokenCheckWiringTest', $dump, 'No closure of the plugin is compiled into the dump.');
 
         // The warm boot includes the dump and binds the option it reads now.
         WpKernel::resetAll();

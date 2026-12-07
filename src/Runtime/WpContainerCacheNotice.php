@@ -15,12 +15,12 @@ namespace Middag\WordPress\Runtime;
 use Middag\WordPress\Support\HookSupport;
 
 /**
- * The admin notice of a product that compiles its container in memory on
+ * The admin notice of a plugin that compiles its container in memory on
  * every request because it has no usable dump directory (WP-011, "Compiled
  * container and its dump").
  *
  * It prints only for a user who can activate plugins (`manage_network_plugins`
- * on a network), with fixed, escaped text that names the product and the
+ * on a network), with fixed, escaped text that names the plugin and the
  * setting to give, and no file path.
  *
  * @internal
@@ -49,7 +49,7 @@ final readonly class WpContainerCacheNotice
         printf(
             '<div class="notice notice-warning"><p>%s</p></div>',
             esc_html(sprintf(
-                'The plugin "%s" cannot write its compiled container and compiles it on every request. Set the plugin\'s container directory constant (WpProductOptions::$containerDirectory) to a writable directory outside the document root.',
+                'The plugin "%s" cannot write its compiled container and compiles it on every request. Set the plugin\'s container directory constant (WpPluginOptions::$containerDirectory) to a writable directory outside the document root.',
                 $this->componentName,
             )),
         );

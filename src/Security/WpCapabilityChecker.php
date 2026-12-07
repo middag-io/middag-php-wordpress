@@ -23,7 +23,7 @@ use Throwable;
 /**
  * The framework's capability port on WordPress (WP-008, rule 9).
  *
- * It maps the domain key of a requirement through the product's
+ * It maps the domain key of a requirement through the plugin's
  * {@see WpCapabilityMap} and asks `current_user_can()` for the current user.
  * It denies whatever it cannot evaluate and never throws:
  *

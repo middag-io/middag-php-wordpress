@@ -19,7 +19,7 @@ use Throwable;
 
 /**
  * The renderer a test gives the admin entry alone: it records each status
- * the entry renders and delegates to the product's renderer, which the
+ * the entry renders and delegates to the plugin's renderer, which the
  * kernel keeps. A refusal recorded here is the entry's own decision; one the
  * kernel's listener makes is rendered without it.
  *

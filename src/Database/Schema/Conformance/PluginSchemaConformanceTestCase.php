@@ -25,19 +25,19 @@ use PHPUnit\Framework\TestCase;
 use wpdb;
 
 /**
- * The schema of a WordPress product against its domain, on a real database
+ * The schema of a WordPress plugin against its domain, on a real database
  * (WP-012, rule 46). A test case owned by this package, not a piece of the
- * framework kit: the package runs it on a fixture domain and a product
+ * framework kit: the package runs it on a fixture domain and a plugin
  * extends it with its own schema classes, in its integration suite on a
  * loaded WordPress.
  *
  * Its clauses: every table the domain names has a schema class that declares
  * every column the domain reads or writes; installing on an empty database
- * creates every table under `$wpdb->prefix . productPrefix() . name` with
+ * creates every table under `$wpdb->prefix . pluginPrefix() . name` with
  * its declared columns and keys; a second `dbDelta($sql, false)` reports no
  * change, so the SQL is in the form `dbDelta()` parses; a column added to a
  * descriptor is added by the upgrade; a changed type is refused with the
- * column named and nothing run; two product prefixes on one database never
+ * column named and nothing run; two plugin prefixes on one database never
  * touch each other's tables.
  *
  * Every clause drops the tables of its prefixes before and after it runs.
@@ -64,13 +64,13 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
     #[Test]
     final public function installingCreatesEveryTableWithItsColumnsAndKeys(): void
     {
-        $this->onCleanTables([$this->productPrefix()], function (): void {
-            $this->runner($this->productPrefix(), $this->schema())->install();
+        $this->onCleanTables([$this->pluginPrefix()], function (): void {
+            $this->runner($this->pluginPrefix(), $this->schema())->install();
             $wpdb = $this->wpdb();
 
             foreach ($this->schema()->all() as $descriptor) {
                 $name = (string) $descriptor['name'];
-                $physical = $wpdb->prefix . $this->productPrefix() . $name;
+                $physical = $wpdb->prefix . $this->pluginPrefix() . $name;
                 $this->assertSame($physical, $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($physical))), sprintf('The table "%s" was not created as "%s".', $name, $physical));
 
                 $columns = array_map('strval', $wpdb->get_col(sprintf('SHOW COLUMNS FROM `%s`', $physical)));
@@ -95,15 +95,15 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
     #[Test]
     final public function aSecondDbDeltaReportsNoChange(): void
     {
-        $this->onCleanTables([$this->productPrefix()], function (): void {
-            $this->runner($this->productPrefix(), $this->schema())->install();
+        $this->onCleanTables([$this->pluginPrefix()], function (): void {
+            $this->runner($this->pluginPrefix(), $this->schema())->install();
             $wpdb = $this->wpdb();
             $renderer = new WpSchemaSqlRenderer();
 
             require_once \constant('ABSPATH') . 'wp-admin/includes/upgrade.php';
 
             foreach ($this->schema()->all() as $descriptor) {
-                $sql = $renderer->render($descriptor, $wpdb->prefix . $this->productPrefix() . $descriptor['name'], $wpdb->get_charset_collate());
+                $sql = $renderer->render($descriptor, $wpdb->prefix . $this->pluginPrefix() . $descriptor['name'], $wpdb->get_charset_collate());
                 $this->assertSame([], dbDelta($sql, false), sprintf('dbDelta() reads the installed table "%s" as different from its SQL.', $descriptor['name']));
             }
         });
@@ -112,9 +112,9 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
     #[Test]
     final public function aColumnAddedToADescriptorIsAddedByTheUpgrade(): void
     {
-        $this->onCleanTables([$this->productPrefix()], function (): void {
-            $option = $this->versionOption($this->productPrefix());
-            $this->runner($this->productPrefix(), $this->schema())->install();
+        $this->onCleanTables([$this->pluginPrefix()], function (): void {
+            $option = $this->versionOption($this->pluginPrefix());
+            $this->runner($this->pluginPrefix(), $this->schema())->install();
             update_option($option, 1, true);
 
             $extended = new SchemaBuilder();
@@ -131,9 +131,9 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
 
             $this->assertNotNull($first, 'The schema classes declare no table.');
 
-            (new WpSchemaUpgrader($this->runner($this->productPrefix(), $extended), 2))->run();
+            (new WpSchemaUpgrader($this->runner($this->pluginPrefix(), $extended), 2))->run();
 
-            $adapter = $this->adapter($this->productPrefix(), $extended);
+            $adapter = $this->adapter($this->pluginPrefix(), $extended);
             $this->assertTrue($adapter->columnExists($first, 'kit_added_column'), 'The upgrade did not add the new column.');
             $this->assertSame(2, (int) get_option($option));
         });
@@ -142,8 +142,8 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
     #[Test]
     final public function aChangedTypeIsRefusedNamingTheColumn(): void
     {
-        $this->onCleanTables([$this->productPrefix()], function (): void {
-            $this->runner($this->productPrefix(), $this->schema())->install();
+        $this->onCleanTables([$this->pluginPrefix()], function (): void {
+            $this->runner($this->pluginPrefix(), $this->schema())->install();
             $wpdb = $this->wpdb();
 
             foreach ($this->schema()->all() as $descriptor) {
@@ -152,14 +152,14 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
                         continue;
                     }
 
-                    $physical = $wpdb->prefix . $this->productPrefix() . $descriptor['name'];
+                    $physical = $wpdb->prefix . $this->pluginPrefix() . $descriptor['name'];
                     $before = $this->columnType($physical, (string) $column['name']);
                     $changed = $descriptor;
                     $changed['columns'][$position] = ['name' => $column['name'], 'type' => $before === 'longtext' ? 'int' : 'text', 'notnull' => false];
                     $builder = (new SchemaBuilder())->register($changed);
 
                     try {
-                        $this->adapter($this->productPrefix(), $builder)->createTable($changed);
+                        $this->adapter($this->pluginPrefix(), $builder)->createTable($changed);
                         $this->fail(sprintf('The type change of "%s.%s" was not refused.', $descriptor['name'], $column['name']));
                     } catch (MiddagPersistenceException $exception) {
                         $this->assertStringContainsString((string) $column['name'], $exception->getMessage());
@@ -178,10 +178,10 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
     #[Test]
     final public function twoPrefixesOnOneDatabaseDoNotTouchEachOther(): void
     {
-        $other = $this->productPrefix() . 'kit_';
+        $other = $this->pluginPrefix() . 'kit_';
 
-        $this->onCleanTables([$this->productPrefix(), $other], function () use ($other): void {
-            $this->runner($this->productPrefix(), $this->schema())->install();
+        $this->onCleanTables([$this->pluginPrefix(), $other], function () use ($other): void {
+            $this->runner($this->pluginPrefix(), $this->schema())->install();
             $this->runner($other, $this->schema())->install();
 
             foreach ($this->schema()->all() as $descriptor) {
@@ -189,14 +189,14 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
             }
 
             foreach ($this->schema()->all() as $descriptor) {
-                $this->assertTrue($this->adapter($this->productPrefix(), $this->schema())->tableExists((string) $descriptor['name']), sprintf('Dropping the tables of another prefix removed "%s".', $descriptor['name']));
+                $this->assertTrue($this->adapter($this->pluginPrefix(), $this->schema())->tableExists((string) $descriptor['name']), sprintf('Dropping the tables of another prefix removed "%s".', $descriptor['name']));
                 $this->assertFalse($this->adapter($other, $this->schema())->tableExists((string) $descriptor['name']));
             }
         });
     }
 
     /**
-     * The classes that carry the product's schema attributes.
+     * The classes that carry the plugin's schema attributes.
      *
      * @return list<class-string>
      */
@@ -210,9 +210,9 @@ abstract class PluginSchemaConformanceTestCase extends TestCase
     abstract protected function domainColumns(): array;
 
     /**
-     * The product's table prefix after the site prefix (`WpProductOptions::$tablePrefix`).
+     * The plugin's table prefix after the site prefix (`WpPluginOptions::$tablePrefix`).
      */
-    abstract protected function productPrefix(): string;
+    abstract protected function pluginPrefix(): string;
 
     private function schema(): SchemaBuilder
     {

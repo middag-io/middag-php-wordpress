@@ -21,7 +21,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The schema kit fails a product whose schema misses a column or a table its
+ * The schema kit fails a plugin whose schema misses a column or a table its
  * domain uses (WP-012 rule 46).
  *
  * @internal
@@ -79,7 +79,7 @@ final class PluginSchemaKitDetectsViolationsTest extends TestCase
                 return $this->domain;
             }
 
-            protected function productPrefix(): string
+            protected function pluginPrefix(): string
             {
                 return 'acme_';
             }

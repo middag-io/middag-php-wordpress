@@ -18,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
- * The capability definitions of the product, read by class.
+ * The capability definitions of the plugin, read by class.
  *
  * A locator over the services tagged `middag.capability_definition`, which
  * `WpBootstrap` autoconfigures on every {@see CapabilityDefinitionInterface}

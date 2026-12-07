@@ -22,7 +22,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use WP_REST_Request;
 
 /**
- * Attribute REST routes of the fixture product: a read and a delete with
+ * Attribute REST routes of the fixture plugin: a read and a delete with
  * their own capabilities, a write that maps its payload, public routes, a
  * route without methods, an action that takes WordPress's request, and two
  * routes with a CORS policy.

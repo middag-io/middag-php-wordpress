@@ -31,7 +31,7 @@ use Throwable;
  * failure of the outer boundary rolls back everything, the work of a nested
  * boundary that succeeded included.
  * The transaction belongs to the `$wpdb` connection, not to this manager:
- * a boundary another product opens inside this one is a savepoint.
+ * a boundary another plugin opens inside this one is a savepoint.
  * When the server ends the transaction (a deadlock, DDL, a lock wait
  * timeout when `innodb_rollback_on_timeout` is ON, or a dropped session
  * wpdb replaced), the outer boundary throws instead of committing, and work
@@ -41,7 +41,7 @@ use Throwable;
  * Atomicity holds only for tables whose engine has transactions (InnoDB). A
  * write to a MyISAM table, as on old installs, is not undone by a rollback,
  * at depth 0 or to a savepoint: the server only warns (1196). The adapter
- * does not check the engine of the tables it writes; a product's own tables
+ * does not check the engine of the tables it writes; a plugin's own tables
  * take the server's default engine, InnoDB unless the site changed it.
  *
  * A graceful operation must not return a `Throwable`: its return would read
@@ -50,7 +50,7 @@ use Throwable;
  * refusal is returned at depth 0 and rethrown when nested. The atomic
  * boundary returns whatever the operation returns.
  *
- * @experimental the framework port is experimental; its shape may change in a MINOR
+ * @api
  */
 final readonly class WpTransactionManager implements TransactionManagerInterface
 {

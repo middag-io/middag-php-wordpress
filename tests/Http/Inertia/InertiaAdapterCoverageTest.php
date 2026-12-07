@@ -42,11 +42,11 @@ final class InertiaAdapterCoverageTest extends TestCase
     {
         $html = (string) $this->serve(new WpComponentContext('middag', '5.0.0'))->render('Page', [
             'lazy' => static fn (): string => 'lazy-value',
-            'contract' => ['shell' => 'product', 'layout' => ['regions' => []]],
+            'contract' => ['shell' => 'plugin', 'layout' => ['regions' => []]],
         ])->getContent();
 
         self::assertStringContainsString('lazy-value', $html);
-        self::assertStringContainsString('product', $html);
+        self::assertStringContainsString('plugin', $html);
     }
 
     #[Test]
@@ -78,13 +78,13 @@ final class InertiaAdapterCoverageTest extends TestCase
         self::assertStringContainsString('badgeVariants', $html);
         self::assertStringContainsString('currentPage', $html);
         self::assertStringContainsString('emptyMessage', $html);
-        self::assertStringNotContainsString('product', $html);
+        self::assertStringNotContainsString('plugin', $html);
         self::assertStringNotContainsString('statusMap', $html);
         self::assertStringNotContainsString('emptyState', $html);
     }
 
     #[Test]
-    public function aSharedPropsProviderOfTheProductReachesThePage(): void
+    public function aSharedPropsProviderOfThePluginReachesThePage(): void
     {
         $provider = new class implements SharedPropsProviderInterface {
             public function provide(Request $request): array

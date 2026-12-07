@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 
 /**
- * Front routes of the integration product: an order page that needs a
+ * Front routes of the integration plugin: an order page that needs a
  * capability and a public page.
  *
  * @internal
