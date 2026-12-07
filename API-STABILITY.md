@@ -247,7 +247,12 @@ native WordPress actions, so a theme or a satellite plugin hears them with
   one request have two hook namespaces and never hear each other.
 
 `Bus\WpUserContext` returns `?int`: the narrowing the port allows, because a
-WordPress user id is always an integer.
+WordPress user id is always an integer. It returns `null` where no user asked
+for the work, whoever WordPress has authenticated there: a WP-Cron run, Action
+Scheduler's queue runner (its async runner is a loopback request with the
+cookies of whoever triggered it) and an Action Scheduler action being
+processed by any runner, `wp action-scheduler run` and the admin list table
+included. Work there runs with no user.
 
 ### One copy of each library per site
 
