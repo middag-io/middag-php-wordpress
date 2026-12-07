@@ -250,6 +250,8 @@ native WordPress actions, so a theme or a satellite plugin hears them with
 WordPress user id is always an integer. It returns `null`, whoever WordPress
 has authenticated, in the contexts it detects:
 
+- WP-CLI (`WP_CLI`), `--user` included: a command that must act as a user
+  dispatches with an explicit `UserContextStamp`;
 - a WP-Cron run (`wp_doing_cron()`);
 - Action Scheduler's queue runner (`action_scheduler_run_queue`);
 - the whole loopback request of Action Scheduler's async runner
@@ -264,6 +266,17 @@ another library's loopback that forwards `$_COOKIE`, such as a third-party
 `WP_Background_Process` or `WP_Async_Request`, resolves the user who triggered
 it: code that dispatches there passes an explicit `UserContextStamp`, `null`
 for work with no user.
+
+From framework `2.0.0-rc.19` the bus stamps the dispatching user on send
+(FW-008), so a message dispatched in a request runs as the user who asked for
+it: `current_user_can()`, the default `post_author` and kses with
+`unfiltered_html` follow that user in the handler. The framework's kit runs
+twice, with WP-Cron and with WP-CLI as the work no user asked for:
+`Conformance\WpUserContextConformanceTest`,
+`Conformance\WpUserContextCliConformanceTest`. The stamp travels in the
+message headers and counts against the 7936 characters a message may take: at
+most 68 for a 19-digit user id
+(`Bus\WpActionSchedulerTransportTest::aMessageWithTheUserContextStampIsMeasuredWithIt`).
 
 ### One copy of each library per site
 

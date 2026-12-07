@@ -23,6 +23,8 @@ use Middag\WordPress\Support\UserSupport;
  * Returns null when no user is authenticated, and also where no user asked for
  * the work, whoever WordPress has authenticated there:
  *
+ * - WP-CLI (`WP_CLI`), `--user` included: a command that must act as a user
+ *   dispatches with an explicit `UserContextStamp`;
  * - a WP-Cron run (`wp_doing_cron()`);
  * - Action Scheduler's queue runner (`action_scheduler_run_queue`);
  * - the whole loopback request of Action Scheduler's async runner
@@ -53,13 +55,18 @@ final class WpUserContext implements UserContextResolverInterface
 
     public function getCurrentUserId(): ?int
     {
-        if (wp_doing_cron() || doing_action('action_scheduler_run_queue') || ActionSchedulerSupport::inAsyncRunnerLoopback() || $this->processingAnAction()) {
+        if ($this->onTheCli() || wp_doing_cron() || doing_action('action_scheduler_run_queue') || ActionSchedulerSupport::inAsyncRunnerLoopback() || $this->processingAnAction()) {
             return null;
         }
 
         $userId = UserSupport::currentUserId();
 
         return $userId > 0 ? $userId : null;
+    }
+
+    private function onTheCli(): bool
+    {
+        return \defined('WP_CLI') && \constant('WP_CLI') === true;
     }
 
     /**

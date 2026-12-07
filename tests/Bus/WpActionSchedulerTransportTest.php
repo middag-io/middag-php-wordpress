@@ -147,6 +147,26 @@ final class WpActionSchedulerTransportTest extends TestCase
     }
 
     #[Test]
+    public function aMessageWithTheUserContextStampIsMeasuredWithIt(): void
+    {
+        // The framework stamps the dispatching user on send (FW-008): the
+        // stamp travels in the headers and counts against the same 7936.
+        $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
+        $stamp = new UserContextStamp(PHP_INT_MAX);
+        $overhead = $this->leaseLength($this->sentArgument('', $stamp)) - $this->leaseLength($this->sentArgument(''));
+        self::assertGreaterThan(0, $overhead);
+        self::assertLessThan(256, $overhead, 'the stamp of the largest WordPress user id takes a few hundred characters at most');
+
+        $value = $this->valueOfLength($limit - $overhead);
+        self::assertSame($limit, $this->leaseLength($this->sentArgument($value, $stamp)), 'accepted at the limit with the stamp');
+
+        $this->expectException(WpTransportException::class);
+        $this->expectExceptionMessageMatches('/encodes to 7937 characters, above the 7936 a message may take/');
+
+        $this->sentArgument($value . 'a', $stamp);
+    }
+
+    #[Test]
     public function onTheActionSchedulerPathTheLimitIsTheArgumentItself(): void
     {
         $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
@@ -241,10 +261,10 @@ final class WpActionSchedulerTransportTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private function sentArgument(string $value): array
+    private function sentArgument(string $value, ?UserContextStamp $stamp = null): array
     {
         $GLOBALS['__wp_test_scheduled_events'] = [];
-        $this->transport(false)->send(new Envelope(new ConformanceCommand($value)));
+        $this->transport(false)->send(new Envelope(new ConformanceCommand($value), $stamp instanceof UserContextStamp ? [$stamp] : []));
 
         return $GLOBALS['__wp_test_scheduled_events'][0]['args'][0];
     }
