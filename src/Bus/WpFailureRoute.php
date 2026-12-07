@@ -16,7 +16,9 @@ use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Throwable;
@@ -48,8 +50,11 @@ final readonly class WpFailureRoute
     }
 
     /**
-     * Sends the message of a delivery to the failure table, decoded when it
-     * can be.
+     * Sends the message of a delivery to the failure table: decoded, with
+     * the stamps Symfony's failure listener writes (`SentToFailureTransportStamp`,
+     * `ErrorDetailsStamp`, a zero `DelayStamp` and `RedeliveryStamp`), so
+     * `messenger:failed:*` see it at once; kept verbatim when it does not
+     * decode.
      *
      * @param array<array-key, mixed> $argument the argument of the host action
      *
@@ -67,15 +72,22 @@ final readonly class WpFailureRoute
             return;
         }
 
-        $failure->send($envelope->with(
+        // As Symfony's failure listener does: no delay and no retry count
+        // carried into the table, so show, retry and remove see it at once.
+        $failure->send($envelope->withoutAll(ErrorDetailsStamp::class)->with(
             new ErrorDetailsStamp(WpTransportException::class, 0, $reason),
             new SentToFailureTransportStamp($transport),
+            new DelayStamp(0),
+            new RedeliveryStamp(0),
         ));
         $this->logger->error('A message of transport {transport} went to the failure table: {reason}.', ['transport' => $transport, 'reason' => $reason, 'message_class' => $envelope->getMessage()::class]);
     }
 
     /**
-     * Keeps a delivery that cannot be decoded, verbatim.
+     * Keeps a delivery that cannot be decoded, verbatim: its body and string
+     * headers as they were read, with the reason header. Symfony's commands
+     * cannot rebuild it, so they skip it; a delivery that decodes goes through
+     * {@see giveUp()} instead, with the stamps the commands read.
      *
      * @param array<array-key, mixed> $argument the argument of the host action
      *

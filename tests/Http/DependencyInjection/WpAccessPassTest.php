@@ -135,7 +135,7 @@ final class WpAccessPassTest extends TestCase
             $gate = AdminKernel::get(HttpKernelFactory::ACCESS_GATE_ID);
             self::assertInstanceOf(AccessGate::class, $gate);
 
-            $page = new AccessRequirements(true, [CapabilityRequirement::from('things.view')], AccessSource::Declared);
+            $page = new AccessRequirements(true, [CapabilityRequirement::from('things.view')], AccessSource::Declared, false, 'middag');
             self::assertSame(AccessOutcome::CapabilityDenied, $gate->decide($page, Request::create('https://example.test/things/open')));
         } finally {
             unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_caps']);

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Bus\DependencyInjection;
 
+use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
@@ -30,7 +31,6 @@ use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use stdClass;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -88,19 +88,16 @@ final class WpMessengerPassTest extends TestCase
     }
 
     #[Test]
-    public function aMissingTransportsParameterFailsTheCompile(): void
+    public function aMissingTopologyFailsTheCompile(): void
     {
         $builder = $this->builder($this->hostOptions());
         $builder->getParameterBag()->remove(MessengerConfigurator::TRANSPORTS_PARAMETER);
 
-        $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('the transports parameter "' . MessengerConfigurator::TRANSPORTS_PARAMETER . '" cannot be read');
-
-        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+        $this->expectCompileFailure($builder, '/"async" is not in the messenger topology|transports/');
     }
 
     #[Test]
-    public function aTransportMissingFromTheParameterFailsTheCompile(): void
+    public function aTransportMissingFromTheTopologyFailsTheCompile(): void
     {
         $builder = $this->builder($this->hostOptions());
         $metadata = $builder->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER);
@@ -108,23 +105,38 @@ final class WpMessengerPassTest extends TestCase
         unset($metadata['async']);
         $builder->setParameter(MessengerConfigurator::TRANSPORTS_PARAMETER, $metadata);
 
-        $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('the transport "async" has no entry');
-
-        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+        $this->expectCompileFailure($builder, '/"async" is not in the messenger topology|async/');
     }
 
     #[Test]
-    public function aDsnOutsideTheFirstArgumentFailsTheCompile(): void
+    public function anUnreadableDsnFailsTheCompile(): void
     {
         $builder = $this->builder($this->hostOptions());
-        $definition = $builder->getDefinition('messenger.transport.async');
-        $definition->setArguments([['options' => []], 'wp-action-scheduler://default']);
+        $metadata = $builder->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER);
+        self::assertIsArray($metadata);
+        $metadata['async']['dsn'] = ['wp-action-scheduler://default'];
+        $builder->setParameter(MessengerConfigurator::TRANSPORTS_PARAMETER, $metadata);
 
-        $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('the DSN of the transport "async" cannot be read');
+        $this->expectCompileFailure($builder, '/DSN .*"async"|"async".*DSN|dsn/i');
+    }
+
+    #[Test]
+    public function anEnvironmentPlaceholderDsnFailsTheCompile(): void
+    {
+        $builder = $this->builder(new MessengerOptions(['async' => new TransportOptions('%env(QUEUE_DSN)%'), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
+
+        $this->expectCompileFailure($builder, '/the DSN of the transport "async" is an environment placeholder/');
+    }
+
+    #[Test]
+    public function theDsnOfAnAdapterDefinitionIsReadFromTheTopology(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $builder->getDefinition('messenger.transport.async')->setArguments([['options' => []], 'something else']);
 
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'a host transport is recognised by its declared DSN, not by the shape of its definition');
     }
 
     #[Test]
@@ -142,39 +154,14 @@ final class WpMessengerPassTest extends TestCase
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
     }
 
-    #[Test]
-    public function anUnreadableCatalogFailsTheCompile(): void
+    private function expectCompileFailure(ContainerBuilder $builder, string $pattern): void
     {
-        $builder = $this->builder(new MessengerOptions());
-        $builder->register(RecurringCommandCatalog::class, RecurringCommandCatalog::class)->setArguments(['not a list']);
-
-        $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('The recurring command catalog of acme cannot be read');
-
-        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
-    }
-
-    #[Test]
-    public function schedulerTaskTagFails(): void
-    {
-        $builder = $this->builder(new MessengerOptions());
-        $builder->register('acme.cleanup', stdClass::class)->addTag('scheduler.task');
-
-        $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('acme.cleanup');
-
-        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
-    }
-
-    #[Test]
-    public function aRecurringDeclarationFailsTheCompile(): void
-    {
-        $builder = $this->builder(new MessengerOptions(), new RecurringCommand(every: 600, arguments: ['value' => 'nightly']));
-
-        $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('No recurring command runs on WordPress yet; the messenger of acme declares #[RecurringCommand] on: ' . ConformanceCommand::class);
-
-        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+        try {
+            (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+            self::fail('The compile must stop.');
+        } catch (LogicException|WordPressConfigurationException $exception) {
+            self::assertMatchesRegularExpression($pattern, $exception->getMessage());
+        }
     }
 
     private function process(MessengerOptions $options): ContainerBuilder

@@ -52,7 +52,7 @@ final class WpRestAccessConformanceTest extends AccessConformanceTestCase
     #[Test]
     public function theOrderIsLoginCapabilityCsrf(): void
     {
-        $requirements = new AccessRequirements(true, [$this->requirement('known.capability')], AccessSource::Declared);
+        $requirements = new AccessRequirements(true, [$this->requirement('known.capability')], AccessSource::Declared, false, 'middag');
 
         self::assertSame(AccessOutcome::LoginRequired, $this->compiledGate()->decide($requirements, $this->request('POST')));
         $this->actAsUser(7);

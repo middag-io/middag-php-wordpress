@@ -378,8 +378,8 @@ final class TwoPluginsOneRequestTest extends TestCase
     public function eachPluginDecidesWithItsOwnMapAndNonce(): void
     {
         $this->bootTheAccessPlugins();
-        $kit = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('known.capability'))], AccessSource::Declared);
-        $orders = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('orders.view'))], AccessSource::Declared);
+        $kit = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('known.capability'))], AccessSource::Declared, false, 'middag');
+        $orders = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference('orders.view'))], AccessSource::Declared, false, 'middag');
 
         try {
             // The user holds the capability of one plugin only: each gate
@@ -416,7 +416,7 @@ final class TwoPluginsOneRequestTest extends TestCase
             $nonce = wp_create_nonce(WpNonceVerifier::REST_ACTION);
 
             foreach ([AccessKitKernel::class => 'known.capability', FrontKernel::class => 'orders.view'] as $plugin => $key) {
-                $requirements = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference($key))], AccessSource::Declared);
+                $requirements = new AccessRequirements(true, [new CapabilityRequirement(reference: new CapabilityReference($key))], AccessSource::Declared, false, 'middag');
                 self::assertSame(AccessOutcome::Granted, $this->gateOf($plugin)->decide($requirements, $this->rest($nonce)), $plugin);
                 self::assertSame(AccessOutcome::CsrfRejected, $this->gateOf($plugin)->decide($requirements, $this->page('POST', $nonce)), $plugin);
             }

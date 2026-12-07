@@ -1195,6 +1195,16 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
 - `WpMessengerTask` and `WpMessengerHooks` are `@internal`, and the
   constructors of `WpActionSchedulerTransport` and `WpFailureTransport` are
   `@internal`: a plugin declares DSNs, the factories build the transports.
+- A transport whose DSN is an environment placeholder (`%env(...)%`) fails
+  the compile: the compile cannot tell whether it is a host transport, so a
+  transport on WordPress takes a literal DSN.
+- The redelivery cap counts the same on both hosts: the original, then at
+  most `maxRedeliveries` redeliveries. On WP-Cron that is one redelivery more
+  than before.
+- A message that reaches the failure table past the cap, or from a
+  transport the plugin no longer declares, carries no delay and no retry
+  count, as one Symfony's failure listener sends: `messenger:failed:show`,
+  `retry` and `remove` see it at once.
 - A command payload carries no secret: it shows in Action Scheduler's admin
   screen. The WP-Cron fallback is best effort under concurrency; a site with
   real queue traffic loads Action Scheduler (WP-010, Deliberate exceptions).

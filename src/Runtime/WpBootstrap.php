@@ -453,7 +453,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // Every REST route that is not public declares a capability (WP-008, rule 4).
         $builder->addCompilerPass(new WpAccessPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $builder->addCompilerPass(new WpRouteAccessCommandPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
-        $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING);
+        $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING, WpDumpParametersPass::PRIORITY);
     }
 
     public function platform(): string
