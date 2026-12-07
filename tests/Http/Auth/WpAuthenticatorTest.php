@@ -16,6 +16,9 @@ use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpSurface;
+use PhpToken;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
@@ -24,6 +27,8 @@ use Psr\Log\NullLogger;
 use ReflectionMethod;
 use WP_Error;
 use WP_User;
+
+require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
 
 /**
  * WP-008, rule 7.
@@ -35,7 +40,7 @@ final class WpAuthenticatorTest extends TestCase
 {
     protected function setUp(): void
     {
-        unset($GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_current_user'], $GLOBALS['__wp_test_multisite'], $GLOBALS['__wp_test_blog_members'], $GLOBALS['__wp_test_super_admins']);
+        unset($GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_current_user'], $GLOBALS['__wp_test_multisite'], $GLOBALS['__wp_test_blog_members'], $GLOBALS['__wp_test_super_admins'], $GLOBALS['__wp_test_set_user']);
     }
 
     protected function tearDown(): void
@@ -130,6 +135,60 @@ final class WpAuthenticatorTest extends TestCase
     public function loginPathIsTheLoginUrl(): void
     {
         self::assertSame(wp_login_url(), (new WpAuthenticator(new NullLogger()))->loginPath());
+    }
+
+    #[Test]
+    public function readsTheResolvedUserAndNeverSetsOne(): void
+    {
+        $saved = [$_SERVER, $_COOKIE];
+        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://example.test', 'siteurl' => 'https://example.test'];
+        $GLOBALS['__wp_test_set_user'] = [];
+
+        try {
+            // The user WordPress resolved for the request (cookie, application
+            // password or a token plugin on determine_current_user).
+            $this->logIn(7);
+            $user = new WP_User(7);
+            $user->user_login = 'ada';
+            $GLOBALS['__wp_test_current_user'] = $user;
+            $_SERVER = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/wp-json/acme/v1/items'];
+            $_COOKIE = [];
+            $authenticator = new WpAuthenticator(new NullLogger());
+
+            self::assertTrue($authenticator->check());
+            self::assertSame(7, $authenticator->id());
+            self::assertSame('ada', $authenticator->user()['login'] ?? null);
+            $authenticator->isStateless((new WpRequestFactory(false, $authenticator))->fromGlobals(WpSurface::Rest));
+            $authenticator->assertKnownHostState();
+
+            // WordPress changes its current user: the authenticator follows it
+            // and keeps no user of its own.
+            $this->logIn(9);
+            $GLOBALS['__wp_test_current_user'] = new WP_User(9);
+            self::assertSame(9, $authenticator->id());
+            $GLOBALS['__wp_test_logged_in'] = false;
+            $GLOBALS['__wp_test_user_id'] = 0;
+            self::assertNull($authenticator->id());
+
+            // No call set a user.
+            self::assertSame([], $GLOBALS['__wp_test_set_user']);
+        } finally {
+            [$_SERVER, $_COOKIE] = $saved;
+            unset($GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options']);
+        }
+
+        // Nothing in the class calls wp_set_current_user() or the filter
+        // WordPress resolves the user on.
+        $calls = [];
+
+        foreach (PhpToken::tokenize((string) file_get_contents(\dirname(__DIR__, 3) . '/src/Http/Auth/WpAuthenticator.php')) as $token) {
+            if ($token->is([\T_STRING, \T_NAME_FULLY_QUALIFIED, \T_CONSTANT_ENCAPSED_STRING]) && \in_array(trim(ltrim($token->text, '\\'), '\'"'), ['wp_set_current_user', 'setup_userdata', 'wp_set_auth_cookie', 'determine_current_user', 'set_current_user'], true)) {
+                $calls[] = $token->text . ':' . $token->line;
+            }
+        }
+
+        self::assertSame([], $calls);
     }
 
     #[Test]

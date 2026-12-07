@@ -1028,12 +1028,37 @@ if (!function_exists('wp_get_current_user')) {
     }
 }
 
+// The nonce of WordPress (wp-includes/pluggable.php:2468-2545), opt-in with
+// $__wp_test_nonce_hashed: an HMAC over the tick, the action, the current
+// user id and the session token of the login cookie, cut to ten characters;
+// valid for the current tick (1) and the one before (2). A tick is half the
+// lifetime of a day; $__wp_test_time_offset moves the clock.
+if (!function_exists('__wp_test_nonce_tick')) {
+    function __wp_test_nonce_tick(): int
+    {
+        return (int) ceil((time() + (int) ($GLOBALS['__wp_test_time_offset'] ?? 0)) / (86400 / 2));
+    }
+}
+
+if (!function_exists('__wp_test_hashed_nonce')) {
+    function __wp_test_hashed_nonce(int $tick, string $action): string
+    {
+        $data = $tick . '|' . $action . '|' . get_current_user_id() . '|' . wp_get_session_token();
+
+        return substr(hash_hmac('md5', $data, 'test-nonce-key|test-nonce-salt'), -12, 10);
+    }
+}
+
 // Stubbed wp_create_nonce() — returns a per-action token from
 // $GLOBALS['__wp_test_nonces'] when present, else a deterministic default.
 // Pairs with wp_verify_nonce() below so a created nonce verifies for its action.
 if (!function_exists('wp_create_nonce')) {
     function wp_create_nonce(string $action = '-1'): string
     {
+        if (!empty($GLOBALS['__wp_test_nonce_hashed'])) {
+            return __wp_test_hashed_nonce(__wp_test_nonce_tick(), $action);
+        }
+
         return $GLOBALS['__wp_test_nonces'][$action] ?? ('nonce-' . $action);
     }
 }
@@ -1054,6 +1079,16 @@ if (!function_exists('wp_nonce_url')) {
 if (!function_exists('wp_verify_nonce')) {
     function wp_verify_nonce(string $nonce, string $action = '-1'): false|int
     {
+        if (!empty($GLOBALS['__wp_test_nonce_hashed'])) {
+            $tick = __wp_test_nonce_tick();
+
+            if ($nonce !== '' && hash_equals(__wp_test_hashed_nonce($tick, $action), $nonce)) {
+                return 1;
+            }
+
+            return $nonce !== '' && hash_equals(__wp_test_hashed_nonce($tick - 1, $action), $nonce) ? 2 : false;
+        }
+
         $expected = $GLOBALS['__wp_test_nonces'][$action] ?? ('nonce-' . $action);
 
         return hash_equals($expected, $nonce) ? 1 : false;
