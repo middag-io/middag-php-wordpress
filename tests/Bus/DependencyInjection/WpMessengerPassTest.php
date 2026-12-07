@@ -121,11 +121,53 @@ final class WpMessengerPassTest extends TestCase
     }
 
     #[Test]
-    public function anEnvironmentPlaceholderDsnFailsTheCompile(): void
+    public function aSchemeFromAPlaceholderFailsTheCompile(): void
     {
-        $builder = $this->builder(new MessengerOptions(['async' => new TransportOptions('%env(QUEUE_DSN)%'), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
+        foreach (['%env(QUEUE_DSN)%', '%queue.dsn%'] as $dsn) {
+            $builder = $this->builder(new MessengerOptions(['async' => new TransportOptions($dsn), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
 
-        $this->expectCompileFailure($builder, '/the DSN of the transport "async" is an environment placeholder/');
+            $this->expectCompileFailure($builder, '/the DSN of the transport "async" does not start with a literal scheme/');
+        }
+    }
+
+    #[Test]
+    public function aPlaceholderAfterALiteralSchemeKeepsTheCredentialOutOfTheDsn(): void
+    {
+        $builder = $this->builder(new MessengerOptions([
+            'async' => new TransportOptions('wp-action-scheduler://default'),
+            'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures'),
+            'redis' => new TransportOptions('redis://%env(QUEUE_AUTH)%@%env(QUEUE_HOST)%:6379/messages'),
+        ], 'failed'));
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'a redis transport with its credential in an environment variable is accepted, and is not a host one');
+    }
+
+    #[Test]
+    public function theErrorNamesOnlyTheSchemeOfAFailureDsn(): void
+    {
+        $builder = $this->builder(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('redis://user:s3cr3t@cache:6379/failed')], 'failed'));
+
+        try {
+            (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+            self::fail('A redis failure transport is not a durable one.');
+        } catch (WordPressConfigurationException $wordPressConfigurationException) {
+            self::assertStringContainsString('is redis://, not a durable wp-failure:// transport', $wordPressConfigurationException->getMessage());
+            self::assertStringNotContainsString('s3cr3t', $wordPressConfigurationException->getMessage());
+            self::assertStringNotContainsString('user', $wordPressConfigurationException->getMessage());
+        }
+    }
+
+    #[Test]
+    public function theSchedulersOwnReceiversAreNotTransportsOfTheComposition(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $builder->register('messenger.transport.scheduler_default', stdClass::class)->addTag('messenger.receiver');
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3));
     }
 
     #[Test]
@@ -137,6 +179,29 @@ final class WpMessengerPassTest extends TestCase
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
 
         self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'a host transport is recognised by its declared DSN, not by the shape of its definition');
+    }
+
+    #[Test]
+    public function schedulerTaskTagFails(): void
+    {
+        $builder = $this->builder(new MessengerOptions());
+        $builder->register('acme.cleanup', stdClass::class)->addTag('scheduler.task');
+
+        $this->expectException(WordPressConfigurationException::class);
+        $this->expectExceptionMessage('acme.cleanup');
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+    }
+
+    #[Test]
+    public function aRecurringDeclarationFailsTheCompile(): void
+    {
+        $builder = $this->builder(new MessengerOptions(), new RecurringCommand(every: 600, arguments: ['value' => 'nightly']));
+
+        $this->expectException(WordPressConfigurationException::class);
+        $this->expectExceptionMessage('No recurring command runs on WordPress yet; the messenger of acme declares #[RecurringCommand] on: ' . ConformanceCommand::class);
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
     }
 
     #[Test]

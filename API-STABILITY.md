@@ -1165,8 +1165,8 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   cannot read, or a `#[RecurringCommand]` it finds by tag or in the catalog,
   stops the compile; a task built without the compile's transport list
   refuses to build.
-  `Bus\DependencyInjection\WpMessengerPassTest::aMissingTransportsParameterFailsTheCompile`,
-  `Bus\DependencyInjection\WpMessengerPassTest::aDsnOutsideTheFirstArgumentFailsTheCompile`,
+  `Bus\DependencyInjection\WpMessengerPassTest::aMissingTopologyFailsTheCompile`,
+  `Bus\DependencyInjection\WpMessengerPassTest::aSchemeFromAPlaceholderFailsTheCompile`,
   `Bus\DependencyInjection\WpMessengerPassTest::aRecurringDeclarationWithoutTheCatalogFailsTheCompile`,
   `Bus\WpMessengerTaskTest::aTaskWithoutTheTransportListOfThePassRefusesToBuild`.
 - **Each plugin runs only its own work.** Hooks, the Action Scheduler group,
@@ -1195,9 +1195,11 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
 - `WpMessengerTask` and `WpMessengerHooks` are `@internal`, and the
   constructors of `WpActionSchedulerTransport` and `WpFailureTransport` are
   `@internal`: a plugin declares DSNs, the factories build the transports.
-- A transport whose DSN is an environment placeholder (`%env(...)%`) fails
-  the compile: the compile cannot tell whether it is a host transport, so a
-  transport on WordPress takes a literal DSN.
+- A transport DSN starts with a literal scheme (`redis://`, `doctrine://`):
+  a scheme that comes from a placeholder fails the compile, because the
+  scheme tells whether the transport is a host one. A placeholder after the
+  scheme is accepted, so a credential stays in the environment
+  (`redis://%env(QUEUE_AUTH)%@host`) and out of the dumped container.
 - The redelivery cap counts the same on both hosts: the original, then at
   most `maxRedeliveries` redeliveries. On WP-Cron that is one redelivery more
   than before.
