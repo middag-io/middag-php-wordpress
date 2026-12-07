@@ -90,6 +90,9 @@ final class FatalErrorGuard
             return;
         }
 
+        // An "Uncaught …" fatal carries PHP's stack trace, with argument
+        // values when zend.exception_ignore_args is off: keep the first line.
+        $error['message'] = explode("\nStack trace:", $error['message'], 2)[0];
         $handler = new FatalErrorHandler($this->logger, $this->profile, WpDebug::fromConstants()->displayEnabled);
         $reference = strtoupper(bin2hex(random_bytes(4)));
         $handler->report($error, $reference);
