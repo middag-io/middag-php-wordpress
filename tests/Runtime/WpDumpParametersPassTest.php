@@ -73,12 +73,13 @@ final class WpDumpParametersPassTest extends TestCase
     }
 
     #[Test]
-    public function anUnlistedBuildParameterFailsBecauseAnArrayOneReachesTheDump(): void
+    public function anUnlistedBuildParameterStillThereFails(): void
     {
         $builder = new ContainerBuilder();
+        // Depending on the Symfony version an array build parameter is kept
+        // for placeholder resolution, and the dump then writes it: one that
+        // is still there when the guard runs is refused like any other name.
         $builder->setParameter('.acme.dsns', ['async' => 'doctrine://user:secret@db/queue']);
-        $builder->compile();
-        self::assertTrue($builder->hasParameter('.acme.dsns'), 'Symfony keeps an array build parameter, so the dump writes it');
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('".acme.dsns"');
