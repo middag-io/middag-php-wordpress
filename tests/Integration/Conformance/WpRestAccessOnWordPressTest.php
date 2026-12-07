@@ -44,7 +44,7 @@ final class WpRestAccessOnWordPressTest extends AccessConformanceTestCase
     #[Test]
     public function theKitRunsWithRealRestRequests(): void
     {
-        $requirements = new AccessRequirements(true, [$this->requirement('known.capability')], AccessSource::Declared);
+        $requirements = new AccessRequirements(true, [$this->requirement('known.capability')], AccessSource::Declared, false, 'middag');
         $this->actAsUser(42, ['known.capability']);
 
         $request = $this->request('POST', WpNonceVerifier::REST_ACTION);
