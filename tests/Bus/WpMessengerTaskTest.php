@@ -16,8 +16,12 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\WordPress\Bus\WpActionReceiver;
+use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Exception\WordPressConfigurationException;
+use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingWpdb;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -76,7 +80,7 @@ final class WpMessengerTaskTest extends TestCase
     }
 
     #[Test]
-    public function malformedArgumentIsLoggedAndCompletes(): void
+    public function malformedArgumentIsKeptInTheFailureTableAndCompletes(): void
     {
         $wiring = new BusWiring();
 
@@ -84,13 +88,40 @@ final class WpMessengerTaskTest extends TestCase
             $wiring->task()($argument);
         }
 
+        $rows = $wiring->keptRows();
+        self::assertCount(5, $rows, 'every malformed delivery reaches the failure table; none is dropped');
+        self::assertSame(['?', 'async', 'other', 'async', 'async'], array_column($rows, 'transport'));
+        self::assertStringContainsString('no host transport of this name', (string) json_decode((string) $rows[2]['headers'], true)[WpFailureTransport::UNDECODABLE_HEADER]);
+        self::assertStringContainsString('malformed', (string) json_decode((string) $rows[3]['headers'], true)[WpFailureTransport::UNDECODABLE_HEADER]);
+        self::assertSame('{}', $rows[2]['body'], 'a string body is kept verbatim');
         self::assertCount(5, $wiring->logger->lines('error'));
         self::assertSame([], ConformanceCommandHandler::$handled);
         self::assertStringNotContainsString('{}', implode("\n", $wiring->logger->lines('error')), 'no payload is logged');
     }
 
     #[Test]
-    public function undecodableRowIsLoggedAndCompletes(): void
+    public function aTaskWithoutTheTransportListOfThePassRefusesToBuild(): void
+    {
+        $wiring = new BusWiring();
+
+        $this->expectException(WordPressConfigurationException::class);
+        $this->expectExceptionMessage('WpMessengerPass did not run');
+
+        new WpMessengerTask($wiring->factory, $wiring->serializer, $wiring->logger, null, $wiring->route());
+    }
+
+    #[Test]
+    public function aMessageTheFailureTableRefusesStaysWithTheHost(): void
+    {
+        $wiring = new BusWiring(failureDb: new RecordingWpdb(refuse: true));
+
+        $this->expectException(WpTransportException::class);
+
+        $wiring->task()(['transport' => 'gone', 'id' => 'a', 'body' => '{}', 'headers' => []]);
+    }
+
+    #[Test]
+    public function undecodableRowIsKeptInTheFailureTableAndCompletes(): void
     {
         $wiring = new BusWiring();
         $argument = $wiring->argument(new Envelope(new ConformanceCommand('x')));
@@ -103,6 +134,14 @@ final class WpMessengerTaskTest extends TestCase
         self::assertStringContainsString('async', $errors[0]);
         self::assertStringNotContainsString('s3cr3t', var_export($wiring->logger->records, true));
         self::assertSame([], ConformanceCommandHandler::$handled);
+
+        $rows = $wiring->keptRows();
+        self::assertCount(1, $rows, 'the undecodable row is kept, not removed');
+        self::assertSame($argument['body'], $rows[0]['body'], 'verbatim');
+        $headers = json_decode((string) $rows[0]['headers'], true);
+        self::assertIsArray($headers);
+        self::assertSame(ConformanceCommand::class, $headers['type']);
+        self::assertStringStartsWith('undecodable', (string) $headers[WpFailureTransport::UNDECODABLE_HEADER]);
     }
 
     #[Test]

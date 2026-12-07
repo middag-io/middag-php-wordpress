@@ -23,8 +23,10 @@ use Throwable;
 /**
  * The receiver of one delivery (WP-010, rule 9): it yields each due,
  * decodable row once, under the transport name the Worker runs it with.
- * An undecodable row is removed and logged with the transport name and no
- * payload; `get()` never throws for a row.
+ * An undecodable row is kept verbatim in the plugin's failure table through
+ * {@see WpFailureRoute} (rule 8.3), and logged with the transport name and no
+ * payload; it throws only when the table refuses the row, so the host keeps
+ * the delivery.
  *
  * @internal
  */
@@ -36,7 +38,7 @@ final class WpActionReceiver implements ReceiverInterface
      * @param Closure(): int                                      $clock
      * @param list<array{args: array<string, mixed>, dueAt: int}> $rows
      */
-    public function __construct(private readonly string $transport, private readonly SerializerInterface $serializer, private readonly LoggerInterface $logger, private readonly Closure $clock, private array $rows) {}
+    public function __construct(private readonly string $transport, private readonly SerializerInterface $serializer, private readonly LoggerInterface $logger, private readonly Closure $clock, private array $rows, private readonly ?WpFailureRoute $failures = null) {}
 
     /**
      * @return list<Envelope>
@@ -56,7 +58,13 @@ final class WpActionReceiver implements ReceiverInterface
             try {
                 $envelope = $this->serializer->decode(['body' => $row['args']['body'] ?? null, 'headers' => $row['args']['headers'] ?? null]);
             } catch (Throwable $throwable) {
-                $this->logger->error('An undecodable message of transport {transport} was removed.', ['transport' => $this->transport, 'exception_class' => $throwable::class]);
+                if (!$this->failures instanceof WpFailureRoute) {
+                    $this->logger->error('An undecodable message of transport {transport} was removed.', ['transport' => $this->transport, 'exception_class' => $throwable::class]);
+
+                    continue;
+                }
+
+                $this->failures->keepUndecodable($this->transport, $row['args'], 'undecodable (' . $throwable::class . ')');
 
                 continue;
             }

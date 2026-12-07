@@ -18,6 +18,8 @@ use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
+use Middag\WordPress\Bus\WpFailureRoute;
+use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpUserContextMiddleware;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -33,6 +35,7 @@ use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 use Symfony\Component\Messenger\Transport\TransportInterface;
+use wpdb;
 
 /**
  * The messenger of a plugin without a container, for the task, the receiver
@@ -47,6 +50,8 @@ final readonly class BusWiring
 {
     public const string TRANSPORT = 'async';
 
+    public const string FAILURE_TABLE = 'test_messenger_failures';
+
     public EventDispatcher $dispatcher;
 
     public InMemoryTransport $failure;
@@ -59,9 +64,11 @@ final readonly class BusWiring
 
     public RecordingLogger $logger;
 
+    public wpdb $failureDb;
+
     public CommandSerializer $serializer;
 
-    public function __construct(public TransportInterface $hostQueue = new InMemoryTransport(), ?TransportInterface $failure = null)
+    public function __construct(public TransportInterface $hostQueue = new InMemoryTransport(), ?TransportInterface $failure = null, ?wpdb $failureDb = null)
     {
         ConformanceCommandHandler::reset();
         unset($GLOBALS['__wp_test_set_user']);
@@ -71,6 +78,7 @@ final readonly class BusWiring
         $this->retry = new MultiplierRetryStrategy(3, 600_000, 1, 0, 0.0);
         $this->logger = new RecordingLogger();
         $this->serializer = new CommandSerializer();
+        $this->failureDb = $failureDb ?? new RecordingWpdb();
 
         $hostQueue = $this->hostQueue;
         $senders = new ServiceLocator([self::TRANSPORT => static fn (): TransportInterface => $hostQueue]);
@@ -93,7 +101,37 @@ final readonly class BusWiring
 
     public function task(): WpMessengerTask
     {
-        return new WpMessengerTask($this->factory, $this->serializer, $this->logger, [self::TRANSPORT]);
+        return new WpMessengerTask($this->factory, $this->serializer, $this->logger, [self::TRANSPORT], $this->route());
+    }
+
+    /**
+     * The way to the plugin's failure table, over a recording `wpdb`.
+     */
+    public function route(): WpFailureRoute
+    {
+        $table = new WpFailureTransport($this->failureDb, self::FAILURE_TABLE, $this->serializer, $this->logger);
+
+        return new WpFailureRoute(new ServiceLocator([self::TRANSPORT => static fn (): WpFailureTransport => $table]), $this->serializer, $this->logger);
+    }
+
+    /**
+     * The rows the failure table received, in order.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function keptRows(): array
+    {
+        $rows = [];
+
+        $calls = $this->failureDb instanceof RecordingWpdb ? $this->failureDb->writes : [];
+
+        foreach ($calls as $call) {
+            if ($call['method'] === 'insert' && \is_array($call['args'][1] ?? null)) {
+                $rows[] = $call['args'][1];
+            }
+        }
+
+        return $rows;
     }
 
     /**

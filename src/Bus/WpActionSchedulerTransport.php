@@ -43,7 +43,9 @@ final readonly class WpActionSchedulerTransport implements TransportInterface
     public const int MAX_ARGUMENT_LENGTH = 8000;
 
     /**
-     * @param null|bool $actionScheduler @internal forces the Action Scheduler path (true) or the WP-Cron fallback (false), for tests
+     * @internal built by {@see WpActionSchedulerTransportFactory}; a plugin declares the DSN, never constructs the transport
+     *
+     * @param null|bool $actionScheduler forces the Action Scheduler path (true) or the WP-Cron fallback (false), for tests
      */
     public function __construct(
         private string $name,
