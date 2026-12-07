@@ -295,14 +295,16 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
-Uninstall: after the container-free cleanup and `onUninstall()`,
-`Kernel::uninstall()` boots and runs the plugin's
-`Runtime\Contract\PluginUninstallInterface` entry when the plugin registered
-one as a host entry, for the uninstall work that needs its services. A failed
-boot or a throwing entry is logged and the uninstall returns. A plugin with no
-entry uninstalls as before; one that did service work in `onUninstall()` can
-move it to the entry.
-`Runtime\FixturePluginLifecycleTest::uninstallBootsAndRemovesEverything`.
+Uninstall: when the plugin lists a
+`Runtime\Contract\PluginUninstallInterface` entry in `hostEntries()`,
+`Kernel::uninstall()` first boots and runs it, for the uninstall work that
+needs the plugin's services; a failed boot or a throwing entry is logged.
+Then, always, it runs the container-free cleanup, the plugin's `onUninstall()`
+and the clearing of the session sweep, so what the boot wrote is removed and a
+purge in `onUninstall()` is never undone. A plugin with no entry never boots
+on uninstall, as before.
+`Runtime\FixturePluginLifecycleTest::uninstallBootsAndRemovesEverything`,
+`::aPluginWithoutAnEntryNeverBootsOnUninstall`.
 
 What a plugin built on this adapter does when it moves to the kernel:
 

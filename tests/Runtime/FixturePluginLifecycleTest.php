@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
-use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
@@ -27,7 +26,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * WP-011, lifecycle: `activate()` builds plain objects and never boots: it
@@ -69,6 +67,7 @@ final class FixturePluginLifecycleTest extends DumpTestCase
     {
         DumpKernel::$change = null;
         FaultyKernel::$failAt = FaultyKernel::WIRE;
+        LifecycleKernel::reset();
         RecordingUninstall::$runs = 0;
         RecordingUninstall::$fail = false;
         LifecycleKernel::$calls = [];
@@ -93,46 +92,68 @@ final class FixturePluginLifecycleTest extends DumpTestCase
     #[Test]
     public function uninstallBootsAndRemovesEverything(): void
     {
-        $this->registerTheEntry();
+        // A plugin with a schema, a purge in onUninstall() and an entry.
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$purge = true;
+        LifecycleKernel::$withEntry = true;
+        $GLOBALS['__wp_test_options']['lifecycle_rewrite_fingerprint'] = 'abc';
 
-        DumpKernel::uninstall();
+        LifecycleKernel::uninstall();
 
-        self::assertArrayNotHasKey('dumped_rewrite_fingerprint', $GLOBALS['__wp_test_options'], 'the container-free cleanup ran');
         self::assertSame(1, RecordingUninstall::$runs, "the plugin's entry ran after the boot");
-        self::assertSame([], $this->dumpFiles(), 'the dump directory is removed');
+        $this->assertNothingLeft();
     }
 
     #[Test]
-    public function aPluginWithoutAnEntryUninstallsQuietly(): void
+    public function aPluginWithoutAnEntryNeverBootsOnUninstall(): void
     {
-        DumpKernel::uninstall();
+        // The same plugin with no entry: nothing boots, so nothing is written again.
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$purge = true;
+        $GLOBALS['__wp_test_options']['lifecycle_rewrite_fingerprint'] = 'abc';
 
-        self::assertArrayNotHasKey('dumped_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+        LifecycleKernel::uninstall();
+
+        self::assertSame([], $GLOBALS['__wp_test_dbdelta'], 'no schema step ran');
+        self::assertSame([], $GLOBALS['__wp_test_recurring_events'], 'no sweep was scheduled');
+        $this->assertNotBooted(LifecycleKernel::class);
+        $this->assertNothingLeft();
         self::assertStringNotContainsString('uninstall', $this->log());
     }
 
     #[Test]
-    public function aThrowingEntryIsLoggedAndTheUninstallReturns(): void
+    public function aThrowingEntryIsLoggedAndTheCleanupStillRuns(): void
     {
-        $this->registerTheEntry();
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$purge = true;
+        LifecycleKernel::$withEntry = true;
         RecordingUninstall::$fail = true;
 
-        DumpKernel::uninstall();
+        LifecycleKernel::uninstall();
 
         self::assertSame(1, RecordingUninstall::$runs);
-        self::assertStringContainsString('The uninstall entry of the plugin dumped failed', $this->log());
+        self::assertStringContainsString('The uninstall entry of the plugin lifecycle failed', $this->log());
+        $this->assertNothingLeft();
     }
 
     #[Test]
-    public function aFailedBootIsLoggedAndTheUninstallReturns(): void
+    public function aFailedBootIsLoggedAndTheCleanupStillRuns(): void
     {
-        FaultyKernel::$failAt = FaultyKernel::BUILD;
-        $GLOBALS['__wp_test_options'] = ['faulty_rewrite_fingerprint' => 'abc'];
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$purge = true;
+        LifecycleKernel::$withEntry = true;
+        LifecycleKernel::$failBuild = true;
+        $GLOBALS['__wp_test_options']['lifecycle_rewrite_fingerprint'] = 'abc';
 
-        FaultyKernel::uninstall();
+        LifecycleKernel::uninstall();
 
-        self::assertArrayNotHasKey('faulty_rewrite_fingerprint', $GLOBALS['__wp_test_options'], 'the container-free cleanup ran first');
-        self::assertStringContainsString('The plugin faulty did not boot on uninstall; its uninstall entry did not run', $this->log());
+        self::assertSame(0, RecordingUninstall::$runs);
+        self::assertStringContainsString('The plugin lifecycle did not boot on uninstall; its uninstall entry did not run', $this->log());
+        $this->assertNothingLeft();
     }
 
     #[Test]
@@ -266,6 +287,19 @@ final class FixturePluginLifecycleTest extends DumpTestCase
      * A host where the schema upgrade can run: `plugins_loaded` has fired
      * (the activation request) and `$wpdb` records `dbDelta()`.
      */
+    /**
+     * The state every uninstall leaves: the purge, the container-free
+     * cleanup and the session sweep ran last, whatever the boot wrote before.
+     */
+    private function assertNothingLeft(): void
+    {
+        self::assertSame('uninstall', LifecycleKernel::$calls[array_key_last(LifecycleKernel::$calls) ?? 0] ?? null, 'onUninstall() ran');
+        self::assertArrayNotHasKey('lifecycle_schema_version', $GLOBALS['__wp_test_options'], 'the purge is not undone');
+        self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+        self::assertContains(WpSessionGarbageCollector::hookFor('lifecycle'), $GLOBALS['__wp_test_cleared_hooks'], 'the session sweep is cleared last');
+        self::assertSame([], $this->dumpFiles(), 'no container dump is left');
+    }
+
     private function schemaHost(): void
     {
         $GLOBALS['__wp_test_dbdelta'] = [];
@@ -284,12 +318,5 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         } catch (KernelBootException) {
             $this->addToAssertionCount(1);
         }
-    }
-
-    private function registerTheEntry(): void
-    {
-        DumpKernel::$change = static function (ContainerBuilder $builder): void {
-            $builder->register(PluginUninstallInterface::class, RecordingUninstall::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        };
     }
 }

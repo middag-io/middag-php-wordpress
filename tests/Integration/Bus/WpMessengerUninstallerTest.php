@@ -17,6 +17,7 @@ use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
@@ -89,11 +90,13 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             self::assertSame($table, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SHOW TABLES LIKE %s', $GLOBALS['wpdb']->esc_like($table))), $other . ' keeps its table');
         }
 
-        // The cleanup needs no container: it runs before the boot of the
-        // plugin's uninstall entry and again after it, and a plugin whose boot
-        // fails is still cleaned (FixturePluginLifecycleTest::aFailedBootIsLoggedAndTheUninstallReturns,
-        // KernelBootFailureTest::uninstallCleansUpWithoutBoot). The boot of the
-        // entry recreated nothing above.
+        // A plugin with no uninstall entry never boots on uninstall.
+        try {
+            QueueFixtureKernel::container();
+            self::fail('The uninstall needs no container.');
+        } catch (KernelBootException) {
+            $this->addToAssertionCount(1);
+        }
     }
 
     #[Test]

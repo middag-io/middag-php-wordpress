@@ -339,14 +339,16 @@ abstract class WpKernel implements HostKernelInterface
     {
         $options = self::pluginOptions();
 
+        // Only a plugin that lists an uninstall entry boots, and it boots
+        // first: the boot runs the schema step and schedules the session
+        // sweep, so the cleanup that follows removes what it wrote.
+        if (\in_array(PluginUninstallInterface::class, static::hostEntries(), true)) {
+            self::runUninstallEntry($options);
+        }
+
         self::removeWithoutContainer($options);
         static::onUninstall();
-
-        if (self::runUninstallEntry($options)) {
-            // The boot of the entry runs the schema step and may write a dump:
-            // what the container-free cleanup removed is removed again.
-            self::removeWithoutContainer($options);
-        }
+        CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
     }
 
     /**
@@ -562,23 +564,22 @@ abstract class WpKernel implements HostKernelInterface
      * Boot and run the plugin's `PluginUninstallInterface` entry when it has
      * one. A failed boot or a throwing entry is logged, never rethrown, so
      * WordPress still deletes the plugin's files (WP-011, lifecycle).
-     * Answers whether the plugin booted.
      */
-    private static function runUninstallEntry(WpPluginOptions $options): bool
+    private static function runUninstallEntry(WpPluginOptions $options): void
     {
         self::init();
 
         try {
             $entry = self::get(PluginUninstallInterface::class);
         } catch (ServiceNotFoundException) {
-            return true;
+            return;
         } catch (Throwable $throwable) {
             (new ErrorLogFallbackLogger())->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
                 'plugin' => $options->componentName,
                 'message' => $throwable->getMessage(),
             ]);
 
-            return false;
+            return;
         }
 
         try {
@@ -591,8 +592,6 @@ abstract class WpKernel implements HostKernelInterface
                 'exception' => $throwable,
             ]);
         }
-
-        return true;
     }
 
     /**

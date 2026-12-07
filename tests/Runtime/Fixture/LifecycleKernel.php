@@ -12,8 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
+use RuntimeException;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * Plugin whose activation and uninstall steps are recorded, with tables.
@@ -26,6 +29,24 @@ final class LifecycleKernel extends FixturePluginKernel
     public static array $calls = [];
 
     public static int $schemaVersion = 0;
+
+    /** Whether onUninstall() purges the plugin's data, as a plugin with a purge setting does. */
+    public static bool $purge = false;
+
+    /** Whether the plugin lists a PluginUninstallInterface entry. */
+    public static bool $withEntry = false;
+
+    /** Whether the build throws, as a broken plugin's does. */
+    public static bool $failBuild = false;
+
+    public static function reset(): void
+    {
+        self::$calls = [];
+        self::$schemaVersion = 0;
+        self::$purge = false;
+        self::$withEntry = false;
+        self::$failBuild = false;
+    }
 
     protected static function plugin(): WpPluginOptions
     {
@@ -50,5 +71,25 @@ final class LifecycleKernel extends FixturePluginKernel
     protected static function onUninstall(): void
     {
         self::$calls[] = 'uninstall';
+
+        if (self::$purge) {
+            delete_option('lifecycle_schema_version');
+        }
+    }
+
+    protected static function hostEntries(): array
+    {
+        return self::$withEntry ? [PluginUninstallInterface::class] : [];
+    }
+
+    protected static function services(ContainerBuilder $builder): void
+    {
+        if (self::$failBuild) {
+            throw new RuntimeException('The build failed.');
+        }
+
+        if (self::$withEntry) {
+            $builder->register(PluginUninstallInterface::class, RecordingUninstall::class);
+        }
     }
 }
