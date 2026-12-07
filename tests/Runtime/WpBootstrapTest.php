@@ -378,6 +378,24 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
+    #[RunInSeparateProcess]
+    public function debugFollowsWpDebugOnly(): void
+    {
+        // A development site without WP_DEBUG: the environment type is never a debug switch.
+        $GLOBALS['__wp_test_environment_type'] = 'development';
+        $builder = new ContainerBuilder();
+        $this->bootstrap()->configure($builder);
+        self::assertFalse($builder->getParameter('kernel.debug'));
+
+        // WP_DEBUG on a production site turns it on.
+        \define('WP_DEBUG', true);
+        $GLOBALS['__wp_test_environment_type'] = 'production';
+        $builder = new ContainerBuilder();
+        $this->bootstrap()->configure($builder);
+        self::assertTrue($builder->getParameter('kernel.debug'));
+    }
+
+    #[Test]
     public function getOptionsDebugIsWpDebugEnabled(): void
     {
         self::assertSame(WpDebug::fromConstants()->enabled, $this->bootstrap()->getOptions()['debug']);
