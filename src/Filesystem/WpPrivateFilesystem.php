@@ -185,18 +185,19 @@ final class WpPrivateFilesystem implements FilesystemInterface
         }
 
         $directory = \dirname($file);
-        $umask = umask(0o027);
+        // Owner only while the contents are written; the final mode is set
+        // before the rename.
+        $umask = umask(0o077);
 
         try {
-            $temporary = @tempnam($directory, '.wp-store-');
+            $temporary = $this->temporaryPath($directory);
+            $handle = @fopen($temporary, 'x');
 
-            if ($temporary === false || \dirname($temporary) !== $directory) {
-                if (\is_string($temporary)) {
-                    @unlink($temporary);
-                }
-
+            if ($handle === false) {
                 throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be written.', $path, $this->pluginSlug));
             }
+
+            fclose($handle);
 
             if (@file_put_contents($temporary, $contents, LOCK_EX) === false || !@chmod($temporary, WpPrivateDirectory::FILE_MODE) || !@rename($temporary, $file)) {
                 @unlink($temporary);
@@ -223,6 +224,17 @@ final class WpPrivateFilesystem implements FilesystemInterface
         if (!@unlink($file)) {
             throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be deleted.', $path, $this->pluginSlug));
         }
+    }
+
+    /**
+     * A new name for the file a write fills before the rename, in the same
+     * directory so the rename is atomic. It ends in an inert extension: the
+     * directory may be served, and a name without an extension could be sent
+     * without a type for a browser to sniff while the write runs.
+     */
+    private function temporaryPath(string $directory): string
+    {
+        return $directory . '/.wp-store-' . bin2hex(random_bytes(8)) . '.bin';
     }
 
     /**

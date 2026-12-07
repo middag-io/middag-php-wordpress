@@ -60,6 +60,24 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
     }
 
     #[Test]
+    public function theTemporaryFileOfAWriteHasAnInertExtension(): void
+    {
+        // The temporary file sits in the served directory while the write
+        // runs: a name without an extension could be sent without a type.
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $name = Closure::bind(fn (string $directory): string => $this->temporaryPath($directory), $store, WpPrivateFilesystem::class);
+        self::assertInstanceOf(Closure::class, $name);
+
+        $first = $name($this->root . '/store');
+        $second = $name($this->root . '/store');
+
+        self::assertSame($this->root . '/store', \dirname($first));
+        self::assertMatchesRegularExpression('~/\.wp-store-[a-f0-9]{16}\.bin\z~', $first);
+        self::assertContains('bin', (new ReflectionClassConstant(WpPrivateFilesystem::class, 'STORED_EXTENSIONS'))->getValue());
+        self::assertNotSame($first, $second);
+    }
+
+    #[Test]
     public function anExistingDenyFileIsKept(): void
     {
         mkdir($this->root . '/store', 0o750);
