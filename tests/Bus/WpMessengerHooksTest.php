@@ -18,14 +18,16 @@ use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
+use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
 
 /**
- * WP-010, rule 6, without Action Scheduler; the three redelivery
+ * WP-010, rules 6 and 30, without Action Scheduler; the three redelivery
  * hooks against the real package are in `Integration\Bus\WpRedeliveryTest`.
  *
  * @internal
@@ -93,6 +95,21 @@ final class WpMessengerHooksTest extends TestCase
         self::assertSame(['cron'], ConformanceCommandHandler::$handled);
         self::assertCount(1, $GLOBALS['__wp_test_scheduled_events'], 'the lease was renewed before the task');
         self::assertCount(1, $GLOBALS['__wp_test_unscheduled_events'], 'and removed when the task returned');
+    }
+
+    #[Test]
+    public function bootFailsForACronDeclarationWithoutThePackage(): void
+    {
+        $hooks = new WpMessengerHooks('acme', static fn (): never => throw new LogicException(), static fn (): never => throw new LogicException(), needsActionScheduler: PruneCommand::class);
+
+        try {
+            $hooks->register();
+            self::fail('A declaration that needs Action Scheduler must fail the boot without it.');
+        } catch (WordPressConfigurationException $wordPressConfigurationException) {
+            self::assertStringContainsString(PruneCommand::class, $wordPressConfigurationException->getMessage());
+        }
+
+        self::assertSame([], $GLOBALS['__wp_test_actions'], 'the assert runs before any hook');
     }
 
     private function hooks(string $component, ?WpMessengerTask $task = null): WpMessengerHooks

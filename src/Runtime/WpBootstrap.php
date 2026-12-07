@@ -14,7 +14,11 @@ namespace Middag\WordPress\Runtime;
 
 use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
+use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -50,12 +54,14 @@ use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
+use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -168,6 +174,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpRouteAccessReport::class,
         WpSessionHooks::class,
         WpMessengerHooks::class,
+        MessengerConsole::class,
     ];
 
     /**
@@ -489,9 +496,10 @@ final readonly class WpBootstrap implements BootstrapInterface
 
     /**
      * The messenger of WordPress (WP-010): the two transport factories, the
-     * task, the redelivery, the hooks the base kernel registers at boot step 7
-     * and the pass that checks and wires them. The definitions they read (the
-     * worker factory, the serializer) are the framework's, resolved at
+     * task, the redelivery, the recurring scheduler, the hooks the base kernel
+     * registers at boot step 7, the failed messages console and the pass that
+     * checks and wires them. The definitions they read (the worker factory,
+     * the serializer, the bus, the catalog) are the framework's, resolved at
      * compile.
      */
     private function configureMessenger(ContainerBuilder $builder): void
@@ -514,6 +522,14 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
             ->setArguments([$component, $logger, new ServiceClosureArgument(new Reference(WpFailureRoute::class)), $this->options->maxRedeliveries]);
+        $builder->register(WpRecurringScheduler::class, WpRecurringScheduler::class)
+            ->setArguments([
+                $component,
+                [],
+                new ServiceClosureArgument(new Reference(RecurringCommandCatalog::class)),
+                new ServiceClosureArgument(new Reference('messenger.default_bus')),
+                $logger,
+            ]);
         $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
             ->setArguments([
                 $component,
@@ -522,7 +538,19 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new ServiceClosureArgument(new Reference(WpFailureRoute::class)),
                 $this->options->maxRedeliveries,
                 $logger,
+                new ServiceClosureArgument(new Reference(WpRecurringScheduler::class)),
+                null,
             ]);
+
+        // The framework's commands, wired at compile as FrameworkBundle wires
+        // them; a command the composition lacks drops out of the locator.
+        $builder->register(MessengerConsole::class, MessengerConsole::class)
+            ->setArguments([new ServiceLocatorArgument([
+                MessengerConsole::FAILED_PREFIX . 'show' => new Reference(MessengerConsoleCommands::FAILED_SHOW, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                MessengerConsole::FAILED_PREFIX . 'retry' => new Reference(MessengerConsoleCommands::FAILED_RETRY, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+            ])]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }

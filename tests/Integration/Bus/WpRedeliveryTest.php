@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Bus;
 
 use ActionScheduler;
+use ActionScheduler_LogEntry;
 use ActionScheduler_QueueCleaner;
 use Exception;
 use Middag\Framework\Bus\Command\CommandSerializer;
@@ -57,7 +58,8 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         self::runAction($action);
         $GLOBALS['wpdb']->suppress_errors(false);
 
-        self::assertSame([], self::actions('failed'), 'the failed action is deleted');
+        self::assertSame([], self::actions('failed'), 'the failed action is retired');
+        self::assertSame([$action], self::actions('canceled'));
         [$copy] = self::actions();
         $argument = self::argumentOf($copy);
         self::assertSame(1, $argument['redelivery']);
@@ -86,7 +88,8 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
 
         self::assertSame([], self::actions(), 'no copy past the cap');
-        self::assertSame([], self::actions('failed'), 'the failed action is deleted');
+        self::assertSame([], self::actions('failed'), 'the failed action is retired');
+        self::assertCount(WpRedelivery::DEFAULT_MAX_REDELIVERIES + 1, self::actions('canceled'), 'the original and each copy, with their logs');
 
         $failure = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
         $kept = [...$failure->all()];
@@ -94,6 +97,77 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         self::assertSame('failed', $kept[0]->getMessage()->value);
         self::assertSame('async', $kept[0]->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName());
         self::assertStringContainsString('after 5 redeliveries', (string) $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
+    }
+
+    #[Test]
+    public function theRetiredOriginalKeepsItsLogsAndNamesItsCopy(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        ActionScheduler::logger()->log((string) $action, 'action failed via integration: boom');
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('boom'), 'integration');
+
+        [$copy] = self::actions();
+        self::assertSame([$action], self::actions('canceled'), 'retired, never deleted');
+        $messages = array_map(static fn (ActionScheduler_LogEntry $entry): string => $entry->get_message(), ActionScheduler::logger()->get_logs((string) $action));
+        self::assertContains('action failed via integration: boom', $messages, 'why it failed stays on the screen of Action Scheduler');
+        self::assertContains(sprintf('Redelivered as action %d (redelivery 1).', $copy), $messages);
+        self::assertSame($action, self::argumentOf($copy)[WpRedelivery::SUPERSEDES]);
+    }
+
+    #[Test]
+    public function aTimedOutRunThatGoesOnCompletesAndItsCopyIsSkipped(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        do_action('action_scheduler_failed_action', $action, 300);
+        [$copy] = self::actions();
+
+        // The run Action Scheduler marked failed past its failure period goes on and completes.
+        ActionScheduler::store()->mark_complete((string) $action);
+        self::runAction($copy);
+
+        self::assertSame([], ConformanceCommandHandler::$handled, 'the message runs once, in the run that went on');
+        self::assertContains($copy, self::actions('complete'));
+    }
+
+    #[Test]
+    public function aCopyOfAnOriginalThatNeverCompletedRuns(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        do_action('action_scheduler_failed_action', $action, 300);
+        [$copy] = self::actions();
+
+        self::runAction($copy);
+
+        self::assertSame(['failed'], ConformanceCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function aCopyAboveWhatActionSchedulerStoresGoesToTheFailureTable(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new ConformanceCommand('big'));
+        [$sent] = self::actions();
+        $argument = self::argumentOf($sent);
+        ActionScheduler::store()->delete_action((string) $sent);
+        // An argument written before the transport kept room for the copy: it fits, its copy does not.
+        $argument['headers']['X-Pad'] = '';
+        $argument['headers']['X-Pad'] = str_repeat('p', WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - 5 - \strlen((string) wp_json_encode([$argument])));
+        self::assertSame(WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - 5, \strlen((string) wp_json_encode([$argument])));
+        $action = as_schedule_single_action(time(), WpMessengerHooks::hookFor(self::GROUP), [$argument], self::GROUP);
+        ActionScheduler::store()->mark_failure((string) $action);
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertSame([], self::actions(), 'no copy that Action Scheduler would refuse');
+        self::assertSame([$action], self::actions('canceled'));
+        self::assertSame([], self::actions('failed'), 'never released for a reconcile that would fail again');
+        $kept = [...(new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger()))->all()];
+        self::assertCount(1, $kept);
+        self::assertStringContainsString('above the 8000 characters', (string) $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
     }
 
     #[Test]
@@ -137,7 +211,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     }
 
     #[Test]
-    public function deletesTheFailedActionOnce(): void
+    public function retiresTheFailedActionOnce(): void
     {
         $this->bootPlugin();
         $action = $this->failedAction();

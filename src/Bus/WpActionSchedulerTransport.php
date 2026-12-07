@@ -28,8 +28,10 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  *
  * The one argument of an action is
  * `array{id: string, origin: string, body: string, headers: array<string, string>, transport: string, redelivery: int}`,
- * JSON of at most 8000 characters, written by the serializer of the
- * transport (`CommandSerializer`).
+ * written by the serializer of the transport (`CommandSerializer`), plus
+ * `supersedes: int` on a redelivery copy ({@see WpRedelivery}). Its JSON takes
+ * at most the 8000 characters Action Scheduler stores less
+ * {@see WpRedelivery::COPY_RESERVE}, so a copy always fits.
  *
  * @api
  */
@@ -143,8 +145,8 @@ final readonly class WpActionSchedulerTransport implements TransportInterface
     {
         $length = \strlen((string) wp_json_encode([$argument]));
 
-        if ($length > self::MAX_ARGUMENT_LENGTH) {
-            throw new WpTransportException(sprintf('%s encodes to %d characters, above the %d Action Scheduler stores.', $envelope->getMessage()::class, $length, self::MAX_ARGUMENT_LENGTH));
+        if ($length > self::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE) {
+            throw new WpTransportException(sprintf('%s encodes to %d characters, above the %d a message may take: Action Scheduler stores %d, and a redelivery adds up to %d.', $envelope->getMessage()::class, $length, self::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE, self::MAX_ARGUMENT_LENGTH, WpRedelivery::COPY_RESERVE));
         }
     }
 }

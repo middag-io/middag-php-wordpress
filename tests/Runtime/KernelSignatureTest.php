@@ -40,6 +40,7 @@ final class KernelSignatureTest extends TestCase
         'swap' => 'final public static swap(string $id, object $instance): void',
         'activate' => 'final public static activate(): void',
         'deactivate' => 'final public static deactivate(): void',
+        'diagnosticChecks' => 'final public static diagnosticChecks(): array',
         'uninstall' => 'final public static uninstall(): void',
         'resetAll' => 'final public static resetAll(): void',
         'plugin' => 'abstract protected static plugin(): Middag\WordPress\Runtime\WpPluginOptions',

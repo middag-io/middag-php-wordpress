@@ -16,10 +16,15 @@ use Middag\Framework\Bus\DependencyInjection\MessengerTopology;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportDeclaration;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
+use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
+use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Bus\WpRecurringProjection;
+use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpScheduledCommand;
 use Middag\WordPress\Bus\WpUserContextMiddleware;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -34,14 +39,15 @@ use Symfony\Component\DependencyInjection\Reference;
  *
  * - refuses a `scheduler.task` tag: no process consumes a Symfony schedule on
  *   WordPress;
- * - refuses a `#[RecurringCommand]` declaration: no recurring command runs on
- *   WordPress yet, so a declaration would never run;
  * - refuses a host transport whose failure transport is missing, in memory,
  *   synchronous, not a `wp-failure://` one or on another table than
  *   `WpPluginOptions::$failureTable`;
  * - inserts {@see WpUserContextMiddleware} into every bus between
  *   `failed_message_processing_middleware` and `send_message`, through the
- *   framework's extension point.
+ *   framework's extension point;
+ * - plans the recurring declarations ({@see WpRecurringProjection}), read
+ *   through the framework's compile-time reader, so a declaration WordPress
+ *   cannot run fails the cold build, and compiles the plan into the scheduler.
  *
  * @internal
  */
@@ -52,6 +58,11 @@ final readonly class WpMessengerPass implements CompilerPassInterface
     private const string TRANSPORT_PREFIX = 'messenger.transport.';
 
     private const string SCHEDULER_PREFIX = 'scheduler_';
+
+    /** The arguments of {@see WpMessengerHooks} the plan replaces. */
+    private const int HOOKS_SCHEDULER = 6;
+
+    private const int HOOKS_NEEDS_ACTION_SCHEDULER = 7;
 
     /** A scheme the compile reads, followed by `://`. */
     private const string LITERAL_SCHEME = '#^[a-z][a-z0-9+.-]*://#';
@@ -66,10 +77,8 @@ final readonly class WpMessengerPass implements CompilerPassInterface
         $tasks = array_keys($container->findTaggedServiceIds('scheduler.task'));
 
         if ($tasks !== []) {
-            throw new WordPressConfigurationException(sprintf('No process consumes a Symfony schedule on WordPress; remove #[AsCronTask] or #[AsPeriodicTask] from: %s.', implode(', ', $tasks)));
+            throw new WordPressConfigurationException(sprintf('No process consumes a Symfony schedule on WordPress; declare #[RecurringCommand] instead of #[AsCronTask] or #[AsPeriodicTask] on: %s.', implode(', ', $tasks)));
         }
-
-        $this->refuseRecurringCommands($container);
 
         $hostTransports = $this->checkTransports($container);
         $this->insertMiddleware($container);
@@ -84,31 +93,8 @@ final readonly class WpMessengerPass implements CompilerPassInterface
                 $hostTransports,
             )));
         }
-    }
 
-    /**
-     * Refuses every `#[RecurringCommand]`, read through the framework's
-     * compile-time reader and from its tag, so a declaration is refused even
-     * when the catalog is missing: a declaration that compiles here would
-     * never run.
-     */
-    private function refuseRecurringCommands(ContainerBuilder $container): void
-    {
-        $commands = [];
-
-        foreach (array_keys($container->findTaggedResourceIds(RecurringCommandPass::TAG)) as $id) {
-            $commands[] = $container->hasDefinition($id) ? ($container->getDefinition($id)->getClass() ?? $id) : $id;
-        }
-
-        foreach (RecurringCommandCatalog::declarationsFrom($container) as $declaration) {
-            $commands[] = $declaration->commandClass;
-        }
-
-        $commands = array_values(array_unique($commands));
-
-        if ($commands !== []) {
-            throw new WordPressConfigurationException(sprintf('No recurring command runs on WordPress yet; the messenger of %s declares #[RecurringCommand] on: %s.', $this->component, implode(', ', $commands)));
-        }
+        $this->compilePlan($container);
     }
 
     /**
@@ -229,6 +215,55 @@ final readonly class WpMessengerPass implements CompilerPassInterface
 
             array_splice($middleware, (int) $position, 0, [['id' => WpUserContextMiddleware::ID]]);
             $container->setParameter($parameter, $middleware);
+        }
+    }
+
+    /**
+     * Plans the declarations the framework's reader returns and compiles the
+     * plan into the scheduler and the hooks. A `#[RecurringCommand]` tag the
+     * reader does not return fails the compile: a declaration outside the
+     * plan would never run.
+     */
+    private function compilePlan(ContainerBuilder $container): void
+    {
+        $declarations = RecurringCommandCatalog::declarationsFrom($container);
+        $planned = array_map(static fn (RecurringCommandDeclaration $declaration): string => $declaration->commandClass, $declarations);
+        $missing = [];
+
+        foreach (array_keys($container->findTaggedResourceIds(RecurringCommandPass::TAG)) as $id) {
+            $class = $container->hasDefinition($id) ? ($container->getDefinition($id)->getClass() ?? $id) : $id;
+
+            if (!\in_array($class, $planned, true)) {
+                $missing[] = $class;
+            }
+        }
+
+        if ($missing !== []) {
+            throw new WordPressConfigurationException(sprintf("The recurring commands of %s are not in the framework's catalog, so none would run: %s.", $this->component, implode(', ', array_values(array_unique($missing)))));
+        }
+
+        $plan = WpRecurringProjection::plan(new RecurringCommandCatalog($declarations), $this->component);
+
+        if (!$container->hasDefinition(WpMessengerHooks::class)) {
+            return;
+        }
+
+        $hooks = $container->getDefinition(WpMessengerHooks::class);
+
+        if ($plan === []) {
+            $hooks->replaceArgument(self::HOOKS_SCHEDULER, null);
+
+            return;
+        }
+
+        $container->getDefinition(WpRecurringScheduler::class)->replaceArgument(1, array_map(static fn (WpScheduledCommand $command): array => $command->toArray(), $plan));
+
+        foreach ($plan as $command) {
+            if ($command->target->needsActionScheduler()) {
+                $hooks->replaceArgument(self::HOOKS_NEEDS_ACTION_SCHEDULER, $command->commandClass);
+
+                break;
+            }
         }
     }
 

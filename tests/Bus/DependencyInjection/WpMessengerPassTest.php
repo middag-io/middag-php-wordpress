@@ -23,11 +23,14 @@ use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
 use Middag\WordPress\Bus\WpFailureRoute;
+use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
+use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -194,14 +197,37 @@ final class WpMessengerPassTest extends TestCase
     }
 
     #[Test]
-    public function aRecurringDeclarationFailsTheCompile(): void
+    public function anInexpressibleDeclarationFailsTheCompile(): void
     {
-        $builder = $this->builder(new MessengerOptions(), new RecurringCommand(every: 600, arguments: ['value' => 'nightly']));
+        $builder = $this->builder(new MessengerOptions(), new RecurringCommand(every: 30));
 
         $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('No recurring command runs on WordPress yet; the messenger of acme declares #[RecurringCommand] on: ' . ConformanceCommand::class);
+        $this->expectExceptionMessage(PruneCommand::class);
 
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+    }
+
+    #[Test]
+    public function thePlanIsCompiled(): void
+    {
+        $builder = $this->builder(new MessengerOptions(), new RecurringCommand(every: 600), new RecurringCommand(cron: '0 3 * * *'));
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        $plan = $builder->getDefinition(WpRecurringScheduler::class)->getArgument(1);
+        self::assertIsArray($plan);
+        self::assertCount(2, $plan);
+        self::assertSame(['wp_cron_interval', 'action_scheduler_cron'], array_column($plan, 'target'));
+        self::assertSame(PruneCommand::class, $builder->getDefinition(WpMessengerHooks::class)->getArgument(7), 'the cron declaration needs Action Scheduler');
+    }
+
+    #[Test]
+    public function aPluginWithoutRecurringCommandsBuildsNoScheduler(): void
+    {
+        $builder = $this->process(new MessengerOptions());
+
+        self::assertNull($builder->getDefinition(WpMessengerHooks::class)->getArgument(6));
+        self::assertNull($builder->getDefinition(WpMessengerHooks::class)->getArgument(7));
     }
 
     #[Test]
@@ -214,7 +240,7 @@ final class WpMessengerPassTest extends TestCase
         self::assertFalse($builder->hasDefinition(RecurringCommandCatalog::class), 'no catalog: the framework pass did not run');
 
         $this->expectException(WordPressConfigurationException::class);
-        $this->expectExceptionMessage('declares #[RecurringCommand] on: ' . ConformanceCommand::class);
+        $this->expectExceptionMessage("are not in the framework's catalog, so none would run: " . ConformanceCommand::class);
 
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
     }
@@ -250,14 +276,12 @@ final class WpMessengerPassTest extends TestCase
         MessengerConfigurator::configure($builder, $options);
 
         if ($recurring !== []) {
-            $definition = $builder->register(ConformanceCommand::class, ConformanceCommand::class);
+            $definition = $builder->register(PruneCommand::class, PruneCommand::class);
 
             foreach ($recurring as $attribute) {
                 $definition->addResourceTag(RecurringCommandPass::TAG, get_object_vars($attribute));
             }
-        }
 
-        if ($recurring !== []) {
             (new RecurringCommandPass())->process($builder);
         }
 

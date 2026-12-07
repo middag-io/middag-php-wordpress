@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Integration\Bus;
+
+use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\WordPress\Bus\MessengerConsole;
+use Middag\WordPress\Bus\WpFailureTransport;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeException;
+use Symfony\Component\Console\Output\BufferedOutput;
+
+/**
+ * WP-010, rule 19: Symfony's failed-message commands over the plugin's
+ * failure table, a retry that runs as the message's user, and two runners
+ * that never run the same failed message.
+ *
+ * @internal
+ */
+#[CoversClass(MessengerConsole::class)]
+#[CoversClass(WpFailureTransport::class)]
+final class MessengerConsoleTest extends MessengerIntegrationTestCase
+{
+    private int $user = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->bootPlugin();
+        $admin = get_user_by('login', 'admin');
+        self::assertNotFalse($admin);
+        $this->user = $admin->ID;
+
+        $this->bus()->dispatch(new UserProbeCommand('failed-once', true), [new UserContextStamp($this->user)]);
+        self::runAction(self::actions()[0]);
+        self::assertSame(1, $this->rows());
+    }
+
+    #[Test]
+    public function showListsTheFailedMessage(): void
+    {
+        $output = new BufferedOutput();
+
+        self::assertSame(0, $this->console()->run(['messenger:failed:show'], $output));
+        $shown = $output->fetch();
+        self::assertStringContainsString(UserProbeCommand::class, $shown);
+        self::assertStringContainsString('probe: fails once', $shown);
+    }
+
+    #[Test]
+    public function retryHandlesTheMessageAsItsUserAndDeletesTheRow(): void
+    {
+        self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()));
+
+        self::assertSame([['failed-once', $this->user], ['failed-once', $this->user]], UserProbeHandler::$runs);
+        self::assertSame(0, $this->rows());
+        self::assertSame(0, get_current_user_id());
+    }
+
+    #[Test]
+    public function theCommandsAreTheFrameworksServices(): void
+    {
+        self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run'], $this->console()->names());
+    }
+
+    #[Test]
+    public function removeDeletesTheRow(): void
+    {
+        self::assertSame(0, $this->console()->run(['remove', (string) $this->rowId(), '--force'], new BufferedOutput()));
+
+        self::assertSame(0, $this->rows());
+        self::assertCount(1, UserProbeHandler::$runs, 'removed, never run');
+    }
+
+    #[Test]
+    public function twoRunnersNeverRunAFailedMessageTwice(): void
+    {
+        // Another operator's retry holds the row.
+        $other = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
+        self::assertNotNull($other->find($this->rowId()));
+
+        try {
+            $this->console()->run(['retry', (string) $this->rowId(), '--force'], new BufferedOutput());
+            self::fail('A row another runner holds is not found by a second retry.');
+        } catch (ConsoleRuntimeException $consoleRuntimeException) {
+            self::assertStringContainsString('was not found', $consoleRuntimeException->getMessage());
+        }
+
+        self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()), 'a retry of every message skips the held row');
+        self::assertCount(1, UserProbeHandler::$runs, 'the held message never ran a second time');
+        self::assertSame(1, $this->rows());
+    }
+
+    #[Test]
+    public function aRetryThatFailsUnrecoverablyAgainDeletesTheMessage(): void
+    {
+        self::assertSame(0, $this->console()->run(['remove', (string) $this->rowId(), '--force'], new BufferedOutput()));
+        $this->bus()->dispatch(new UserProbeCommand('always-fails', true), [new UserContextStamp($this->user)]);
+        self::runAction(self::actions()[0]);
+        self::assertSame(1, $this->rows());
+
+        self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()));
+
+        // Symfony's failure listener does not send a message that failed on the failure transport back to it, and the Worker rejects it.
+        self::assertCount(3, UserProbeHandler::$runs);
+        self::assertSame(0, $this->rows(), 'the message is gone: the documented exception of WP-010');
+    }
+
+    private function console(): MessengerConsole
+    {
+        $console = QueueFixtureKernel::get(MessengerConsole::class);
+        self::assertInstanceOf(MessengerConsole::class, $console);
+
+        return $console;
+    }
+
+    private function rows(): int
+    {
+        return (int) $GLOBALS['wpdb']->get_var('SELECT COUNT(*) FROM ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE);
+    }
+
+    private function rowId(): int
+    {
+        return (int) $GLOBALS['wpdb']->get_var('SELECT id FROM ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE);
+    }
+}

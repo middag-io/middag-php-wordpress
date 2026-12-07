@@ -19,9 +19,10 @@ use Psr\Log\LoggerInterface;
 /**
  * The messenger hooks of a plugin, registered by the base kernel at boot
  * step 7 (WP-010, rule 6; WP-011): the task on `<component>_messenger_envelope`,
- * the three redelivery hooks and the reconcile of Action Scheduler. The
- * closures build the task and the redelivery only when a hook fires, so a
- * request that runs no queue builds neither of them.
+ * the three redelivery hooks and the reconcile of Action Scheduler, and the
+ * recurring scheduler. The closures build the task, the redelivery and the
+ * scheduler only when a hook fires, so a request that runs no queue builds
+ * none of them.
  *
  * The callback of the task hook reads the `origin` that `send()` wrote in the
  * argument, never the path of the current request: a WP-Cron message goes
@@ -39,9 +40,11 @@ final class WpMessengerHooks
     private ?WpCronLease $lease = null;
 
     /**
-     * @param Closure(): WpMessengerTask     $task
-     * @param Closure(): WpRedelivery        $redelivery
-     * @param null|Closure(): WpFailureRoute $failures
+     * @param Closure(): WpMessengerTask           $task
+     * @param Closure(): WpRedelivery              $redelivery
+     * @param null|Closure(): WpFailureRoute       $failures
+     * @param null|Closure(): WpRecurringScheduler $scheduler            null when the plugin declares no recurring command
+     * @param null|string                          $needsActionScheduler the command class that needs Action Scheduler, or null
      */
     public function __construct(
         private readonly string $component,
@@ -50,6 +53,8 @@ final class WpMessengerHooks
         private readonly ?Closure $failures = null,
         private readonly int $maxRedeliveries = WpRedelivery::DEFAULT_MAX_REDELIVERIES,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?Closure $scheduler = null,
+        private readonly ?string $needsActionScheduler = null,
     ) {}
 
     public static function hookFor(string $component): string
@@ -63,11 +68,15 @@ final class WpMessengerHooks
     }
 
     /**
-     * Attaches the task and, when Action Scheduler is loaded, the redelivery
-     * hooks.
+     * Asserts Action Scheduler when a declaration needs it, then attaches the
+     * task, the redelivery hooks and the scheduler.
      */
     public function register(): void
     {
+        if ($this->needsActionScheduler !== null) {
+            ActionSchedulerRequirement::assert($this->needsActionScheduler);
+        }
+
         HookSupport::addAction($this->component . self::HOOK_SUFFIX, $this->run(...), 10, 1);
 
         if (ActionSchedulerRequirement::isLoaded()) {
@@ -83,6 +92,10 @@ final class WpMessengerHooks
             HookSupport::addAction('action_scheduler_before_process_queue', function (): void {
                 ($this->redelivery)()->reconcile();
             }, 10, 0);
+        }
+
+        if ($this->scheduler instanceof Closure) {
+            ($this->scheduler)()->register();
         }
     }
 

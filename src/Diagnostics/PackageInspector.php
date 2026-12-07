@@ -41,6 +41,10 @@ final readonly class PackageInspector
             $results[] = $this->runDeclared($check);
         }
 
+        foreach ($this->kernelChecks($probe) as $result) {
+            $results[] = $result;
+        }
+
         return new PackageReport($probe->name, $probe->version, $results);
     }
 
@@ -100,6 +104,39 @@ final readonly class PackageInspector
         }
 
         return CheckResult::pass('kernel', sprintf('%s booted', $class));
+    }
+
+    /**
+     * The checks the kernel's options imply ({@see WpKernel::diagnosticChecks()}),
+     * less those the probe already declares by name, run.
+     *
+     * @return list<CheckResult>
+     */
+    private function kernelChecks(PackageProbe $probe): array
+    {
+        $class = $probe->kernelClass;
+
+        if ($class === null || !class_exists($class) || !is_subclass_of($class, WpKernel::class)) {
+            return [];
+        }
+
+        try {
+            $checks = $class::diagnosticChecks();
+        } catch (Throwable $throwable) {
+            return [CheckResult::fail('kernel-checks', sprintf('%s could not list its checks (%s)', $class, $throwable::class))];
+        }
+
+        $declared = array_map(fn (DiagnosticCheckInterface $check): string => $this->safeName($check), $probe->checks);
+
+        $results = [];
+
+        foreach ($checks as $check) {
+            if (!\in_array($this->safeName($check), $declared, true)) {
+                $results[] = $this->runDeclared($check);
+            }
+        }
+
+        return $results;
     }
 
     private function version(PackageProbe $probe): CheckResult

@@ -91,6 +91,11 @@ abstract class ActionScheduler_Store
     abstract public function delete_action(string $action_id): void;
 }
 
+abstract class ActionScheduler_Logger
+{
+    abstract public function log(string $action_id, string $message, ?DateTime $date = null): string;
+}
+
 abstract class ActionScheduler
 {
     public static function is_initialized(?string $function_name = null): bool
@@ -99,6 +104,11 @@ abstract class ActionScheduler
     }
 
     public static function store(): ActionScheduler_Store
+    {
+        throw new LogicException('stub');
+    }
+
+    public static function logger(): ActionScheduler_Logger
     {
         throw new LogicException('stub');
     }

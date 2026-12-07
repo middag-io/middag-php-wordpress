@@ -1141,6 +1141,7 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`,
   `Integration\Bus\WpFailureTransportTest::symfonysRetryCommandRunsAMessageAnotherRunnerHoldsOnce`,
   `Integration\Bus\WpFailureTransportTest::aDelayedRetryWaitsForItsTime`,
+  `Integration\Bus\MessengerConsoleTest::twoRunnersNeverRunAFailedMessageTwice`,
   `Bus\WpFailureTableTest::aCoreTableNameIsRefused`,
   `Integration\Bus\WpMessengerUninstallerTest::uninstallNeverDropsAWordPressTable`.
 - **No message is lost while the plugin can boot.** A plumbing failure, a
@@ -1162,26 +1163,32 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Bus\WpMessengerTaskTest::undecodableRowIsKeptInTheFailureTableAndCompletes`,
   `Integration\Bus\WpFailureTransportTest::anUndecodableDeliveryIsKeptVerbatim`.
 - **The compile fails closed.** A transport whose entry or DSN the compile
-  cannot read, or a `#[RecurringCommand]` it finds by tag or in the catalog,
-  stops the compile; a task built without the compile's transport list
+  cannot read, or a `#[RecurringCommand]` tag outside the framework's
+  catalog, stops the compile; a task built without the compile's transport list
   refuses to build.
   `Bus\DependencyInjection\WpMessengerPassTest::aMissingTopologyFailsTheCompile`,
   `Bus\DependencyInjection\WpMessengerPassTest::aSchemeFromAPlaceholderFailsTheCompile`,
   `Bus\DependencyInjection\WpMessengerPassTest::aRecurringDeclarationWithoutTheCatalogFailsTheCompile`,
   `Bus\WpMessengerTaskTest::aTaskWithoutTheTransportListOfThePassRefusesToBuild`.
 - **Each plugin runs only its own work.** Hooks, the Action Scheduler group,
-  options and the failure table derive from the component; the
+  options, intervals and the failure table derive from the component; the
   uninstall removes only the plugin's.
   `Runtime\TwoPluginsOneRequestTest::eachPluginRunsOnlyItsOwnActions`,
   `Integration\Bus\WpMessengerUninstallerTest::uninstallCleansEverything`.
 
 The host transport (`wp-action-scheduler://default`) pushes each action to a
-hook: its `get()` yields nothing, and no Worker polls it. No recurring
-command runs on WordPress yet: the compile fails on a `#[RecurringCommand]`
-declaration. Deliberate exceptions, with their reasons, are in WP-010.
+hook: its `get()` yields nothing, and no Worker polls it. Action Scheduler is
+required for a cron expression or a calendar frequency, and the boot fails
+naming the command without it; a fixed frequency runs on WP-Cron and must be
+60 seconds or more. Deliberate exceptions, with their reasons, are in WP-010.
 
 ### Consumer impact
 
+- `JobScheduler`, `JobSchedulerInterface`, `ActionSchedulerDriver` and
+  `WpCronDriver` are gone, with no alias: dispatch a command on the bus, and
+  declare recurring work with `#[RecurringCommand]`.
+- `CronRegistrar` takes a `LoggerInterface` as its third argument and wraps
+  each callback in a guard that logs and never rethrows.
 - `WpPluginOptions` takes `failureTable: true`, not a name: the failure
   table is `<table prefix>messenger_failures`, read from the `$failureTable`
   property, and needs a schema version of 1 or more and a table prefix of at
@@ -1218,9 +1225,22 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
   WordPress table such as `options` or `users`.
 - A stamped user that is not an integer id goes to the failure transport
   unhandled.
-- A `#[RecurringCommand]` declaration fails the compile: no WordPress
-  scheduler runs one yet.
 - `woocommerce/action-scheduler` is suggested, never required.
+- A retry from the failure table runs one handler per claim of 300 seconds;
+  a retried handler that runs longer can be run again by a second retry.
+- A message is JSON of at most 7936 characters, not 8000: a redelivery copy
+  adds up to 64. A larger message is refused at send.
+- A redelivered Action Scheduler action is canceled with its logs and a line
+  naming its copy, no longer deleted; Action Scheduler's cleaner removes it
+  with its retention.
+- A plugin with a failure table gets the failure table check in its boot
+  report and `doctor` with no check to declare
+  (`WpKernel::diagnosticChecks()`).
+- A retry from the failure table that fails again with an unrecoverable
+  exception deletes the message (Symfony does not send a message back to the
+  failure transport it came from). One that fails with a recoverable
+  exception goes back to the table without its delay, so a retry of every
+  message can run it again at once, up to `max_retries`.
 - Two plugins share a failure table only when they share a table prefix;
   the uninstall drops the plugin's own by its derived name.
 - On a site where a `rewrite_rules_array` filter strips a plugin's public
@@ -1469,6 +1489,8 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Bus
 
 - `Middag\WordPress\Bus\ActionSchedulerRequirement`
+- `Middag\WordPress\Bus\MessengerCommandRegistrar`
+- `Middag\WordPress\Bus\MessengerConsole`
 - `Middag\WordPress\Bus\WpActionSchedulerTransport`
 - `Middag\WordPress\Bus\WpActionSchedulerTransportFactory`
 - `Middag\WordPress\Bus\WpFailureTable`
@@ -1476,6 +1498,10 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Bus\WpFailureTransportFactory`
 - `Middag\WordPress\Bus\WpHostEventBridge`
 - `Middag\WordPress\Bus\WpMessengerUninstaller`
+- `Middag\WordPress\Bus\WpRecurringProjection`
+- `Middag\WordPress\Bus\WpRecurringScheduler`
+- `Middag\WordPress\Bus\WpScheduleTarget`
+- `Middag\WordPress\Bus\WpScheduledCommand`
 - `Middag\WordPress\Bus\WpUserContext`
 
 ### Cache
@@ -1488,12 +1514,8 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Cron
 
-- `Middag\WordPress\Cron\ActionSchedulerDriver`
-- `Middag\WordPress\Cron\Contract\JobSchedulerInterface`
 - `Middag\WordPress\Cron\CronRegistrar`
 - `Middag\WordPress\Cron\Enum\CronInterval`
-- `Middag\WordPress\Cron\JobScheduler`
-- `Middag\WordPress\Cron\WpCronDriver`
 
 ### Database
 

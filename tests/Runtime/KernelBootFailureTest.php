@@ -17,12 +17,15 @@ use InvalidArgumentException;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootFailureNotice;
 use Middag\WordPress\Runtime\WpHookSnapshot;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpModelConnectionResolver;
 use Middag\WordPress\Support\HookSupport;
+use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\CronPluginKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
@@ -301,6 +304,30 @@ final class KernelBootFailureTest extends TestCase
         // Acme's wire() hook on init stays; the broken plugin's is gone.
         self::assertCount(1, array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)));
         self::assertNotNull(WpHookSnapshot::fileOf(array_values(array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)))[0]['function']));
+    }
+
+    #[Test]
+    public function aMissingActionSchedulerLeavesTheLoginWorking(): void
+    {
+        CronPluginKernel::init();
+
+        try {
+            CronPluginKernel::container();
+            self::fail('A cron declaration without Action Scheduler must fail the boot.');
+        } catch (KernelBootException $kernelBootException) {
+            $cause = $kernelBootException->getPrevious();
+            self::assertInstanceOf(WordPressConfigurationException::class, $cause);
+            self::assertStringContainsString('woocommerce/action-scheduler', $cause->getMessage());
+            self::assertStringContainsString(PruneCommand::class, $cause->getMessage());
+        }
+
+        // The assert ran before the session hooks: no hook of the broken
+        // plugin touches the login, so the site's login and logout work.
+        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout'] as $hook) {
+            self::assertFalse($this->hasCallbacks($hook), $hook);
+        }
+
+        self::assertSame([], $this->hooksFrom(CronPluginKernel::PLUGIN_FILE));
     }
 
     #[Test]

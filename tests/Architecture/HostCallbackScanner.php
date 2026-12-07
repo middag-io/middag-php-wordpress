@@ -134,10 +134,11 @@ final class HostCallbackScanner
         'wp_logout' => self::SYSTEM,
         'middaglib_session_gc_*' => self::SYSTEM,
         'cron_schedules' => self::SYSTEM,
-        // WP-010: the task of a queued message, named
-        // `<component>_messenger_envelope`, and the redelivery hooks of
-        // Action Scheduler.
+        // WP-010: the task of a queued message and the ticks and reconcile of
+        // the recurring commands, each named `<component>_...`, and the
+        // redelivery hooks of Action Scheduler.
         '*_messenger_envelope' => self::SYSTEM,
+        '*_recurring_*' => self::SYSTEM,
         'action_scheduler_failed_execution' => self::SYSTEM,
         'action_scheduler_unexpected_shutdown' => self::SYSTEM,
         'action_scheduler_failed_action' => self::SYSTEM,

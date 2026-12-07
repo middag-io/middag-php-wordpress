@@ -16,6 +16,7 @@ use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WordPressConfigurationException;
+use Middag\WordPress\Support\ActionSchedulerSupport;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -87,6 +88,12 @@ final readonly class WpMessengerTask
             return;
         }
 
+        if ($this->replacedAndCompleted($argument)) {
+            $this->logger->info('A redelivery copy on transport {transport} is skipped: the action it replaces completed after all.', ['transport' => $transport, 'action_id' => $argument[WpRedelivery::SUPERSEDES]]);
+
+            return;
+        }
+
         /** @var array<string, mixed> $argument */
         $receiver = new WpActionReceiver($transport, $this->serializer, $this->logger, static fn (): int => time(), [['args' => $argument, 'dueAt' => 0]], $this->failures);
 
@@ -104,6 +111,20 @@ final readonly class WpMessengerTask
 
             throw $throwable;
         }
+    }
+
+    /**
+     * Whether the argument is a redelivery copy of an action that completed
+     * after Action Scheduler marked it failed: a run past the failure period
+     * that went on ({@see WpRedelivery}).
+     *
+     * @param array<array-key, mixed> $argument
+     */
+    private function replacedAndCompleted(array $argument): bool
+    {
+        $original = $argument[WpRedelivery::SUPERSEDES] ?? null;
+
+        return \is_int($original) && ActionSchedulerSupport::status($original) === 'complete';
     }
 
     /**

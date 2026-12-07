@@ -19,6 +19,7 @@ use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 /**
  * @internal
@@ -92,14 +93,20 @@ final class CronRegistrarTest extends TestCase
     #[Test]
     public function registerAddsActionForEachEvent(): void
     {
-        $callback = static fn (): null => null;
+        $ran = 0;
+        $callback = static function () use (&$ran): void {
+            ++$ran;
+        };
 
         $registrar = $this->makeRegistrar();
         $registrar->addEvent('middag_sync', CronInterval::Hourly, $callback);
         $registrar->register();
 
         self::assertArrayHasKey('middag_sync', $GLOBALS['__wp_test_actions']);
-        self::assertSame($callback, $GLOBALS['__wp_test_actions']['middag_sync'][0]['callback']);
+
+        // The registered callback is the guard around the event's callback.
+        ($GLOBALS['__wp_test_actions']['middag_sync'][0]['callback'])();
+        self::assertSame(1, $ran);
     }
 
     #[Test]
@@ -268,6 +275,7 @@ final class CronRegistrarTest extends TestCase
         return new CronRegistrar(
             new WpComponentContext($component, '5.0.0'),
             new WpTranslator(new WpComponentContext('acme', '5.0.0')),
+            new NullLogger(),
         );
     }
 }
