@@ -955,6 +955,29 @@ binds the framework interface to it.
   request the entry built. A caller passing `$_SERVER` passes the `Request` it
   handles instead.
 
+## Serving plugin
+
+In one WordPress request, only the plugin whose registered handler
+WordPress dispatched handles a main request (WP-011, "Serving plugin"): the
+admin page on `admin_init`, the matched front route on `template_redirect`, or
+the outermost route of a REST request. Every other handling in that request
+(another plugin inside the page, a nested `rest_do_request()`, a batch item, a
+second handling of the same request) is a sub-request of its own plugin, so
+its Inertia, flash and CSRF-token listeners write nothing into the served
+response, and it arms no `terminate()`.
+`Runtime\ServingPluginTest::onlyTheServingEntryHandlesAMainRequest`,
+`Runtime\ServingPluginTest::aGuestPluginWritesNothingIntoTheServingResponse`,
+`Runtime\ServingPluginTest::aBatchItemIsASubRequest`.
+
+### Consumer impact
+
+- Before, each plugin's REST kernel handled its first route as a main
+  request, whatever the other plugins did, and the admin and front entries
+  always did. Now one plugin per request does: a guest plugin's handling is a
+  sub-request, and an Inertia page it renders there is refused.
+- `WpRestKernel` takes an optional `HostComponentContextInterface` as its
+  last argument; the container passes the plugin's.
+
 ## Access and CSRF guarantees
 
 Each guarantee names the tests that prove it; a test under
