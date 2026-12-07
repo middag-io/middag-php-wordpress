@@ -125,7 +125,7 @@ final class WpUserContextTest extends TestCase
     #[Test]
     public function returnsNullWhileAnActionSchedulerActionIsProcessed(): void
     {
-        require_once __DIR__ . '/Fixture/action-scheduler-runner.php';
+        require_once __DIR__ . '/../stubs/action-scheduler-runner-stub.php';
         $GLOBALS['__wp_test_user_id'] = 42;
         $seen = 'not run';
 
