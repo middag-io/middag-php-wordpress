@@ -91,10 +91,14 @@ final class ActionSchedulerSupport
     /**
      * Cancels the pending actions of a hook in a group, whatever their
      * arguments; with an empty hook, every pending action of the group.
+     *
+     * On multisite, Action Scheduler creates its tables on a site the first
+     * time it runs there: a site without them has no action to cancel, so
+     * nothing is queried (WP-011, "Multisite").
      */
     public static function unscheduleAll(string $hook, string $group): void
     {
-        if (function_exists('as_unschedule_all_actions')) {
+        if (function_exists('as_unschedule_all_actions') && self::hasStoreTables()) {
             // Null, not []: with a hook and a group, [] matches only the actions without arguments.
             as_unschedule_all_actions($hook, null, $group);
         }
@@ -276,6 +280,24 @@ final class ActionSchedulerSupport
         $status = $wpdb->get_var($wpdb->prepare("SELECT status FROM {$table} WHERE action_id = %d", $actionId));
 
         return \is_string($status) ? $status : null;
+    }
+
+    /**
+     * Whether the current site has the actions table of Action Scheduler's
+     * database store. Off multisite, or without `$wpdb`, it answers true and
+     * leaves the decision to Action Scheduler.
+     */
+    private static function hasStoreTables(): bool
+    {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+
+        if (!NetworkSupport::isMultisite() || !$wpdb instanceof wpdb) {
+            return true;
+        }
+
+        $table = $wpdb->prefix . 'actionscheduler_actions';
+
+        return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
     }
 
     private static function wpdb(): wpdb
