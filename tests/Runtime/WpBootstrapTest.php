@@ -23,6 +23,7 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -341,6 +342,14 @@ final class WpBootstrapTest extends TestCase
 
         self::assertSame(WpComponentContext::class, $definition->getClass());
         self::assertSame(['acme', '1.0.0', '/var/www/wp-content/plugins/acme'], $definition->getArguments());
+    }
+
+    #[Test]
+    public function bindsNoHostLoginPolicy(): void
+    {
+        // WP-006 row 47: WordPress core has no site-wide forced login; the
+        // framework's default policy stays and a plugin may register its own.
+        self::assertFalse($this->builder->has(HostLoginPolicyInterface::class));
     }
 
     #[Test]

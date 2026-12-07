@@ -21,6 +21,13 @@
             <directory>tests/Integration</directory>
         </testsuite>
     </testsuites>
+    <!-- Run by the private-store-over-http job of the CI, which has Docker:
+         phpunit with the integration configuration and that group. -->
+    <groups>
+        <exclude>
+            <group>private-store-over-http</group>
+        </exclude>
+    </groups>
     <source ignoreSuppressionOfDeprecations="true">
         <include>
             <directory>src</directory>

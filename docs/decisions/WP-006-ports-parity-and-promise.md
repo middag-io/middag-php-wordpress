@@ -58,7 +58,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 3 | `ConfigResolverInterface` | `Config\WpConfigResolver` | full | `WpConfigResolverConformanceTest` (`seed()` writes the option the resolver reads) | WP-006 |
 | 4 | `MaintenanceGateInterface` | `Runtime\WpMaintenanceGate` (`@internal`) | full (port) | `WpMaintenanceGateConformanceTest` (`enterMaintenance()` writes the drop-in file, `leaveMaintenance()` deletes it) | WP-006 |
 | 5 | `HookfileLoaderInterface` | `Runtime\Loader\WpHookfileLoader` | full | `WpHookfileLoaderConformanceTest` (the factory points the loader's path filter at `$directory`) | WP-006 |
-| 6 | `ConnectionAdapterInterface` with `SqlDialectInterface` | `Database\WpdbConnectionAdapter` with `Database\WpdbSqlDialect` | full | `WpConnectionDialectConformanceTest` | WP-012 |
+| 6 | `ConnectionAdapterInterface` with `SqlDialectInterface` | `Database\WpdbConnectionAdapter` with `Database\WpdbSqlDialect` | full | `WpdbConnectionDialectConformanceTest` | WP-012 |
 | 7 | `VersionTrackerInterface` | `Persistence\VersionTracker` | full | `WpVersionTrackerConformanceTest` | WP-012 |
 | 8 | `FilesystemInterface` | `Filesystem\WpPrivateFilesystem`, the protected store: `<uploads basedir>/middaglib-private/<plugin slug>-<segment>` (a random segment the site draws once) or `WpPluginOptions::$privateDirectory`, with the controls b and d of the container dump (WP-011); no encryption and no MAC | full | `WpFilesystemConformanceTest` and `WpPrivateFilesystemTest` | WP-006 |
 | 9 | `UserContextResolverInterface` | `Bus\WpUserContext` | full | `WpUserContextConformanceTest` (`actAsUser()` calls `wp_set_current_user()`) | WP-006 |
@@ -81,6 +81,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 21 | `TransactionManagerInterface` | `Database\WpTransactionManager` | `@api` | `WpTransactionManagerTest::executeAtomicRollsBackAndRethrows` | WP-012 |
 | 22 | `ComponentNameResolverInterface` | `Runtime\WpComponentNameResolver` | `@api` | `WpComponentNameResolverTest::returnsThePluginSlug` | WP-006 |
 | 23 | `FacadeLoaderInterface` | `Runtime\WpFacadeLoader` | `@api` | `FacadeSlotBootTest::aPluginOnTheDefaultFacadeSlotIsRefusedAtBoot` | WP-011 |
+| 47 | `HostLoginPolicyInterface` | refused: WordPress core has no site-wide forced login, so an end would always answer false. No end is bound, the framework's default policy stays, and a plugin that wants a private site registers its own policy | host port | `WpBootstrapTest::bindsNoHostLoginPolicy` | WP-008 |
 
 **Class C: services the standalone provides**
 
@@ -96,7 +97,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 31 | PSR-3 `LoggerInterface` | `Logging\WpErrorLogLogger` as the inner logger of `FailSafeLogger(RedactingLogger(inner))` | full | `WpErrorLogLoggerTest::createsNoFileAndRaisesNoError` | WP-009 |
 | 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
 | 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
-| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
+| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
 
 Row 32 is a class C port that FW-024 leaves out of its table: the framework binds `DefaultExceptionRenderer` and a host overrides it (FW-010). This record classifies it. `PortMatrixTest` carries the row until the framework table has it.
 
@@ -106,13 +107,13 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 |---|---|---|---|---|---|
 | 35 | Router | `Http\Routing\WpRouter` with `Http\Contract\RouterInterface` | host-specific | `WpRouterSignatureConformanceTest` (`createRouter(): UrlGeneratorInterface`) and `WpRouterTest::implementsTheAdapterContract` (coded) | WP-007 |
 | 36 | The host's own authentication objects behind the authenticator port | `WP_User` and the WordPress session, read only inside `WpAuthenticator`; `RequestAuthenticatorInterface` leaves | host-specific | `WpAuthenticatorTest::implementsTheFrameworkInterface` and `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-008 |
-| 37 | Capability registries and definitions | `Security\CapabilityRegistrar`, `Security\Enum\WpCapability`, `Security\Enum\WooCommerceCapability`, `Security\Enum\CapabilityEnumInterface` | host-specific | `CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole` (coded) | WP-008 |
+| 37 | Capability registries and definitions, with `CapabilityDefinitionInterface` | `Security\CapabilityRegistrar`, `Security\Enum\WpCapability`, `Security\Enum\WooCommerceCapability`, `Security\Enum\CapabilityEnumInterface`; a definition class of the plugin implements `CapabilityDefinitionInterface`, which `configure()` autoconfigures with the tag `Http\CapabilityDefinitionLocator` (`@internal`) reads | host-specific | `CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole` (coded) | WP-008 |
 | 38 | Plugin schema upgrade | `Database\WpTableNames`, `Database\Schema\WpMigrationRunner`, `Database\Schema\WpSchemaUpgrader` and the package-owned test case `Database\Schema\Conformance\PluginSchemaConformanceTestCase` (it is not a piece of the FW-024 kit) | host-specific | `WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure`, `WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter`, `WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog` and `FixtureDomainSchemaTest` (a real database) | WP-012 |
-| 39 | Settings screens | `Settings\SettingsPageRegistrar` (a mapped capability key, no default), `Settings\SettingsRegistrar` and the builders under `Settings\` | host-specific | `FieldRendererTest` (coded), `SettingsPageRegistrarAccessTest::takesAMappedKeyWithNoDefault` (coded) | WP-008 |
+| 39 | Settings screens | `Settings\SettingsPageRegistrar` (a mapped capability key, no default), `Settings\SettingsRegistrar` (`@internal`) and the builders under `Settings\` | host-specific | `FieldRendererTest` (coded), `SettingsPageRegistrarAccessTest::takesAMappedKeyWithNoDefault` (coded) | WP-008 |
 | 40 | Privacy providers | `Privacy\PrivacyRegistrar` with `Privacy\Contract\PersonalDataProviderInterface` | host-specific | `PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd` (coded) | WP-006 |
 | 41 | The host's Inertia bootstrap | `Http\Inertia\InertiaAdapter` | host-specific | `InertiaAdapterWireTest::assetVersionSkewOnAGetVisitReturns409WithLocation` (coded) | WP-007 |
 | 42 | Library versions across plugins on one site | `Runtime\WpLibraryVersionNotice` (`@internal`), the WordPress implementation of `LibraryVersionNoticeInterface` (FW-016) | host-specific | `WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice` | WP-011 |
-| 43 | Host CSRF attributes | none: `Security\Attribute\Nonce` leaves; routes declare `#[Csrf]` (FW-021) | host-specific | `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-004 |
+| 43 | Host CSRF attributes | none: the former `Nonce` attribute of the package's security namespace left it; routes declare `#[Csrf]` (FW-021) | host-specific | `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-004 |
 
 **Class E: asymmetric between hosts**
 
@@ -309,16 +310,16 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 
 | Clause | Test | State |
 |---|---|---|
-| Rule 1: every framework port has a row with a WordPress end or a stated refusal | tests/Tooling/PortMatrixTest::everyFrameworkPortHasARowWithAWordPressEndOrARefusal | planned |
-| Rule 1: the matrix in `API-STABILITY.md` equals the table of this record | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
-| Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types carry the framework's mark | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | planned |
+| Rule 1: every framework port has a row with a WordPress end or a stated refusal | tests/Tooling/PortMatrixTest::everyFrameworkPortHasARowWithAWordPressEndOrARefusal | coded |
+| Rule 1: the matrix in `API-STABILITY.md` equals the table of this record | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | coded |
+| Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types carry the framework's mark | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | coded |
 | Rule 3: no type in `src/` is `@experimental`, and the scan finds the tag on a fixture | tests/Tooling/ExperimentalListTest::noTypeInSrcIsTaggedExperimental, ::theScanFindsAnExperimentalTagOnAFixture | coded |
 | Rule 3: `API-STABILITY.md` has no experimental level and no experimental entry | tests/Tooling/ExperimentalListTest::apiStabilityListsNoExperimentalLevelOrEntry | coded |
 | Rule 3: every type carries exactly one of the three tags | tests/Tooling/ApiStabilityListTest::everyTypeInSrcCarriesExactlyOneStabilityTag | coded |
 | Rule 3: the `@api` list is the `@api` types of `src/` | tests/Tooling/ApiStabilityListTest::theListedPublicSurfaceIsExactlyTheApiTypesInSrc | coded |
-| Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | planned |
-| Rule 4: every kit piece has one `final` subclass of the package, and none skips or overrides a clause | tests/Tooling/KitCoverageTest::everyKitPieceHasAFinalWordPressSubclass | planned |
-| Rule 4: no kit subclass, found by its parent class anywhere under `tests/`, calls a skip or an incomplete marker | tests/Architecture/NoSkippedClauseTest::noKitSubclassSkipsAClause | planned |
+| Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | coded |
+| Rule 4: every kit piece has one `final` subclass of the package, and none skips or overrides a clause | tests/Tooling/KitCoverageTest::everyKitPieceHasAFinalWordPressSubclass | coded |
+| Rule 4: no kit subclass, found by its parent class anywhere under `tests/`, calls a skip or an incomplete marker | tests/Architecture/NoSkippedClauseTest::noKitSubclassSkipsAClause | coded |
 | Row 2: host component context kit | tests/Conformance/WpComponentContextConformanceTest::createContext | coded |
 | Row 2: the context exposes its values | tests/Runtime/WpComponentContextTest::exposesTheConfiguredValues | coded |
 | Row 3: config resolver kit | tests/Conformance/WpConfigResolverConformanceTest::createResolver | coded |
@@ -333,7 +334,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 7: version tracker kit, on the stubs and on a real WordPress | tests/Persistence/WpVersionTrackerConformanceTest::createTracker, tests/Integration/Persistence/WpVersionTrackerOnWordPressTest::createTracker | coded |
 | Row 7: the version round-trips through the option | tests/Persistence/VersionTrackerTest::setVersionRoundTripsThroughTheOption | coded |
 | Row 8: filesystem kit over the protected store | tests/Conformance/WpFilesystemConformanceTest::createFilesystem | coded |
-| Row 8: a file of the store answers 403 or 404 over Apache and over nginx with the documented rule (the `php -S` server of the integration suite reads no deny file, so the proof runs with the web servers of the CI) | tests/Integration/PrivateStoreNotServedTest::aStoredFileAnswers403Or404OverHttp | planned |
+| Row 8: a file of the store answers 403 or 404 over Apache and over nginx with the documented rule (the `php -S` server of the integration suite reads no deny file, so the proof runs with the web servers of the CI) | tests/Integration/Filesystem/PrivateStoreNotServedTest::aStoredFileAnswers403Or404OverHttp (group `private-store-over-http`, the CI job of the same name) | coded |
 | Row 8: the store writes the three deny files, directories `0750` and files `0640`, keeps an existing deny file, and refuses a path that could lift a deny file (a dot file, `web.config`, `index.php`, `..`, NUL) | tests/Filesystem/WpPrivateFilesystemTest::denyFilesAndModesAreWritten, ::anExistingDenyFileIsKept, ::aPathThatCouldLiftTheDenyFilesIsRefused | coded |
 | Row 8: a name with an extension a web server may run (`php` and its variants, `phar`, `cgi`, `shtml`, `asp`, `aspx`), in any position of a segment, is refused, so a server without the deny rule has no script to run | tests/Filesystem/WpPrivateFilesystemTest::aNameAWebServerWouldRunIsRefused | coded |
 | Row 8: a name with an extension a browser may render as a page of the site (`html`, `htm`, `xhtml`, `xht`, `svg`, `svgz`, `xml`, `xsl`), in any position of a segment, is refused | tests/Filesystem/WpPrivateFilesystemTest::aNameABrowserWouldRenderAsAPageIsRefused | coded |
@@ -350,7 +351,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: the access kit with REST requests | tests/Conformance/WpRestAccessConformanceTest::theKitRunsWithRestRequests | coded |
 | Row 10: the access kit on a real WordPress, with real users, capabilities and nonces, for admin and REST requests | tests/Integration/Conformance/WpKernelAccessOnWordPressTest::theKitRunsOnARealWordPress, tests/Integration/Conformance/WpRestAccessOnWordPressTest::theKitRunsWithRealRestRequests | coded |
 | Row 10: the permission callback and the kernel's listener give the same outcome (shown on the stubs; each decider runs on a real WordPress in the row above and in WP-008's `RestAccessMatrixTest`) | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | coded |
-| Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | planned |
+| Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | coded |
 | Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | coded |
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |
 | Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | coded |
@@ -401,7 +402,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 43: no host CSRF attribute exists | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard (WP-004) | coded |
 | Row 44: the base kernel implements `HostKernelInterface` and keeps one instance per plugin class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance (WP-011) | coded |
 | Row 45: the build loads module rows of a plugin directory through the framework loader | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder | coded |
-| Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | planned |
+| Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | coded |
 | Rule 6: the package's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList (WP-011) | coded |
 | Rule 6: two plugins in one request each resolve their own container | tests/Runtime/TwoPluginsOneRequestTest::eachPluginResolvesItsOwnContainer (WP-011) | coded |
 | Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | coded |
@@ -414,7 +415,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | coded |
 | Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | coded |
 | Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
-| Rule 11: the matrix of `API-STABILITY.md` equals the table | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
+| Rule 11: the matrix of `API-STABILITY.md` equals the table | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | coded |
 | Rule 9: no WordPress interface duplicates a framework port. Moved out of the ports change of WP-012: it closes only when `Http\Contract\ResponseEmitterInterface` (row 12, WP-007) and `Cron\Contract\JobSchedulerInterface` (WP-010) leave, so it goes with the messaging change, and the interfaces that stay (`AdminPageFallbackInterface`, `RestControllerInterface`) are added to the list of rule 9 there | tests/Architecture/NoParallelPortTest::noWordPressInterfaceDuplicatesAFrameworkPort | coded |
 
 ## Consumer impact

@@ -12,12 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Controller;
 
+use LogicException;
+use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\WordPress\Http\Controller\AbstractWpRestController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use ReflectionMethod;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -146,15 +150,49 @@ final class AbstractWpRestControllerTest extends TestCase
         $class = new ReflectionClass(AbstractWpRestController::class);
 
         self::assertNull($class->getConstructor());
-        self::assertSame([], $class->getInterfaceNames());
 
         foreach (['permissionCheck', 'adminPermissionCheck', 'publicPermissionCheck', 'route', 'getUser', 'registerRoutes'] as $member) {
             self::assertFalse($class->hasMethod($member), $member);
         }
 
         foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            self::fail(sprintf('The REST base declares the public method %s().', $method->getName()));
+            self::assertSame('setContainer', $method->getName(), 'the container role is the only public member of the REST base');
         }
+    }
+
+    #[Test]
+    public function implementsTheContainerRoleOnly(): void
+    {
+        // FW-014: the container role and no other; no request role, because
+        // the REST stack hands the request, and no permission member.
+        self::assertSame([ContainerAwareInterface::class], (new ReflectionClass(AbstractWpRestController::class))->getInterfaceNames());
+
+        $controller = new class extends AbstractWpRestController {
+            public function exposed(): ContainerInterface
+            {
+                return $this->container();
+            }
+        };
+        $first = new Container();
+        $second = new Container();
+
+        self::assertNull($controller->setContainer($first));
+        self::assertSame($first, $controller->setContainer($second), 'returns the previous container, as the framework base does');
+        self::assertSame($second, $controller->exposed());
+    }
+
+    #[Test]
+    public function aControllerWithoutAContainerSaysSo(): void
+    {
+        $controller = new class extends AbstractWpRestController {
+            public function exposed(): ContainerInterface
+            {
+                return $this->container();
+            }
+        };
+
+        $this->expectException(LogicException::class);
+        $controller->exposed();
     }
 
     /**

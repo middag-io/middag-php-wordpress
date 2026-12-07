@@ -87,6 +87,7 @@ use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
+use Middag\WordPress\Http\Controller\AbstractWpRestController;
 use Middag\WordPress\Http\DependencyInjection\WpAccessPass;
 use Middag\WordPress\Http\DependencyInjection\WpRouteAccessCommandPass;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
@@ -512,6 +513,11 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->registerForAutoconfiguration(RestControllerInterface::class)
             ->addTag(self::REST_CONTROLLER_TAG)
             ->addTag(ControllerLocatorPass::TAG);
+        // The container role of the REST base (FW-014, WP-001 rule 5): the
+        // controller gets the plugin's container when it is built, as the
+        // framework's AbstractController gets its own through the resolver.
+        $builder->registerForAutoconfiguration(AbstractWpRestController::class)
+            ->addMethodCall('setContainer', [new Reference('service_container')]);
         $builder->registerForAutoconfiguration(CapabilityDefinitionInterface::class)->addTag(self::CAPABILITY_DEFINITION_TAG);
 
         foreach (self::HOST_ENTRIES as $id) {

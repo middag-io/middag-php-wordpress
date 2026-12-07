@@ -125,6 +125,17 @@ final class FatalErrorGuardTest extends TestCase
     }
 
     #[Test]
+    public function theStackTraceOfAnUncaughtFatalIsNotLogged(): void
+    {
+        $GLOBALS['__wp_test_fatal_handler'] = true;
+        $error = ['message' => "Uncaught RuntimeException: boom in /srv/a.php:3\nStack trace:\n#0 /srv/a.php(9): charge('4111111111111111')\n#1 {main}"] + self::FATAL;
+
+        $this->guard('acme', new RecordingEmitter())->handleShutdown($error);
+
+        self::assertSame('Uncaught RuntimeException: boom in /srv/a.php:3', StaticRecordingLogger::$records[0]['context']['message']);
+    }
+
+    #[Test]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function theDetailFollowsTheDisplayReadAtShutdown(): void

@@ -12,10 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Controller;
 
+use LogicException;
+use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Response\RestResponse;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Support\SanitizeSupport;
+use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 use WP_REST_Response;
@@ -32,10 +35,39 @@ use WP_REST_Response;
  * route captures are its named arguments, the query is `$request->query` and
  * the body is the payload these readers use.
  *
+ * It implements the container role of the framework and no other
+ * (FW-014, WP-001 rule 5): the REST stack hands it the request, and the
+ * gate decides access, so it has no request role and no permission member.
+ * It shares no parent with the page base {@see AbstractWpController}.
+ *
  * @api
  */
-abstract class AbstractWpRestController
+abstract class AbstractWpRestController implements ContainerAwareInterface
 {
+    private ?ContainerInterface $container = null;
+
+    /**
+     * Store the container and return the previous one, as the framework's
+     * `AbstractController::setContainer()` does.
+     */
+    public function setContainer(ContainerInterface $container): ?ContainerInterface
+    {
+        $previous = $this->container;
+        $this->container = $container;
+
+        return $previous;
+    }
+
+    /**
+     * The container set through {@see self::setContainer()}.
+     *
+     * @throws LogicException when no container was set
+     */
+    final protected function container(): ContainerInterface
+    {
+        return $this->container ?? throw new LogicException(\sprintf('"%s" has no container set; call setContainer() first.', static::class));
+    }
+
     /**
      * The decoded payload of the request (a JSON or form body), or an empty
      * array when the body is not a payload.

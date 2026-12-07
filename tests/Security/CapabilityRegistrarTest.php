@@ -97,4 +97,16 @@ final class CapabilityRegistrarTest extends TestCase
         self::assertArrayHasKey('manage_options', $GLOBALS['__wp_test_roles']['administrator']->capabilities);
         self::assertArrayHasKey('manage_woocommerce', $GLOBALS['__wp_test_roles']['shop_manager']->capabilities);
     }
+
+    #[Test]
+    public function declaredReturnsTheDistinctNames(): void
+    {
+        $registrar = new CapabilityRegistrar([
+            'administrator' => ['acme_manage_quotes', WpCapability::ManageOptions, 'acme_view_reports'],
+            'shop_manager' => ['acme_manage_quotes'],
+        ]);
+
+        self::assertSame(['acme_manage_quotes', 'manage_options', 'acme_view_reports'], $registrar->declared(), 'distinct, normalized, in the order first declared');
+        self::assertSame([], (new CapabilityRegistrar([]))->declared());
+    }
 }

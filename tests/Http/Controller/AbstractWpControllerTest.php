@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Controller;
 
 use LogicException;
+use Middag\Framework\Http\Controller\AbstractController;
 use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
@@ -67,6 +68,33 @@ final class AbstractWpControllerTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage(InertiaAdapter::class);
         $controller->show('Dashboard');
+    }
+
+    #[Test]
+    public function extendsTheFrameworkControllerBase(): void
+    {
+        // WP-001 rule 1: the page base extends the framework base and adds no
+        // role of its own; its interfaces are the framework base's.
+        $class = new ReflectionClass(AbstractWpController::class);
+
+        self::assertSame(AbstractController::class, $class->getParentClass()?->getName());
+        $own = $class->getInterfaceNames();
+        $framework = (new ReflectionClass(AbstractController::class))->getInterfaceNames();
+        sort($own);
+        sort($framework);
+        self::assertSame($framework, $own);
+    }
+
+    #[Test]
+    public function inheritsTheFinalContainerAccessor(): void
+    {
+        // WP-001 rule 1: no private container() of its own; the framework's
+        // final accessor is the one a page controller reads.
+        $method = (new ReflectionClass(AbstractWpController::class))->getMethod('container');
+
+        self::assertSame(AbstractController::class, $method->getDeclaringClass()->getName());
+        self::assertTrue($method->isFinal());
+        self::assertTrue($method->isProtected());
     }
 
     #[Test]
