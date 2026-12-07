@@ -14,7 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Context\UserContextStamp;
-use Middag\WordPress\Bus\FailedMessagesConsole;
+use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
@@ -32,9 +32,9 @@ use Symfony\Component\Console\Output\BufferedOutput;
  *
  * @internal
  */
-#[CoversClass(FailedMessagesConsole::class)]
+#[CoversClass(MessengerConsole::class)]
 #[CoversClass(WpFailureTransport::class)]
-final class FailedMessagesConsoleTest extends MessengerIntegrationTestCase
+final class MessengerConsoleTest extends MessengerIntegrationTestCase
 {
     private int $user = 0;
 
@@ -70,6 +70,12 @@ final class FailedMessagesConsoleTest extends MessengerIntegrationTestCase
         self::assertSame([['failed-once', $this->user], ['failed-once', $this->user]], UserProbeHandler::$runs);
         self::assertSame(0, $this->rows());
         self::assertSame(0, get_current_user_id());
+    }
+
+    #[Test]
+    public function theCommandsAreTheFrameworksServices(): void
+    {
+        self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run'], $this->console()->names());
     }
 
     #[Test]
@@ -115,10 +121,10 @@ final class FailedMessagesConsoleTest extends MessengerIntegrationTestCase
         self::assertSame(0, $this->rows(), 'the message is gone: the documented exception of WP-010');
     }
 
-    private function console(): FailedMessagesConsole
+    private function console(): MessengerConsole
     {
-        $console = QueueFixtureKernel::get(FailedMessagesConsole::class);
-        self::assertInstanceOf(FailedMessagesConsole::class, $console);
+        $console = QueueFixtureKernel::get(MessengerConsole::class);
+        self::assertInstanceOf(MessengerConsole::class, $console);
 
         return $console;
     }

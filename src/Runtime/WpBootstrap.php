@@ -14,9 +14,10 @@ namespace Middag\WordPress\Runtime;
 
 use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
-use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
-use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
@@ -53,7 +54,7 @@ use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
-use Middag\WordPress\Bus\FailedMessagesConsole;
+use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
@@ -173,7 +174,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         WpRouteAccessReport::class,
         WpSessionHooks::class,
         WpMessengerHooks::class,
-        FailedMessagesConsole::class,
+        MessengerConsole::class,
     ];
 
     /**
@@ -541,14 +542,15 @@ final readonly class WpBootstrap implements BootstrapInterface
                 null,
             ]);
 
-        $builder->register(FailedMessagesConsole::class, FailedMessagesConsole::class)
-            ->setArguments([
-                '%' . MessengerConfigurator::FAILURE_PARAMETER . '%',
-                new Reference(MessengerDefinitions::RECEIVER_LOCATOR),
-                new Reference('messenger.routable_message_bus'),
-                new Reference(MessengerDefinitions::EVENT_DISPATCHER),
-                $logger,
-            ]);
+        // The framework's commands, wired at compile as FrameworkBundle wires
+        // them; a command the composition lacks drops out of the locator.
+        $builder->register(MessengerConsole::class, MessengerConsole::class)
+            ->setArguments([new ServiceLocatorArgument([
+                MessengerConsole::FAILED_PREFIX . 'show' => new Reference(MessengerConsoleCommands::FAILED_SHOW, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                MessengerConsole::FAILED_PREFIX . 'retry' => new Reference(MessengerConsoleCommands::FAILED_RETRY, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+            ])]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }

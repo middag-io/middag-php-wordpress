@@ -17,7 +17,7 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\Context\UserContextStamp;
-use Middag\WordPress\Bus\FailedMessagesConsole;
+use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
@@ -43,7 +43,7 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 #[CoversClass(WpActionSchedulerTransport::class)]
 #[CoversClass(WpMessengerTask::class)]
 #[CoversClass(WpMessengerHooks::class)]
-#[CoversClass(FailedMessagesConsole::class)]
+#[CoversClass(MessengerConsole::class)]
 final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
 {
     #[Test]
@@ -81,8 +81,8 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
         // A new request reads it from the table, shows it and retries it as its user.
         WpKernel::resetAll();
         QueueFixtureKernel::init();
-        $console = QueueFixtureKernel::get(FailedMessagesConsole::class);
-        self::assertInstanceOf(FailedMessagesConsole::class, $console);
+        $console = QueueFixtureKernel::get(MessengerConsole::class);
+        self::assertInstanceOf(MessengerConsole::class, $console);
 
         $output = new BufferedOutput();
         self::assertSame(0, $console->run(['show'], $output));
