@@ -354,7 +354,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | coded |
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |
 | Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | coded |
-| Row 11: on REST the verified action is `wp_rest`; on a page it is built from the component and the token id | tests/Security/WpNonceVerifierTest::theActionIsWpRestOnRest, tests/Security/WpNonceVerifierTest::theActionIsTheComponentAndTheTokenIdOnPages | planned |
+| Row 11: on REST the verified action is `wp_rest`; on a page it is built from the component and the token id | tests/Security/WpNonceVerifierTest::theActionIsComponentAndTokenIdOnPagesAndWpRestOnRest | coded |
 | Row 11: an application-password request is stateless and skips CSRF, a login cookie with an `Authorization` header does not | tests/Security/RestNonceTest::anApplicationPasswordRequestIsStateless, tests/Security/RestNonceTest::aLoginCookieWithAnAuthorizationHeaderNeedsTheNonce | coded |
 | Row 12: response emitter kit over a child web server | tests/Conformance/WpResponseEmitterConformanceTest::hostBootstrapFile | coded |
 | Row 13: mail transport kit, accepted recipients are To, Cc and Bcc | tests/Mail/WpMailTransportConformanceTest::createTransport | coded |
@@ -392,7 +392,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 32: the renderer is the container's `ExceptionRendererInterface` | tests/Http/WpExceptionRendererTest::isBoundAsTheFrameworkRenderer | coded |
 | Row 33: host receiver kit | tests/Bus/WpHostReceiverConformanceTest::createReceiver | coded |
 | Row 33: host task failure semantics kit | tests/Bus/WpHostTaskFailureSemanticsTest::runTask | coded |
-| Row 34: the plan refuses what Action Scheduler cannot express | tests/Bus/WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros, tests/Bus/WpMessengerHooksTest::bootAssertsForACronDeclaration | planned |
+| Row 34: the plan refuses what Action Scheduler cannot express | tests/Bus/WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros, tests/Bus/WpMessengerHooksTest::bootFailsForACronDeclarationWithoutThePackage | coded |
 | Row 35: router common surface kit | tests/Conformance/WpRouterSignatureConformanceTest::createRouter | coded |
 | Row 36: no second authentication contract and no WordPress object outside the authenticator | tests/Http/Auth/WpAuthenticatorTest::implementsTheFrameworkInterface, tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard | coded |
 | Rows 37, 39 to 41: class D ends keep their own tests | tests/Security/CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole, tests/Settings/FieldRendererTest, tests/Privacy/PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd | coded |
