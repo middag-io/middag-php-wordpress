@@ -81,6 +81,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 21 | `TransactionManagerInterface` | `Database\WpTransactionManager` | `@api` | `WpTransactionManagerTest::executeAtomicRollsBackAndRethrows` | WP-012 |
 | 22 | `ComponentNameResolverInterface` | `Runtime\WpComponentNameResolver` | `@api` | `WpComponentNameResolverTest::returnsThePluginSlug` | WP-006 |
 | 23 | `FacadeLoaderInterface` | `Runtime\WpFacadeLoader` | `@api` | `FacadeSlotBootTest::aPluginOnTheDefaultFacadeSlotIsRefusedAtBoot` | WP-011 |
+| 47 | `HostLoginPolicyInterface` | refused: WordPress core has no site-wide forced login, so an end would always answer false. No end is bound, the framework's default policy stays, and a plugin that wants a private site registers its own policy | host port | `WpBootstrapTest::bindsNoHostLoginPolicy` | WP-008 |
 
 **Class C: services the standalone provides**
 
@@ -96,7 +97,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 31 | PSR-3 `LoggerInterface` | `Logging\WpErrorLogLogger` as the inner logger of `FailSafeLogger(RedactingLogger(inner))` | full | `WpErrorLogLoggerTest::createsNoFileAndRaisesNoError` | WP-009 |
 | 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
 | 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
-| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
+| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
 
 Row 32 is a class C port that FW-024 leaves out of its table: the framework binds `DefaultExceptionRenderer` and a host overrides it (FW-010). This record classifies it. `PortMatrixTest` carries the row until the framework table has it.
 
@@ -106,9 +107,9 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 |---|---|---|---|---|---|
 | 35 | Router | `Http\Routing\WpRouter` with `Http\Contract\RouterInterface` | host-specific | `WpRouterSignatureConformanceTest` (`createRouter(): UrlGeneratorInterface`) and `WpRouterTest::implementsTheAdapterContract` (coded) | WP-007 |
 | 36 | The host's own authentication objects behind the authenticator port | `WP_User` and the WordPress session, read only inside `WpAuthenticator`; `RequestAuthenticatorInterface` leaves | host-specific | `WpAuthenticatorTest::implementsTheFrameworkInterface` and `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-008 |
-| 37 | Capability registries and definitions | `Security\CapabilityRegistrar`, `Security\Enum\WpCapability`, `Security\Enum\WooCommerceCapability`, `Security\Enum\CapabilityEnumInterface` | host-specific | `CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole` (coded) | WP-008 |
+| 37 | Capability registries and definitions, with `CapabilityDefinitionInterface` | `Security\CapabilityRegistrar`, `Security\Enum\WpCapability`, `Security\Enum\WooCommerceCapability`, `Security\Enum\CapabilityEnumInterface`; a definition class of the plugin implements `CapabilityDefinitionInterface`, which `configure()` autoconfigures with the tag `Http\CapabilityDefinitionLocator` (`@internal`) reads | host-specific | `CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole` (coded) | WP-008 |
 | 38 | Plugin schema upgrade | `Database\WpTableNames`, `Database\Schema\WpMigrationRunner`, `Database\Schema\WpSchemaUpgrader` and the package-owned test case `Database\Schema\Conformance\PluginSchemaConformanceTestCase` (it is not a piece of the FW-024 kit) | host-specific | `WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure`, `WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter`, `WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog` and `FixtureDomainSchemaTest` (a real database) | WP-012 |
-| 39 | Settings screens | `Settings\SettingsPageRegistrar` (a mapped capability key, no default), `Settings\SettingsRegistrar` and the builders under `Settings\` | host-specific | `FieldRendererTest` (coded), `SettingsPageRegistrarAccessTest::takesAMappedKeyWithNoDefault` (coded) | WP-008 |
+| 39 | Settings screens | `Settings\SettingsPageRegistrar` (a mapped capability key, no default), `Settings\SettingsRegistrar` (`@internal`) and the builders under `Settings\` | host-specific | `FieldRendererTest` (coded), `SettingsPageRegistrarAccessTest::takesAMappedKeyWithNoDefault` (coded) | WP-008 |
 | 40 | Privacy providers | `Privacy\PrivacyRegistrar` with `Privacy\Contract\PersonalDataProviderInterface` | host-specific | `PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd` (coded) | WP-006 |
 | 41 | The host's Inertia bootstrap | `Http\Inertia\InertiaAdapter` | host-specific | `InertiaAdapterWireTest::assetVersionSkewOnAGetVisitReturns409WithLocation` (coded) | WP-007 |
 | 42 | Library versions across plugins on one site | `Runtime\WpLibraryVersionNotice` (`@internal`), the WordPress implementation of `LibraryVersionNoticeInterface` (FW-016) | host-specific | `WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice` | WP-011 |
@@ -309,16 +310,16 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 
 | Clause | Test | State |
 |---|---|---|
-| Rule 1: every framework port has a row with a WordPress end or a stated refusal | tests/Tooling/PortMatrixTest::everyFrameworkPortHasARowWithAWordPressEndOrARefusal | planned |
-| Rule 1: the matrix in `API-STABILITY.md` equals the table of this record | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
-| Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types carry the framework's mark | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | planned |
+| Rule 1: every framework port has a row with a WordPress end or a stated refusal | tests/Tooling/PortMatrixTest::everyFrameworkPortHasARowWithAWordPressEndOrARefusal | coded |
+| Rule 1: the matrix in `API-STABILITY.md` equals the table of this record | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | coded |
+| Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types carry the framework's mark | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | coded |
 | Rule 3: no type in `src/` is `@experimental`, and the scan finds the tag on a fixture | tests/Tooling/ExperimentalListTest::noTypeInSrcIsTaggedExperimental, ::theScanFindsAnExperimentalTagOnAFixture | coded |
 | Rule 3: `API-STABILITY.md` has no experimental level and no experimental entry | tests/Tooling/ExperimentalListTest::apiStabilityListsNoExperimentalLevelOrEntry | coded |
 | Rule 3: every type carries exactly one of the three tags | tests/Tooling/ApiStabilityListTest::everyTypeInSrcCarriesExactlyOneStabilityTag | coded |
 | Rule 3: the `@api` list is the `@api` types of `src/` | tests/Tooling/ApiStabilityListTest::theListedPublicSurfaceIsExactlyTheApiTypesInSrc | coded |
-| Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | planned |
-| Rule 4: every kit piece has one `final` subclass of the package, and none skips or overrides a clause | tests/Tooling/KitCoverageTest::everyKitPieceHasAFinalWordPressSubclass | planned |
-| Rule 4: no kit subclass, found by its parent class anywhere under `tests/`, calls a skip or an incomplete marker | tests/Architecture/NoSkippedClauseTest::noKitSubclassSkipsAClause | planned |
+| Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | coded |
+| Rule 4: every kit piece has one `final` subclass of the package, and none skips or overrides a clause | tests/Tooling/KitCoverageTest::everyKitPieceHasAFinalWordPressSubclass | coded |
+| Rule 4: no kit subclass, found by its parent class anywhere under `tests/`, calls a skip or an incomplete marker | tests/Architecture/NoSkippedClauseTest::noKitSubclassSkipsAClause | coded |
 | Row 2: host component context kit | tests/Conformance/WpComponentContextConformanceTest::createContext | coded |
 | Row 2: the context exposes its values | tests/Runtime/WpComponentContextTest::exposesTheConfiguredValues | coded |
 | Row 3: config resolver kit | tests/Conformance/WpConfigResolverConformanceTest::createResolver | coded |
@@ -414,7 +415,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Rule 7: `WpBootstrap` has no static member and implements `BootstrapInterface` | tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember (WP-011) | coded |
 | Rule 8: `WpBootstrap` passes the framework bootstrap kit | tests/Runtime/WpBootstrapConformanceTest | coded |
 | Rule 10: the class C defaults stay bound | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
-| Rule 11: the matrix of `API-STABILITY.md` equals the table | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
+| Rule 11: the matrix of `API-STABILITY.md` equals the table | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | coded |
 | Rule 9: no WordPress interface duplicates a framework port. Moved out of the ports change of WP-012: it closes only when `Http\Contract\ResponseEmitterInterface` (row 12, WP-007) and `Cron\Contract\JobSchedulerInterface` (WP-010) leave, so it goes with the messaging change, and the interfaces that stay (`AdminPageFallbackInterface`, `RestControllerInterface`) are added to the list of rule 9 there | tests/Architecture/NoParallelPortTest::noWordPressInterfaceDuplicatesAFrameworkPort | coded |
 
 ## Consumer impact
