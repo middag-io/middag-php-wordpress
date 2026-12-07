@@ -26,13 +26,13 @@ FW-018 resolves the checked scope with `CapabilityRequirement::scope()`, which t
 - WordPress resolves only the object id of a requirement. It comes from the highest source that has the `instanceid` key:
   1. the requirement's `options`;
   2. its capability definition's `capabilityOptions()` (a definition object, or the definition built from a definition class through the container, else a constructor without arguments);
-  3. the scope of the `#[Auth]` that declared it: its declaration scope for admin page controllers (`AbstractWpController`, through the framework's join), or the declaration itself for REST routes (`WpRestKernel` reads `#[Auth]` without the join).
+  3. the scope of the `#[Auth]` that declared it: its declaration scope, on every surface: the framework's `AccessRequirementReader` joins the `#[Auth]` of the class and of the action for admin page controllers, front routes and REST routes alike (`WpRestKernel::authorize()` reads it through the same reader).
 - `contextlevel`, in any source, is ignored, and `CapabilityRequirement::scope()` is not used, because it refuses an instance id without a `contextlevel`.
-- A declaration that sets no instance id is a global check. It never takes another declaration's id. A requirement that did not come through the join (one an action sets itself through `setRequireCapabilityRequirements()`) and has no `instanceid` option is a global check too.
+- A declaration that sets no instance id is a global check. It never takes another declaration's id. A requirement that did not come through the join (one built directly, with no declaration scope) and has no `instanceid` option is a global check too.
 - An object id of 0 is a global check (`current_user_can($capability)`). Core meta capabilities such as `edit_post` then map to `do_not_allow` and are denied.
 - An `instanceid` that is not a non-negative integer (an integer string counts) is denied without a check, and never falls back to a lower source: null, a negative, a float or a non-numeric string.
 - A requirement whose capability cannot be resolved (a definition class that cannot be built) is denied, never skipped.
-- While `WpHttpKernel` applies `#[Auth]`, the page controller collects both surfaces and checks once: every requirement with its own object id, then every string capability no requirement covers, with the string surface's instance id. Called directly, outside the kernel, the checks run at once.
+- The framework's `RouteAccessListener` applies `#[Auth]` before the action runs, with one decision for the joined requirement: every requirement with its own object id, then every string capability no requirement covers, with the string surface's instance id. `WpCapabilityChecker` called directly, outside the kernel, checks at once.
 
 ## Consequences
 
