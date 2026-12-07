@@ -19,6 +19,8 @@
     <testsuites>
         <testsuite name="Integration">
             <directory>tests/Integration</directory>
+            <!-- A network, under its own bootstrap: phpunit.multisite.xml. -->
+            <exclude>tests/Integration/Multisite</exclude>
         </testsuite>
     </testsuites>
     <!-- Run by the private-store-over-http job of the CI, which has Docker:

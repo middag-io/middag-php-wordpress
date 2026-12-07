@@ -11,7 +11,8 @@
 # a wp-config.php that reads the database settings from the environment:
 # WORDPRESS_DB_HOST, WORDPRESS_DB_NAME, WORDPRESS_DB_USER and
 # WORDPRESS_DB_PASSWORD. The database itself is installed by the integration
-# bootstrap. It also installs Action Scheduler (the version and SHA-256 pinned
+# bootstrap. With WORDPRESS_MULTISITE=1 the same tree runs as a network under
+# the prefix wpms_ (phpunit.multisite.xml). It also installs Action Scheduler (the version and SHA-256 pinned
 # below, from downloads.wordpress.org) as a plugin of the tree and a
 # must-use loader that includes it before plugins_loaded, as a plugin that
 # ships it does from its main file (WP-010). Prints the target directory on
@@ -125,6 +126,22 @@ define('DB_CHARSET', 'utf8mb4');
 define('DB_COLLATE', '');
 
 $table_prefix = 'wp_';
+
+// The multisite suite (phpunit.multisite.xml) runs a network under its own
+// prefix. Its installer installs the first site before MULTISITE exists, as
+// WordPress's own network setup does.
+if (getenv('WORDPRESS_MULTISITE') === '1') {
+    $table_prefix = 'wpms_';
+
+    if (!defined('MIDDAG_INSTALLING_FIRST_SITE')) {
+        define('MULTISITE', true);
+        define('SUBDOMAIN_INSTALL', false);
+        define('DOMAIN_CURRENT_SITE', 'localhost');
+        define('PATH_CURRENT_SITE', '/');
+        define('SITE_ID_CURRENT_SITE', 1);
+        define('BLOG_ID_CURRENT_SITE', 1);
+    }
+}
 
 define('WP_DEBUG', true);
 define('WP_DEBUG_DISPLAY', true);

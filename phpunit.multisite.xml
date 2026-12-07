@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Multisite suite: the WP-011 multisite rules on a real WordPress network.
+  The same WordPress tree and database variables as phpunit.integration.xml;
+  its bootstrap sets WORDPRESS_MULTISITE=1, so the network lives under the
+  prefix wpms_ (see tests/Integration/README.md).
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/Integration/Multisite/bootstrap.php"
+         colors="true"
+         cacheDirectory=".phpunit.cache/multisite"
+         executionOrder="default"
+         failOnDeprecation="true"
+         failOnPhpunitDeprecation="true"
+         failOnRisky="true"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="Multisite">
+            <directory>tests/Integration/Multisite</directory>
+        </testsuite>
+    </testsuites>
+    <!-- Run by the private-store-over-http job of the CI, which has Docker:
+         phpunit with the integration configuration and that group. -->
+    <groups>
+        <exclude>
+            <group>private-store-over-http</group>
+        </exclude>
+    </groups>
+    <source ignoreSuppressionOfDeprecations="true">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
