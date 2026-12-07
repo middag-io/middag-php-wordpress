@@ -346,7 +346,17 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $this->control('START TRANSACTION');
             $state->ended = false;
 
-            $state->session = $this->sessionId();
+            try {
+                $state->session = $this->sessionId();
+            } catch (Throwable $throwable) {
+                // A drop-in without mysqli that throws on SELECT
+                // CONNECTION_ID(): the transaction is open already, so it is
+                // rolled back with a plain ROLLBACK, as on any other failure
+                // of the session check (see control()).
+                $this->wpdb->query('ROLLBACK');
+
+                throw new WordPressDatabaseException('The database session of the new transaction could not be read; the transaction was rolled back.', 0, $throwable);
+            }
 
             $this->control('SAVEPOINT ' . $savepoint, null, true);
         } else {

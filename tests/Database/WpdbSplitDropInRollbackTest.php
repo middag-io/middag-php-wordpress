@@ -196,6 +196,47 @@ final class WpdbSplitDropInRollbackTest extends TestCase
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
+    #[Test]
+    public function aSessionIdThatThrowsRollsBackTheNewTransaction(): void
+    {
+        // A drop-in without mysqli that throws on SELECT CONNECTION_ID()
+        // right after START TRANSACTION: the open transaction is rolled
+        // back, so the next START TRANSACTION does not commit it.
+        $wpdb = new class extends wpdb {
+            protected object $dbh;
+
+            public function __construct()
+            {
+                $this->dbh = new stdClass();
+            }
+
+            public function get_var(?string $query = null, int $x = 0, int $y = 0): ?string
+            {
+                if ($query === 'SELECT CONNECTION_ID()') {
+                    throw new RuntimeException('no session id here');
+                }
+
+                return parent::get_var($query, $x, $y);
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+        $ran = false;
+
+        try {
+            $adapter->transaction(static function () use (&$ran): void {
+                $ran = true;
+            });
+            self::fail('A boundary opened without a known session.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('could not be read', $wordPressDatabaseException->getMessage());
+            self::assertInstanceOf(RuntimeException::class, $wordPressDatabaseException->getPrevious());
+        }
+
+        self::assertFalse($ran);
+        self::assertSame(['START TRANSACTION', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(0, $adapter->transactionDepth());
+    }
+
     /**
      * A wpdb that routes like a read/write-splitting drop-in: a read
      * (`get_row()`, `get_results()`) points `$dbh` at the replica handle, any
