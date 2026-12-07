@@ -1228,6 +1228,14 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
 - `woocommerce/action-scheduler` is suggested, never required.
 - A retry from the failure table runs one handler per claim of 300 seconds;
   a retried handler that runs longer can be run again by a second retry.
+- A message is JSON of at most 7936 characters, not 8000: a redelivery copy
+  adds up to 64. A larger message is refused at send.
+- A redelivered Action Scheduler action is canceled with its logs and a line
+  naming its copy, no longer deleted; Action Scheduler's cleaner removes it
+  with its retention.
+- A plugin with a failure table gets the failure table check in its boot
+  report and `doctor` with no check to declare
+  (`WpKernel::diagnosticChecks()`).
 - A retry from the failure table that fails again with an unrecoverable
   exception deletes the message (Symfony does not send a message back to the
   failure transport it came from). One that fails with a recoverable

@@ -365,7 +365,8 @@ protected static function messengerOptions(): MessengerOptions
   `<component>_messenger_envelope`, in the group `<component>`. Without Action
   Scheduler the transport falls back to WP-Cron single events, each with a
   lease that redelivers it when its run dies. A message is JSON of at most
-  8000 characters; no PHP serialization is written or read.
+  7936 characters (Action Scheduler stores 8000, and a redelivery adds up to
+  64); no PHP serialization is written or read.
 - Handler retries are Symfony's retry strategy. A failed message goes to the
   failure table, which the schema step creates; `wp <root> failed
   show|retry|remove` (`MessengerCommandRegistrar`) runs Symfony's
