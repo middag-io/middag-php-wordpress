@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.0-rc.11](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.10...v2.0.0-rc.11) (2026-12-07)
+
+
+### Features
+
+* **runtime:** run the plugin lifecycle on every site of a network ([fb74ff4](https://github.com/middag-io/middag-php-wordpress/commit/fb74ff47e2272742bece247e27251f6f34336cc3))
+
+
+### Bug Fixes
+
+* **bus:** cancel no Action Scheduler action on a site of a network without its tables ([b690b00](https://github.com/middag-io/middag-php-wordpress/commit/b690b00c4bb99f131a1c58856f5e013aaf51bb15))
+* **deps:** require middag-io/framework ^2.0.0-rc.21 ([160fcb4](https://github.com/middag-io/middag-php-wordpress/commit/160fcb423346bb10d140bf42f83f7c565fb27640))
+* **runtime:** keep a network activation on its own network and bring the failure table back on reinstall ([608050e](https://github.com/middag-io/middag-php-wordpress/commit/608050eceb0acee8d9407cc348315ce04d610abb))
+* **runtime:** leave a site that activated the plugin by itself on a network deactivation ([60ad73d](https://github.com/middag-io/middag-php-wordpress/commit/60ad73db443dbc12cbc0c079fbf5ac62273e802b))
+
+
+### Documentation
+
+* state the network scope and the failure table on reinstall in API-STABILITY ([e837a7c](https://github.com/middag-io/middag-php-wordpress/commit/e837a7c62be92ee4d1fc79f22c9d614ad5559a4a))
+
 ## [2.0.0-rc.10](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.9...v2.0.0-rc.10) (2026-12-07)
 
 
