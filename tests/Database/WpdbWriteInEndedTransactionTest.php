@@ -185,6 +185,10 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
 
         yield 'label that is one non-ASCII letter' => ['é: LOOP COMMIT; END LOOP'];
 
+        yield 'label in backticks with a non-ASCII letter' => ['`ação`: BEGIN NOT ATOMIC COMMIT; END'];
+
+        yield 'label in double quotes with a non-ASCII letter (ANSI_QUOTES)' => ['"ação": BEGIN NOT ATOMIC COMMIT; END'];
+
         yield 'label with a non-ASCII letter before ddl' => ['etapa_ç: BEGIN NOT ATOMIC CREATE TABLE z (a INT); END'];
 
         yield 'while' => ['WHILE 1 DO COMMIT; END WHILE'];

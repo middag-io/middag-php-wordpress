@@ -605,7 +605,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             // A label: a word (non-ASCII letters included), quoted or not,
             // then a colon, where a statement starts. A quoted label of more
             // than one word is blanked, which leaves the colon first.
-            || preg_match('~\A' . $gap . '*(?:[\w$\x80-\xFF]+' . $gap . '*|([`"])[\w$]+\1' . $gap . '*)?:~is', $words) === 1
+            || preg_match('~\A' . $gap . '*(?:[\w$\x80-\xFF]+' . $gap . '*|([`"])[\w$\x80-\xFF]+\1' . $gap . '*)?:~is', $words) === 1
             || preg_match('~\A' . $gap . '*SET(?:(?=[`"])|(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@)))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
     }
 
