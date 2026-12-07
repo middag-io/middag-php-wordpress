@@ -76,7 +76,7 @@ The package implements framework ports, and where a Symfony contract is the port
 | Each plugin declares its own kernel class over the adapter base | `tests/Runtime/KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance` (WP-011) | coded |
 | No `RequestAuthenticatorInterface` beside the framework's `AuthenticatorInterface` | `tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` (WP-004) | coded |
 | No hook registrar and no `HookInterface`; hook classes come from the framework's discovery | `tests/Architecture/NoParallelHookContractTest::hookRegistrarAndHookInterfaceDoNotExist` (WP-011) | coded |
-| No class of `src/` reads the `HostContext` slot | `tests/Architecture/NoHostContextSlotTest::noLibraryClassReadsTheHostContextSlot` | planned |
+| No class of `src/` reads the `HostContext` slot | `tests/Architecture/NoHostContextSlotTest::noLibraryClassReadsTheHostContextSlot` | coded |
 | `WpBootstrap` implements `BootstrapInterface`, has no static member, and every binding it makes is private | `tests/Runtime/WpBootstrapTest::implementsBootstrapInterfaceWithNoStaticMember`, `tests/Runtime/HostVisibilityTest::everythingIsPrivateByDefault` (WP-011) | coded |
 | The baseline bootstrap binds the framework ports to WordPress implementations and a fresh builder compiles with the framework passes | `tests/Runtime/WpBootstrapTest::bindsEveryPort`, `tests/Runtime/WpBootstrapConformanceTest` (WP-011) | coded |
 | Host events are native WordPress actions | `tests/Bus/WpHostEventBridgeTest::dispatchBroadcastsANativePrefixedAction` | coded |

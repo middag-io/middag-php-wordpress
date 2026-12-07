@@ -351,7 +351,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 10: the access kit with REST requests | tests/Conformance/WpRestAccessConformanceTest::theKitRunsWithRestRequests | coded |
 | Row 10: the access kit on a real WordPress, with real users, capabilities and nonces, for admin and REST requests | tests/Integration/Conformance/WpKernelAccessOnWordPressTest::theKitRunsOnARealWordPress, tests/Integration/Conformance/WpRestAccessOnWordPressTest::theKitRunsWithRealRestRequests | coded |
 | Row 10: the permission callback and the kernel's listener give the same outcome (shown on the stubs; each decider runs on a real WordPress in the row above and in WP-008's `RestAccessMatrixTest`) | tests/Conformance/WpRestPermissionCallbackAgreesWithTheGateTest::everyKitScenarioGivesTheSameOutcome | coded |
-| Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | planned |
+| Row 10: the capability map is a bijection onto the plugin's own capabilities and refuses a core capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities | coded |
 | Row 10: an unmapped key is denied | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied | coded |
 | Row 10: `check()` is true only for a real logged-in user | tests/Http/Auth/WpAuthenticatorTest::checkIsTrueOnlyForARealUser | coded |
 | Row 11: CSRF verifier kit, `honoursTokenId()` true | tests/Security/WpNonceVerifierConformanceTest::honoursTokenId | coded |
@@ -402,7 +402,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 43: no host CSRF attribute exists | tests/Architecture/NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard (WP-004) | coded |
 | Row 44: the base kernel implements `HostKernelInterface` and keeps one instance per plugin class | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, tests/Runtime/KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance (WP-011) | coded |
 | Row 45: the build loads module rows of a plugin directory through the framework loader | tests/Runtime/Composition/BuildOrderTest::theStepsRunInTheDocumentedOrder | coded |
-| Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | planned |
+| Row 46: no class implements `ServiceLoaderInterface` and no registrar scans a directory | tests/Architecture/NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface | coded |
 | Rule 6: the package's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList (WP-011) | coded |
 | Rule 6: two plugins in one request each resolve their own container | tests/Runtime/TwoPluginsOneRequestTest::eachPluginResolvesItsOwnContainer (WP-011) | coded |
 | Rule 6: a nonce of one plugin is refused by the other for the same user | tests/Security/WpNonceVerifierTest::aNonceOfAnotherPluginIsRefused | coded |
