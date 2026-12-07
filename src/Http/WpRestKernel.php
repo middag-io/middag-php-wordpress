@@ -117,7 +117,8 @@ final class WpRestKernel
     private bool $dispatchSeen = false;
 
     /**
-     * @param null|SapiInterface $sapi @internal test seam: the header side of the SAPI for the CORS headers; PHP's own by default; a plugin leaves it at its default
+     * @param null|SapiInterface                 $sapi      @internal test seam: the header side of the SAPI for the CORS headers; PHP's own by default; a plugin leaves it at its default
+     * @param null|HostComponentContextInterface $component the plugin the kernel serves for (WP-011, "Serving plugin"); the container passes it. Code that builds the kernel with `new` passes it by name (`component: $context`), after the test seam, so the positions before it can change without breaking the call
      */
     public function __construct(
         private readonly HttpKernelInterface $kernel,
