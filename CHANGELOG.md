@@ -1,5 +1,47 @@
 # Changelog
 
+## [2.0.0-rc.10](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.9...v2.0.0-rc.10) (2026-12-07)
+
+
+### Features
+
+* **diagnostics:** warn in the boot report and doctor when plain permalinks hide the plugin's front routes ([6d3799e](https://github.com/middag-io/middag-php-wordpress/commit/6d3799e2b1f4a82d093bf501a3e6af65c60a7d3d))
+* **domain:** remove UserRepository::currentUserCan(): only the framework gate decides access ([5b6b70b](https://github.com/middag-io/middag-php-wordpress/commit/5b6b70ba609fea00574736b1644e897431ed1c55))
+* **http:** bind WpExceptionRenderer, the actor and origin resolvers and the fixed logger chain of WP-009 ([371c77b](https://github.com/middag-io/middag-php-wordpress/commit/371c77bbf8fa73bee7340c2b3cef06e8aea5e6c5))
+* **runtime:** one serving plugin handles the main request of a WordPress request ([e78c50b](https://github.com/middag-io/middag-php-wordpress/commit/e78c50b310cedd1ce90dd40e6a7354c457b14d4d))
+* **runtime:** register the fatal error guard and the shutdown cleanup once, from the serving plugin's main request ([3cbc408](https://github.com/middag-io/middag-php-wordpress/commit/3cbc408e247a6c2e483ed5339ea58eff297a1a26))
+* **runtime:** run the plugin's PluginUninstallInterface entry after the container-free uninstall, logging a failed boot ([a9bcc5e](https://github.com/middag-io/middag-php-wordpress/commit/a9bcc5e7c8bf06dd268918c5b5854cec0cf5e13e))
+* **runtime:** set kernel.debug from WpDebug and prove one log line per kernel failure ([4442f44](https://github.com/middag-io/middag-php-wordpress/commit/4442f4404aa8f84008876411679d68d485746b53))
+* take the logger by constructor in every adapter class that logs ([6c3f254](https://github.com/middag-io/middag-php-wordpress/commit/6c3f254ff430ea00c2a4b188661df15abe5e6e8d))
+* the REST controller base takes the framework's container role, and CapabilityRegistrar::declared() feeds the capability map ([fdfa142](https://github.com/middag-io/middag-php-wordpress/commit/fdfa1420685a95fb11b6cf5173d65bd9f5276753))
+
+
+### Bug Fixes
+
+* boot on uninstall only for a plugin with an uninstall entry ([1bbe979](https://github.com/middag-io/middag-php-wordpress/commit/1bbe97935beb5ac79cf0f781d324348598a0b905))
+* **bus:** resolve no user on WP-CLI and run the framework's user context kit with WP-Cron and WP-CLI ([e6e8cf0](https://github.com/middag-io/middag-php-wordpress/commit/e6e8cf0296e5444904b80e13ca6d11a626b0885e))
+* **deps:** require middag-io/framework ^2.0.0-rc.19 ([6a4ded5](https://github.com/middag-io/middag-php-wordpress/commit/6a4ded5868cd4ef176732a6cdb2b4d9193c6f636))
+* **deps:** require middag-io/framework ^2.0.0-rc.20 ([5689d92](https://github.com/middag-io/middag-php-wordpress/commit/5689d927d6d200a06f99d02d80977a21c1bce509))
+* give the REST base its container when the controller is built, and tighten the port tools ([431e037](https://github.com/middag-io/middag-php-wordpress/commit/431e037142ccfc88433d5563c0f46cbceaff74a9))
+* **http:** answer the renderer's envelope for a REST failure outside the kernel and keep an empty JSON object ([51d8118](https://github.com/middag-io/middag-php-wordpress/commit/51d8118552db81684fc48905911cb4e94b65fd7d))
+* **http:** keep a sub-request response that used the session or embeds a nonce private ([951233c](https://github.com/middag-io/middag-php-wordpress/commit/951233ceb3cdf663c6dfacdd37b65d04d24a174b))
+* **http:** take as outermost only the dispatch of the route and method WordPress serves ([22185d2](https://github.com/middag-io/middag-php-wordpress/commit/22185d2cee1b2003022616da6590f95bd6160d31))
+* keep the REST base's setContainer() free of a service-contracts attribute ([75df8bb](https://github.com/middag-io/middag-php-wordpress/commit/75df8bb8470795f069855560627ff8709671ca8c))
+* **runtime:** log the first line of a fatal message, without PHP's stack trace ([6c106f2](https://github.com/middag-io/middag-php-wordpress/commit/6c106f2dc446a67a56af58162763d192959b94f2))
+* **runtime:** repeat the container-free uninstall cleanup after the boot of the uninstall entry ([ca11865](https://github.com/middag-io/middag-php-wordpress/commit/ca118651e189d11245c4c92f55a6cd23ca0ff291))
+* **runtime:** show debug detail in a response only with the display of errors on, and redact the remaining WordPress secrets ([e576452](https://github.com/middag-io/middag-php-wordpress/commit/e576452771abd62675e91c016c26c1e48b92ff06))
+
+
+### Refactoring
+
+* **http:** promote the renderer's WpDebug as $debug, apart from the parent's private switch ([48407b2](https://github.com/middag-io/middag-php-wordpress/commit/48407b2c49399a883f6bde84e4dd997cbb15fff2))
+
+
+### Documentation
+
+* name the kernel before its container as the one logger builder in WP-009 and list the constructor changes ([096eab6](https://github.com/middag-io/middag-php-wordpress/commit/096eab636e897dccee918764499be1db7171666a))
+* record the serving plugin in WP-011, WP-007 and API-STABILITY ([fe5b6a6](https://github.com/middag-io/middag-php-wordpress/commit/fe5b6a6bc855d127b66c9e7f86b60b28bf8d49e2))
+
 ## [2.0.0-rc.9](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.8...v2.0.0-rc.9) (2026-12-07)
 
 
