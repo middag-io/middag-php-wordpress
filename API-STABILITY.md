@@ -967,7 +967,8 @@ its Inertia, flash and CSRF-token listeners write nothing into the served
 response, and it arms no `terminate()`.
 `Runtime\ServingPluginTest::onlyTheServingEntryHandlesAMainRequest`,
 `Runtime\ServingPluginTest::aGuestPluginWritesNothingIntoTheServingResponse`,
-`Runtime\ServingPluginTest::aBatchItemIsASubRequest`.
+`Runtime\ServingPluginTest::aBatchItemIsASubRequest`; over real HTTP,
+`Integration\Http\ServingPluginOverHttpTest::aNestedRestDoRequestIsASubRequestThatNeverServes`.
 
 ### Consumer impact
 
