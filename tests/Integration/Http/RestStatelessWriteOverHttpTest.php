@@ -192,10 +192,11 @@ final class RestStatelessWriteOverHttpTest extends TestCase
         self::assertSame(['name' => 'x'], json_decode($body, true));
         self::assertSame([], $this->setCookies($headers), 'A stateless write sets no cookie.');
 
-        // A browser header naming another origin is still refused.
-        [$status, $body] = $this->write([$bearer, 'Origin: https://evil.example']);
-        self::assertSame(403, $status, $body);
-        self::assertSame('csrf_token_mismatch', $this->code($body));
+        // A browser never attaches a bearer token by itself, so the write is
+        // accepted from another origin too: the origin check guards ambient
+        // credentials, a cookie or HTTP Basic, only.
+        [$status, $body] = $this->write([$bearer, 'Origin: https://elsewhere.example']);
+        self::assertSame(200, $status, $body);
 
         // A token the plugin authenticates but the plugin's check does not
         // confirm is cookie-based: the write needs the nonce.

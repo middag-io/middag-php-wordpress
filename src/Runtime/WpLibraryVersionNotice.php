@@ -72,7 +72,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
         }
 
         $stored[$fingerprint] = [
-            'product' => $mismatch->product,
+            'component' => $mismatch->component,
             'unverifiable' => $mismatch->isUnverifiable(),
             'package' => $mismatch->package,
             'expected' => $mismatch->expected,
@@ -107,7 +107,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
 
         $kept = array_filter(
             $stored,
-            fn (array $row, string $fingerprint): bool => $row['product'] !== $this->plugin || isset($current[$fingerprint]),
+            fn (array $row, string $fingerprint): bool => $row['component'] !== $this->plugin || isset($current[$fingerprint]),
             ARRAY_FILTER_USE_BOTH,
         );
 
@@ -138,7 +138,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
         $this->reconcile($guard->check($this->plugin, $this->vendorDirectory));
 
         foreach ($this->stored() as $row) {
-            if ($row['product'] !== $this->plugin) {
+            if ($row['component'] !== $this->plugin) {
                 continue;
             }
 
@@ -147,17 +147,17 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
     }
 
     /**
-     * @param array{product: string, unverifiable: bool, package: ?string, expected: ?string, found: ?string, other: ?string} $row
+     * @param array{component: string, unverifiable: bool, package: ?string, expected: ?string, found: ?string, other: ?string} $row
      */
     private function message(array $row): string
     {
         if ($row['unverifiable']) {
-            return sprintf('The library versions could not be compared for the plugin "%s".', $row['product']);
+            return sprintf('The library versions could not be compared for the plugin "%s".', $row['component']);
         }
 
         return sprintf(
             'The plugin "%s" ships %s %s, but %s ships %s. The fixes of the higher version may not be active.',
-            $row['product'],
+            $row['component'],
             (string) $row['package'],
             (string) $row['expected'],
             (string) $row['other'],
@@ -199,7 +199,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
     }
 
     /**
-     * @return array<string, array{product: string, unverifiable: bool, package: ?string, expected: ?string, found: ?string, other: ?string}>
+     * @return array<string, array{component: string, unverifiable: bool, package: ?string, expected: ?string, found: ?string, other: ?string}>
      */
     private function stored(): array
     {
@@ -211,12 +211,12 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
         }
 
         foreach ($value as $fingerprint => $row) {
-            if (!\is_string($fingerprint) || !\is_array($row) || !\is_string($row['product'] ?? null)) {
+            if (!\is_string($fingerprint) || !\is_array($row) || !\is_string($row['component'] ?? null)) {
                 continue;
             }
 
             $rows[$fingerprint] = [
-                'product' => $row['product'],
+                'component' => $row['component'],
                 'unverifiable' => true === ($row['unverifiable'] ?? false),
                 'package' => \is_string($row['package'] ?? null) ? $row['package'] : null,
                 'expected' => \is_string($row['expected'] ?? null) ? $row['expected'] : null,

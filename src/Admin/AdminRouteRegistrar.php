@@ -525,7 +525,10 @@ final class AdminRouteRegistrar
             \is_array($controller) && \count($controller) === 2 && \is_string($controller[1]) && (\is_string($controller[0]) || \is_object($controller[0])) => $this->reader->forAction($controller[0], $controller[1]),
             \is_string($controller) && str_contains($controller, '::') => $this->reader->forAction(...explode('::', $controller, 2)),
             \is_string($controller) && $controller !== '' => $this->reader->forAction($controller, '__invoke'),
-            $controller === null => AccessRequirements::undeclared(),
+            // No route: the component's default token id, the one a matched
+            // route without its own #[Csrf] id checks, so a missing route and
+            // a route of another page answer alike.
+            $controller === null => AccessRequirements::undeclared()->withCsrf(false, $this->reader->defaultCsrfTokenId()),
             default => throw new LogicException(sprintf('The admin route of page "%s" names a controller the access reader cannot read.', $page)),
         };
 

@@ -102,8 +102,8 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
         try {
             self::assertSame(AccessOutcome::Granted, $this->agree('application password POST', ['known.capability'], 'act', 'POST', null));
             self::assertSame(AccessOutcome::Granted, $this->agree('application password POST, no origin header', ['known.capability'], 'act', 'POST', null, null));
-            // A browser header naming another origin is refused before the
-            // stateless hook, by both deciders.
+            // The Basic credentials are ambient: a browser header naming
+            // another origin is refused before the stateless hook, by both deciders.
             self::assertSame(AccessOutcome::CsrfRejected, $this->agree('application password POST from another origin', ['known.capability'], 'act', 'POST', null, 'https://evil.example'));
         } finally {
             unset($GLOBALS['__wp_test_app_password']);
@@ -132,6 +132,14 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
 
         $GLOBALS['__wp_test_serving_rest'] = true;
         $_SERVER['REQUEST_METHOD'] = $method;
+
+        // WordPress reads an application password from HTTP Basic.
+        if (isset($GLOBALS['__wp_test_app_password'])) {
+            $_SERVER['PHP_AUTH_USER'] = 'admin';
+        } else {
+            unset($_SERVER['PHP_AUTH_USER']);
+        }
+
         $_SERVER['REQUEST_URI'] = '/wp-json/access-kit/v1/items';
         $rest = new ConfigurableRestRequest();
         $rest->set_method($method);
