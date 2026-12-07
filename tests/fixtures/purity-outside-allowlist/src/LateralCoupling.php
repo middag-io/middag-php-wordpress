@@ -13,11 +13,14 @@ declare(strict_types=1);
 namespace Example\PurityFixture;
 
 use Middag\Moodle\Runtime\Kernel;
+use Monolog\Logger;
 use Psr\Log\LoggerInterface;
 
 /**
  * CI fixture: imports a class of the Moodle adapter, which no allowed package
- * declares. The PSR import is allowed; the other one is not.
+ * declares, and a class of Monolog, an allowed runtime package that this
+ * fixture does not require directly. The PSR import is allowed; the other two
+ * are not.
  *
  * @internal
  */
@@ -26,5 +29,6 @@ final readonly class LateralCoupling
     public function __construct(
         public Kernel $kernel,
         public LoggerInterface $logger,
+        public Logger $monolog,
     ) {}
 }
