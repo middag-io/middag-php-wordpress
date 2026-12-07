@@ -45,11 +45,13 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
+use Middag\WordPress\Diagnostics\PermalinkStructureCheck;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
@@ -337,12 +339,16 @@ abstract class WpKernel implements HostKernelInterface
     {
         $options = self::pluginOptions();
 
-        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
-        self::lifecycleCache($options)?->remove();
+        // Only a plugin that lists an uninstall entry boots, and it boots
+        // first: the boot runs the schema step and schedules the session
+        // sweep, so the cleanup that follows removes what it wrote.
+        if (\in_array(PluginUninstallInterface::class, static::hostEntries(), true)) {
+            self::runUninstallEntry($options);
+        }
 
-        delete_option(self::rewriteFingerprintOption($options));
-
+        self::removeWithoutContainer($options);
         static::onUninstall();
+        CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
     }
 
     /**
@@ -417,8 +423,10 @@ abstract class WpKernel implements HostKernelInterface
     /**
      * The diagnostic checks the plugin's options imply, run by the boot
      * report and `doctor` after the kernel check (WP-010, rule 22): the
-     * failure table check when the plugin has a failure table. It reads no
-     * container, so a plugin whose boot failed still reports a missing table.
+     * failure table check when the plugin has a failure table, and the
+     * permalink check. It reads no container to build them, so a plugin whose
+     * boot failed still reports a missing table; the permalink check counts
+     * the front routes of the booted plugin when it runs.
      *
      * @return list<DiagnosticCheckInterface>
      */
@@ -427,7 +435,10 @@ abstract class WpKernel implements HostKernelInterface
         $table = self::pluginOptions()->failureTable;
         $wpdb = GlobalsSupport::wpdb();
 
-        return $table === null || !$wpdb instanceof wpdb ? [] : [new FailureTableCheck($wpdb, $table)];
+        $checks = $table === null || !$wpdb instanceof wpdb ? [] : [new FailureTableCheck($wpdb, $table)];
+        $checks[] = new PermalinkStructureCheck(static fn (): int => self::frontRouteCount());
+
+        return $checks;
     }
 
     /**
@@ -535,6 +546,66 @@ abstract class WpKernel implements HostKernelInterface
     final protected function shortcode(string $tag, Closure $callback): void
     {
         ShortcodeSupport::add($tag, $callback);
+    }
+
+    /**
+     * The library's uninstall cleanup that needs no container: the messenger's
+     * tables, options and actions, the container dump and the rewrite
+     * fingerprint.
+     */
+    private static function removeWithoutContainer(WpPluginOptions $options): void
+    {
+        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
+        self::lifecycleCache($options)?->remove();
+        delete_option(self::rewriteFingerprintOption($options));
+    }
+
+    /**
+     * Boot and run the plugin's `PluginUninstallInterface` entry when it has
+     * one. A failed boot or a throwing entry is logged, never rethrown, so
+     * WordPress still deletes the plugin's files (WP-011, lifecycle).
+     */
+    private static function runUninstallEntry(WpPluginOptions $options): void
+    {
+        self::init();
+
+        try {
+            $entry = self::get(PluginUninstallInterface::class);
+        } catch (ServiceNotFoundException) {
+            return;
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
+                'plugin' => $options->componentName,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return;
+        }
+
+        try {
+            if ($entry instanceof PluginUninstallInterface) {
+                $entry->uninstall();
+            }
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->error('The uninstall entry of the plugin {plugin} failed: {exception}', [
+                'plugin' => $options->componentName,
+                'exception' => $throwable,
+            ]);
+        }
+    }
+
+    /**
+     * The front routes of the booted plugin, or none when it did not boot.
+     */
+    private static function frontRouteCount(): int
+    {
+        try {
+            $registrar = self::get(PublicRouteRegistrar::class);
+        } catch (Throwable) {
+            return 0;
+        }
+
+        return $registrar instanceof PublicRouteRegistrar ? $registrar->routeCount() : 0;
     }
 
     // ------------------------------------------------------------------

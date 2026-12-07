@@ -295,6 +295,17 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Uninstall: when the plugin lists a
+`Runtime\Contract\PluginUninstallInterface` entry in `hostEntries()`,
+`Kernel::uninstall()` first boots and runs it, for the uninstall work that
+needs the plugin's services; a failed boot or a throwing entry is logged.
+Then, always, it runs the container-free cleanup, the plugin's `onUninstall()`
+and the clearing of the session sweep, so what the boot wrote is removed and a
+purge in `onUninstall()` is never undone. A plugin with no entry never boots
+on uninstall, as before.
+`Runtime\FixturePluginLifecycleTest::uninstallBootsAndRemovesEverything`,
+`::aPluginWithoutAnEntryNeverBootsOnUninstall`.
+
 What a plugin built on this adapter does when it moves to the kernel:
 
 - declare `final class Kernel extends WpKernel` with its `WpPluginOptions`, the
@@ -1289,6 +1300,13 @@ cookie does not log it in and a route that requires login answers 401. A
 plugin that must not expose a public route to JSONP turns it off with
 `rest_jsonp_enabled`.
 
+
+Removed: `Domain\User\UserRepository::currentUserCan()`. No class other than
+the framework gate decides login, capability or CSRF (WP-008, rule 1),
+`Architecture\NoSecondGateTest::onlyTheFrameworkGateDecidesAccess`. To decide
+access, declare `#[Auth]` or go through the gate (FW-020); for an informative
+read, call WordPress's `current_user_can()` in the plugin's code.
+
 ## Session and flash guarantees
 
 Each guarantee names the tests that prove it; the tests under
@@ -1893,6 +1911,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Runtime
 
+- `Middag\WordPress\Runtime\Contract\PluginUninstallInterface`
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Security;
 
+use ArrayAccess;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
@@ -117,6 +118,62 @@ final class WpCapabilityCheckerTest extends TestCase
 
         self::assertFalse($checker->isGranted(new CapabilityRequirement(definition: $definition)));
         self::assertSame(['error'], $logger->lines);
+    }
+
+    #[Test]
+    public function superAdminPassesExistingCapabilitiesOnly(): void
+    {
+        // A network super admin, as WP_User::has_cap() answers for one
+        // (wp-includes/class-wp-user.php:784): every capability but
+        // do_not_allow, whatever the role holds.
+        $GLOBALS['__wp_test_multisite'] = true;
+        $GLOBALS['__wp_test_super_admins'] = [7];
+        $GLOBALS['__wp_test_user_id'] = 7;
+        $GLOBALS['__wp_test_caps'] = new class implements ArrayAccess {
+            public function offsetExists(mixed $offset): bool
+            {
+                return true;
+            }
+
+            public function offsetGet(mixed $offset): bool
+            {
+                return $offset !== 'do_not_allow';
+            }
+
+            public function offsetSet(mixed $offset, mixed $value): void {}
+
+            public function offsetUnset(mixed $offset): void {}
+        };
+
+        try {
+            self::assertTrue(is_super_admin());
+            $map = new WpCapabilityMap(['acme.manage' => 'acme_manage', 'acme.edit_order' => 'acme_edit_order', 'acme.blocked' => 'do_not_allow'], ['acme_manage', 'acme_edit_order', 'do_not_allow'], ['acme.edit_order']);
+            $checker = new WpCapabilityChecker($map, new NullLogger());
+
+            // A capability of the plugin's map passes, as WordPress decides it.
+            self::assertTrue($checker->isGranted($this->requirement('acme.manage')));
+            self::assertTrue($checker->isGranted($this->requirement('acme.edit_order', ['instanceid' => 42])));
+            self::assertSame([['capability' => 'acme_manage', 'args' => []], ['capability' => 'acme_edit_order', 'args' => [42]]], $GLOBALS['__wp_test_cap_calls']);
+
+            // A key the map does not hold is denied before WordPress is asked:
+            // the super admin's has_cap() never widens the plugin's table.
+            $GLOBALS['__wp_test_cap_calls'] = [];
+            self::assertFalse($checker->isGranted($this->requirement('unknown.key')));
+            self::assertFalse($checker->isGranted($this->requirement('acme.manage')->withDeclarationScope(new DeclarationScope('course', 5))));
+            self::assertFalse($checker->isGranted($this->requirement('acme.edit_order', ['instanceid' => -1])));
+            self::assertSame([], $GLOBALS['__wp_test_cap_calls']);
+
+            // do_not_allow grants nothing, to the super admin either.
+            self::assertFalse($checker->isGranted($this->requirement('acme.blocked')));
+            self::assertSame([['capability' => 'do_not_allow', 'args' => []]], $GLOBALS['__wp_test_cap_calls']);
+
+            // The checker adds no super-admin shortcut of its own.
+            $source = (string) file_get_contents(\dirname(__DIR__, 2) . '/src/Security/WpCapabilityChecker.php');
+            self::assertStringNotContainsString('is_super_admin', $source);
+            self::assertStringNotContainsString('is_multisite', $source);
+        } finally {
+            unset($GLOBALS['__wp_test_multisite'], $GLOBALS['__wp_test_super_admins'], $GLOBALS['__wp_test_user_id']);
+        }
     }
 
     /**

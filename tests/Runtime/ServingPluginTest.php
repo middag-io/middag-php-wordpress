@@ -14,6 +14,8 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Closure;
 use LogicException;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
+use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
@@ -87,6 +89,7 @@ final class ServingPluginTest extends FrontEntryTestCase
     {
         AdminKernel::$change = null;
         FrontTwinKernel::$change = null;
+        InertiaVersionManager::reset();
         unset($GLOBALS['pagenow'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['wp'], $_SERVER['REQUEST_METHOD'], $_GET['_method'], $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']);
         parent::tearDown();
     }
@@ -338,6 +341,35 @@ final class ServingPluginTest extends FrontEntryTestCase
         yield 'a form with a nonce' => ['/token/form', true];
 
         yield 'neither' => ['/token/plain', false];
+    }
+
+    #[Test]
+    public function theServingPageKeepsItsInertiaConfiguration(): void
+    {
+        // Each plugin builds its own Inertia configuration; the asset version
+        // is process-wide in the framework, so a guest that ran its listener
+        // would replace the serving page's.
+        $admin = AdminKernel::$change;
+        AdminKernel::$change = static function (ContainerBuilder $builder) use ($admin): void {
+            $admin?->__invoke($builder);
+            $builder->register(InertiaConfiguration::class, InertiaConfiguration::class)->setArguments(['admin-v1']);
+        };
+        $front = FrontKernel::$change;
+        FrontKernel::$change = static function (ContainerBuilder $builder) use ($front): void {
+            $front?->__invoke($builder);
+            $builder->register(InertiaConfiguration::class, InertiaConfiguration::class)->setArguments(['guest-v9']);
+        };
+
+        $this->serveTheAdminPage();
+        self::assertSame('admin-v1', InertiaVersionManager::getVersion(), "the serving page's listener set its version");
+
+        // The guest's front entry and a hook of its own run in the served request.
+        $this->boot();
+        $this->request('/hello');
+        $this->templateRedirectCatching();
+
+        self::assertSame([['admin-fixture', 'main'], [FrontKernel::COMPONENT, 'sub']], RequestTypeRecorder::$handled);
+        self::assertSame('admin-v1', InertiaVersionManager::getVersion(), "the guest's sub-request never touches the serving page's configuration");
     }
 
     #[Test]

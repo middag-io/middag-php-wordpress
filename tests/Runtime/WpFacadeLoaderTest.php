@@ -69,7 +69,11 @@ final class WpFacadeLoaderTest extends TestCase
     #[Test]
     public function oneClassSpelledInAnotherCaseIsNoCollision(): void
     {
-        // PHP class names are case-insensitive: the declared name is kept.
+        // PHP class names are case-insensitive once the class is loaded: the
+        // declared name is kept. Composer's PSR-4 autoloader is case-sensitive,
+        // so the other spelling names the class only after it was loaded, which
+        // this test does itself instead of relying on an earlier test.
+        self::assertTrue(class_exists(GreeterFacade::class));
         $loader = $this->loader([strtolower(GreeterFacade::class), GreeterFacade::class]);
 
         self::assertSame(

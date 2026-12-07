@@ -17,6 +17,7 @@ use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
+use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
 use PhpToken;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -29,13 +30,16 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
+use WP_Error;
 use WP_REST_Response;
 
 /**
  * `WpRestKernel::handle()` (WP-007, rules 7 to 9): one conversion, the
  * plugin's framework kernel with `_controller` set, the response converted
  * back, a body WordPress cannot echo served through `rest_pre_serve_request`
- * by the emitter, and `terminate()` once on `shutdown`.
+ * by the emitter, and `terminate()` once on `shutdown`. WP-008 rule 18: when
+ * the permission callback and the kernel's listener disagree, the listener's
+ * later refusal is the answer.
  *
  * @internal
  */
@@ -56,6 +60,52 @@ final class WpRestKernelHandleTest extends TestCase
     {
         WpKernel::resetAll();
         unset($GLOBALS['__wp_test_filters'], $GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest'], $GLOBALS['wp'], $_SERVER['REQUEST_METHOD']);
+    }
+
+    #[Test]
+    public function aDisagreementIsRefusedByTheListener(): void
+    {
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        AccessKitKernel::init();
+        $kernel = AccessKitKernel::get(WpRestKernel::class);
+        self::assertInstanceOf(WpRestKernel::class, $kernel);
+
+        try {
+            // The capability is revoked between the permission callback and the action.
+            $this->restCaller(['access_kit_known' => true]);
+            $rest = $this->restWrite('GET');
+            self::assertTrue($kernel->authorize(KitController::class, 'act', $rest));
+            $GLOBALS['__wp_test_caps'] = [];
+            $this->assertRefused($kernel->handle(KitController::class, 'act', $rest), 403, 'forbidden');
+
+            // The user is logged out between the two decisions.
+            $this->restCaller(['access_kit_known' => true]);
+            $rest = $this->restWrite('GET');
+            self::assertTrue($kernel->authorize(KitController::class, 'act', $rest));
+            $GLOBALS['__wp_test_logged_in'] = false;
+            $GLOBALS['__wp_test_user_id'] = 0;
+            $this->assertRefused($kernel->handle(KitController::class, 'act', $rest), 401, 'unauthorized');
+
+            // The nonce stops validating between the two decisions: the user
+            // logged in again, so the session token changed (WP-004, rule 8).
+            $GLOBALS['__wp_test_nonce_hashed'] = true;
+            $GLOBALS['__wp_test_session_token'] = 'session-a';
+            $this->restCaller(['access_kit_known' => true]);
+            $rest = $this->restWrite('POST', wp_create_nonce('wp_rest'));
+            self::assertTrue($kernel->authorize(KitController::class, 'act', $rest));
+            $GLOBALS['__wp_test_session_token'] = 'session-b';
+            $this->assertRefused($kernel->handle(KitController::class, 'act', $rest), 403, 'csrf_token_mismatch');
+
+            // With no change in between, both grant and the action runs once.
+            $GLOBALS['__wp_test_session_token'] = 'session-a';
+            $this->restCaller(['access_kit_known' => true]);
+            $rest = $this->restWrite('POST', wp_create_nonce('wp_rest'));
+            self::assertTrue($kernel->authorize(KitController::class, 'act', $rest));
+            self::assertSame(200, $kernel->handle(KitController::class, 'act', $rest)->get_status());
+            self::assertSame(['act'], KitController::$ran);
+        } finally {
+            unset($GLOBALS['__wp_test_logged_in'], $GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_nonce_hashed'], $GLOBALS['__wp_test_session_token']);
+        }
     }
 
     #[Test]
@@ -263,5 +313,45 @@ final class WpRestKernelHandleTest extends TestCase
 
         self::assertSame(1, $http->terminated);
         self::assertInstanceOf(WP_REST_Response::class, $main);
+    }
+
+    /**
+     * A logged-in REST caller, user 7, with these WordPress capabilities.
+     *
+     * @param array<string, bool> $capabilities
+     */
+    private function restCaller(array $capabilities): void
+    {
+        KitController::$ran = [];
+        $GLOBALS['__wp_test_logged_in'] = true;
+        $GLOBALS['__wp_test_user_id'] = 7;
+        $GLOBALS['__wp_test_caps'] = $capabilities;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+    }
+
+    private function restWrite(string $method, ?string $nonce = null): ConfigurableRestRequest
+    {
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $rest = new ConfigurableRestRequest();
+        $rest->set_method($method);
+        $rest->restHeaders = ['origin' => ['https://example.test']];
+
+        if ($nonce !== null) {
+            $rest->restHeaders['x_wp_nonce'] = [$nonce];
+        }
+
+        return $rest;
+    }
+
+    /**
+     * The listener refused with this status and code, and the action never ran.
+     */
+    private function assertRefused(WP_REST_Response $response, int $status, string $code): void
+    {
+        $data = $response->get_data();
+        self::assertSame($status, $response->get_status(), $code);
+        self::assertSame($code, \is_array($data) ? ($data['error'] ?? null) : null);
+        self::assertSame([], KitController::$ran, $code);
+        self::assertNotInstanceOf(WP_Error::class, $data);
     }
 }

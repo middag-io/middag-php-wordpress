@@ -143,6 +143,17 @@ final class PublicRouteRegistrar
     }
 
     /**
+     * The number of front routes added, for the permalink check of the boot
+     * report and `doctor`.
+     *
+     * @internal
+     */
+    public function routeCount(): int
+    {
+        return \count($this->routes);
+    }
+
+    /**
      * Add a front route.
      *
      * @param string                $path         a Symfony path below the root (`/orders/{id}`)

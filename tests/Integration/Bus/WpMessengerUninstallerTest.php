@@ -90,6 +90,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             self::assertSame($table, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SHOW TABLES LIKE %s', $GLOBALS['wpdb']->esc_like($table))), $other . ' keeps its table');
         }
 
+        // A plugin with no uninstall entry never boots on uninstall.
         try {
             QueueFixtureKernel::container();
             self::fail('The uninstall needs no container.');

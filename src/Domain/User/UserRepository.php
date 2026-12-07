@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Domain\User;
 
-use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Support\UserSupport;
 use WP_Error;
 use WP_User;
@@ -67,14 +66,6 @@ final class UserRepository
     public function getCurrentUserId(): int
     {
         return UserSupport::currentUserId();
-    }
-
-    /**
-     * Check if current user has a capability.
-     */
-    public function currentUserCan(CapabilityEnumInterface|string $capability): bool
-    {
-        return UserSupport::currentUserCan($capability);
     }
 
     /**

@@ -88,12 +88,10 @@ final class UserRepositoryTest extends TestCase
         $user = new WP_User(9);
         $GLOBALS['__wp_test_user_id'] = 9;
         $GLOBALS['__wp_test_current_user'] = $user;
-        $GLOBALS['__wp_test_caps']['manage_options'] = true;
 
         self::assertSame(9, $this->repository->getCurrentUserId());
         self::assertSame($user, $this->repository->getCurrentUser());
-        self::assertTrue($this->repository->currentUserCan('manage_options'));
-        self::assertFalse($this->repository->currentUserCan('edit_others_posts'));
+        self::assertFalse(method_exists($this->repository, 'currentUserCan'), 'a domain repository decides no access (WP-008, rule 1)');
     }
 
     #[Test]
