@@ -45,7 +45,7 @@ FW-018 resolves the checked scope with `CapabilityRequirement::scope()`, which t
 
 | Decision clause | Verification | State |
 |---|---|---|
-| Ancestor declarations keep their own instance id; none means global | test `tests/Http/WpHttpKernelRequirementScopeTest.php` | coded |
-| Source order: requirement option, definition option, declaration | tests `tests/Http/WpHttpKernelRequirementScopeTest.php`, `tests/Http/WpRestKernelDefinitionScopeTest.php` | coded |
-| A requirement set outside the join is a global check; 0 is global; invalid ids deny | tests `tests/Http/WpHttpKernelRequirementScopeTest.php`, `tests/Http/WpRestKernelAuthorizeFailClosedTest.php` | coded |
-| An unbuildable definition class is denied | test `tests/Http/WpHttpKernelRequirementScopeTest.php` | coded |
+| Ancestor declarations keep their own instance id; none means global | tests/Http/WpHttpKernelRequirementScopeTest::anAncestorDeclarationKeepsItsOwnInstanceId, ::aDeclarationWithoutAnInstanceIdIsAGlobalCheck | coded |
+| Source order: requirement option, definition option, declaration | tests/Http/WpHttpKernelRequirementScopeTest::objectIdSourceOrderIsRequirementOptionThenDefinitionOptionThenDeclaration, tests/Http/WpRestKernelDefinitionScopeTest::objectIdSourceOrderIsRequirementOptionThenDefinitionOptionThenDeclaration | coded |
+| A requirement set outside the join is a global check; 0 is global; invalid ids deny | tests/Http/WpHttpKernelRequirementScopeTest::aRequirementSetOutsideTheJoinIsAGlobalCheck, ::anObjectIdOfZeroIsAGlobalCheck, ::anInvalidInstanceIdIsDeniedWithoutACheck | coded |
+| An unbuildable definition class is denied | tests/Http/WpHttpKernelRequirementScopeTest::anUnbuildableDefinitionClassIsDenied | coded |

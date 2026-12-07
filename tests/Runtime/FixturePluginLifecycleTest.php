@@ -13,17 +13,30 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\WordPress\Bus\WpMessengerHooks;
+use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Tests\Database\Schema\FakeSchemaWpdb;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * WP-011, lifecycle: `uninstall()` runs the container-free cleanup and the
+ * WP-011, lifecycle: `activate()` builds plain objects and never boots: it
+ * upgrades the schema, schedules the session sweep once (WP-013), deletes the
+ * recurring state and the rewrite fingerprint, schedules the parked WP-Cron
+ * messages again and runs the plugin's `onActivate()`. `deactivate()` reads
+ * no container: it parks the plugin's WP-Cron messages, clears the sweep, the
+ * plugin's recurring hooks, the dump and the rewrite rules, and leaves another
+ * plugin's. `uninstall()` runs the container-free cleanup and the
  * plugin's `onUninstall()`, then boots and runs the plugin's
  * `PluginUninstallInterface` entry when it registered one. A failed boot or a
  * throwing entry is logged and the uninstall returns, so WordPress still
@@ -39,7 +52,11 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         parent::setUp();
         RecordingUninstall::$runs = 0;
         RecordingUninstall::$fail = false;
+        LifecycleKernel::$calls = [];
+        LifecycleKernel::$schemaVersion = 0;
         $GLOBALS['__wp_test_options'] = ['dumped_rewrite_fingerprint' => 'abc'];
+
+        require_once __DIR__ . '/../stubs/wp-schema-stubs.php';
     }
 
     protected function tearDown(): void
@@ -48,7 +65,22 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         FaultyKernel::$failAt = FaultyKernel::WIRE;
         RecordingUninstall::$runs = 0;
         RecordingUninstall::$fail = false;
-        unset($GLOBALS['__wp_test_options']);
+        LifecycleKernel::$calls = [];
+        LifecycleKernel::$schemaVersion = 0;
+        unset(
+            $GLOBALS['__wp_test_options'],
+            $GLOBALS['__wp_test_option_autoload'],
+            $GLOBALS['__wp_test_dbdelta'],
+            $GLOBALS['__wp_test_did_action'],
+            $GLOBALS['wpdb'],
+            $GLOBALS['__wp_test_cron'],
+            $GLOBALS['__wp_test_next_scheduled'],
+            $GLOBALS['__wp_test_recurring_events'],
+            $GLOBALS['__wp_test_scheduled_events'],
+            $GLOBALS['__wp_test_unscheduled_events'],
+            $GLOBALS['__wp_test_unscheduled_hooks'],
+            $GLOBALS['__wp_test_cleared_hooks'],
+        );
         parent::tearDown();
     }
 
@@ -95,6 +127,157 @@ final class FixturePluginLifecycleTest extends DumpTestCase
 
         self::assertArrayNotHasKey('faulty_rewrite_fingerprint', $GLOBALS['__wp_test_options'], 'the container-free cleanup ran first');
         self::assertStringContainsString('The plugin faulty did not boot on uninstall; its uninstall entry did not run', $this->log());
+    }
+
+    #[Test]
+    public function activationUpgradesAndSchedulesWithoutBooting(): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        $messenger = WpMessengerHooks::hookFor('lifecycle');
+        $GLOBALS['__wp_test_options']['lifecycle' . WpRedelivery::PARKED_OPTION_SUFFIX] = [['timestamp' => 1_700_000_000, 'args' => [['id' => 'm1']]]];
+
+        LifecycleKernel::activate();
+
+        self::assertSame(1, $GLOBALS['__wp_test_options']['lifecycle_schema_version'] ?? null, 'the schema reached the target');
+        self::assertNotSame([], $GLOBALS['__wp_test_dbdelta'], 'the schema upgrade ran');
+        self::assertSame([WpSessionGarbageCollector::hookFor('lifecycle')], array_column($GLOBALS['__wp_test_recurring_events'] ?? [], 'hook'), 'the sweep is scheduled');
+        self::assertSame('daily', $GLOBALS['__wp_test_recurring_events'][0]['recurrence']);
+        self::assertSame([['timestamp' => 1_700_000_000, 'hook' => $messenger, 'args' => [['id' => 'm1']]]], $GLOBALS['__wp_test_scheduled_events'] ?? [], 'the parked message is scheduled again');
+        self::assertArrayNotHasKey('lifecycle' . WpRedelivery::PARKED_OPTION_SUFFIX, $GLOBALS['__wp_test_options']);
+        $this->assertNotBooted(LifecycleKernel::class);
+    }
+
+    #[Test]
+    public function activationResetsRecurringStateAndRewriteFingerprint(): void
+    {
+        $GLOBALS['__wp_test_options'] = [
+            'lifecycle' . WpRecurringScheduler::STATE_SUFFIX => ['fingerprint' => 'f', 'hooks' => []],
+            'lifecycle_rewrite_fingerprint' => 'abc',
+            'other' . WpRecurringScheduler::STATE_SUFFIX => ['fingerprint' => 'g', 'hooks' => []],
+            'other_rewrite_fingerprint' => 'def',
+        ];
+
+        LifecycleKernel::activate();
+
+        self::assertArrayNotHasKey('lifecycle' . WpRecurringScheduler::STATE_SUFFIX, $GLOBALS['__wp_test_options'], 'the next reconcile writes the plan');
+        self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options'], 'the next init flushes the rules');
+        self::assertArrayHasKey('other' . WpRecurringScheduler::STATE_SUFFIX, $GLOBALS['__wp_test_options'], "another plugin's state stays");
+        self::assertArrayHasKey('other_rewrite_fingerprint', $GLOBALS['__wp_test_options'], "another plugin's fingerprint stays");
+        $this->assertNotBooted(LifecycleKernel::class);
+    }
+
+    #[Test]
+    public function deactivationClearsScheduleDumpAndRewriteRules(): void
+    {
+        DumpKernel::init();
+        self::assertNotSame([], $this->dumpFiles(), 'a boot wrote the dump');
+        WpKernel::resetAll();
+
+        $own = WpMessengerHooks::hookFor('dumped');
+        $other = WpMessengerHooks::hookFor('other');
+        $GLOBALS['__wp_test_cron'] = [
+            1_700_000_000 => [
+                $own => [md5(serialize([['id' => 'm1']])) => ['schedule' => false, 'args' => [['id' => 'm1']]]],
+                $other => [md5(serialize([['id' => 'o1']])) => ['schedule' => false, 'args' => [['id' => 'o1']]]],
+            ],
+        ];
+        $GLOBALS['__wp_test_options'] = [
+            'dumped' . WpRecurringScheduler::STATE_SUFFIX => ['fingerprint' => 'f', 'hooks' => ['dumped_recurring_0123abcd', 'other_recurring_0123abcd']],
+            'other' . WpRecurringScheduler::STATE_SUFFIX => ['fingerprint' => 'g', 'hooks' => ['other_recurring_0123abcd']],
+            'dumped_rewrite_fingerprint' => 'abc',
+            'other_rewrite_fingerprint' => 'def',
+            'rewrite_rules' => ['^dumped/?$' => 'index.php'],
+        ];
+
+        DumpKernel::deactivate();
+
+        // The plugin's WP-Cron messages are parked, another plugin's stay scheduled.
+        self::assertSame([['timestamp' => 1_700_000_000, 'args' => [['id' => 'm1']]]], $GLOBALS['__wp_test_options']['dumped' . WpRedelivery::PARKED_OPTION_SUFFIX] ?? null);
+        self::assertSame([], $GLOBALS['__wp_test_cron'][1_700_000_000][$own] ?? []);
+        self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000][$other] ?? []);
+        self::assertArrayNotHasKey('other' . WpRedelivery::PARKED_OPTION_SUFFIX, $GLOBALS['__wp_test_options']);
+
+        // The sweep and the plugin's recurring hooks are cleared, never another plugin's.
+        self::assertContains(WpSessionGarbageCollector::hookFor('dumped'), $GLOBALS['__wp_test_cleared_hooks'] ?? []);
+        self::assertNotContains(WpSessionGarbageCollector::hookFor('other'), $GLOBALS['__wp_test_cleared_hooks'] ?? []);
+        $unscheduled = $GLOBALS['__wp_test_unscheduled_hooks'] ?? [];
+        self::assertContains('dumped_recurring_0123abcd', $unscheduled);
+        self::assertContains('dumped_recurring_reconcile', $unscheduled);
+        self::assertNotContains('other_recurring_0123abcd', $unscheduled, "another plugin's recurring hook stays");
+        self::assertArrayNotHasKey('dumped' . WpRecurringScheduler::STATE_SUFFIX, $GLOBALS['__wp_test_options']);
+        self::assertArrayHasKey('other' . WpRecurringScheduler::STATE_SUFFIX, $GLOBALS['__wp_test_options']);
+
+        // The dump, the rewrite fingerprint and the rewrite rules are gone.
+        self::assertSame([], $this->dumpFiles(), 'the dump is cleared');
+        self::assertArrayNotHasKey('dumped_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+        self::assertArrayNotHasKey('rewrite_rules', $GLOBALS['__wp_test_options'], 'WordPress rebuilds its rules on the next request');
+        self::assertArrayHasKey('other_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+        $this->assertNotBooted(DumpKernel::class);
+    }
+
+    #[Test]
+    public function activationRunsThePluginHookWithoutBooting(): void
+    {
+        LifecycleKernel::activate();
+
+        self::assertSame(['activate'], LifecycleKernel::$calls);
+        $this->assertNotBooted(LifecycleKernel::class);
+    }
+
+    #[Test]
+    public function uninstallRunsThePluginHook(): void
+    {
+        LifecycleKernel::uninstall();
+
+        self::assertSame(['uninstall'], LifecycleKernel::$calls);
+    }
+
+    #[Test]
+    public function activationSchedulesTheSessionSweepOnce(): void
+    {
+        $sweep = WpSessionGarbageCollector::hookFor('lifecycle');
+
+        LifecycleKernel::activate();
+        self::assertSame([$sweep], array_column($GLOBALS['__wp_test_recurring_events'] ?? [], 'hook'));
+
+        // A second activation finds it scheduled and schedules no second one.
+        $GLOBALS['__wp_test_next_scheduled'] = [$sweep => time() + 3600];
+        LifecycleKernel::activate();
+        self::assertSame([$sweep], array_column($GLOBALS['__wp_test_recurring_events'] ?? [], 'hook'));
+    }
+
+    #[Test]
+    public function deactivationClearsTheSessionSweep(): void
+    {
+        DumpKernel::deactivate();
+
+        self::assertSame([WpSessionGarbageCollector::hookFor('dumped')], $GLOBALS['__wp_test_cleared_hooks'] ?? []);
+        $this->assertNotBooted(DumpKernel::class);
+    }
+
+    /**
+     * A host where the schema upgrade can run: `plugins_loaded` has fired
+     * (the activation request) and `$wpdb` records `dbDelta()`.
+     */
+    private function schemaHost(): void
+    {
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $GLOBALS['__wp_test_did_action'] = ['plugins_loaded' => 1];
+        $GLOBALS['wpdb'] = new FakeSchemaWpdb();
+    }
+
+    /**
+     * @param class-string<WpKernel> $kernel
+     */
+    private function assertNotBooted(string $kernel): void
+    {
+        try {
+            $kernel::container();
+            self::fail($kernel . ' booted.');
+        } catch (KernelBootException) {
+            $this->addToAssertionCount(1);
+        }
     }
 
     private function registerTheEntry(): void
