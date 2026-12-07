@@ -21,8 +21,8 @@ use PHPUnit\Framework\Attributes\Test;
 
 /**
  * WP-008 rule 21, "Flush": `register()` keeps a fingerprint of the
- * product's rules in `<component>_rewrite_fingerprint` and flushes the rules
- * once, soft, when it changed or a rule of the product is missing from the
+ * plugin's rules in `<component>_rewrite_fingerprint` and flushes the rules
+ * once, soft, when it changed or a rule of the plugin is missing from the
  * stored `rewrite_rules`; activation deletes the fingerprint and
  * deactivation deletes it with the rules.
  *
@@ -43,8 +43,8 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
         self::assertTrue($GLOBALS['__wp_test_option_autoload'][self::FINGERPRINT]);
         $stored = $GLOBALS['__wp_test_options'][self::FINGERPRINT];
 
-        $this->storeTheProductRules();
-        $this->resetProduct();
+        $this->storeThePluginRules();
+        $this->resetPlugin();
         $this->boot();
         self::assertSame([false], $GLOBALS['__wp_test_flush_rewrite'], 'The same rules flush nothing.');
 
@@ -53,7 +53,7 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
             FrontKernel::addRoutes($public);
             $public->addRoute('greeting', '/greeting', OrdersController::class, 'hello', [], ['GET']);
         };
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         self::assertSame([false, false], $GLOBALS['__wp_test_flush_rewrite']);
         self::assertNotSame($stored, $GLOBALS['__wp_test_options'][self::FINGERPRINT]);
@@ -63,28 +63,28 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
     public function theFirstInitAfterActivationFlushes(): void
     {
         $this->boot();
-        $this->storeTheProductRules();
+        $this->storeThePluginRules();
         $GLOBALS['__wp_test_flush_rewrite'] = [];
 
         FrontKernel::activate();
         self::assertArrayNotHasKey(self::FINGERPRINT, $GLOBALS['__wp_test_options']);
 
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         self::assertSame([false], $GLOBALS['__wp_test_flush_rewrite']);
     }
 
     #[Test]
-    public function aFlushWithoutTheProductIsRepairedOnTheNextInit(): void
+    public function aFlushWithoutThePluginIsRepairedOnTheNextInit(): void
     {
         $this->boot();
         $GLOBALS['__wp_test_flush_rewrite'] = [];
 
-        // Another flush ran without the product's rules (a failed boot,
+        // Another flush ran without the plugin's rules (a failed boot,
         // WP-CLI with --skip-plugins): the fingerprint is unchanged.
         $GLOBALS['__wp_test_options']['rewrite_rules'] = ['^sample-page/?$' => 'index.php?pagename=sample-page'];
 
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         self::assertSame([false], $GLOBALS['__wp_test_flush_rewrite']);
     }
@@ -100,23 +100,23 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
         $GLOBALS['__wp_test_options']['rewrite_rules'] = ['^sample-page/?$' => 'index.php?pagename=sample-page'];
 
         for ($request = 0; $request < 3; ++$request) {
-            $this->resetProduct();
+            $this->resetPlugin();
             $this->boot();
         }
 
         self::assertSame([false], $GLOBALS['__wp_test_flush_rewrite'], 'A repair that changed nothing is not repeated on every request.');
 
-        // Other stored rules, still without the product's: one more repair.
+        // Other stored rules, still without the plugin's: one more repair.
         $GLOBALS['__wp_test_options']['rewrite_rules'] = ['^about/?$' => 'index.php?pagename=about'];
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         self::assertSame([false, false], $GLOBALS['__wp_test_flush_rewrite']);
 
         // The rules are back: the plain fingerprint again, and no flush.
-        $this->storeTheProductRules();
-        $this->resetProduct();
+        $this->storeThePluginRules();
+        $this->resetPlugin();
         $this->boot();
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         self::assertSame([false, false], $GLOBALS['__wp_test_flush_rewrite']);
     }
@@ -125,7 +125,7 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
     public function deactivationRemovesTheRules(): void
     {
         $this->boot();
-        $this->storeTheProductRules();
+        $this->storeThePluginRules();
 
         FrontKernel::deactivate();
 
@@ -136,7 +136,7 @@ final class PublicRouteRewriteTest extends FrontEntryTestCase
     /**
      * What WordPress stores after the flush: every recorded rule.
      */
-    private function storeTheProductRules(): void
+    private function storeThePluginRules(): void
     {
         $rules = ['^sample-page/?$' => 'index.php?pagename=sample-page'];
 

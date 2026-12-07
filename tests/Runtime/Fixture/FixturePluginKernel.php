@@ -22,16 +22,16 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * Shared fixture base: the slots and options a test product does not care about.
+ * Shared fixture base: the slots and options a test plugin does not care about.
  *
  * @internal
  */
-abstract class FixtureProductKernel extends WpKernel
+abstract class FixturePluginKernel extends WpKernel
 {
     public const string PLUGIN_FILE = __DIR__ . '/acme-fixture.php';
 
     /**
-     * The infrastructure ends a two-product test reads by id: each product's
+     * The infrastructure ends a two-plugin test reads by id: each plugin's
      * own translator, cache pool, table names, version tracker, store and
      * mail transport (WP-012 rule 1).
      *

@@ -22,7 +22,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The lifecycle entries of a fixture product: plain objects only, never a boot.
+ * The lifecycle entries of a fixture plugin: plain objects only, never a boot.
  *
  * @internal
  */
@@ -51,7 +51,7 @@ final class FixturePluginLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function activationRunsTheProductHookWithoutBooting(): void
+    public function activationRunsThePluginHookWithoutBooting(): void
     {
         LifecycleKernel::$schemaVersion = 2;
 
@@ -61,13 +61,13 @@ final class FixturePluginLifecycleTest extends TestCase
         // The schema reached the target first, with no container.
         self::assertSame(2, $GLOBALS['__wp_test_options']['lifecycle_schema_version'] ?? null);
         self::assertNotSame([], $GLOBALS['__wp_test_dbdelta']);
-        // The next init flushes the product's rewrite rules.
+        // The next init flushes the plugin's rewrite rules.
         self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
         $this->assertNotBooted();
     }
 
     #[Test]
-    public function uninstallRunsTheProductHook(): void
+    public function uninstallRunsThePluginHook(): void
     {
         LifecycleKernel::uninstall();
 

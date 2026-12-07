@@ -33,7 +33,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * The session is written once, at the end of the product's outermost
+ * The session is written once, at the end of the plugin's outermost
  * handling, main or sub-request, and its cookie leaves with that response
  * (WP-013, "The listener that writes the session").
  *
@@ -74,7 +74,7 @@ final class WpSessionResponseListenerTest extends SessionTestCase
     #[Test]
     public function aGuestSubRequestPersistsItsOwnSession(): void
     {
-        // A guest product inside another product's page: its own stack is
+        // A guest plugin inside another plugin's page: its own stack is
         // empty, so its sub-request is depth 0 of its stack.
         $response = $this->handle(static function (Request $request): Response {
             $request->getSession()->set('guest', 'saved');

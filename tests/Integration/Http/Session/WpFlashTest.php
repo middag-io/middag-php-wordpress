@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Http\Session;
 
 use Middag\WordPress\Http\Session\WpSessionStorage;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
@@ -65,9 +65,9 @@ final class WpFlashTest extends SessionHttpTestCase
     #[Test]
     public function autoExpireFlashBagIsAccepted(): void
     {
-        $options = new WpProductOptions(pluginFile: __FILE__, componentName: 'acme', tablePrefix: 'acme_', flashBag: AutoExpireFlashBag::class);
+        $options = new WpPluginOptions(pluginFile: __FILE__, componentName: 'acme', tablePrefix: 'acme_', flashBag: AutoExpireFlashBag::class);
         self::assertSame(AutoExpireFlashBag::class, $options->flashBag);
-        self::assertSame(FlashBag::class, (new WpProductOptions(pluginFile: __FILE__, componentName: 'acme', tablePrefix: 'acme_'))->flashBag);
+        self::assertSame(FlashBag::class, (new WpPluginOptions(pluginFile: __FILE__, componentName: 'acme', tablePrefix: 'acme_'))->flashBag);
 
         $this->signIn('alice');
 

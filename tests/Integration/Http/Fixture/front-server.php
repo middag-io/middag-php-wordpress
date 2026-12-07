@@ -16,7 +16,7 @@ declare(strict_types=1);
 // emitter, so a response carries the status line PHP really sends after
 // `wp()` and `WP::handle_404()`. The site's address is the one the request
 // names, so WordPress's canonical redirect keeps the port of the suite's
-// server. The product's `handle()` runs on `template_redirect`, as a product
+// server. The plugin's `handle()` runs on `template_redirect`, as a plugin
 // hooks it. A request with `X-Front-It-Host-Error: 1`
 // carries an authentication error code the adapter does not know.
 

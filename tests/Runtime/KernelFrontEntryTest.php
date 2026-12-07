@@ -21,7 +21,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
- * WP-011 "Serving product": the product kernel's `handle()` is the only
+ * WP-011 "Serving plugin": the plugin kernel's `handle()` is the only
  * front dispatcher. The documented wiring registers the routes on `init` and
  * hooks `handle()` on `template_redirect`; `register()` adds no dispatcher.
  *
@@ -51,7 +51,7 @@ final class KernelFrontEntryTest extends FrontEntryTestCase
         $this->request('/hello');
 
         // The admin early entry acts only on admin.php with a page slug the
-        // product registered: here neither.
+        // plugin registered: here neither.
         $GLOBALS['__wp_test_current_action'] = 'admin_init';
         $GLOBALS['pagenow'] = 'admin-post.php';
 

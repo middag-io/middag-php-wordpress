@@ -31,7 +31,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * WP-007 and WP-008: the routes a product adds to its router are the one
+ * WP-007 and WP-008: the routes a plugin adds to its router are the one
  * collection of its compiled container. The kernel's RouterListener, the
  * CorsListener and the `middag:routes:access` command read the id
  * `RouteCollection`, which the framework registers empty when the host binds
@@ -43,7 +43,7 @@ use Symfony\Component\Routing\RouteCollection;
  */
 #[CoversClass(WpBootstrap::class)]
 #[CoversClass(WpRouter::class)]
-final class ProductRoutesReachEveryConsumerTest extends TestCase
+final class PluginRoutesReachEveryConsumerTest extends TestCase
 {
     protected function setUp(): void
     {
@@ -84,19 +84,19 @@ final class ProductRoutesReachEveryConsumerTest extends TestCase
     }
 
     #[Test]
-    public function theKernelMatchesAProductRouteAndRunsItsController(): void
+    public function theKernelMatchesAPluginRouteAndRunsItsController(): void
     {
         $response = $this->kernel()->handle(Request::create('https://example.test/things'));
 
         // Before the binding the kernel matched against the empty framework
-        // collection and answered 404 for every product route.
+        // collection and answered 404 for every plugin route.
         self::assertSame(Response::HTTP_OK, $response->getStatusCode(), (string) $response->getContent());
         self::assertSame('<p>things</p>', $response->getContent());
         self::assertSame(['index'], ThingsController::$ran);
     }
 
     #[Test]
-    public function theCorsPreflightResolvesTheProductRoutePolicy(): void
+    public function theCorsPreflightResolvesThePluginRoutePolicy(): void
     {
         $response = $this->kernel()->handle($this->preflight('/things'));
 
@@ -106,7 +106,7 @@ final class ProductRoutesReachEveryConsumerTest extends TestCase
     }
 
     #[Test]
-    public function theRoutesAccessCommandListsTheProductRoute(): void
+    public function theRoutesAccessCommandListsThePluginRoute(): void
     {
         $names = array_column($this->accessReport(), 'name');
 

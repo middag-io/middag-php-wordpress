@@ -34,14 +34,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use wpdb;
 
 /**
- * WP-012 rule 1 and WP-006 rule 6: two products in one request each resolve
+ * WP-012 rule 1 and WP-006 rule 6: two plugins in one request each resolve
  * their own infrastructure ends from their own container, built from their
  * own options, and never read each other's values.
  *
  * @internal
  */
 #[CoversClass(WpKernel::class)]
-final class TwoProductsInfrastructureTest extends TestCase
+final class TwoPluginsInfrastructureTest extends TestCase
 {
     private false|string $originalLog = false;
 
@@ -74,13 +74,13 @@ final class TwoProductsInfrastructureTest extends TestCase
     }
 
     #[Test]
-    public function eachProductReadsOnlyItsOwnValues(): void
+    public function eachPluginReadsOnlyItsOwnValues(): void
     {
         AcmeKernel::init();
         OtherKernel::init();
 
         foreach ([TranslatorInterface::class, CacheBindings::SERVICE_ID, WpTableNames::class, VersionTrackerInterface::class, FilesystemInterface::class, TransportInterface::class] as $id) {
-            self::assertNotSame(AcmeKernel::get($id), OtherKernel::get($id), $id . ' is shared by the two products.');
+            self::assertNotSame(AcmeKernel::get($id), OtherKernel::get($id), $id . ' is shared by the two plugins.');
         }
 
         // Text domain.
@@ -113,12 +113,12 @@ final class TwoProductsInfrastructureTest extends TestCase
         $acmeCache->save($acmeCache->getItem('k')->set('acme'));
         self::assertFalse($otherCache->getItem('k')->isHit());
 
-        // Store: each product its own instance, named after its plugin
+        // Store: each plugin its own instance, named after its plugin
         // directory (both fixtures share one, so the slug is the same here).
         self::assertInstanceOf(WpPrivateFilesystem::class, AcmeKernel::get(FilesystemInterface::class));
         self::assertInstanceOf(WpPrivateFilesystem::class, OtherKernel::get(FilesystemInterface::class));
 
-        // Mail transport: one per product, no shared listener state.
+        // Mail transport: one per plugin, no shared listener state.
         self::assertInstanceOf(WpMailTransport::class, AcmeKernel::get(TransportInterface::class));
         self::assertInstanceOf(WpMailTransport::class, OtherKernel::get(TransportInterface::class));
     }

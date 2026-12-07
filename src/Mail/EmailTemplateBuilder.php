@@ -18,7 +18,7 @@ use Symfony\Component\Mime\Email;
 use Throwable;
 
 /**
- * Builds an `Email` from a template file of the product (WP-012 rule 11). It
+ * Builds an `Email` from a template file of the plugin (WP-012 rule 11). It
  * sends nothing: the caller sets recipients, subject and From and sends it
  * through Symfony's `MailerInterface::send()`.
  *

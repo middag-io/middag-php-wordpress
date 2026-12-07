@@ -97,7 +97,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     /**
      * The property of the `$wpdb` object that holds the state of its
      * transaction (see {@see sharedState()}). A plain name, not a class: a
-     * product that bundles its own copy of this package reads the same one.
+     * plugin that bundles its own copy of this package reads the same one.
      */
     private const string STATE = 'middaglib_transaction_state';
 
@@ -293,7 +293,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * transaction is not doomed by it. A write to a table whose engine has no
      * transactions (MyISAM, on old installs) is not undone by the rollback.
      * The transaction belongs to the connection: a call on another adapter
-     * over the same `$wpdb`, such as another product's, nests in it.
+     * over the same `$wpdb`, such as another plugin's, nests in it.
      *
      * A deadlock, a DDL statement, a lock wait timeout when
      * `innodb_rollback_on_timeout` is ON (with InnoDB's default, OFF, the
@@ -335,7 +335,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $savepoint = 'wp_adapter_sp_' . $depth;
 
         if ($state->version !== self::STATE_VERSION) {
-            throw new WordPressDatabaseException('The transaction state on this connection was left by another copy of middag-io/wordpress, of an unknown version: no boundary opens, since that copy may hold an open transaction that a START TRANSACTION would commit. Install one version of the package for every product on the site.');
+            throw new WordPressDatabaseException('The transaction state on this connection was left by another copy of middag-io/wordpress, of an unknown version: no boundary opens, since that copy may hold an open transaction that a START TRANSACTION would commit. Install one version of the package for every plugin on the site.');
         }
 
         if ($depth > 0 && $state->ended) {
@@ -1170,16 +1170,16 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     /**
      * The transaction state of the connection, kept on the `$wpdb` object.
      *
-     * Each product on a site builds its own adapter, in its own container,
+     * Each plugin on a site builds its own adapter, in its own container,
      * over the one global `$wpdb`: one MySQL session. Kept per adapter, a
-     * second product's boundary inside the first one's would send
+     * second plugin's boundary inside the first one's would send
      * `START TRANSACTION`, which commits the open transaction implicitly.
      * Kept on the connection, every adapter sees the same depth, so that
      * boundary is a savepoint, and its name, from the shared depth, is unique
      * on the connection.
      *
      * The state is a protocol between the copies of this package that the
-     * products on a site bundle: the property `middaglib_transaction_state`
+     * plugins on a site bundle: the property `middaglib_transaction_state`
      * of `$wpdb` holds a `stdClass` with `version` (int, {@see STATE_VERSION}),
      * `depth` (int), `ended` (bool), and, once set, `session` (?int) and
      * `rollbackOnTimeout` (bool). A change of that shape raises the version.

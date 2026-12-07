@@ -16,7 +16,7 @@ use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * A CSRF verifier that accepts every request: what a product must not bind.
+ * A CSRF verifier that accepts every request: what a plugin must not bind.
  *
  * @internal
  */

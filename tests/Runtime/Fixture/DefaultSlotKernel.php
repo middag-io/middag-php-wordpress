@@ -12,16 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 
 /**
- * A product whose discovery finds a facade on the default slot.
+ * A plugin whose discovery finds a facade on the default slot.
  */
-final class DefaultSlotKernel extends FixtureProductKernel
+final class DefaultSlotKernel extends FixturePluginKernel
 {
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'slotless', tablePrefix: 'slotless_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'slotless', tablePrefix: 'slotless_');
     }
 
     protected static function moduleDirectories(): array

@@ -15,7 +15,7 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * Facade base of the Acme fixture product: its own facade slot.
+ * Facade base of the Acme fixture plugin: its own facade slot.
  *
  * @internal
  */

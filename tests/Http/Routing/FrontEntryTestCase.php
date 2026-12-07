@@ -30,7 +30,7 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
 require_once __DIR__ . '/../../stubs/wp-schema-stubs.php';
 
 /**
- * Drives the front entry of a booted product end to end: the real compiled
+ * Drives the front entry of a booted plugin end to end: the real compiled
  * container of {@see FrontKernel}, its `http_kernel` and access gate over the
  * WordPress ports, and the hooks its `wire()` adds. The registrar's emitter
  * is a recording double. WordPress's rule matching is played by
@@ -98,10 +98,10 @@ abstract class FrontEntryTestCase extends TestCase
     }
 
     /**
-     * Forget the booted product and the hooks and rules it added, as a new
+     * Forget the booted plugin and the hooks and rules it added, as a new
      * request does.
      */
-    protected function resetProduct(): void
+    protected function resetPlugin(): void
     {
         WpKernel::resetAll();
         $GLOBALS['__wp_test_actions'] = [];
@@ -111,7 +111,7 @@ abstract class FrontEntryTestCase extends TestCase
     }
 
     /**
-     * Boot the product and fire `init`, which adds and registers its routes.
+     * Boot the plugin and fire `init`, which adds and registers its routes.
      */
     protected function boot(): void
     {
@@ -217,7 +217,7 @@ abstract class FrontEntryTestCase extends TestCase
     }
 
     /**
-     * The nonce of the product's default CSRF token id on a page (WP-004, rule 3).
+     * The nonce of the plugin's default CSRF token id on a page (WP-004, rule 3).
      */
     protected function nonce(): string
     {

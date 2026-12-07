@@ -21,8 +21,8 @@ use RuntimeException;
 use WP_Session_Tokens;
 
 /**
- * WP-008, over real HTTP: `wp-admin/options.php` saves a product's settings
- * group with the product's capability, and only the product's own options.
+ * WP-008, over real HTTP: `wp-admin/options.php` saves a plugin's settings
+ * group with the plugin's capability, and only the plugin's own options.
  * A user who holds only that capability posts `default_role=administrator`
  * and `users_can_register=1` with the group: register() refused the fields
  * named after those options, so options.php does not save them.
@@ -108,7 +108,7 @@ final class SettingsSaveOverHttpTest extends TestCase
     }
 
     #[Test]
-    public function theProductCapabilitySavesOnlyTheProductOptions(): void
+    public function thePluginCapabilitySavesOnlyThePluginOptions(): void
     {
         update_option('default_role', 'subscriber');
         update_option('users_can_register', '0');
@@ -140,7 +140,7 @@ final class SettingsSaveOverHttpTest extends TestCase
             'action' => 'update',
             '_wpnonce' => $nonce,
             '_wp_http_referer' => '/wp-admin/options-general.php?page=rest-fixture-settings',
-            'rest_fixture_name' => 'saved by the product capability',
+            'rest_fixture_name' => 'saved by the plugin capability',
             'default_role' => 'administrator',
             'users_can_register' => '1',
         ]);
@@ -162,7 +162,7 @@ final class SettingsSaveOverHttpTest extends TestCase
 
         // options.php saved the group and redirected back to the page.
         self::assertSame(302, (int) (explode(' ', $lines[0])[1] ?? 0), strip_tags(\is_string($response) ? substr($response, 0, 3000) : ''));
-        self::assertSame('saved by the product capability', $this->stored('rest_fixture_name'));
+        self::assertSame('saved by the plugin capability', $this->stored('rest_fixture_name'));
 
         // The options of WordPress posted with the group are not saved.
         self::assertSame('subscriber', $this->stored('default_role'));

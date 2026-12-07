@@ -30,7 +30,7 @@ use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -43,7 +43,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * WP-012 rule 2 and WP-006 rule 7: `WpBootstrap::configure()` binds the host
- * pieces of the infrastructure ports from the product's options, every
+ * pieces of the infrastructure ports from the plugin's options, every
  * definition dumpable.
  *
  * @internal
@@ -71,9 +71,9 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
     }
 
     #[Test]
-    public function bindsTheHostPiecesFromTheProductOptions(): void
+    public function bindsTheHostPiecesFromThePluginOptions(): void
     {
-        $builder = $this->configured(new WpProductOptions('/srv/plugins/acme/acme.php', 'acme', 'acme_shop_', cacheGroup: 'acme_cache', textDomain: 'acme-text', privateDirectory: '/srv/private/acme'));
+        $builder = $this->configured(new WpPluginOptions('/srv/plugins/acme/acme.php', 'acme', 'acme_shop_', cacheGroup: 'acme_cache', textDomain: 'acme-text', privateDirectory: '/srv/private/acme'));
 
         self::assertSame(WpMailTransport::class, $builder->findDefinition(TransportInterface::class)->getClass());
         self::assertSame([WpHttpClientFactory::class, 'create'], $builder->findDefinition(HttpClientInterface::class)->getFactory());
@@ -90,7 +90,7 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
         self::assertSame(['acme', '/srv/private/acme', '/srv/plugins/acme'], $builder->findDefinition(FilesystemInterface::class)->getArguments());
         self::assertSame(WpTransactionManager::class, $builder->findDefinition(TransactionManagerInterface::class)->getClass());
 
-        // The container of a product with these pieces in use compiles and dumps.
+        // The container of a plugin with these pieces in use compiles and dumps.
         DumpKernel::$change = static function (ContainerBuilder $builder): void {
             $builder->register('dumped.infrastructure', ArrayObject::class)
                 ->setArguments([array_map(static fn (string $id): Reference => new Reference($id), self::PIECES)])
@@ -113,17 +113,17 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
     #[Test]
     public function bindsTheHostPiecesAndTheCacheOverTheGroupOption(): void
     {
-        $builder = $this->configured(new WpProductOptions('/srv/plugins/acme-orders/acme-orders.php', 'acme-orders', 'acme_'));
+        $builder = $this->configured(new WpPluginOptions('/srv/plugins/acme-orders/acme-orders.php', 'acme-orders', 'acme_'));
 
         self::assertSame(['acme_orders'], $builder->findDefinition(CacheBindings::SERVICE_ID)->getArguments(), 'The group defaults to the component name with - as _.');
         self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-orders'], $builder->findDefinition(TranslatorInterface::class)->getArguments(), 'The text domain defaults to the component name.');
 
-        $other = $this->configured(new WpProductOptions('/srv/plugins/acme-orders/acme-orders.php', 'acme-orders', 'acme_', cacheGroup: 'orders', textDomain: 'acme-orders-text'));
+        $other = $this->configured(new WpPluginOptions('/srv/plugins/acme-orders/acme-orders.php', 'acme-orders', 'acme_', cacheGroup: 'orders', textDomain: 'acme-orders-text'));
         self::assertSame(['orders'], $other->findDefinition(CacheBindings::SERVICE_ID)->getArguments());
         self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-orders-text'], $other->findDefinition(TranslatorInterface::class)->getArguments());
     }
 
-    private function configured(WpProductOptions $options): ContainerBuilder
+    private function configured(WpPluginOptions $options): ContainerBuilder
     {
         $builder = new ContainerBuilder();
         (new WpBootstrap(new WpComponentContext($options->componentName, '1.0.0', \dirname($options->pluginFile)), $options))->configure($builder);

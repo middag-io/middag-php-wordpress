@@ -20,10 +20,10 @@ use Middag\WordPress\Support\OptionSupport;
  *
  * Resolution hierarchy: env var → wp_options → default. The key prefixes are
  * configurable (defaults: `MIDDAGLIB_` for env vars, `middaglib_` for options)
- * — a neutral marker meaning "came from this library, no product prefix was
+ * — a neutral marker meaning "came from this library, no plugin prefix was
  * configured," carrying no brand of any consumer, including MIDDAG itself.
- * A real product wires its own prefixes explicitly in its composition root
- * (for example `ACME_`/`acme_`); every consumer plugin, MIDDAG's own products
+ * A real plugin wires its own prefixes explicitly in its composition root
+ * (for example `ACME_`/`acme_`); every consumer plugin, MIDDAG's own plugins
  * included, passes its own pair the same way. Env vars can be set via
  * wp-config.php putenv(), a .env file (phpdotenv), Docker ENV, or server
  * configuration (Apache/Nginx SetEnv).

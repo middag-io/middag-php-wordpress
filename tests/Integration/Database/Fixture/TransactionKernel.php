@@ -14,22 +14,22 @@ namespace Middag\WordPress\Tests\Integration\Database\Fixture;
 
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
-use Middag\WordPress\Runtime\WpProductOptions;
-use Middag\WordPress\Tests\Runtime\Fixture\FixtureProductKernel;
+use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 
 /**
- * A product that reads its own connection adapter and transaction manager,
+ * A plugin that reads its own connection adapter and transaction manager,
  * as its container binds them over the global `$wpdb`.
  *
  * @internal
  */
-abstract class TransactionKernel extends FixtureProductKernel
+abstract class TransactionKernel extends FixturePluginKernel
 {
     public const string COMPONENT = '';
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: static::COMPONENT,
             tablePrefix: str_replace('-', '_', static::COMPONENT) . '_',

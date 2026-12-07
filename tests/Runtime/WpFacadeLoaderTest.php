@@ -30,7 +30,7 @@ use stdClass;
 
 /**
  * WP-011, "Facades": the loader checks every facade class and returns each
- * once, keyed by its short name, the product's hook facade included.
+ * once, keyed by its short name, the plugin's hook facade included.
  *
  * @internal
  */
@@ -109,13 +109,13 @@ final class WpFacadeLoaderTest extends TestCase
     }
 
     #[Test]
-    public function aFacadeOfAnotherProductsSlotIsRefusedNamingBothSlots(): void
+    public function aFacadeOfAnotherPluginsSlotIsRefusedNamingBothSlots(): void
     {
         // Copied from another plugin, the facade would resolve from that
-        // product's container.
+        // plugin's container.
         try {
             $this->loader([OtherGreeterFacade::class])->getDefinitions();
-            self::fail("A facade on another product's slot must be refused.");
+            self::fail("A facade on another plugin's slot must be refused.");
         } catch (LogicException $logicException) {
             self::assertStringContainsString(OtherGreeterFacade::class, $logicException->getMessage());
             self::assertStringContainsString('"' . OtherFacade::class . '"', $logicException->getMessage());
@@ -125,7 +125,7 @@ final class WpFacadeLoaderTest extends TestCase
     }
 
     #[Test]
-    public function aHookFacadeOfAnotherProductsSlotIsRefused(): void
+    public function aHookFacadeOfAnotherPluginsSlotIsRefused(): void
     {
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage(OtherHookFacade::class);

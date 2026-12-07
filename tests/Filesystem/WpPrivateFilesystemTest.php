@@ -16,15 +16,15 @@ use Closure;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Runtime\WpPrivateDirectory;
-use Middag\WordPress\Runtime\WpProductOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClassConstant;
 
 /**
  * The protected store (WP-006 row 8): the controls b and d of the container
- * dump (WP-011) applied to the product's files.
+ * dump (WP-011) applied to the plugin's files.
  *
  * @internal
  */
@@ -204,7 +204,7 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         self::assertStringContainsString('Require all denied', (string) file_get_contents($uploads . '/middaglib-private/.htaccess'));
 
         $override = $this->root . '/elsewhere';
-        $options = new WpProductOptions('/srv/plugins/acme/acme.php', 'acme', 'acme_', privateDirectory: $override);
+        $options = new WpPluginOptions('/srv/plugins/acme/acme.php', 'acme', 'acme_', privateDirectory: $override);
         (new WpPrivateFilesystem('acme', $options->privateDirectory))->write('a.txt', 'override');
         self::assertSame('override', file_get_contents($override . '/a.txt'));
 

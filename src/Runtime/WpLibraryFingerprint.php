@@ -20,7 +20,7 @@ use Throwable;
  * The library fingerprint of the container dump key (WP-011, "Compiled
  * container and its dump"): the real directories of the loaded copies of
  * {@see WpKernel} and of the framework's `ContainerFactory`, plus the
- * `version` and `reference` that the product's `installed.php` records for
+ * `version` and `reference` that the plugin's `installed.php` records for
  * every `middag-io/*` package and for `symfony/dependency-injection`.
  *
  * @internal
@@ -30,9 +30,9 @@ final readonly class WpLibraryFingerprint
     private const string DI_PACKAGE = 'symfony/dependency-injection';
 
     /**
-     * @param string $vendorDirectory the product's own vendor directory, the one the version guard reads
+     * @param string $vendorDirectory the plugin's own vendor directory, the one the version guard reads
      *
-     * @return null|string null when the product's set cannot be read: the kernel then does not dump
+     * @return null|string null when the plugin's set cannot be read: the kernel then does not dump
      */
     public static function of(string $vendorDirectory): ?string
     {

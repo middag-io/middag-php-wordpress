@@ -65,7 +65,7 @@ use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
 use Middag\WordPress\Runtime\WpModules;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -152,7 +152,7 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function theTableNamesTakeTheProductPrefixOfTheBootstrap(): void
+    public function theTableNamesTakeThePluginPrefixOfTheBootstrap(): void
     {
         $arguments = $this->builder->getDefinition(WpTableNames::class)->getArguments();
 
@@ -197,7 +197,7 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function optionsCarryTheProductValuesByName(): void
+    public function optionsCarryThePluginValuesByName(): void
     {
         self::assertSame(
             [
@@ -253,7 +253,7 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function theProductIdentityReachesTheEndsThatHoldOne(): void
+    public function thePluginIdentityReachesTheEndsThatHoldOne(): void
     {
         self::assertSame(['acme/'], $this->builder->getDefinition(HostEventBridgeInterface::class)->getArguments());
         self::assertSame(['acme_schema_version'], $this->builder->getDefinition(VersionTrackerInterface::class)->getArguments());
@@ -329,7 +329,7 @@ final class WpBootstrapTest extends TestCase
 
         return new WpBootstrap(
             new WpComponentContext('acme', '1.0.0', \dirname($pluginFile)),
-            new WpProductOptions(pluginFile: $pluginFile, componentName: 'acme', tablePrefix: 'acme_'),
+            new WpPluginOptions(pluginFile: $pluginFile, componentName: 'acme', tablePrefix: 'acme_'),
         );
     }
 }

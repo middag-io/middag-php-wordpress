@@ -20,7 +20,7 @@ use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * Runs the product's modules at boot step 6 (WP-011, "Boot sequence").
+ * Runs the plugin's modules at boot step 6 (WP-011, "Boot sequence").
  *
  * The cold build composes the modules through the framework's
  * {@see ModuleLoader} (build step 5): each extension, then each `build()`,
@@ -28,7 +28,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * container parameter `middag.modules`. This service receives that list, so
  * a boot from the dumped container builds nothing and runs the same modules
  * in the same order. {@see run()} calls every module's `register()` with the
- * product's container, then every module's `boot()`, both in that order.
+ * plugin's container, then every module's `boot()`, both in that order.
  *
  * Build step 5 then removes, with {@see removeLeftOut()}, the discovered
  * definitions a module left out owns (the framework's standalone runtime does
@@ -64,7 +64,7 @@ final readonly class WpModules
     ) {}
 
     /**
-     * The module classes a product's discovery registered: every concrete
+     * The module classes a plugin's discovery registered: every concrete
      * {@see AbstractModule} among the definitions, sorted by class name so the
      * loader's ties do not depend on the order of the file system.
      *

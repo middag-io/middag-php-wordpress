@@ -17,12 +17,12 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
- * An HTTP kernel of a product that dispatches no event: what a WordPress
+ * An HTTP kernel of a plugin that dispatches no event: what a WordPress
  * container must not run.
  *
  * @internal
  */
-final readonly class ProductHttpKernel implements HttpKernelInterface
+final readonly class PluginHttpKernel implements HttpKernelInterface
 {
     public function handle(Request $request, int $type = self::MAIN_REQUEST, bool $catch = true): Response
     {

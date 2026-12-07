@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * PHPUnit is a suggested dependency, there only for the conformance test
- * cases a product extends: the purity gate allows `PHPUnit\Framework` in
+ * cases a plugin extends: the purity gate allows `PHPUnit\Framework` in
  * the whole of `src/`, so this test keeps it to the files under a
  * `Conformance/` directory. A runtime class that named PHPUnit would fail
  * on a site without it.

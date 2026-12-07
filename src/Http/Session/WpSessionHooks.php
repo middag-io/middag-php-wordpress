@@ -19,7 +19,7 @@ use Middag\WordPress\Support\HookSupport;
 use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
 
 /**
- * The WordPress actions that rotate a product's session, and its sweep
+ * The WordPress actions that rotate a plugin's session, and its sweep
  * (WP-013). The base kernel registers them once per boot.
  *
  * | Action | The storage does |
@@ -41,7 +41,7 @@ final readonly class WpSessionHooks
 {
     /**
      * @param Closure(): WpSessionStorage    $storage   resolves the storage lazily, so a boot builds no storage
-     * @param null|WpSessionGarbageCollector $collector the product's sweep
+     * @param null|WpSessionGarbageCollector $collector the plugin's sweep
      */
     public function __construct(
         #[AutowireServiceClosure(WpSessionStorage::class)]

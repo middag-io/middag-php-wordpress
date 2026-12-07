@@ -20,7 +20,7 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * The access every route of a product answers, on its three surfaces
+ * The access every route of a plugin answers, on its three surfaces
  * (WP-008, rule 27), read with the same requirement reader as the gate.
  *
  * {@see routes()} merges the admin and front routes of the router and the
@@ -34,7 +34,7 @@ use Symfony\Component\Routing\RouteCollection;
  * requires login only because an authenticator is bound and `--strict`
  * fails for any of them and prints each route exempt from CSRF.
  *
- * The report reads the routes registered when it runs: a product calls it
+ * The report reads the routes registered when it runs: a plugin calls it
  * after it added its admin, front and REST routes.
  *
  * @api

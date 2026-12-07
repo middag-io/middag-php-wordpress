@@ -15,10 +15,10 @@ namespace Middag\WordPress\Runtime;
 use Middag\WordPress\Support\HookSupport;
 
 /**
- * The admin notice of a product whose boot failed (WP-011, "Failure").
+ * The admin notice of a plugin whose boot failed (WP-011, "Failure").
  *
  * It prints only for a user who can activate plugins (`manage_network_plugins`
- * on a network), with fixed, escaped text that names the product and says it
+ * on a network), with fixed, escaped text that names the plugin and says it
  * is inactive until the error log entry is resolved. It never shows the
  * exception message or a file path: those are in the error log only.
  *

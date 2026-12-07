@@ -16,7 +16,7 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpKernel;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
@@ -54,7 +54,7 @@ final class ContainerDumpHoldsNoConfigTest extends TestCase
         $builder = new ContainerBuilder();
         (new WpBootstrap(
             new WpComponentContext('orders', '1.0.0', \dirname(OrdersKernel::PLUGIN_FILE)),
-            new WpProductOptions(pluginFile: OrdersKernel::PLUGIN_FILE, componentName: 'orders', tablePrefix: 'orders_'),
+            new WpPluginOptions(pluginFile: OrdersKernel::PLUGIN_FILE, componentName: 'orders', tablePrefix: 'orders_'),
         ))->configure($builder);
         $definition = $builder->getDefinition(WpBootstrap::WPDB_ID);
 

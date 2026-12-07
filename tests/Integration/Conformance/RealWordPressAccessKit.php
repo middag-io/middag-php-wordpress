@@ -22,7 +22,7 @@ use WP_User;
  * user set with `wp_set_current_user()`, a granted key is the mapped
  * capability added to that user, and the nonces are WordPress's own. Kit id
  * 1 is the site's administrator, so a role that holds every core
- * capability still holds none of the product's; any other id is a
+ * capability still holds none of the plugin's; any other id is a
  * subscriber created with that id.
  *
  * @internal

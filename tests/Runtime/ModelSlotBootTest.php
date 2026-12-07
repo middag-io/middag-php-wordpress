@@ -27,7 +27,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
  * WP-011, "Inertia, the Model slot and the session bags": the boot sets the
- * product's own Model slot.
+ * plugin's own Model slot.
  *
  * @internal
  */
@@ -45,14 +45,14 @@ final class ModelSlotBootTest extends TestCase
     }
 
     #[Test]
-    public function theProductModelSlotIsSet(): void
+    public function thePluginModelSlotIsSet(): void
     {
         AcmeKernel::init();
 
         self::assertInstanceOf(WpModelConnectionResolver::class, AcmeModel::getConnectionResolver());
         self::assertSame(AcmeKernel::get(EventDispatcherRegistrar::SERVICE_ID), AcmeModel::getEventDispatcher());
 
-        // The default slot and another product's slot stay untouched.
+        // The default slot and another plugin's slot stay untouched.
         self::assertNotInstanceOf(WpModelConnectionResolver::class, Model::getConnectionResolver());
         self::assertNull(Model::getEventDispatcher());
         self::assertNull(OtherModel::getConnectionResolver());
@@ -60,7 +60,7 @@ final class ModelSlotBootTest extends TestCase
     }
 
     #[Test]
-    public function twoProductsKeepTheirOwnModelSlot(): void
+    public function twoPluginsKeepTheirOwnModelSlot(): void
     {
         AcmeKernel::init();
         OtherKernel::init();

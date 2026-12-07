@@ -16,7 +16,7 @@ use Middag\Framework\Kernel\Conformance\BootstrapConformanceTestCase;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
@@ -31,7 +31,7 @@ final class WpBootstrapConformanceTest extends BootstrapConformanceTestCase
 
         return new WpBootstrap(
             new WpComponentContext('fixture', '1.0.0', __DIR__ . '/Fixture'),
-            new WpProductOptions(pluginFile: $pluginFile, componentName: 'fixture', tablePrefix: 'fixture_'),
+            new WpPluginOptions(pluginFile: $pluginFile, componentName: 'fixture', tablePrefix: 'fixture_'),
         );
     }
 }

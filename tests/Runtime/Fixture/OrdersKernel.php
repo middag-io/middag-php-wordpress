@@ -14,25 +14,25 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Shared\Util\Environment;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Fixture\Orders\Widget;
 use Psr\Clock\ClockInterface;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product with one module row: records the state of the builder when its
+ * A plugin with one module row: records the state of the builder when its
  * explicit definitions run, and what the boot does after.
  *
  * @internal
  */
-final class OrdersKernel extends FixtureProductKernel
+final class OrdersKernel extends FixturePluginKernel
 {
     public const string ROOT = __DIR__ . '/modules/orders';
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'orders', tablePrefix: 'orders_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'orders', tablePrefix: 'orders_');
     }
 
     protected static function moduleDirectories(): array

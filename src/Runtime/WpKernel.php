@@ -56,10 +56,10 @@ use Throwable;
 /**
  * The adapter's base kernel. Each plugin declares one
  * `final class Kernel extends WpKernel` and supplies its values through
- * {@see product()}; the base owns the boot, the entries and the lifecycle.
+ * {@see plugin()}; the base owns the boot, the entries and the lifecycle.
  *
- * One instance per product class: the instance map is keyed by `static::class`,
- * so two product kernels never read each other's instance or container. A
+ * One instance per plugin class: the instance map is keyed by `static::class`,
+ * so two plugin kernels never read each other's instance or container. A
  * static entry called on `WpKernel` itself throws {@see LogicException}.
  *
  * The adapter's static state is a closed list of properties of this class,
@@ -67,7 +67,7 @@ use Throwable;
  *
  * The lifecycle, by entry of `HostKernelInterface`, as the framework leaves
  * each choice to the host:
- * - {@see init()} boots once per process and never throws for a product
+ * - {@see init()} boots once per process and never throws for a plugin
  *   kernel: a boot failure is kept, the plugin stays inert, and no later call
  *   boots again;
  * - {@see container()}, {@see get()} and {@see dispatch()} before a boot, or
@@ -84,7 +84,7 @@ abstract class WpKernel implements HostKernelInterface
 
     private const string FRONT_ENTRY_ACTION = 'template_redirect';
 
-    /** @var array<class-string<WpKernel>, KernelBootException|WpKernel> an instance or a remembered boot failure per product class */
+    /** @var array<class-string<WpKernel>, KernelBootException|WpKernel> an instance or a remembered boot failure per plugin class */
     private static array $kernels = [];
 
     private ?ContainerInterface $container = null;
@@ -93,26 +93,26 @@ abstract class WpKernel implements HostKernelInterface
 
     private bool $slotsBound = false;
 
-    private ?WpProductOptions $options = null;
+    private ?WpPluginOptions $options = null;
 
     private ?WpHookSnapshot $snapshot = null;
 
     final protected function __construct() {}
 
     // ------------------------------------------------------------------
-    // Static entries (HostKernelInterface), always on the product's class
+    // Static entries (HostKernelInterface), always on the plugin's class
     // ------------------------------------------------------------------
 
     /**
-     * Boot the product once per process. A later call returns; a boot failure
+     * Boot the plugin once per process. A later call returns; a boot failure
      * is caught and remembered, so the plugin stays inert and no later call
-     * boots again. It never throws for a product kernel.
+     * boots again. It never throws for a plugin kernel.
      *
      * @throws LogicException when called on WpKernel itself
      */
     final public static function init(): void
     {
-        $class = self::productClass();
+        $class = self::pluginClass();
 
         if (isset(self::$kernels[$class])) {
             return;
@@ -129,10 +129,10 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Run the product's entry for the current WordPress action: the admin
+     * Run the plugin's entry for the current WordPress action: the admin
      * early entry ({@see AdminRouteRegistrar::handleEarlyRequest()}) on
      * `admin_init`, which acts only on `admin.php` with a page slug this
-     * product registered, and the front entry
+     * plugin registered, and the front entry
      * ({@see PublicRouteRegistrar::dispatch()}) on `template_redirect`
      * (WP-007, WP-011).
      *
@@ -148,7 +148,7 @@ abstract class WpKernel implements HostKernelInterface
             self::FRONT_ENTRY_ACTION => self::service(PublicRouteRegistrar::class)->dispatch(),
             default => throw new LogicException(sprintf(
                 '%s::handle() runs on "%s" or "%s", not on "%s".',
-                self::productClass(),
+                self::pluginClass(),
                 self::ADMIN_ENTRY_ACTION,
                 self::FRONT_ENTRY_ACTION,
                 $action === false ? 'no action' : $action,
@@ -157,14 +157,14 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * The product's container.
+     * The plugin's container.
      *
      * @throws KernelBootException before a boot or after a failed one
      * @throws LogicException      when called on WpKernel itself
      */
     final public static function container(): ContainerInterface
     {
-        $class = self::productClass();
+        $class = self::pluginClass();
         $kernel = self::$kernels[$class] ?? null;
 
         if ($kernel instanceof KernelBootException) {
@@ -179,7 +179,7 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Dispatch an event through the product's event dispatcher, with the
+     * Dispatch an event through the plugin's event dispatcher, with the
      * signature of Symfony's dispatcher. A listener exception reaches the
      * caller unwrapped.
      */
@@ -193,7 +193,7 @@ abstract class WpKernel implements HostKernelInterface
     // ------------------------------------------------------------------
 
     /**
-     * A service of the product's container, read by id: a facade accessor or
+     * A service of the plugin's container, read by id: a facade accessor or
      * an id tagged `middag.host_entry`. Never null. An id that is neither
      * throws a `ServiceNotFoundException` that names the tag and
      * `hostEntries()`; any other container exception reaches the caller.
@@ -218,20 +218,20 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         // Symfony's message for a private id tells to make it public; the
-        // product lists the id instead. The original is not chained, so no
+        // plugin lists the id instead. The original is not chained, so no
         // log carries that advice.
         if ($unreadable) {
             throw new ServiceNotFoundException($id, msg: sprintf(
                 'The service "%s" cannot be read through %s::get(): it reads only facade accessors and ids tagged "%s". List the id in %s::hostEntries(), or inject the service.',
                 $id,
-                self::productClass(),
+                self::pluginClass(),
                 HostVisibilityPass::HOST_ENTRY_TAG,
-                self::productClass(),
+                self::pluginClass(),
             ));
         }
 
         if (!\is_object($service)) {
-            throw new LogicException(sprintf('The service "%s" of %s is not an object.', $id, self::productClass()));
+            throw new LogicException(sprintf('The service "%s" of %s is not an object.', $id, self::pluginClass()));
         }
 
         return $service;
@@ -239,7 +239,7 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * Replace a facade accessor's instance for the resolutions to come, in
-     * this product's container only.
+     * this plugin's container only.
      *
      * @throws LogicException      when `$id` is not a facade accessor
      * @throws KernelBootException before a boot or after a failed one
@@ -257,12 +257,12 @@ abstract class WpKernel implements HostKernelInterface
      * Activation. It never boots: WordPress includes the plugin file after
      * `plugins_loaded` in the activation request. It brings the schema up to
      * date, deletes the rewrite fingerprint so the next `init` flushes the
-     * product's rules, schedules the daily session sweep (WP-013), then runs
-     * the product's {@see onActivate()}.
+     * plugin's rules, schedules the daily session sweep (WP-013), then runs
+     * the plugin's {@see onActivate()}.
      */
     final public static function activate(): void
     {
-        $options = self::productOptions();
+        $options = self::pluginOptions();
 
         self::upgradeSchema($options);
 
@@ -280,12 +280,12 @@ abstract class WpKernel implements HostKernelInterface
     /**
      * Deactivation. It reads no container: it clears the container dump,
      * deletes the rewrite fingerprint and the `rewrite_rules` option, so
-     * WordPress rebuilds its rules without the product's on the next request,
+     * WordPress rebuilds its rules without the plugin's on the next request,
      * and clears the session sweep's schedule (WP-013).
      */
     final public static function deactivate(): void
     {
-        $options = self::productOptions();
+        $options = self::pluginOptions();
 
         self::lifecycleCache($options)?->clear();
 
@@ -297,13 +297,13 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * Uninstall. It runs the cleanup that needs no container (the dump
-     * directory included), then the product's {@see onUninstall()}. It
+     * directory included), then the plugin's {@see onUninstall()}. It
      * keeps the protected store (`WpPrivateFilesystem`): the files are the
-     * product's data, which only the product may decide to delete.
+     * plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
     {
-        $options = self::productOptions();
+        $options = self::pluginOptions();
 
         self::lifecycleCache($options)?->remove();
 
@@ -313,7 +313,7 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * Clear the adapter's static state and unbind every booted product's
+     * Clear the adapter's static state and unbind every booted plugin's
      * facade and Model slots. Tests only.
      */
     final public static function resetAll(): void
@@ -328,7 +328,7 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * The product's component context.
+     * The plugin's component context.
      *
      * @throws KernelBootException before the boot built it
      */
@@ -338,23 +338,23 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     // ------------------------------------------------------------------
-    // What the product supplies
+    // What the plugin supplies
     // ------------------------------------------------------------------
 
-    abstract protected static function product(): WpProductOptions;
+    abstract protected static function plugin(): WpPluginOptions;
 
     /**
-     * @return class-string<AbstractFacade> the product's facade base, with its own facade slot
+     * @return class-string<AbstractFacade> the plugin's facade base, with its own facade slot
      */
     abstract protected static function facadeBase(): string;
 
     /**
-     * @return class-string<HookFacade> the product's hook facade, in the facade base slot
+     * @return class-string<HookFacade> the plugin's hook facade, in the facade base slot
      */
     abstract protected static function hookFacade(): string;
 
     /**
-     * @return class-string<Model> the product's Model base, which owns its Model slot
+     * @return class-string<Model> the plugin's Model base, which owns its Model slot
      */
     abstract protected static function modelBase(): string;
 
@@ -375,7 +375,7 @@ abstract class WpKernel implements HostKernelInterface
     abstract protected static function moduleDirectories(): array;
 
     /**
-     * The product's entry hooks. Runs once, after a good boot; every hook goes
+     * The plugin's entry hooks. Runs once, after a good boot; every hook goes
      * through {@see on()} or {@see shortcode()}, so a failure here leaves none.
      */
     abstract protected function wire(): void;
@@ -389,7 +389,7 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * @return list<string> the product's ids read by id
+     * @return list<string> the plugin's ids read by id
      */
     protected static function hostEntries(): array
     {
@@ -397,25 +397,25 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * The product's explicit definitions.
+     * The plugin's explicit definitions.
      */
     protected static function services(ContainerBuilder $builder): void {}
 
     /**
-     * The product's activation step. It runs after the schema upgrade, with
+     * The plugin's activation step. It runs after the schema upgrade, with
      * plain objects only: the container does not exist in the activation
      * request.
      */
     protected static function onActivate(): void {}
 
     /**
-     * The product's uninstall step, with plain objects only, after the
+     * The plugin's uninstall step, with plain objects only, after the
      * library's own cleanup. The library never deletes the protected store:
-     * a product that keeps no data after uninstall deletes the files it
+     * a plugin that keeps no data after uninstall deletes the files it
      * wrote here, through `new WpPrivateFilesystem(<plugin slug>, <its
      * privateDirectory>)` and `delete()` for each path it knows, so no
      * symbolic link is followed. The site's store segment option
-     * (`WpPrivateFilesystem::SEGMENT_OPTION`) is shared by every product and
+     * (`WpPrivateFilesystem::SEGMENT_OPTION`) is shared by every plugin and
      * stays.
      */
     protected static function onUninstall(): void {}
@@ -447,11 +447,11 @@ abstract class WpKernel implements HostKernelInterface
         // 1. The environment hint, raw, before any build.
         Environment::reportHostHint(WpEnvironment::hint());
 
-        $options = self::productOptions();
+        $options = self::pluginOptions();
         $this->options = $options;
 
         // 2. The library version guard, before the container (WP-011,
-        //    "Library versions across products"): the notice hook is added now,
+        //    "Library versions across plugins"): the notice hook is added now,
         //    so a failed boot still shows it. The guard never throws.
         $notice = new WpLibraryVersionNotice($options->componentName, $this->vendorDirectory($options));
         $notice->register();
@@ -472,7 +472,7 @@ abstract class WpKernel implements HostKernelInterface
         $container = $cache instanceof WpContainerCache ? $cache->load() : null;
 
         // A dump another user owns, or the group or others can write, is
-        // neither included nor written over: the product compiles in memory,
+        // neither included nor written over: the plugin compiles in memory,
         // with the warning and the notice of a missing directory.
         if (!$container instanceof SymfonyContainerInterface && $cache instanceof WpContainerCache && $cache->refusesDump()) {
             $cache = null;
@@ -488,7 +488,7 @@ abstract class WpKernel implements HostKernelInterface
 
         $container->set(self::class, $this);
 
-        // The product's bearer check is read here, at run time, never compiled
+        // The plugin's bearer check is read here, at run time, never compiled
         // into the dump (WP-008, rule 7): bound before anything reads the
         // authenticator.
         $bearerTokenCheck = $container->get(WpBearerTokenCheck::class);
@@ -505,7 +505,7 @@ abstract class WpKernel implements HostKernelInterface
         // "Hook snapshot"): a failure from here on takes those hooks back.
         $this->snapshot = WpHookSnapshot::take();
 
-        // 5. The product's facade slot and Model slot, each its own.
+        // 5. The plugin's facade slot and Model slot, each its own.
         $this->bindSlots($container);
 
         // 6. Modules, register() then boot() in dependency order, then the
@@ -539,7 +539,7 @@ abstract class WpKernel implements HostKernelInterface
         // 8. Entries.
         $this->wire();
 
-        // A product without a dump says so once, after a good boot.
+        // A plugin without a dump says so once, after a good boot.
         if (!$cache instanceof WpContainerCache) {
             $this->warnInMemory($options);
         }
@@ -548,7 +548,7 @@ abstract class WpKernel implements HostKernelInterface
     /**
      * The cold build, in the documented order (WP-011, "Build order").
      */
-    private function build(WpComponentContext $component, WpProductOptions $options, bool $trackResources): ContainerBuilder
+    private function build(WpComponentContext $component, WpPluginOptions $options, bool $trackResources): ContainerBuilder
     {
         $builder = new ContainerBuilder();
         $builder->setResourceTracking($trackResources);
@@ -596,13 +596,13 @@ abstract class WpKernel implements HostKernelInterface
         WpModules::removeLeftOut($builder, $discovered, $modules, array_map(static fn (AbstractModule $module): string => $module::class, $enabled));
         $builder->setParameter(WpModules::DISCOVERED_PARAMETER, $modules);
 
-        // 6. The product's explicit definitions win over discovery.
+        // 6. The plugin's explicit definitions win over discovery.
         static::services($builder);
 
         // 7. The framework defaults, each guarded so a binding above wins.
         array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
 
-        // 8. The product's host entries.
+        // 8. The plugin's host entries.
         foreach (static::hostEntries() as $id) {
             $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
@@ -618,17 +618,17 @@ abstract class WpKernel implements HostKernelInterface
         $builder->compile();
 
         // 12. The access check reads the compiled container, after every
-        //     compiler pass: no product pass can rewrite the gate after it.
+        //     compiler pass: no plugin pass can rewrite the gate after it.
         WpAccessCheck::verify($builder);
 
         return $builder;
     }
 
     /**
-     * The dump of this product, or null when it compiles in memory: no
+     * The dump of this plugin, or null when it compiles in memory: no
      * usable directory, or a library fingerprint that cannot be computed.
      */
-    private function containerCache(WpComponentContext $component, WpProductOptions $options, bool $debug): ?WpContainerCache
+    private function containerCache(WpComponentContext $component, WpPluginOptions $options, bool $debug): ?WpContainerCache
     {
         $fingerprint = WpLibraryFingerprint::of($this->vendorDirectory($options));
         $basePath = realpath(\dirname($options->pluginFile));
@@ -658,8 +658,8 @@ abstract class WpKernel implements HostKernelInterface
             $cache->write(\is_string($code) ? $code : '', $builder->getResources());
             $cache->prune();
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->warning('The product {product} could not dump its container and compiles it on every request: {exception}', [
-                'product' => static::class,
+            (new ErrorLogFallbackLogger())->warning('The plugin {plugin} could not dump its container and compiles it on every request: {exception}', [
+                'plugin' => static::class,
                 'exception' => $throwable::class,
             ]);
         }
@@ -669,10 +669,10 @@ abstract class WpKernel implements HostKernelInterface
      * One `warning` per process (the boot runs once) and, without a
      * directory, the administrator notice that names the setting.
      */
-    private function warnInMemory(WpProductOptions $options): void
+    private function warnInMemory(WpPluginOptions $options): void
     {
-        (new ErrorLogFallbackLogger())->warning('The product {product} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
-            'product' => static::class,
+        (new ErrorLogFallbackLogger())->warning('The plugin {plugin} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
+            'plugin' => static::class,
         ]);
 
         (new WpContainerCacheNotice($options->componentName))->register();
@@ -680,9 +680,9 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The dump for clear() and remove(): the key does not matter, both act on
-     * every dump file of this product in the directory.
+     * every dump file of this plugin in the directory.
      */
-    private static function lifecycleCache(WpProductOptions $options): ?WpContainerCache
+    private static function lifecycleCache(WpPluginOptions $options): ?WpContainerCache
     {
         $directory = self::containerDirectory($options);
 
@@ -698,7 +698,7 @@ abstract class WpKernel implements HostKernelInterface
         );
     }
 
-    private static function containerDirectory(WpProductOptions $options): ?string
+    private static function containerDirectory(WpPluginOptions $options): ?string
     {
         if ($options->containerDirectory !== null) {
             return $options->containerDirectory;
@@ -707,13 +707,13 @@ abstract class WpKernel implements HostKernelInterface
         return WpContainerCache::defaultDirectory(WpPrivateDirectory::pluginSlug($options->pluginFile));
     }
 
-    private function vendorDirectory(WpProductOptions $options): string
+    private function vendorDirectory(WpPluginOptions $options): string
     {
         return $options->vendorPath();
     }
 
     /**
-     * Bind the product's facade slot to its container and set its Model slot:
+     * Bind the plugin's facade slot to its container and set its Model slot:
      * the connection, the cast resolver and the event dispatcher. An occupied
      * slot is replaced with a warning by the framework, never refused.
      */
@@ -753,13 +753,13 @@ abstract class WpKernel implements HostKernelInterface
         $this->slotsBound = false;
     }
 
-    private static function upgradeSchema(WpProductOptions $options): void
+    private static function upgradeSchema(WpPluginOptions $options): void
     {
         if ($options->schemaVersion <= 0) {
             return;
         }
 
-        $upgrader = WpSchemaUpgrader::forProduct($options, static::schemaClasses());
+        $upgrader = WpSchemaUpgrader::forPlugin($options, static::schemaClasses());
 
         if ($upgrader->isBehind()) {
             $upgrader->run();
@@ -768,7 +768,7 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The failed-boot boundary (WP-011, "Failure"). It removes every hook and
-     * shortcode added since the snapshot by the product's or the library's
+     * shortcode added since the snapshot by the plugin's or the library's
      * files, unbinds the slots, writes one `critical` line without the
      * container and registers the admin notice. The returned failure is
      * remembered, so no later call boots again in the process.
@@ -777,7 +777,7 @@ abstract class WpKernel implements HostKernelInterface
     {
         $failure = KernelBootException::failed(static::class, $cause);
 
-        if ($this->snapshot instanceof WpHookSnapshot && $this->options instanceof WpProductOptions) {
+        if ($this->snapshot instanceof WpHookSnapshot && $this->options instanceof WpPluginOptions) {
             $this->snapshot->revert([\dirname($this->options->pluginFile), WpHookSnapshot::libraryDirectory()]);
         }
 
@@ -785,8 +785,8 @@ abstract class WpKernel implements HostKernelInterface
         $this->snapshot = null;
         $this->container = null;
 
-        (new ErrorLogFallbackLogger())->critical('The product {product} failed to boot and is inactive: {exception}: {message}', [
-            'product' => static::class,
+        (new ErrorLogFallbackLogger())->critical('The plugin {plugin} failed to boot and is inactive: {exception}: {message}', [
+            'plugin' => static::class,
             'exception' => $cause::class,
             'message' => $cause->getMessage(),
         ]);
@@ -808,17 +808,17 @@ abstract class WpKernel implements HostKernelInterface
         $service = self::get($id ?? $class);
 
         if (!$service instanceof $class) {
-            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', $id ?? $class, self::productClass(), $class));
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', $id ?? $class, self::pluginClass(), $class));
         }
 
         return $service;
     }
 
-    private static function productOptions(): WpProductOptions
+    private static function pluginOptions(): WpPluginOptions
     {
-        self::productClass();
+        self::pluginClass();
 
-        return static::product();
+        return static::plugin();
     }
 
     /**
@@ -826,16 +826,16 @@ abstract class WpKernel implements HostKernelInterface
      *
      * @throws LogicException when the entry is called on WpKernel itself
      */
-    private static function productClass(): string
+    private static function pluginClass(): string
     {
         if (static::class === self::class) {
-            throw new LogicException(sprintf('%s has no instance: call the entry on the product kernel class that extends it.', self::class));
+            throw new LogicException(sprintf('%s has no instance: call the entry on the plugin kernel class that extends it.', self::class));
         }
 
         return static::class;
     }
 
-    private static function rewriteFingerprintOption(WpProductOptions $options): string
+    private static function rewriteFingerprintOption(WpPluginOptions $options): string
     {
         return $options->componentName . '_rewrite_fingerprint';
     }

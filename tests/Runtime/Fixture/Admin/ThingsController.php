@@ -28,7 +28,7 @@ use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * A product controller with admin routes: a page render, a state change that
+ * A plugin controller with admin routes: a page render, a state change that
  * redirects, actions whose own `#[Auth]` adds a second capability to the
  * page's, state changes with their own `#[Csrf]`, a streamed and a file body,
  * and routes that probe which page a route belongs to: an open route of the

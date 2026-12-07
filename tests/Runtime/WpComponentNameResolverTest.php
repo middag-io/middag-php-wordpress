@@ -35,7 +35,7 @@ final class WpComponentNameResolverTest extends TestCase
     }
 
     #[Test]
-    public function twoProductsResolveTheirOwnSlug(): void
+    public function twoPluginsResolveTheirOwnSlug(): void
     {
         $acme = new WpComponentNameResolver(new WpComponentContext('acme', '1.0.0'));
         $other = new WpComponentNameResolver(new WpComponentContext('other', '2.0.0'));

@@ -47,7 +47,7 @@ final class WpHttpClientFactoryTest extends DumpTestCase
         $GLOBALS['__middag_test_wp_filters'] = ['https_ssl_verify' => '/srv/' . self::MARKER . '/bundle.crt'];
         $GLOBALS['__wp_test_options'] = ['siteurl' => 'https://' . self::MARKER . '.test', 'home' => 'https://' . self::MARKER . '.test'];
 
-        // A service of the product that uses the client, so the dump holds its definition.
+        // A service of the plugin that uses the client, so the dump holds its definition.
         DumpKernel::$change = static function (ContainerBuilder $builder): void {
             $builder->register('dumped.http_user', ArrayObject::class)
                 ->setArguments([[new Reference(HttpClientInterface::class)]])

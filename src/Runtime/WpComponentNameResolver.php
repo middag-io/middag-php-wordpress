@@ -18,10 +18,10 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 /**
  * The native component of a WordPress plugin: its slug (WP-006).
  *
- * The slug is `componentName()` of the plugin's own context, so each product
+ * The slug is `componentName()` of the plugin's own context, so each plugin
  * answers its own name and two plugins on one site never share one.
  * `WpBootstrap::configure()` binds it for `ComponentNameResolverInterface`
- * over the product's `HostComponentContextInterface`. The framework does not
+ * over the plugin's `HostComponentContextInterface`. The framework does not
  * call the port itself; a host adapter or a custom boot failure policy reads it
  * to tell the classes of the running plugin from those of third-party modules.
  *

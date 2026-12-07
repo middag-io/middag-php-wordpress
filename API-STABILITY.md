@@ -38,7 +38,7 @@ the `Domain\Post` / `Domain\User` repositories and meta helpers, the
 optional `Domain\WooCommerce\WooCommerceAvailability` probe, the
 adapter-specific `Exception\*` types, the `Persistence` query builder, the
 `Settings` and `Definition` builders, the `Support` façade helpers, the mail
-helpers, the cron registrar, the product options `Runtime\WpProductOptions`
+helpers, the cron registrar, the plugin options `Runtime\WpPluginOptions`
 with `Security\WpCapabilityMap`, `Exception\KernelBootException`, and
 the `Diagnostics` boot report: `BootReport`, `PackageReport`, `PackageProbe`,
 `CheckResult`, `CallbackCheck`, `DiagnosticsRegistry`, `DoctorCommand`,
@@ -56,7 +56,7 @@ event-bridge and component-name seams. Type-hint the **framework** contract in
 your own code: the concrete is public because you must *name* it when wiring, not
 because you should depend on its shape.
 `Privacy\PrivacyRegistrar` and `Settings\SettingsPageRegistrar` are built by
-the library in the product's container with the callback gate, and read by id.
+the library in the plugin's container with the callback gate, and read by id.
 
 The concretes a consumer never names stay `@internal` wiring:
 `Runtime\WpMaintenanceGate`, `Http\PhpSapiEmitter` and `Support\HookSupport`.
@@ -78,7 +78,7 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   are the bases extended in production by the WordPress plugins built on the
   adapter, `Http\Controller\AbstractWpController` and
   `Http\Controller\AbstractWpRestController`. Their overridable signatures
-  change only in a MAJOR. `Runtime\WpKernel` is extended too, by the product's
+  change only in a MAJOR. `Runtime\WpKernel` is extended too, by the plugin's
   `final class Kernel`, and is `@api`: its public and protected members
   change only in a MAJOR.
 - **The host wrappers are a second tier.** The other `@api` classes of
@@ -90,30 +90,30 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change. The one exception is a parameter its docblock marks as an
   internal test seam (the last three of `Http\Session\WpSessionStorage`'s
-  constructor): it may change in a MINOR, and a product leaves it at its
+  constructor): it may change in a MINOR, and a plugin leaves it at its
   default.
 
-## The product kernel and process state
+## The plugin kernel and process state
 
 Each plugin declares one `final class Kernel extends \Middag\WordPress\Runtime\WpKernel`
-and returns its values from `product()` as a `WpProductOptions`
+and returns its values from `plugin()` as a `WpPluginOptions`
 (WP-011). The main file calls `Kernel::init()` on `plugins_loaded` and registers
 `Kernel::activate()` and `Kernel::deactivate()` with
 `register_activation_hook()` and `register_deactivation_hook()`;
 `uninstall.php` calls `Kernel::uninstall()`. These three entries replace the
 old lifecycle registrar. `activate()` never boots: it brings the schema up to
-date with `WpSchemaUpgrader::forProduct()`, deletes the rewrite fingerprint and
-runs the product's static `onActivate()`. `uninstall()` runs the library's
-container-free cleanup, then the product's static `onUninstall()`. Neither hook
+date with `WpSchemaUpgrader::forPlugin()`, deletes the rewrite fingerprint and
+runs the plugin's static `onActivate()`. `uninstall()` runs the library's
+container-free cleanup, then the plugin's static `onUninstall()`. Neither hook
 reads the container.
 
 The adapter's process state is a closed list of static properties of
 `WpKernel`, cleared by `WpKernel::resetAll()` (tests only). Today it holds one:
-the instance map `WpKernel::$kernels`, keyed by the product kernel class. The
-serving-product record and the once-per-process shutdown-guard flag that WP-011
+the instance map `WpKernel::$kernels`, keyed by the plugin kernel class. The
+serving-plugin record and the once-per-process shutdown-guard flag that WP-011
 plans join the list when they land. No other class of `src/` declares a static
 property or a static variable (`tests/Architecture/WpStaticSurfaceListTest`).
-Two product kernels in one process never read each other's instance or
+Two plugin kernels in one process never read each other's instance or
 container. A static entry called on `WpKernel` itself throws `LogicException`.
 
 ### Boot and container
@@ -121,7 +121,7 @@ container. A static entry called on `WpKernel` itself throws `LogicException`.
 `init()` reports `wp_get_environment_type()` to the framework, unmapped, before
 any build, then builds the container in the order of WP-011 ("Build order").
 Every service is private: the framework's `HostVisibilityPass` publishes only
-the facade accessors and the ids tagged `middag.host_entry`. A product lists
+the facade accessors and the ids tagged `middag.host_entry`. A plugin lists
 the ids its WordPress callbacks read by id in `hostEntries()`; any other id
 throws `ServiceNotFoundException` from `Kernel::get()`. `moduleDirectories()`
 rows are `[root, namespace]`, with the optional keys `exclude` and
@@ -132,14 +132,14 @@ its `build()`), and boot step 6 runs every enabled module's `register()`, then
 every `boot()`, in dependency order, before the hook classes. A dependency
 cycle, a missing dependency or a module that throws is a boot failure.
 
-`Kernel::handle()` is the product's entry for the current WordPress action.
+`Kernel::handle()` is the plugin's entry for the current WordPress action.
 On `template_redirect` it calls `PublicRouteRegistrar::dispatch()`; the
 registrar is a library host entry, so `Kernel::get(PublicRouteRegistrar::class)`
 reads it to add routes and call `register()` on `init`. `register()` adds the
 rewrite rules and the query variable and hooks nothing on `template_redirect`:
 `handle()` is the only front dispatcher, so a matched route runs once. On
 `admin_init` it calls `AdminRouteRegistrar::handleEarlyRequest()`, which acts
-only on `admin.php` with a page slug the product registered; the registrar is a
+only on `admin.php` with a page slug the plugin registered; the registrar is a
 library host entry too, registered on `http_kernel` and the kernel's access
 gate. On any other action `handle()` throws `LogicException`.
 
@@ -157,11 +157,11 @@ exists, and a container parameter outside the closed list of
 
 The cold build dumps the compiled container through `Runtime\WpContainerCache`
 (`@api`) into `<uploads basedir>/middaglib-cache/<plugin-slug>/container`, or into
-the directory the product passes as `WpProductOptions::$containerDirectory`
+the directory the plugin passes as `WpPluginOptions::$containerDirectory`
 (set it from a constant, above the document root where one exists). The dump
 is never written inside a plugins directory or under a system temporary
-directory (`sys_get_temp_dir()`, `/tmp`, `/var/tmp`, `/dev/shm`), the product's
-override included, and never falls back to one. Without a usable directory, or when the product's
+directory (`sys_get_temp_dir()`, `/tmp`, `/var/tmp`, `/dev/shm`), the plugin's
+override included, and never falls back to one. Without a usable directory, or when the plugin's
 `vendor/composer/installed.php` cannot be read, the kernel compiles in memory
 on every request, logs one `warning` and shows administrators a notice naming
 the setting.
@@ -195,25 +195,25 @@ owner can delete the directory at any time.
 
 ### Facades, swap and the Model slot
 
-The library ships no facade base and no concrete facade. A product declares
+The library ships no facade base and no concrete facade. A plugin declares
 `facadeBase()` (an abstract facade with its own `facadeSlot()`), `hookFacade()`
 (a `HookFacade` subclass in that slot) and `modelBase()` (a `Model` subclass
 that uses `OwnsModelSlot`). `Runtime\WpFacadeLoader` checks every facade class
 at the cold build and returns each once, keyed by its short name, the hook
 facade included; two facades with one short name are refused, and so is a
-facade or hook facade whose slot is not the slot of the product's facade base
-(a facade of another product would read that product's container). The boot
-binds the product's facade slot to its container and sets its Model slot (a lazy
+facade or hook facade whose slot is not the slot of the plugin's facade base
+(a facade of another plugin would read that plugin's container). The boot
+binds the plugin's facade slot to its container and sets its Model slot (a lazy
 connection from the container, the container as cast resolver, the event
 dispatcher); a slot another container holds is replaced with the framework's
 warning, never refused. `Kernel::swap($id, $instance)` rebinds every later
-resolution of a facade accessor in that product (the facade root, `Kernel::get()`,
+resolution of a facade accessor in that plugin (the facade root, `Kernel::get()`,
 an action argument, a service built after the swap); an object built before the
 swap keeps what it received, a non-accessor id throws `LogicException` and a
 wrong type `InvalidArgumentException`. `Kernel::dispatch($event, $eventName)`
 has the signature of Symfony's dispatcher and wraps nothing.
 
-The product configures Inertia the Symfony way: it overrides the
+The plugin configures Inertia the Symfony way: it overrides the
 `InertiaConfiguration` definition in its `services()`, and that definition wins
 over the default `WpBootstrap` registers
 (`tests/Runtime/Composition/InertiaConfigurationOverrideTest`).
@@ -223,10 +223,10 @@ over the default `WpBootstrap` registers
 A class that adds WordPress actions and filters implements the framework's
 `Middag\Framework\Kernel\Contract\HookRegisterInterface`. Discovery makes it a
 service, autoconfiguration tags it `middag.hook_register`, and boot step 6
-calls its `register(HookManagerInterface $hooks)` with the product's hook manager. The adapter's former hook registrar and hook
+calls its `register(HookManagerInterface $hooks)` with the plugin's hook manager. The adapter's former hook registrar and hook
 interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
 the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
-`apply_filters()`; a product calls those functions in its own hook classes or
+`apply_filters()`; a plugin calls those functions in its own hook classes or
 uses `on()` in `wire()`.
 
 ### Host events
@@ -253,29 +253,29 @@ The adapter checks the libraries a site loads; it does not isolate them. Two
 plugins that carry their own copy of a `middag-io` library, or of
 `symfony/dependency-injection`, run in one PHP process and share its class
 table: the first copy loaded serves both. The version guard compares each
-product's own `vendor/` at boot step 2 and reports a different version of a
+plugin's own `vendor/` at boot step 2 and reports a different version of a
 `middag-io` package, or a different minor of a `symfony/*` package, to
 administrators through `Runtime\WpLibraryVersionNotice` (`@internal`). A patch
 difference is not reported, and a fork with the same version is not compared.
-What stays with the product, with no copy shared: the kernel instance, the
+What stays with the plugin, with no copy shared: the kernel instance, the
 container, the facade and Model slots, the swaps, the host events, the dumped
 class, the REST namespace, the menu slugs and the query variable. What the
 process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
-What a product built on this adapter does when it moves to the kernel:
+What a plugin built on this adapter does when it moves to the kernel:
 
-- declare `final class Kernel extends WpKernel` with its `WpProductOptions`, the
+- declare `final class Kernel extends WpKernel` with its `WpPluginOptions`, the
   facade, hook facade and Model bases, the messenger options, the module
   directories and `wire()`; call `Kernel::init` on `plugins_loaded`,
   `Kernel::activate` and `Kernel::deactivate` as the lifecycle hooks and
   `Kernel::uninstall()` in `uninstall.php`; move container-free activation and
   uninstall steps to the static `onActivate()` and `onUninstall()`; register the
   Composer autoloader in the main file;
-- declare a product facade, hook facade and Model base, with `OwnsModelSlot` on
+- declare a plugin facade, hook facade and Model base, with `OwnsModelSlot` on
   the Model base, and let every model extend it;
-- pass the capability map in `WpProductOptions`, mapping each domain capability
+- pass the capability map in `WpPluginOptions`, mapping each domain capability
   to the plugin's own WordPress capability;
 - move hook classes to `HookRegisterInterface`, delete the hook registrar, and
   read services in callbacks through the facade or `Kernel::get()`;
@@ -285,11 +285,11 @@ What a product built on this adapter does when it moves to the kernel:
 - set the container directory constant above the document root where the host
   allows it, or add the documented nginx rule;
 - keep every `middag-io` library at the version, and every Symfony package at
-  the minor, of the other products on the site.
+  the minor, of the other plugins on the site.
 - read the routes into `WpRouter` (`Kernel::get(WpRouter::class)`, the router
   whose collection the kernel matches) and the admin entry through
   `Kernel::get(AdminRouteRegistrar::class)`; hook `Kernel::handle()` on
-  `admin_init`. `new AdminRouteRegistrar(...)` in the product goes: the
+  `admin_init`. `new AdminRouteRegistrar(...)` in the plugin goes: the
   constructor now takes the router, the kernel's URL matcher
   (`middag.url_matcher`), `http_kernel`, the access gate, the access
   requirement reader, the capability map, the exception renderer, the emitter,
@@ -304,7 +304,7 @@ What a product built on this adapter does when it moves to the kernel:
   property of both classes is removed, and their constructors no longer take a
   `CapabilityEnumInterface` (a `WpCapability` or `WooCommerceCapability` case)
   or a WordPress capability string: map the WordPress capability to a domain
-  key in the `WpCapabilityMap` of `WpProductOptions` and pass that key. Code
+  key in the `WpCapabilityMap` of `WpPluginOptions` and pass that key. Code
   that read `$page->capability` reads `$page->capabilityKey` and resolves it
   with `WpCapabilityMap::capabilityFor()`;
 - read the admin script WordPress is serving through the new
@@ -314,7 +314,7 @@ What a product built on this adapter does when it moves to the kernel:
 - read the plugin slug through the framework `ComponentNameResolverInterface`
   where a custom boot failure policy needs the native component: the container
   binds `Runtime\WpComponentNameResolver` (`@api`, additive), whose
-  `nativeComponent()` is the product's component name;
+  `nativeComponent()` is the plugin's component name;
 - declare every admin route under the route base of the page that serves it:
   a route belongs to the page with the longest route base that owns its path
   (on a segment boundary), and a route outside the requested page's base is
@@ -359,21 +359,21 @@ What a product built on this adapter does when it moves to the kernel:
   request after the update compiles once and its cold build prunes the file of
   the old name (only `prune()` matches an old name, never `clear()` or
   `remove()`, and never for a component part that ends in `_<8 hex>`); `prune()`,
-  `clear()` and `remove()` now touch only the product's own dumps, and
+  `clear()` and `remove()` now touch only the plugin's own dumps, and
   `remove()` (on `uninstall()`) keeps the directory and its deny files while
-  another product's dump is in it;
+  another plugin's dump is in it;
 - expect a REST write by an application password, with no login cookie and
   no `X-WP-Nonce`, to be accepted: it was refused with 403
   `csrf_token_mismatch` before, and it now needs no nonce. The same holds for
-  a bearer token the product's `bearerTokenCheck` confirms. The capability
+  a bearer token the plugin's `bearerTokenCheck` confirms. The capability
   and the origin check still apply, and any login cookie of WordPress
   (`LOGGED_IN_COOKIE`, `AUTH_COOKIE` or `SECURE_AUTH_COOKIE`) sent with it
   makes the write need the nonce again, as does a physical `GET` or `HEAD`
   that `?_method=` or `X-HTTP-Method-Override` turns into a write: an API
   client sends the real method;
-- expect `WpProductOptions::$bearerTokenCheck` to reach the authenticator: the
+- expect `WpPluginOptions::$bearerTokenCheck` to reach the authenticator: the
   container used to build `WpAuthenticator` without it. The kernel now hands
-  the product's closure to the authenticator at run time (the dump holds no
+  the plugin's closure to the authenticator at run time (the dump holds no
   closure), so the authenticator's stateless verdict (WP-008 rule 7) sees it.
   With the session storage of WP-013 (`WpSessionStorage`) wired as the
   verifier's host session storage, that verdict exempts the request from the
@@ -391,7 +391,7 @@ What a product built on this adapter does when it moves to the kernel:
   dependency, or one that throws, now fails the boot (the plugin is inert, one
   `critical` line, the administrator notice). A hook class a module lists in
   `HOOKS` is registered by that module only, once, and never when the module
-  is not enabled or depends on a module that is not: a product that turns a
+  is not enabled or depends on a module that is not: a plugin that turns a
   module off through `isEnabled()` no longer gets its hook classes. The
   discovered services a module left out owns (its namespace and the ones
   below it) are removed before the compile, so a class of it that needs a
@@ -400,9 +400,9 @@ What a product built on this adapter does when it moves to the kernel:
   service in `services()` or keep the module enabled. A module that shares its
   namespace with an enabled one keeps its classes, except the hook classes it
   lists in `HOOKS`;
-- give every facade and the hook facade the product's own slot: a facade
-  class that extends another product's facade base, or a facade copied from
-  another plugin, was accepted at boot and resolved from that product's
+- give every facade and the hook facade the plugin's own slot: a facade
+  class that extends another plugin's facade base, or a facade copied from
+  another plugin, was accepted at boot and resolved from that plugin's
   container; it now fails the boot with `LogicException`;
 - give every attachment of an `Email` sent through `WpMailTransport` its own
   file name: two attachments with one name were sent as one (the second
@@ -533,7 +533,7 @@ What a product built on this adapter does when it moves to the kernel:
 - store only JSON values in the session (no object, no resource) and keep it
   under 64 KiB (8 KiB for an anonymous visitor): a larger or non-JSON record
   throws `WpSessionPayloadException` at `save()`; keep large data in a table of
-  the product and its key in the session;
+  the plugin and its key in the session;
 - expect no session in a stateless entry (WP-Cron, Action Scheduler, WP-CLI,
   an Application Password or confirmed bearer request): a write there throws
   `HostSessionInactiveException`, and a stateless REST write no longer needs a
@@ -542,16 +542,16 @@ What a product built on this adapter does when it moves to the kernel:
   SameSite=Lax cookie `_middaglib_sid_<hash>` (Secure on https), and that data
   to be dropped, not migrated, at the login; an anonymous session under an
   external object cache is best-effort;
-- expect the page to share `csrfToken` (the product's nonce), every response
+- expect the page to share `csrfToken` (the plugin's nonce), every response
   that used the session or took a token to leave with
   `Cache-Control: private, must-revalidate, max-age=0`, and a flash message to
   be consumed only by a response that shows a page; choose
-  `AutoExpireFlashBag` with `WpProductOptions::$flashBag`;
+  `AutoExpireFlashBag` with `WpPluginOptions::$flashBag`;
 - call `Kernel::activate()` and `Kernel::deactivate()` from the plugin's
   lifecycle hooks, so the daily session sweep is scheduled and cleared; a
   site that updates in place, or a site of a network activation, gets the
   sweep at its next boot; `uninstall()` deletes no session row yet, so a
-  product that needs them gone deletes `_middaglib_session_<c>_*` user meta
+  plugin that needs them gone deletes `_middaglib_session_<c>_*` user meta
   and `middaglib_s<c>_*` transients in its `onUninstall()`;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
@@ -618,9 +618,18 @@ What a product built on this adapter does when it moves to the kernel:
   `CURLOPT_HSTS_CTRL`, `CURLOPT_REQUEST_TARGET`, matched by curl's option
   number), with Symfony's `InvalidArgumentException` (a
   `TransportExceptionInterface`);
+- rename the uses of the names that said "product" to "plugin", with no
+  alias: `Runtime\WpProductOptions` is `Runtime\WpPluginOptions`, the kernel's
+  `product()` is `plugin()`, `WpSchemaUpgrader::forProduct()` is
+  `forPlugin()`, and `PluginSchemaConformanceTestCase::productPrefix()` is
+  `pluginPrefix()`; the named constructor arguments that said `product` (for
+  example `$productKernel`) say `plugin`, and the kernel's log messages name
+  the plugin under the `plugin` context key. WooCommerce's own names
+  (`Domain\WooCommerce\ProductReference` and the product capabilities of
+  `WooCommerceCapability`) keep the word;
 - replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
   `Psr16Cache` over the `cache.app` pool the container binds over
-  `WpProductOptions::$cacheGroup`. The transient backend of
+  `WpPluginOptions::$cacheGroup`. The transient backend of
   `WpObjectCacheAdapter` stores its values in a new form, so the entries it
   wrote before read as misses once;
 - replace `Filesystem\WpUploadsFilesystem`, removed with no alias, with the
@@ -629,7 +638,7 @@ What a product built on this adapter does when it moves to the kernel:
   `<uploads basedir>/<component>` to
   `<uploads basedir>/middaglib-private/<plugin-slug>-<segment>`, where the
   segment is a random value the site draws once, or to the directory the
-  product passes as `WpProductOptions::$privateDirectory` (set it from a
+  plugin passes as `WpPluginOptions::$privateDirectory` (set it from a
   constant, above the document root where one exists); a stored file is not
   served by its URL, and a path with a dot segment, `web.config` or
   `index.php` is refused. A name is stored only when it has an extension and
@@ -647,9 +656,9 @@ What a product built on this adapter does when it moves to the kernel:
   the container binds `Database\WpTransactionManager` (`@api`) over
   the connection adapter. Inside an open boundary a failure rethrows and
   undoes only the inner work; the outer boundary decides. The transaction
-  belongs to the `$wpdb` connection: a boundary another product opens inside
+  belongs to the `$wpdb` connection: a boundary another plugin opens inside
   yours is a savepoint and commits with yours. The copies of this package
-  that the products on a site bundle share that state through the
+  that the plugins on a site bundle share that state through the
   `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with
   `version` (1), `depth`, `ended`, `session` and `rollbackOnTimeout`; this
   shape is part of the promise, and a change of it raises `version`. An
@@ -703,13 +712,13 @@ What a product built on this adapter does when it moves to the kernel:
   instead of committing. A rollback does not undo a write to a table without
   transactions (MyISAM).
   `WpdbConnectionAdapter::transactionDepth()` and the nullable
-  `WpProductOptions::$privateDirectory` are new and additive;
+  `WpPluginOptions::$privateDirectory` are new and additive;
 - expect the plugin schema SQL to quote every name and to carry the integer
   display width MariaDB reports (`BIGINT(20)`), so on MariaDB an upgrade no
   longer reports a type change for the integer columns, and a reserved word
   is a usable key or column name; run
   `Database\Schema\Conformance\PluginSchemaConformanceTestCase` in the
-  product's integration suite over its schema classes;
+  plugin's integration suite over its schema classes;
 
 ## Lifecycle
 
@@ -871,7 +880,7 @@ Each guarantee names the tests that prove it; a test under
   `Security\WpCallbackGateTest::aLoginOnlyRequirementIsRefused`.
 - **A public route runs only when its own rewrite rule matched.** The front
   entry acts when `$wp->matched_rule` is the route's rule and the exact key
-  of the product's query variable names it in the rule's query; a query or
+  of the plugin's query variable names it in the rule's query; a query or
   body variable never selects a route or a capture, Symfony takes the
   captures from the path and the methods, and the kernel runs that route and
   no other of the router. The admin entry never serves a front route.
@@ -886,7 +895,7 @@ Each guarantee names the tests that prove it; a test under
   405 or 500 on the wire, a login redirect is the framework's 303, and a
   query WordPress reads as a missing page (`?paged=50`) never changes the
   status. WordPress's canonical redirect is skipped for a path that matched
-  one of the product's rules, so a route path is never answered with a 301
+  one of the plugin's rules, so a route path is never answered with a 301
   to the same path with a slash.
   `Integration\Http\FrontStatusOverHttpTest::aGrantedRouteIs200WhateverWordPressSentBefore`,
   `::aRefusalCarriesItsOwnStatusOnTheWire`,
@@ -910,19 +919,19 @@ Each guarantee names the tests that prove it; a test under
   `Security\RestNonceTest::aClientCannotClaimStatelessness`.
 - **A stateless REST write needs no nonce, and nothing else changes.** A write
   WordPress authenticated with an application password, or with a bearer
-  token the product's `bearerTokenCheck` confirms, that sends no login cookie
+  token the plugin's `bearerTokenCheck` confirms, that sends no login cookie
   is accepted without `X-WP-Nonce`; the capability still decides, a browser
   header that names another origin is refused, and a login cookie, an early
   user, an anonymous caller or a page stays cookie-based.
   `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordWriteNeedsNoNonce`,
-  `Integration\Http\RestStatelessWriteOverHttpTest::aBearerTheProductConfirmsWritesWithNoNonce`,
-  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aBearerThePluginConfirmsWritesWithNoNonce`,
+  `Runtime\BearerTokenCheckWiringTest::aBearerThePluginConfirmsIsStatelessAndNeedsNoNonce`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aBrowserHeaderNamingAnotherOriginIsStillRefused`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aLoginCookieWithoutANonceIsRefusedWhateverAuthorizationHeaderComesWithIt`,
   `Integration\Http\RestStatelessWriteOverHttpTest::anyLoginCookieOverHttpOrHttpsMakesAnApplicationPasswordWriteNeedTheNonce`,
   `Integration\Http\RestStatelessWriteOverHttpTest::aSafeMethodWordPressOverridesIntoAWriteNeedsTheNonce`,
   `Integration\Http\RestStatelessWriteOverHttpTest::anApplicationPasswordCountsOnlyWhenWordPressValidatedIt`,
-  `Integration\Http\RestStatelessWriteOverHttpTest::aConfirmedBearerIsNeverStatelessWithoutTheCheckOfTheProduct`,
+  `Integration\Http\RestStatelessWriteOverHttpTest::aConfirmedBearerIsNeverStatelessWithoutTheCheckOfThePlugin`,
   `Integration\Http\RestStatelessWriteOverHttpTest::anInternalRequestInsideACookieRequestDoesNotBecomeStateless`,
   `Conformance\WpRestPermissionCallbackAgreesWithTheGateTest::aStatelessRequestIsGrantedByBoth`,
   `Security\RestNonceTest::aStatelessRequestStillNeedsTheCapability`.
@@ -992,7 +1001,7 @@ page can read a public route of the kernel as a script whatever its `#[Cors]`
 says. `#[Cors]` restricts which origins a browser lets read a response, not
 who can read a public route: a JSONP request carries no `wp_rest` nonce, so a
 cookie does not log it in and a route that requires login answers 401. A
-product that must not expose a public route to JSONP turns it off with
+plugin that must not expose a public route to JSONP turns it off with
 `rest_jsonp_enabled`.
 
 ## Session and flash guarantees
@@ -1019,7 +1028,7 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   hook only then. No request attribute or header decides.
   `Integration\Http\Session\WpSessionActiveTest::noRequestAttributeDecides`,
   `Integration\Http\Session\WpStatelessEntriesTest::anApplicationPasswordRequestTouchesNoSession`,
-  `Runtime\BearerTokenCheckWiringTest::aBearerTheProductConfirmsIsStatelessAndNeedsNoNonce`.
+  `Runtime\BearerTokenCheckWiringTest::aBearerThePluginConfirmsIsStatelessAndNeedsNoNonce`.
 - **The anonymous cookie cannot be forged or downgraded.** Its value is an id
   of 20 random bytes the server issued and an HMAC under `wp_salt('nonce')`
   with a purpose label, compared with `hash_equals()`; a bad value is ignored
@@ -1055,7 +1064,7 @@ database, and the ones that extend `SessionHttpTestCase` go through a
 - **Two plugins never share a session**: each has its own records, cookie,
   hooks and sweep. `Integration\Runtime\TwoPluginsOneRequestTest::sessionsOfTwoPluginsDoNotMix`,
   `Integration\Runtime\TwoPluginsOneRequestTest::eachPluginHasItsOwnAnonymousCookie`,
-  `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOneProductIsNotConsumedByTheOther`.
+  `Integration\Runtime\TwoPluginsOneRequestTest::flashOfOnePluginIsNotConsumedByTheOther`.
 
 ## Database
 
@@ -1166,7 +1175,7 @@ literal URL is refused because `wp_http_validate_url()` refuses it.
 
 ## Cache
 
-`cache.app` is a `Cache\WpObjectCacheAdapter` over the product's cache group.
+`cache.app` is a `Cache\WpObjectCacheAdapter` over the plugin's cache group.
 The backend is chosen once per pool and per installation: the object cache
 when a persistent drop-in is loaded, transients otherwise, never the
 per-request object cache. `clear()` bumps a namespace version and never
@@ -1179,9 +1188,9 @@ a real WordPress (`WpObjectCacheAdapterConformanceTest`,
 
 ## Protected store
 
-The `FilesystemInterface` of a product is `Filesystem\WpPrivateFilesystem`,
+The `FilesystemInterface` of a plugin is `Filesystem\WpPrivateFilesystem`,
 in `<uploads basedir>/middaglib-private/<plugin-slug>-<segment>` or in the
-directory the product passes as `WpProductOptions::$privateDirectory`. The
+directory the plugin passes as `WpPluginOptions::$privateDirectory`. The
 segment is 128 random bits the site draws once and keeps in the option
 `middaglib_private_store_segment` (never autoloaded, never part of a URL),
 so the URL of a stored file cannot be derived from the public plugin slug;
@@ -1243,10 +1252,10 @@ location ~* /wp-content/uploads/middaglib-private/ {
 }
 ```
 
-Uninstall keeps the store: the files are the product's data, so a product
+Uninstall keeps the store: the files are the plugin's data, so a plugin
 that keeps nothing after uninstall deletes them in `onUninstall()` through
 the store's own `delete()`, path by path. The segment option is shared by
-every product of the site and stays.
+every plugin of the site and stays.
 
 The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
 (`WpFilesystemConformanceTest`).
@@ -1254,12 +1263,12 @@ The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
 ## Plugin schema test case
 
 `Database\Schema\Conformance\PluginSchemaConformanceTestCase` (`@api`)
-checks a product's schema classes against the columns its domain uses, on a
+checks a plugin's schema classes against the columns its domain uses, on a
 real database: every table and column is declared, installing creates every
-table under the site and product prefixes with its columns and keys, a
+table under the site and plugin prefixes with its columns and keys, a
 second `dbDelta()` reports no change, a new column is added by the upgrade,
 a type change is refused with the column named, and two prefixes never
-touch each other. A product extends it in its integration suite. It imports
+touch each other. A plugin extends it in its integration suite. It imports
 PHPUnit, which that suite installs.
 
 ## Shortcode output
@@ -1429,7 +1438,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\WpDebug`
 - `Middag\WordPress\Runtime\WpFacadeLoader`
 - `Middag\WordPress\Runtime\WpKernel`
-- `Middag\WordPress\Runtime\WpProductOptions`
+- `Middag\WordPress\Runtime\WpPluginOptions`
 
 ### Security
 
@@ -1451,7 +1460,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Settings\SettingsPageRegistrar`
 - `Middag\WordPress\Settings\Tab`
 
-`SettingsPageRegistrar` is built by the library in the product's container (`Kernel::get(SettingsPageRegistrar::class)`) with the capability map and the callback gate. `register(string $page, string $optionGroup, array $tabs, string $capabilityKey)` and `addPage(string $parentSlug, string $page, string $pageTitle, string $menuTitle, string $capabilityKey, object|string $controller, string $action, callable $render)` take a capability key of the map with no default (WP-008, rule 23). `register()` refuses WordPress's own option groups, listed in the public constant `SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS`, with a `LogicException`, and so it refuses a field named after an option of WordPress (`WORDPRESS_OPTIONS`, `WORDPRESS_PROTECTED_OPTIONS`, any name that ends with `user_roles`) or after an option another group registered, before it stages anything. The `SettingsRegistrar` it stages settings through is `@internal` and defaults to a fresh instance, so consumers never name it. Do not pass one from outside the package.
+`SettingsPageRegistrar` is built by the library in the plugin's container (`Kernel::get(SettingsPageRegistrar::class)`) with the capability map and the callback gate. `register(string $page, string $optionGroup, array $tabs, string $capabilityKey)` and `addPage(string $parentSlug, string $page, string $pageTitle, string $menuTitle, string $capabilityKey, object|string $controller, string $action, callable $render)` take a capability key of the map with no default (WP-008, rule 23). `register()` refuses WordPress's own option groups, listed in the public constant `SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS`, with a `LogicException`, and so it refuses a field named after an option of WordPress (`WORDPRESS_OPTIONS`, `WORDPRESS_PROTECTED_OPTIONS`, any name that ends with `user_roles`) or after an option another group registered, before it stages anything. The `SettingsRegistrar` it stages settings through is `@internal` and defaults to a fresh instance, so consumers never name it. Do not pass one from outside the package.
 
 ### Support
 

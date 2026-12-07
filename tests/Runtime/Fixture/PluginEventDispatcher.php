@@ -15,12 +15,12 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
- * An event dispatcher of a product: what the access listener must not be
+ * An event dispatcher of a plugin: what the access listener must not be
  * registered on.
  *
  * @internal
  */
-final class ProductEventDispatcher extends EventDispatcher
+final class PluginEventDispatcher extends EventDispatcher
 {
     public static function create(): EventDispatcher
     {

@@ -12,10 +12,10 @@ declare(strict_types=1);
 
 // The router of `php -S` for a Settings save over real HTTP: it serves the
 // WordPress of WORDPRESS_DIR with RestFixtureKernel booted on
-// `plugins_loaded`. On `admin_init` the product registers its settings group
+// `plugins_loaded`. On `admin_init` the plugin registers its settings group
 // with the `items.edit` capability, first with fields named after options of
 // WordPress (`default_role`, `users_can_register`) beside its own; when
-// register() refuses them, it registers its own field alone, as a product
+// register() refuses them, it registers its own field alone, as a plugin
 // would after the refusal.
 
 use Middag\WordPress\Settings\Field;

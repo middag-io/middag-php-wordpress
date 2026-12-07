@@ -13,17 +13,17 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Kernel\Facade\HookFacade;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 
 /**
- * A product that hands the framework's HookFacade itself, with no subclass in
+ * A plugin that hands the framework's HookFacade itself, with no subclass in
  * its own slot.
  */
-final class BareHookFacadeKernel extends FixtureProductKernel
+final class BareHookFacadeKernel extends FixturePluginKernel
 {
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'barehook', tablePrefix: 'barehook_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'barehook', tablePrefix: 'barehook_');
     }
 
     protected static function hookFacade(): string

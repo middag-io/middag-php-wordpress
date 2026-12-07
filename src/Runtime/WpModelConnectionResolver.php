@@ -17,7 +17,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Persistence\Contract\ConnectionResolverInterface;
 
 /**
- * The connection of a product's Model slot (WP-011, "Inertia, the Model slot
+ * The connection of a plugin's Model slot (WP-011, "Inertia, the Model slot
  * and the session bags"). The boot sets it before any model runs and the
  * container builds the connection on the first model query, so a boot that
  * never touches a model never touches `$wpdb`.
@@ -29,7 +29,7 @@ final class WpModelConnectionResolver implements ConnectionResolverInterface
     private ?ConnectionAdapterInterface $connection = null;
 
     /**
-     * @param Closure(): ConnectionAdapterInterface $factory reads the connection from the product's container
+     * @param Closure(): ConnectionAdapterInterface $factory reads the connection from the plugin's container
      */
     public function __construct(
         private readonly Closure $factory,

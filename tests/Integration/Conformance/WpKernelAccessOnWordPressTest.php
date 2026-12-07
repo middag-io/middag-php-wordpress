@@ -27,7 +27,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 /**
  * WP-008 rule 28 on a real WordPress: the framework's access kit against
- * the gate the fixture product compiles, with admin requests the factory
+ * the gate the fixture plugin compiles, with admin requests the factory
  * builds, real users and WordPress's nonces.
  *
  * @internal

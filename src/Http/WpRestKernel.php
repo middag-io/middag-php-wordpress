@@ -40,7 +40,7 @@ use WP_REST_Response;
 use WP_REST_Server;
 
 /**
- * The REST entry of a product (WP-007 rules 7 to 10, WP-008 rules 16 to 19).
+ * The REST entry of a plugin (WP-007 rules 7 to 10, WP-008 rules 16 to 19).
  *
  * - **One registration path.** {@see registerRoute()} is the only code that
  *   calls `register_rest_route()`. Both registrars
@@ -52,7 +52,7 @@ use WP_REST_Server;
  *   WordPress may call it again, also to build the `Allow` header, and
  *   `OPTIONS` is decided like any other method.
  * - **The kernel decides again.** {@see handle()} hands the same converted
- *   request to the product's framework kernel (`http_kernel`), whose access
+ *   request to the plugin's framework kernel (`http_kernel`), whose access
  *   listener calls the same gate; arguments come from the framework's
  *   argument resolver, never from `get_param()`.
  * - **CORS only with `#[Cors]`.** {@see preflight()} answers the CORS
@@ -186,7 +186,7 @@ final class WpRestKernel
 
     /**
      * Every route {@see registerRoute()} registered in this request, the
-     * registrars' and a product's direct calls alike, as it was given.
+     * registrars' and a plugin's direct calls alike, as it was given.
      *
      * @internal read by the route access report
      *
@@ -230,7 +230,7 @@ final class WpRestKernel
     }
 
     /**
-     * The route callback: the product's framework kernel handles the
+     * The route callback: the plugin's framework kernel handles the
      * converted request, as the main request for the first route of the
      * process and as a sub-request for any other, and its response goes back
      * to WordPress.

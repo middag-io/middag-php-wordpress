@@ -24,8 +24,8 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
- * Serves one main request the way the product's kernel does: the framework's
- * Inertia listener writes the product's configuration, then the adapter
+ * Serves one main request the way the plugin's kernel does: the framework's
+ * Inertia listener writes the plugin's configuration, then the adapter
  * builds the response.
  */
 trait InertiaHarness

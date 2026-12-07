@@ -28,17 +28,17 @@ use RuntimeException;
 use wpdb;
 
 /**
- * Two products booted in one request, as WP-011 supports, each with the
+ * Two plugins booted in one request, as WP-011 supports, each with the
  * transaction manager its own container binds over the one global `$wpdb`:
- * a boundary of the second product inside one of the first is a savepoint,
- * so the first product's boundary decides for both. Rows are counted on the
+ * a boundary of the second plugin inside one of the first is a savepoint,
+ * so the first plugin's boundary decides for both. Rows are counted on the
  * shared connection and, before the outer commit, on a second connection.
  *
  * @internal
  */
 #[CoversClass(WpdbConnectionAdapter::class)]
 #[CoversClass(WpTransactionManager::class)]
-final class TwoProductsOneTransactionTest extends TestCase
+final class TwoPluginsOneTransactionTest extends TestCase
 {
     private const string HOOK = 'tx_it_order_paid';
 
@@ -64,14 +64,14 @@ final class TwoProductsOneTransactionTest extends TestCase
     }
 
     #[Test]
-    public function eachProductHasItsOwnManagerOverTheSameConnection(): void
+    public function eachPluginHasItsOwnManagerOverTheSameConnection(): void
     {
         self::assertNotSame(AcmeTransactionKernel::get(TransactionManagerInterface::class), OtherTransactionKernel::get(TransactionManagerInterface::class));
         self::assertNotSame(AcmeTransactionKernel::get(ConnectionAdapterInterface::class), OtherTransactionKernel::get(ConnectionAdapterInterface::class));
     }
 
     #[Test]
-    public function theOtherProductFailsAndTheFirstCommitsOnlyItsOwnRows(): void
+    public function theOtherPluginFailsAndTheFirstCommitsOnlyItsOwnRows(): void
     {
         $this->listen(static function (): never {
             throw new RuntimeException('other');
@@ -83,21 +83,21 @@ final class TwoProductsOneTransactionTest extends TestCase
 
             try {
                 do_action(self::HOOK);
-                self::fail('The other product failure was not rethrown.');
+                self::fail('The other plugin failure was not rethrown.');
             } catch (RuntimeException) {
-                // The other product's savepoint undid its own row alone.
+                // The other plugin's savepoint undid its own row alone.
             }
 
             $this->write(AcmeTransactionKernel::class, 'acme 2');
             $seenOutside = $this->countOnASecondConnection();
         });
 
-        self::assertSame(0, $seenOutside, 'Work of the first product was committed before its boundary ended.');
+        self::assertSame(0, $seenOutside, 'Work of the first plugin was committed before its boundary ended.');
         self::assertSame(['acme 1', 'acme 2'], $this->labels());
     }
 
     #[Test]
-    public function theFirstProductFailsAfterTheOtherSucceededAndNothingStays(): void
+    public function theFirstPluginFailsAfterTheOtherSucceededAndNothingStays(): void
     {
         $this->listen(null);
         $failure = new RuntimeException('acme');
@@ -111,26 +111,26 @@ final class TwoProductsOneTransactionTest extends TestCase
         });
 
         self::assertSame($failure, $returned);
-        self::assertSame(0, $this->rowCount(), 'A row of either product stayed after the outer rollback.');
+        self::assertSame(0, $this->rowCount(), 'A row of either plugin stayed after the outer rollback.');
         self::assertSame(0, $this->countOnASecondConnection());
     }
 
     #[Test]
-    public function theOtherProductSucceedsAndCommitsWithTheFirst(): void
+    public function theOtherPluginSucceedsAndCommitsWithTheFirst(): void
     {
         $this->listen(null);
 
         $this->manager(AcmeTransactionKernel::class)->executeAtomic(function (): void {
             $this->write(AcmeTransactionKernel::class, 'acme 1');
             do_action(self::HOOK);
-            self::assertSame(0, $this->countOnASecondConnection(), 'The other product committed before the outer boundary ended.');
+            self::assertSame(0, $this->countOnASecondConnection(), 'The other plugin committed before the outer boundary ended.');
         });
 
         self::assertSame(['acme 1', 'other 1'], $this->labels());
     }
 
     /**
-     * The other product listens to the hook in its own atomic boundary,
+     * The other plugin listens to the hook in its own atomic boundary,
      * writes a row, then runs `$then`.
      */
     private function listen(?callable $then): void

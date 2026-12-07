@@ -49,7 +49,7 @@
     "symfony/expression-language": "^7.4 || ^8.1"
   },
   "suggest": {
-    "phpunit/phpunit": "Runs the conformance kits (the Conformance namespaces) in a product's own test suite; never needed in production (^11.0)"
+    "phpunit/phpunit": "Runs the conformance kits (the Conformance namespaces) in a plugin's own test suite; never needed in production (^11.0)"
   },
   "autoload": {
     "psr-4": {

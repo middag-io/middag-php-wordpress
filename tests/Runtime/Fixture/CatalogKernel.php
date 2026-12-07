@@ -12,23 +12,23 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Fixture\Catalog\CatalogService;
 
 /**
- * A product whose module keeps its classes under `classes/`. With
+ * A plugin whose module keeps its classes under `classes/`. With
  * {@see $sourceDirectory} null, the row names no source directory and
  * discovery looks for `src/`, which the root does not have.
  *
  * @internal
  */
-final class CatalogKernel extends FixtureProductKernel
+final class CatalogKernel extends FixturePluginKernel
 {
     public static ?string $sourceDirectory = 'classes';
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'catalog', tablePrefix: 'catalog_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'catalog', tablePrefix: 'catalog_');
     }
 
     protected static function moduleDirectories(): array

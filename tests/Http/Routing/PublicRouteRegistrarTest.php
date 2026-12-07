@@ -114,7 +114,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
     public function onlyAPublicInstanceMethodIsAnAction(): void
     {
         foreach (['__construct', 'missing'] as $method) {
-            $this->resetProduct();
+            $this->resetPlugin();
             FrontKernel::$routes = static function (PublicRouteRegistrar $public) use ($method): void {
                 $public->addRoute('x', '/x', OrdersController::class, $method, [], ['GET']);
             };
@@ -162,7 +162,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
     public function aPathARuleCannotCarryIsRefused(): void
     {
         foreach (['/' => 'root path', '/hello/' => 'ends with a slash', '/page/{n?1}' => 'optional capture', '/a b' => null] as $path => $message) {
-            $this->resetProduct();
+            $this->resetPlugin();
             FrontKernel::$routes = static function (PublicRouteRegistrar $public) use ($path): void {
                 $public->addRoute('p', $path, OrdersController::class, 'hello', [], ['GET']);
             };
@@ -202,7 +202,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
         self::assertSame(['query_vars', 'redirect_canonical'], array_keys($GLOBALS['__wp_test_filters']));
         self::assertSame(['existing', 'front_fixture_route'], $this->registrar()->registerQueryVar(['existing']));
 
-        // The product kernel's handle() is the only front dispatcher.
+        // The plugin kernel's handle() is the only front dispatcher.
         self::assertCount(1, $GLOBALS['__wp_test_actions']['template_redirect']);
     }
 
@@ -243,7 +243,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
         $hello = $this->registrar()->getRegisteredRoutes()['hello'];
 
         // The rule matched but the query of the matched rule names another
-        // product's variable, a longer or a shorter key, or another route.
+        // plugin's variable, a longer or a shorter key, or another route.
         foreach (['other_route=order', 'front_fixture_route2=order', 'xfront_fixture_route=order', 'fixture_route=order', 'front_fixture_route[]=order', 'front_fixture_route=hello'] as $query) {
             $this->serve('/orders/42', $orders, $query);
             self::assertFalse($this->ended, $query);
@@ -270,7 +270,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
         $this->boot();
         $this->logIn('orders.view');
 
-        // No rule of the product matched: a query or a body variable that
+        // No rule of the plugin matched: a query or a body variable that
         // names a route selects nothing.
         $this->request('/sample-page', 'GET', ['front_fixture_route' => 'order', 'id' => '1']);
         self::assertSame('order', get_query_var('front_fixture_route'));
@@ -326,7 +326,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
     {
         $this->boot();
 
-        // After the front routes, the product loads a route of the same name
+        // After the front routes, the plugin loads a route of the same name
         // into the router (as an admin route), whose action declares no
         // capability and relies on the page capability the admin entry adds.
         $router = FrontKernel::get(WpRouter::class);
@@ -429,7 +429,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
      */
     private function rebootAnd(string $path, array $server = []): void
     {
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         $this->request($path, 'GET', [], [], $server);
         $this->templateRedirect();

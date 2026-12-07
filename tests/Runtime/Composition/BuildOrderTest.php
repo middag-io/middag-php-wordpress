@@ -57,7 +57,7 @@ final class BuildOrderTest extends TestCase
         OrdersKernel::init();
         OrdersKernel::container();
 
-        // When the product's definitions run (step 6): the bootstrap (2), the
+        // When the plugin's definitions run (step 6): the bootstrap (2), the
         // messenger (3) and discovery (4) ran; the framework defaults (7) and
         // the framework passes (10) did not.
         self::assertTrue(BootRecorder::$atBuild['bootstrap']);
@@ -83,7 +83,7 @@ final class BuildOrderTest extends TestCase
     {
         OrdersKernel::init();
 
-        // The host entry tagged at step 8, after the product's definitions, is
+        // The host entry tagged at step 8, after the plugin's definitions, is
         // published by the visibility pass of step 10.
         self::assertInstanceOf(Widget::class, OrdersKernel::get(Widget::class));
         self::assertTrue(OrdersKernel::container()->has('http_kernel'));

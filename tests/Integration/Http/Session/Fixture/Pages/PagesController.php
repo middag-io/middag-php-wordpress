@@ -24,7 +24,7 @@ use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * The pages of a session suite product: each answers what the framework
+ * The pages of a session suite plugin: each answers what the framework
  * shared for the page (`flash`, `errors`, `csrfToken`) as JSON.
  */
 final class PagesController extends AbstractWpController

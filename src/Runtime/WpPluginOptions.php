@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 
 /**
- * The product's values, carried to the base kernel, to {@see WpBootstrap} and
+ * The plugin's values, carried to the base kernel, to {@see WpBootstrap} and
  * to the lifecycle.
  *
  * The constructor validates every value. The default capability map is empty
@@ -28,7 +28,7 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
  *
  * @api
  */
-final readonly class WpProductOptions
+final readonly class WpPluginOptions
 {
     private const string COMPONENT_PATTERN = '/^[a-z][a-z0-9_-]{0,39}$/D';
 
@@ -46,13 +46,13 @@ final readonly class WpProductOptions
     /**
      * @param string       $pluginFile         the main file: its header gives the version, its directory the base path
      * @param string       $componentName      ^[a-z][a-z0-9_-]{0,39}$
-     * @param string       $tablePrefix        prefix of the product's tables after the site prefix: ^[a-z0-9_]+$, never empty
-     * @param int          $schemaVersion      0 means the product has no tables
+     * @param string       $tablePrefix        prefix of the plugin's tables after the site prefix: ^[a-z0-9_]+$, never empty
+     * @param int          $schemaVersion      0 means the plugin has no tables
      * @param null|string  $cacheGroup         [a-z0-9_]{1,40}; the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
      * @param null|string  $failureTable       the durable failure table; null when nothing is async
      * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
-     * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
+     * @param null|string  $vendorDirectory    the plugin's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
      * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug>-<segment> when null
@@ -83,7 +83,7 @@ final readonly class WpProductOptions
         }
 
         if (preg_match(self::PREFIX_PATTERN, $tablePrefix) !== 1) {
-            throw new InvalidArgumentException(sprintf('The product table prefix must match [a-z0-9_]+ and not be empty, "%s" given.', WpSqlIdentifier::excerpt($tablePrefix)));
+            throw new InvalidArgumentException(sprintf('The plugin table prefix must match [a-z0-9_]+ and not be empty, "%s" given.', WpSqlIdentifier::excerpt($tablePrefix)));
         }
 
         if ($schemaVersion < 0) {
@@ -117,7 +117,7 @@ final readonly class WpProductOptions
     }
 
     /**
-     * The product's own vendor directory: the configured one, or the plugin
+     * The plugin's own vendor directory: the configured one, or the plugin
      * directory's `vendor/`.
      */
     public function vendorPath(): string
@@ -126,7 +126,7 @@ final readonly class WpProductOptions
     }
 
     /**
-     * Name of the option that holds the product's schema version.
+     * Name of the option that holds the plugin's schema version.
      */
     public function versionOption(): string
     {

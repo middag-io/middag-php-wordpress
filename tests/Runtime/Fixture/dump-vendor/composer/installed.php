@@ -10,7 +10,7 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-// The Composer set of the dump fixture product: what the library fingerprint reads.
+// The Composer set of the dump fixture plugin: what the library fingerprint reads.
 return [
     'root' => ['name' => 'acme/dumped', 'version' => '1.0.0', 'reference' => null],
     'versions' => [

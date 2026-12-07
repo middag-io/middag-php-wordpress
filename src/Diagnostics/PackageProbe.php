@@ -29,7 +29,7 @@ use Middag\WordPress\Runtime\WpKernel;
  *   whose bootstrap chooses between autoloaders (its own `vendor/` or a shared
  *   one) passes the chosen path as `autoloaderPath`; the check reports it and
  *   fails when that file does not exist;
- * - `kernel`: the product kernel answers {@see WpKernel::container()} (read-only:
+ * - `kernel`: the plugin kernel answers {@see WpKernel::container()} (read-only:
  *   it never boots the kernel; a failed boot is reported with its cause class);
  * - `version`: the package declared a version.
  *

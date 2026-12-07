@@ -128,7 +128,7 @@ final class FrontStatusOverHttpTest extends TestCase
     #[Test]
     public function aGrantedRouteIs200WhateverWordPressSentBefore(): void
     {
-        // Warm the rewrite rules: the first request of the product stores them.
+        // Warm the rewrite rules: the first request of the plugin stores them.
         $this->request('GET', '/front-it/welcome');
 
         [$status, , $body] = $this->request('GET', '/front-it/welcome');

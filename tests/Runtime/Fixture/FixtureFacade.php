@@ -15,7 +15,7 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * Facade base of the Fixture fixture product: its own facade slot.
+ * Facade base of the Fixture fixture plugin: its own facade slot.
  *
  * @internal
  */

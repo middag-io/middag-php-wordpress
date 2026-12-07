@@ -14,23 +14,23 @@ namespace Middag\WordPress\Tests\Integration\Http\Fixture;
 
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Front\PagesController;
-use Middag\WordPress\Tests\Runtime\Fixture\FixtureProductKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
- * A product booted on a real WordPress with front routes: its controller is
+ * A plugin booted on a real WordPress with front routes: its controller is
  * discovered from `Fixture/Front`; its front entry emits into a recording
  * emitter. The test adds the routes and registers them, as `wire()` does on
  * `init` in a plugin.
  *
  * @internal
  */
-final class FrontFixtureKernel extends FixtureProductKernel
+final class FrontFixtureKernel extends FixturePluginKernel
 {
     public const string COMPONENT = 'front-it';
 
@@ -50,9 +50,9 @@ final class FrontFixtureKernel extends FixtureProductKernel
         $public->addRoute('welcome', '/front-it/welcome', PagesController::class, 'welcome', [], ['GET']);
     }
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: self::COMPONENT,
             tablePrefix: 'front_it_',

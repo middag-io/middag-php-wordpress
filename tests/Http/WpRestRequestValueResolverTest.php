@@ -16,7 +16,7 @@ use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -72,7 +72,7 @@ final class WpRestRequestValueResolverTest extends TestCase
         $builder = new ContainerBuilder();
         (new WpBootstrap(
             new WpComponentContext('acme', '1.0.0'),
-            new WpProductOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_'),
+            new WpPluginOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_'),
         ))->configure($builder);
 
         self::assertTrue($builder->hasDefinition(WpRestRequestValueResolver::class));

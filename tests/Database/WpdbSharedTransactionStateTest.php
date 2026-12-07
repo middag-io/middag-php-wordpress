@@ -25,9 +25,9 @@ use stdClass;
 use wpdb;
 
 /**
- * Two products on one site each build their own adapter over the one global
+ * Two plugins on one site each build their own adapter over the one global
  * `$wpdb`: the transaction state belongs to the connection, so a boundary
- * one product opens inside another product's boundary is a savepoint, never
+ * one plugin opens inside another plugin's boundary is a savepoint, never
  * a `START TRANSACTION` that would commit the outer work.
  *
  * @internal
@@ -63,7 +63,7 @@ final class WpdbSharedTransactionStateTest extends TestCase
     }
 
     #[Test]
-    public function aGracefulBoundaryOfAnotherProductInsideAnOpenOneRethrows(): void
+    public function aGracefulBoundaryOfAnotherPluginInsideAnOpenOneRethrows(): void
     {
         $wpdb = new wpdb();
         $acme = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_')));
@@ -75,7 +75,7 @@ final class WpdbSharedTransactionStateTest extends TestCase
                 $other->executeGraceful(static function () use ($failure): never {
                     throw $failure;
                 });
-                self::fail('The nested graceful boundary of the other product returned the failure.');
+                self::fail('The nested graceful boundary of the other plugin returned the failure.');
             } catch (RuntimeException $runtimeException) {
                 self::assertSame($failure, $runtimeException);
             }

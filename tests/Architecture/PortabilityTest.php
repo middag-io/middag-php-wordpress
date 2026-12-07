@@ -30,7 +30,7 @@ use ReflectionClass;
  *   for example), or any other package of the vendor, is out. The runtime
  *   allowlist of the CI purity job enforces the same rule on composer.json,
  *   the lock and every import; this test keeps it in the unit suite too.
- * - No concrete facade in src/: a facade binds a product's container slot, so
+ * - No concrete facade in src/: a facade binds a plugin's container slot, so
  *   it belongs to the consumer plugin, never to the adapter.
  *
  * @internal

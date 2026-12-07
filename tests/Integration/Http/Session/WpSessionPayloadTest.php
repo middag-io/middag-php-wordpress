@@ -21,7 +21,7 @@ use PHPUnit\Framework\Attributes\Test;
 use stdClass;
 
 /**
- * The record is JSON, bounded, under the product's bag keys (WP-013, "Where
+ * The record is JSON, bounded, under the plugin's bag keys (WP-013, "Where
  * the data lives").
  *
  * @internal
@@ -135,7 +135,7 @@ final class WpSessionPayloadTest extends SessionTestCase
     }
 
     #[Test]
-    public function theBagKeysAreTheProducts(): void
+    public function theBagKeysAreThePlugins(): void
     {
         $this->visit();
         $token = $this->signIn('alice');
@@ -169,6 +169,6 @@ final class WpSessionPayloadTest extends SessionTestCase
     {
         self::assertSame(WordPressAdapterException::class, get_parent_class(WpSessionPayloadException::class));
         self::assertInstanceOf(WpSessionPayloadException::class, WpSessionPayloadException::notEncodable('x'));
-        self::assertSame('The session record is 9000 bytes, over the limit of 8192; keep large data in a table of the product and a key in the session.', WpSessionPayloadException::tooLarge(9000, 8192)->getMessage());
+        self::assertSame('The session record is 9000 bytes, over the limit of 8192; keep large data in a table of the plugin and a key in the session.', WpSessionPayloadException::tooLarge(9000, 8192)->getMessage());
     }
 }
