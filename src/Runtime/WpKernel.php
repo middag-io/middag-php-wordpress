@@ -300,7 +300,14 @@ abstract class WpKernel implements HostKernelInterface
      */
     final public static function activate(bool $networkWide = false): void
     {
-        self::forEachSite($networkWide ? NetworkSupport::CURRENT_NETWORK : null, self::activateSite(...));
+        $scope = $networkWide ? NetworkSupport::CURRENT_NETWORK : null;
+
+        // Two passes: every site gets its schema and the plugin's step before
+        // any site schedules anything, so a plugin step that throws on one
+        // site of a network leaves no released message or event on another.
+        $sites = self::sitesOf($scope);
+        self::onEachSite($sites, self::prepareSite(...));
+        self::onEachSite($sites, self::scheduleSite(...));
     }
 
     /**
@@ -576,8 +583,31 @@ abstract class WpKernel implements HostKernelInterface
      */
     private static function forEachSite(?string $scope, callable $step): void
     {
-        $sites = $scope === null ? [] : NetworkSupport::sites($scope === NetworkSupport::EVERY_NETWORK);
+        self::onEachSite(self::sitesOf($scope), $step);
+    }
 
+    /**
+     * The sites of `$scope`; none (the current site only) for null or off
+     * multisite.
+     *
+     * @param null|NetworkSupport::* $scope
+     *
+     * @return list<int>
+     */
+    private static function sitesOf(?string $scope): array
+    {
+        return $scope === null ? [] : NetworkSupport::sites($scope === NetworkSupport::EVERY_NETWORK);
+    }
+
+    /**
+     * Run `$step` on each site of `$sites`, or on the current site when the
+     * list is empty.
+     *
+     * @param list<int>        $sites
+     * @param callable(): void $step
+     */
+    private static function onEachSite(array $sites, callable $step): void
+    {
         if ($sites === []) {
             $step();
 
@@ -589,7 +619,20 @@ abstract class WpKernel implements HostKernelInterface
         }
     }
 
+    /**
+     * The whole activation of the current site.
+     */
     private static function activateSite(): void
+    {
+        self::prepareSite();
+        self::scheduleSite();
+    }
+
+    /**
+     * The first pass of an activation: the schema, the options that make the
+     * next boot rebuild its state, and the plugin's step.
+     */
+    private static function prepareSite(): void
     {
         $options = self::pluginOptions();
 
@@ -610,6 +653,15 @@ abstract class WpKernel implements HostKernelInterface
         // next activation runs again from the start (the schema step skips a
         // site that is not behind).
         static::onActivate();
+    }
+
+    /**
+     * The second pass of an activation: the parked messages are scheduled
+     * again and the session sweep is scheduled.
+     */
+    private static function scheduleSite(): void
+    {
+        $options = self::pluginOptions();
 
         WpRedelivery::unpark($options->componentName);
 

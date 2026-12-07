@@ -34,6 +34,9 @@ final class NetworkKernel extends FixturePluginKernel
     /** Whether onActivate() throws, as a plugin whose activation aborts. */
     public static bool $throw = false;
 
+    /** The site whose onActivate() throws; 0 for none. */
+    public static int $throwOnSite = 0;
+
     protected static function plugin(): WpPluginOptions
     {
         return new WpPluginOptions(
@@ -65,7 +68,7 @@ final class NetworkKernel extends FixturePluginKernel
     {
         self::$sites[] = 'activate@' . get_current_blog_id();
 
-        if (self::$throw) {
+        if (self::$throw || self::$throwOnSite === get_current_blog_id()) {
             throw new RuntimeException('The activation of the plugin failed.');
         }
     }

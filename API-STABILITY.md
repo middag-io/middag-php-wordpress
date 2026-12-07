@@ -310,13 +310,16 @@ adapter schedules anything (the parked messages, the session sweep). When it
 throws, WordPress leaves the plugin inactive with its tables and schema version
 only; the next activation runs again from the start, idempotently, and the
 uninstall removes what was left. A plugin's `onActivate()` sees no session
-sweep scheduled yet.
+sweep scheduled yet, and must be idempotent, as the adapter's steps are. A
+network activation runs the schema and `onActivate()` on every site before it
+schedules anything on any site.
 
 Inertia pages: the routed request of the admin and front entries keeps the
 URL the browser requested, query included, as its request URI, so the `url`
 of an Inertia page is that URL (`/wp-admin/admin.php?page=acme&route=/tickets/new&step=2`),
 not the route path; its path info is still the route path. A plugin that read
-`getRequestUri()` of a routed request for the route reads `getPathInfo()`.
+`getRequestUri()` of a routed request for the route reads `getPathInfo()`. The
+login redirect of a front 401 returns to that URL too.
 
 Capability map: `WpCapabilityChecker` logs a `warning` that names a key the
 map does not hold, then denies it, as before.
