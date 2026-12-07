@@ -14,12 +14,14 @@ namespace Middag\WordPress\Tests\Http;
 
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use PhpToken;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -176,6 +178,24 @@ final class WpRestKernelHandleTest extends TestCase
         self::assertTrue($served, 'WordPress echoes nothing');
         self::assertSame('plain text', $sapi->body);
         self::assertSame(['text/plain'], $sapi->headers['Content-Type'] ?? null);
+    }
+
+    #[Test]
+    public function aFailedServeIsLoggedAndNeverRethrown(): void
+    {
+        $sapi = new RecordingEmitter();
+        $logger = new RecordingLogger();
+        $kernel = RestKernelHarness::kernel(logger: $logger, http: RestKernelHarness::http(static fn (): Response => new Response('plain', 200, ['Content-Type' => 'text/plain'])), emitter: $sapi->emitter());
+        $response = $kernel->handle(KitController::class, 'open', new ConfigurableRestRequest());
+        RecordingEmitter::$failure = new RuntimeException('the SAPI failed');
+
+        $served = null;
+        $sapi->capture(static function () use ($kernel, $response, &$served): void {
+            $served = $kernel->serve(false, $response);
+        });
+
+        self::assertTrue($served, 'WordPress echoes nothing after a partial emit');
+        self::assertContains('The REST response could not be emitted: {exception}', array_column($logger->records, 'message'));
     }
 
     #[Test]

@@ -18,6 +18,7 @@ use Middag\WordPress\Http\Emission\SapiInterface;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Throwable;
@@ -54,6 +55,9 @@ final class RecordingEmitter implements SapiInterface
     /** When set, the next status line throws it, as a failing SAPI would. */
     public static ?Throwable $failure = null;
 
+    /** @var list<int> the status code passed with each header line */
+    public array $headerCodes = [];
+
     public function headersSentAt(): ?string
     {
         return $this->sentAt;
@@ -74,7 +78,7 @@ final class RecordingEmitter implements SapiInterface
         $this->statusLines[] = $line;
     }
 
-    public function header(string $line, bool $replace): void
+    public function header(string $line, bool $replace, int $code = 0): void
     {
         [$name, $value] = array_map(trim(...), explode(':', $line, 2)) + [1 => ''];
 
@@ -87,6 +91,7 @@ final class RecordingEmitter implements SapiInterface
         }
 
         $this->headers[$name][] = $value;
+        $this->headerCodes[] = $code;
     }
 
     public function remove(string $name): void
@@ -149,7 +154,7 @@ final class RecordingEmitter implements SapiInterface
         self::$failure = null;
         $builder->register($recorderId, self::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         $builder->getDefinition($entryId)
-            ->replaceArgument($emitterArgument, (new Definition(WpResponseEmitter::class))->setArguments([null, false, new Reference($recorderId)]))
+            ->replaceArgument($emitterArgument, (new Definition(WpResponseEmitter::class))->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE), false, new Reference($recorderId)]))
             ->setArgument($endArgument, (new Definition(Closure::class))->setFactory([self::class, 'endClosure']));
     }
 }

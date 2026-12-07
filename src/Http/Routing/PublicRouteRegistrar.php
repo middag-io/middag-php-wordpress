@@ -113,6 +113,9 @@ final class PublicRouteRegistrar
 
     private bool $handled = false;
 
+    /**
+     * @param null|Closure(): never $end @internal test seam: ends the request after the emit and the terminate; `exit` by default; a plugin leaves it at its default
+     */
     public function __construct(
         HostComponentContextInterface $context,
         private readonly WpRouter $router,

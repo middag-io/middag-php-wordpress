@@ -121,6 +121,9 @@ final class AdminRouteRegistrar
 
     private readonly EntryResponder $responder;
 
+    /**
+     * @param null|Closure(): never $end @internal test seam: ends the request after the emit and the terminate; `exit` by default; a plugin leaves it at its default
+     */
     public function __construct(
         private readonly HostComponentContextInterface $context,
         private readonly RouterInterface $router,
@@ -264,7 +267,7 @@ final class AdminRouteRegistrar
         }
 
         try {
-            $this->responder->body($response);
+            $this->responder->shell($response);
         } catch (Throwable $throwable) {
             $this->logger?->error('The admin page body could not be emitted: {exception}', ['exception' => $throwable]);
         }

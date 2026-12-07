@@ -12,15 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\TerminateRecorder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -204,6 +207,31 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
         self::assertSame('/things/data', $request->getPathInfo(), 'then retargeted by forRoute()');
         self::assertSame('physical', $request->query->get('probe'), 'with the bags of the physical request');
         self::assertSame(['data'], ThingsController::$ran);
+    }
+
+    #[Test]
+    public function theShellEmitsTheKeptRenderThroughTheAdminShellEmitter(): void
+    {
+        AdminKernel::$change = static function (ContainerBuilder $builder): void {
+            self::useRecordingEmitter($builder);
+            $builder->register('test.shell_logger', RecordingLogger::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+            $builder->setAlias(LoggerInterface::class, 'test.shell_logger');
+        };
+        $this->grant('things.view');
+        $this->boot();
+        $this->request('admin.php', ['page' => 'admin-fixture-things']);
+
+        $this->adminInit();
+        self::assertSame(200, $this->emitter()->status, 'the headers left on admin_init');
+        // WordPress printed admin-header.php since.
+        $this->emitter()->sentAt = '/var/www/wp-admin/admin-header.php:14';
+        $this->renderPage();
+
+        self::assertNotSame('', $this->emitter()->body, 'the body goes out in the shell');
+        $logger = AdminKernel::get('test.shell_logger');
+        self::assertInstanceOf(RecordingLogger::class, $logger);
+        $levels = array_column(array_filter($logger->records, static fn (array $record): bool => str_starts_with($record['message'], 'Headers were already sent')), 'level');
+        self::assertSame(['debug'], $levels, 'expected in the shell, so debug and never warning');
     }
 
     #[Test]

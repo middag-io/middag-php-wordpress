@@ -33,9 +33,9 @@ final class PhpSapi implements SapiInterface
         header($line, true, $code);
     }
 
-    public function header(string $line, bool $replace): void
+    public function header(string $line, bool $replace, int $code): void
     {
-        header($line, $replace);
+        header($line, $replace, $code);
     }
 
     public function remove(string $name): void

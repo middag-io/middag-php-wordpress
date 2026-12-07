@@ -118,6 +118,17 @@ final readonly class EntryResponder
     }
 
     /**
+     * The kept render inside the admin shell, through the emitter built for
+     * the shell: the headers left on `admin_init` and WordPress printed the
+     * admin header since, so the headers-already-sent state is logged at
+     * `debug` and the body goes out (WP-007, rule 13).
+     */
+    public function shell(Response $response): void
+    {
+        $this->emitter->forAdminShell()->emit($response);
+    }
+
+    /**
      * End the request, after the emit and the kernel's terminate.
      */
     public function end(): never

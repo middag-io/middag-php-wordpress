@@ -36,9 +36,12 @@ interface SapiInterface
     public function statusLine(string $line, int $code): void;
 
     /**
-     * Send one `Name: value` line; `$replace` false appends.
+     * Send one `Name: value` line; `$replace` false appends. `$code` is the
+     * response's status, passed again as Symfony's `sendHeaders()` does, so
+     * PHP never rewrites it for a `Location` (302) or a `WWW-Authenticate`
+     * (401) header.
      */
-    public function header(string $line, bool $replace): void;
+    public function header(string $line, bool $replace, int $code): void;
 
     /**
      * Remove a header queued earlier, while headers can still be sent.

@@ -56,6 +56,33 @@ final class WpResponseEmitterTest extends TestCase
     }
 
     #[Test]
+    public function theStatusLineIsSymfonysForAnUnknownOrACustomText(): void
+    {
+        $sapi = new RecordingEmitter();
+
+        $this->emit($sapi, new Response('', 299));
+        $this->emit($sapi, (new Response(''))->setStatusCode(299, 'Acme Custom'));
+        $this->emit($sapi, (new Response(''))->setStatusCode(299, ''));
+
+        self::assertStringEndsWith(' 299 unknown status', $sapi->statusLines[0]);
+        self::assertStringEndsWith(' 299 Acme Custom', $sapi->statusLines[1]);
+        self::assertStringEndsWith(' 299 ', $sapi->statusLines[2], 'RFC 9112: the SP before the reason phrase stays when the phrase is empty');
+    }
+
+    #[Test]
+    public function everyHeaderLineCarriesTheResponseStatus(): void
+    {
+        $sapi = new RecordingEmitter();
+        $response = new Response('', 202, ['Location' => '/jobs/7', 'WWW-Authenticate' => 'Bearer']);
+        $response->headers->setCookie(Cookie::create('a', '1'));
+
+        $this->emit($sapi, $response);
+
+        self::assertNotSame([], $sapi->headerCodes);
+        self::assertSame([202], array_values(array_unique($sapi->headerCodes)), 'PHP never rewrites it for Location (302) or WWW-Authenticate (401)');
+    }
+
+    #[Test]
     public function firstValueReplacesAndLaterValuesAppend(): void
     {
         $sapi = new RecordingEmitter();

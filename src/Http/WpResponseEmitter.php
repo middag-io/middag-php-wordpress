@@ -16,6 +16,7 @@ use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Emission\PhpSapi;
 use Middag\WordPress\Http\Emission\SapiInterface;
 use Psr\Log\LoggerInterface;
+use ReflectionProperty;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -82,19 +83,23 @@ final readonly class WpResponseEmitter implements ResponseEmitterInterface
         }
 
         $code = $response->getStatusCode();
-        $this->sapi->statusLine(rtrim(\sprintf('%s %d %s', $this->protocol(), $code, Response::$statusTexts[$code] ?? '')), $code);
+
+        // The status line of the response, as Symfony's sendHeaders() writes
+        // it: its own text, `unknown status` for an unknown code, and the SP
+        // RFC 9112 requires before the reason phrase.
+        $this->sapi->statusLine(\sprintf('%s %d %s', $this->protocol(), $code, $this->statusText($response)), $code);
 
         foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
             $first = true;
 
             foreach ($values as $value) {
-                $this->sapi->header($name . ': ' . $value, $first);
+                $this->sapi->header($name . ': ' . $value, $first, $code);
                 $first = false;
             }
         }
 
         foreach ($response->headers->getCookies() as $cookie) {
-            $this->sapi->header('Set-Cookie: ' . $cookie, false);
+            $this->sapi->header('Set-Cookie: ' . $cookie, false, $code);
         }
     }
 
@@ -104,6 +109,30 @@ final readonly class WpResponseEmitter implements ResponseEmitterInterface
     public function emitBody(Response $response): void
     {
         $response->sendContent();
+    }
+
+    /**
+     * The same emitter for the admin shell: the headers-already-sent state is
+     * expected there, so it is logged at `debug` (WP-007, rule 13).
+     *
+     * @internal the admin entry's shell callback
+     */
+    public function forAdminShell(): self
+    {
+        return new self($this->logger, true, $this->sapi);
+    }
+
+    /**
+     * The reason phrase the response carries: the text it was given, the
+     * standard one, or `unknown status`.
+     */
+    private function statusText(Response $response): string
+    {
+        // Symfony keeps the phrase in a protected property with no getter;
+        // setStatusCode() always sets it.
+        $text = (new ReflectionProperty(Response::class, 'statusText'))->getValue($response);
+
+        return \is_string($text) ? $text : 'unknown status';
     }
 
     /**

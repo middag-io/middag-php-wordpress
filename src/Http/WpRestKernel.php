@@ -106,6 +106,9 @@ final class WpRestKernel
 
     private int $depth = 0;
 
+    /**
+     * @param null|SapiInterface $sapi @internal test seam: the header side of the SAPI for the CORS headers; PHP's own by default; a plugin leaves it at its default
+     */
     public function __construct(
         private readonly HttpKernelInterface $kernel,
         private readonly AccessGate $gate,
@@ -405,7 +408,7 @@ final class WpRestKernel
         }
 
         foreach ($headers as $name => $value) {
-            $this->sapi->header($name . ': ' . $value, true);
+            $this->sapi->header($name . ': ' . $value, true, $result->get_status());
         }
 
         return $served;
@@ -429,7 +432,14 @@ final class WpRestKernel
 
         $response = $this->kept[$result];
 
-        $this->emitter->emit($response);
+        // The status and part of the body may be out: log, never rethrow, and
+        // tell WordPress it was served (WP-007, rule 13). The kernel's
+        // terminate stays armed on shutdown.
+        try {
+            $this->emitter->emit($response);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The REST response could not be emitted: {exception}', ['exception' => $throwable]);
+        }
 
         return true;
     }

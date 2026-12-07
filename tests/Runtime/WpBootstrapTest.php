@@ -20,6 +20,7 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
@@ -285,6 +286,17 @@ final class WpBootstrapTest extends TestCase
         sort($tagged);
 
         self::assertSame([ConnectionAdapterInterface::class, LibraryVersionGuard::class, AdminRouteRegistrar::class, MessengerConsole::class, WpMessengerHooks::class, WpBearerTokenCheck::class, PublicRouteRegistrar::class, RestRouteAttributeRegistrar::class, RestRouteRegistrar::class, WpRouteAccessReport::class, WpRouter::class, WpSessionHooks::class, WpResponseEmitter::class, WpRestKernel::class, PrivacyRegistrar::class, WpHookRegisters::class, WpModules::class, WpCallbackGate::class, SettingsPageRegistrar::class, HttpKernelFactory::SESSION_ID], $tagged);
+    }
+
+    #[Test]
+    public function theFrameworkEmitterPortIsTheWordPressEmitter(): void
+    {
+        HttpKernelFactory::register($this->builder);
+
+        // A private alias on purpose: the entries take the emitter by
+        // injection, and the emitter id itself is the host entry.
+        self::assertSame(WpResponseEmitter::class, $this->builder->findDefinition(ResponseEmitterInterface::class)->getClass());
+        self::assertFalse($this->builder->getAlias(ResponseEmitterInterface::class)->isPublic());
     }
 
     #[Test]
