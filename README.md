@@ -17,11 +17,11 @@ on docs.middag.dev.
 provides the WordPress-side implementations of the framework's adapter contracts:
 `$wpdb` connection and SQL dialect, REST controllers, hooks, a Symfony Messenger
 transport over Action Scheduler with a WP-Cron fallback, a durable failure
-transport, config and user context, translation, Inertia frontend glue, `wp_mail` email, an outgoing
-HTTP client guarded against private destinations (the framework's guarded
-client with a WordPress destination guard), a cache pool over the
-object cache or transients, a protected file store, transaction boundaries, and
-native post/user persistence.
+transport, config and user context, translation, Inertia frontend glue,
+`wp_mail` email, an outgoing HTTP client guarded against private destinations
+(the framework's guarded client with a WordPress destination guard), a cache
+pool over the object cache or transients, a protected file store, transaction
+boundaries, and native post/user persistence.
 
 It binds the framework to a WordPress site. A WordPress plugin provides the
 composition root that wires it in.
