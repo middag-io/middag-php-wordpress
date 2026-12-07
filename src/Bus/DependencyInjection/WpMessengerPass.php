@@ -12,10 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus\DependencyInjection;
 
-use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\MessengerTopology;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
+use Middag\Framework\Bus\DependencyInjection\TransportDeclaration;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
-use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
@@ -25,7 +25,6 @@ use Middag\WordPress\Exception\WordPressConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
@@ -83,9 +82,9 @@ final readonly class WpMessengerPass implements CompilerPassInterface
     }
 
     /**
-     * Refuses every `#[RecurringCommand]`, read from the framework's tag and
-     * from its catalog, so a declaration is refused even when the catalog is
-     * missing or written differently: a declaration that compiles here would
+     * Refuses every `#[RecurringCommand]`, read through the framework's
+     * compile-time reader and from its tag, so a declaration is refused even
+     * when the catalog is missing: a declaration that compiles here would
      * never run.
      */
     private function refuseRecurringCommands(ContainerBuilder $container): void
@@ -96,20 +95,8 @@ final readonly class WpMessengerPass implements CompilerPassInterface
             $commands[] = $container->hasDefinition($id) ? ($container->getDefinition($id)->getClass() ?? $id) : $id;
         }
 
-        if ($container->hasDefinition(RecurringCommandCatalog::class)) {
-            $entries = $container->getDefinition(RecurringCommandCatalog::class)->getArguments()[0] ?? null;
-
-            if (!is_iterable($entries)) {
-                throw new WordPressConfigurationException(sprintf('The recurring command catalog of %s cannot be read; no recurring command runs on WordPress yet, so the compile stops here.', $this->component));
-            }
-
-            foreach ($entries as $entry) {
-                if (!$entry instanceof Definition) {
-                    throw new WordPressConfigurationException(sprintf('An entry of the recurring command catalog of %s cannot be read; no recurring command runs on WordPress yet, so the compile stops here.', $this->component));
-                }
-
-                $commands[] = (new RecurringCommandDeclaration(...array_values($entry->getArguments())))->commandClass;
-            }
+        foreach (RecurringCommandCatalog::declarationsFrom($container) as $declaration) {
+            $commands[] = $declaration->commandClass;
         }
 
         $commands = array_values(array_unique($commands));
@@ -120,36 +107,31 @@ final readonly class WpMessengerPass implements CompilerPassInterface
     }
 
     /**
+     * The transports of the composition, through the framework's
+     * compile-time reader, checked so a host transport is never taken for
+     * another kind: every `messenger.transport.<name>` receiver is in the
+     * topology, every DSN is a literal the compile can read.
+     *
      * @return array<string, string> the failure transport of each host transport, by host transport name
      */
     private function checkTransports(ContainerBuilder $container): array
     {
-        $receivers = [];
+        $declarations = [];
+
+        foreach (MessengerTopology::fromContainer($container) as $declaration) {
+            $declarations[$declaration->name] = $declaration;
+        }
 
         foreach (array_keys($container->findTaggedServiceIds('messenger.receiver')) as $id) {
-            if (str_starts_with($id, self::TRANSPORT_PREFIX)) {
-                $receivers[] = substr($id, \strlen(self::TRANSPORT_PREFIX));
+            if (str_starts_with($id, self::TRANSPORT_PREFIX) && !isset($declarations[$name = substr($id, \strlen(self::TRANSPORT_PREFIX))])) {
+                throw $this->misconfigured(sprintf('the transport "%s" is not in the messenger topology the compile reads', $name));
             }
-        }
-
-        if ($receivers === []) {
-            return [];
-        }
-
-        $metadata = $container->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER) ? $container->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER) : null;
-
-        if (!\is_array($metadata)) {
-            throw $this->misconfigured(sprintf('the transports parameter "%s" cannot be read, so no transport can be checked', MessengerConfigurator::TRANSPORTS_PARAMETER));
         }
 
         $hosts = [];
 
-        foreach (array_values(array_unique([...$receivers, ...array_map(strval(...), array_keys($metadata))])) as $name) {
-            if (!\is_array($metadata[$name] ?? null)) {
-                throw $this->misconfigured(sprintf('the transport "%s" has no entry in "%s"', $name, MessengerConfigurator::TRANSPORTS_PARAMETER));
-            }
-
-            $dsn = $this->dsn($container, $name);
+        foreach ($declarations as $name => $declaration) {
+            $dsn = $this->dsn($declaration);
 
             if (str_starts_with($dsn, WpFailureTransportFactory::SCHEME) && WpFailureTransportFactory::table($dsn) !== $this->failureTable) {
                 throw $this->misconfigured(sprintf('the failure transport "%s" uses the table "%s", not WpPluginOptions::$failureTable (%s)', $name, WpFailureTransportFactory::table($dsn), $this->failureTable ?? 'null'));
@@ -159,13 +141,17 @@ final readonly class WpMessengerPass implements CompilerPassInterface
                 continue;
             }
 
-            $failure = \is_string($metadata[$name]['failure_transport'] ?? null) ? $metadata[$name]['failure_transport'] : null;
+            $failure = $declaration->failureTransport;
 
             if ($failure === null) {
                 throw $this->misconfigured(sprintf('the transport "%s" has no failure transport', $name));
             }
 
-            $failureDsn = $this->dsn($container, $failure);
+            if (!isset($declarations[$failure])) {
+                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is not in the messenger topology', $failure, $name));
+            }
+
+            $failureDsn = $this->dsn($declarations[$failure]);
 
             if (!str_starts_with($failureDsn, WpFailureTransportFactory::SCHEME)) {
                 throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is "%s", not a durable wp-failure:// transport', $failure, $name, strtok($failureDsn, '?') ?: $failureDsn));
@@ -178,25 +164,20 @@ final readonly class WpMessengerPass implements CompilerPassInterface
     }
 
     /**
-     * The DSN of a transport the framework registered: the first argument of
-     * its factory definition. A transport whose DSN cannot be read fails the
-     * compile, so a host transport is never taken for another kind.
+     * A DSN the compile can read: not empty, and no environment placeholder,
+     * which would hide whether the transport is a host one.
      */
-    private function dsn(ContainerBuilder $container, string $name): string
+    private function dsn(TransportDeclaration $declaration): string
     {
-        $id = self::TRANSPORT_PREFIX . $name;
-
-        if (!$container->hasDefinition($id)) {
-            throw $this->misconfigured(sprintf('the transport "%s" has no definition "%s"', $name, $id));
+        if ($declaration->dsn === '') {
+            throw $this->misconfigured(sprintf('the DSN of the transport "%s" cannot be read', $declaration->name));
         }
 
-        $dsn = $container->getDefinition($id)->getArguments()[0] ?? null;
-
-        if (!\is_string($dsn) || $dsn === '') {
-            throw $this->misconfigured(sprintf('the DSN of the transport "%s" cannot be read from "%s"', $name, $id));
+        if (str_contains($declaration->dsn, '%env(')) {
+            throw $this->misconfigured(sprintf('the DSN of the transport "%s" is an environment placeholder the compile cannot read; a transport on WordPress takes a literal DSN', $declaration->name));
         }
 
-        return $dsn;
+        return $declaration->dsn;
     }
 
     private function insertMiddleware(ContainerBuilder $container): void
