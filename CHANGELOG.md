@@ -1,5 +1,105 @@
 # Changelog
 
+## [2.0.0-rc.8](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.7...v2.0.0-rc.8) (2026-12-07)
+
+
+### Features
+
+* bind the filesystem port to a protected store with the controls of the container dump ([c5eb4c1](https://github.com/middag-io/middag-php-wordpress/commit/c5eb4c1a99d139ff9c8e328c3b9e206db223b85f))
+* bind the transaction manager over the wpdb adapter and run the version tracker kit ([6979411](https://github.com/middag-io/middag-php-wordpress/commit/6979411290531ed81b2d9f1d31eabb7128d67f23))
+* guard every outgoing request with the WordPress destination guard over the framework's guarded client ([1fcf8b0](https://github.com/middag-io/middag-php-wordpress/commit/1fcf8b0f6a2a61a8aa8759f8912b122c1e38dc32))
+* mark the transaction manager, component name resolver, facade loader and kernel `[@api](https://github.com/api)` ([567daf2](https://github.com/middag-io/middag-php-wordpress/commit/567daf2f37a616724925ce7688b83296975c8bf3))
+* name the consumer a plugin, not a product, in the public names ([3e2a95e](https://github.com/middag-io/middag-php-wordpress/commit/3e2a95e57354e00bf5459d9ba094066937afefa6))
+* remove CacheSupportPsr16 and run the cache kit on both backends ([603e1aa](https://github.com/middag-io/middag-php-wordpress/commit/603e1aaa1c31fd5b291f4646e925437d07795a42))
+* report the transaction depth of the wpdb connection adapter ([e029259](https://github.com/middag-io/middag-php-wordpress/commit/e0292599f15cece67785e4ca395faf6bbd7a5640))
+* resolve the native component of a WordPress plugin as its slug ([053db63](https://github.com/middag-io/middag-php-wordpress/commit/053db63a3886e3b2301dc9130f17ba3dcbd2c5a1))
+* ship the plugin schema test case and run it on a fixture domain ([a3ea700](https://github.com/middag-io/middag-php-wordpress/commit/a3ea700be58204f1e649ff8c8ec7b737adca5149))
+
+
+### Bug Fixes
+
+* check the default token id on an admin request that matches no route ([f36867c](https://github.com/middag-io/middag-php-wordpress/commit/f36867cd9fee19f389aaf2cfe0a1c467823a80a2))
+* compare the object cache answer with true so a null answer selects the transient backend ([51b7831](https://github.com/middag-io/middag-php-wordpress/commit/51b7831207f350c08cb8abecf9009a7c888a84e6))
+* confirm a bearer token only when it set the current user ([d53fb06](https://github.com/middag-io/middag-php-wordpress/commit/d53fb0616b7a4e819d2dac44ddeac92e35d4f4b5))
+* **deps:** require middag-io/framework ^2.0.0-rc.14 ([843e1bd](https://github.com/middag-io/middag-php-wordpress/commit/843e1bd012cbd950807fb2d2373cec2c781b8d32))
+* **deps:** require middag-io/framework ^2.0.0-rc.15 ([e353ba9](https://github.com/middag-io/middag-php-wordpress/commit/e353ba9b40816f00cb212f110705b60d9ec7e25f))
+* end a transaction on a deadlock the work caught ([8e1ec35](https://github.com/middag-io/middag-php-wordpress/commit/8e1ec3510fb61e8fd81b65afac22fd02f3d45db6))
+* end a transaction whose database session wpdb replaced ([3645261](https://github.com/middag-io/middag-php-wordpress/commit/36452614cd0ff29dd07cca97c5e70af991004436))
+* end the transaction on a full lock table, which InnoDB rolls back whole ([523583e](https://github.com/middag-io/middag-php-wordpress/commit/523583e308b1bfc2d73047cf1a83c977de4369be))
+* end the transaction on MariaDB's record changed since last read (1020) ([273d98a](https://github.com/middag-io/middag-php-wordpress/commit/273d98a73103c0076ff67b0b35d4a4b1fa35d62c))
+* give the destination guard the site proxy from the client options ([8f1bb16](https://github.com/middag-io/middag-php-wordpress/commit/8f1bb16ce74861b7bb2f49dbf332f5eb53586325))
+* give the temporary file of a protected store write an inert extension ([1b1ff27](https://github.com/middag-io/middag-php-wordpress/commit/1b1ff275e126d2f216bf5da0086f360f95fc982e))
+* keep refusing link-local and metadata addresses for a host the site allows ([b9b0a24](https://github.com/middag-io/middag-php-wordpress/commit/b9b0a242b08b0e55957eced78515027b06d157de))
+* keep the namespace version and the options cache when the transient cache clears ([408b522](https://github.com/middag-io/middag-php-wordpress/commit/408b5223f0a38b7697084a11b4269d8f6639c736))
+* leave room for the group and the drop-in prefix in object cache ids ([616fd9b](https://github.com/middag-io/middag-php-wordpress/commit/616fd9ba37331b7a2362af14761ef95cfbad16bb))
+* name the default protected store with a random segment and refuse page extensions ([43846d1](https://github.com/middag-io/middag-php-wordpress/commit/43846d13facba42a4c1c9f17cdd99d6e3357c2cd))
+* never collect the transients of a neighbour cache group on clear ([53094cb](https://github.com/middag-io/middag-php-wordpress/commit/53094cbe122fc6cbe8e6e481082c41c098559ab5))
+* never report a commit of a transaction the server ended ([ecfa87b](https://github.com/middag-io/middag-php-wordpress/commit/ecfa87bd787d638b7f4bf9d3f02cfbb799918db7))
+* never report a commit when a statement sent past the adapter ended the transaction ([440fb08](https://github.com/middag-io/middag-php-wordpress/commit/440fb087cd14d76e2c3c86bf40142afa461a6108))
+* quote every name of the plugin schema and write the integer display width MariaDB reports ([3da3f51](https://github.com/middag-io/middag-php-wordpress/commit/3da3f5105726333f74e49495359e065d961734f2))
+* read a missing object cache as the transient backend and keep transient values binary-safe ([fb1c40b](https://github.com/middag-io/middag-php-wordpress/commit/fb1c40bc4c13c4b3fc1b4406c175f552560132f1))
+* read facade class and short names through reflection so one class spelled two ways is no collision ([b91653c](https://github.com/middag-io/middag-php-wordpress/commit/b91653c4a5382187416a2bd525c799640074c195))
+* read the component of a library version mismatch ([14bd3fa](https://github.com/middag-io/middag-php-wordpress/commit/14bd3fa65ca6862fedeea18ad46f73a095fa2cb4))
+* read the guarded statement without its version-gated comments too, and refuse the Oracle-mode blocks of MariaDB ([fd1c50c](https://github.com/middag-io/middag-php-wordpress/commit/fd1c50c20f754628cf336715391a1bc6cffe28b0))
+* refuse a bindto option of the caller on the WordPress HTTP client ([a683b24](https://github.com/middag-io/middag-php-wordpress/commit/a683b24c1bc420fdef88bcf10559411a99b200ac))
+* refuse a cache group over 40 characters when the product options are built ([c23580d](https://github.com/middag-io/middag-php-wordpress/commit/c23580d8b783884e57bec02f930b548994d67925))
+* refuse a graceful operation that returns a Throwable ([c337ecc](https://github.com/middag-io/middag-php-wordpress/commit/c337ecce634cca3baf19fce0ea91b3d4c29c880a))
+* refuse a proxy or no_proxy of the caller so the HTTP client only ever uses the site proxy ([c00a05d](https://github.com/middag-io/middag-php-wordpress/commit/c00a05d5ed7f894fcbd888dd1bff4f5fe34e3d82))
+* refuse a quoted adapter savepoint name, a non-ASCII label and a quoted autocommit with no space ([e59b54d](https://github.com/middag-io/middag-php-wordpress/commit/e59b54d2c609d5cc4a99475368f6ae0c351f1afe))
+* refuse a request target in the curl options of a WordPress request ([947a85e](https://github.com/middag-io/middag-php-wordpress/commit/947a85e377567b7af8323c673182cfbc7678017e))
+* refuse a SAVEPOINT that reuses an adapter savepoint name inside a boundary ([31a83c4](https://github.com/middag-io/middag-php-wordpress/commit/31a83c4d5d972c7de5b2f981321d336c0128b3b9))
+* refuse a script extension in a name of the protected store ([f4f5efb](https://github.com/middag-io/middag-php-wordpress/commit/f4f5efbc46d102f5ecf4e0bd3fc4f28ee81ab4b5))
+* refuse a site proxy at a cloud metadata or host-agent address ([3260614](https://github.com/middag-io/middag-php-wordpress/commit/32606141a86561e6f9580ece98796cebe2dbb5b0))
+* refuse DDL and writes that would commit outside a transaction boundary ([7d1419f](https://github.com/middag-io/middag-php-wordpress/commit/7d1419fc9a9f1533d310b6ca84f81676e6caabb6))
+* refuse quoted autocommit, compound statements, CALL, EXECUTE and the missing implicit commits inside a boundary ([c8d83c9](https://github.com/middag-io/middag-php-wordpress/commit/c8d83c9995fb1cae27a7894d0f3e047f55dd196e))
+* refuse statements that end the open transaction inside a boundary ([b443c3f](https://github.com/middag-io/middag-php-wordpress/commit/b443c3f4c4d81cacbb4d344cdfcf4628dab57690))
+* refuse store names Windows would trim into another extension ([12aef5a](https://github.com/middag-io/middag-php-wordpress/commit/12aef5a9ceb701ddc4239cae30d2556bc54ee226))
+* refuse the Alt-Svc, HSTS and resolver address curl options by number ([9d58e18](https://github.com/middag-io/middag-php-wordpress/commit/9d58e18b5ed5b9dd10a058735d3e9a5887c68ce3))
+* refuse the cloud metadata addresses outside 169.254/16 for every host, and judge a scoped address without its zone id ([4a723d3](https://github.com/middag-io/middag-php-wordpress/commit/4a723d350eb77c8d14769b5596cd4f1ffe5b1a18))
+* refuse the curl options that send a WordPress request elsewhere ([645edd0](https://github.com/middag-io/middag-php-wordpress/commit/645edd09a87b96a48a56dd22af87f96fd3b6f239))
+* refuse the IPv6 metadata addresses of GCP and Scaleway for every host ([e38f00b](https://github.com/middag-io/middag-php-wordpress/commit/e38f00b3357791a81659255d925b9f34d4135e99))
+* resolve only the site proxy in the WordPress destination guard ([b302444](https://github.com/middag-io/middag-php-wordpress/commit/b3024444e46e1450d4acb6994a0c73874fe6ecda))
+* roll back a failed boundary on the primary when its session check fails ([b4ac656](https://github.com/middag-io/middag-php-wordpress/commit/b4ac6566e881956f7f9a0c8f00e6a127e7079a6d))
+* roll back a new transaction whose session id cannot be read ([d205fd8](https://github.com/middag-io/middag-php-wordpress/commit/d205fd8d9c3bb4dedfe0d6ecdeab404626ec16a5))
+* roll back the transaction when a control statement throws instead of failing ([0e1e430](https://github.com/middag-io/middag-php-wordpress/commit/0e1e4302c5ade7687bd72efc652f4a4a6779aade))
+* share the transaction state of a connection between the adapters over it ([b244c8b](https://github.com/middag-io/middag-php-wordpress/commit/b244c8b9999246c22cc7075fc7e1a47459c26ab5))
+* store only names whose every extension is on an inert list, and send nosniff and attachment from the deny files ([b2ab937](https://github.com/middag-io/middag-php-wordpress/commit/b2ab937372b2d68376e1b63b67d3506954b9657d))
+* take log off the inert list of the protected store, since Debian and Ubuntu Apache send it with no Content-Type ([4694a62](https://github.com/middag-io/middag-php-wordpress/commit/4694a62fd66d78de461b486bb8e0a721126d21b8))
+* version the shared transaction state and fail closed on an unknown one ([bc875c2](https://github.com/middag-io/middag-php-wordpress/commit/bc875c24bae77e7bb71030f5357e7e15ce832ef3))
+
+
+### Refactoring
+
+* move the private directory controls of the container dump into one class ([8d2b6ee](https://github.com/middag-io/middag-php-wordpress/commit/8d2b6eea11a3eadc91d0247b5c3da8b1b4f8262c))
+* set the protected store's state through one initializer without readonly properties ([6f6190d](https://github.com/middag-io/middag-php-wordpress/commit/6f6190dff8adc8692b94264bedd53ad54aaa8add))
+
+
+### Documentation
+
+* a bearer token check names the user its token set, the only cross-origin guard of a bearer write ([75565d3](https://github.com/middag-io/middag-php-wordpress/commit/75565d3b18f2ba68658520343e2653b860800b9d))
+* describe the shared transaction, its ended cases and the nested failure wrapper ([c970def](https://github.com/middag-io/middag-php-wordpress/commit/c970deff70d5757adb834a1653d1c11763e19ce1))
+* drop log from the inert list of the protected store and name the Debian types ([454b583](https://github.com/middag-io/middag-php-wordpress/commit/454b5837e48fd0171a9bba389f0337a6bfdc9810))
+* list bindto among the refused options of the WordPress HTTP client ([c000c51](https://github.com/middag-io/middag-php-wordpress/commit/c000c5182bfbecafc1dd2a3af84a6262d62c89ff))
+* list every refused connection option and the transaction limits in the consumer impact ([4ce5e63](https://github.com/middag-io/middag-php-wordpress/commit/4ce5e63f224fb32f63fad1cde634fed133d449ad))
+* list the ambient credentials of framework rc.15 as released ([5c60488](https://github.com/middag-io/middag-php-wordpress/commit/5c60488a1c181255586dcf0f4a2ec3cf0a77d73c))
+* list the inert extensions of the protected store and the headers of its deny files ([a0b7259](https://github.com/middag-io/middag-php-wordpress/commit/a0b7259843c2ce93021429b0d5ef680aa4e2a4de))
+* list the table names constructor argument among the plugin renames ([6881cd6](https://github.com/middag-io/middag-php-wordpress/commit/6881cd6b03dcff3f1c76478a8dc3b4275f81cead))
+* name every address the HTTP guard refuses for any host ([d5e7c75](https://github.com/middag-io/middag-php-wordpress/commit/d5e7c753ce390c4f3227f3b4863f103ce76678aa))
+* name the IPv6 metadata addresses of GCP and Scaleway the HTTP guard refuses ([d296523](https://github.com/middag-io/middag-php-wordpress/commit/d29652394fb9bbeb6119a6a7ed2e2d7f275c1e97))
+* note the script extensions the protected store refuses and the AllowOverride its .htaccess needs ([9d5c3db](https://github.com/middag-io/middag-php-wordpress/commit/9d5c3db58353788251fb550b2a2a524848871bac))
+* record that the HTTP client refuses a proxy of the caller ([9c56ac6](https://github.com/middag-io/middag-php-wordpress/commit/9c56ac6e2fa2cc24909831e07abad0e0cdc7a5c4))
+* record the component name resolver as coded and bound ([33ec489](https://github.com/middag-io/middag-php-wordpress/commit/33ec4895cbcb53886464f8c3235b8b1671735760))
+* record the guarded HTTP client, the cache kit, the protected store and the data kits in the ADRs, API-STABILITY and the README ([ac0ea91](https://github.com/middag-io/middag-php-wordpress/commit/ac0ea9126ea8201bde6d69bfdd62ceb9a1b2a741))
+* record the plugin's default token id, the stateless order and the proxy refusals of framework rc.15 ([463ba20](https://github.com/middag-io/middag-php-wordpress/commit/463ba20436b6fa557610bb033b618984b3a80241))
+* say that a redirect to a non-http scheme is returned unfollowed, not refused ([d4e6e68](https://github.com/middag-io/middag-php-wordpress/commit/d4e6e686ec191dc6ecfc161bd25c098e0986449d))
+* state how the outermost savepoint and the refused statements keep a boundary from reporting a commit ([3f6920f](https://github.com/middag-io/middag-php-wordpress/commit/3f6920fda6c8849a37e2184af799f23251dd4597))
+* state that a rollback does not undo a write to a table without transactions ([3434178](https://github.com/middag-io/middag-php-wordpress/commit/34341782601801117d25955234f8661c8440e253))
+* state that execute() refuses a SAVEPOINT with an adapter savepoint name ([ce95d67](https://github.com/middag-io/middag-php-wordpress/commit/ce95d67e4796ac56f2160521a002caede0551a13))
+* state that the protected store adds no encryption or MAC and name its random segment ([df1fce2](https://github.com/middag-io/middag-php-wordpress/commit/df1fce2680756300971938eeb691648a264ebe1e))
+* state that the statement guard also reads past version-gated comments and refuses the Oracle-mode blocks ([0580179](https://github.com/middag-io/middag-php-wordpress/commit/0580179982c5832bedea1a3ef2ba8733224bb357))
+* state that uninstall keeps the protected store and how a product deletes it ([10f11de](https://github.com/middag-io/middag-php-wordpress/commit/10f11de593ca1e125d4481337591f49cff4e48ef))
+* state the over-refusal of temporary tables and what the statement guard does not read ([2cea5a8](https://github.com/middag-io/middag-php-wordpress/commit/2cea5a8bca6aef9c5ab6ae0a7f7db1749776caa6))
+
 ## [2.0.0-rc.7](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.6...v2.0.0-rc.7) (2026-12-06)
 
 
