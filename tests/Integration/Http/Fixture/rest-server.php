@@ -16,8 +16,12 @@ declare(strict_types=1);
 // headers PHP really sends. With MIDDAG_REST_FIXTURE_BEARER_TOKEN set, a
 // minimal token plugin on `determine_current_user` authenticates
 // `Authorization: Bearer <token>` as admin and tells the plugin so through
-// RestFixtureKernel::$bearerConfirmed; `<token>.unconfirmed` authenticates
-// admin too, without telling the plugin.
+// RestFixtureKernel::$bearerUser; `<token>.unconfirmed` authenticates
+// admin too, without telling the plugin, and `<token>.as-<login>`
+// authenticates and confirms that user. A minimal SSO plugin, after the token
+// plugin on `determine_current_user`, signs in the user its own cookie
+// (`rest_fixture_sso=<login>`, not a WordPress login cookie) names, whatever
+// user was picked before, as an SSO plugin that trusts its cookie does.
 //
 // Five request headers shape the fixture for one request:
 // `X-Rest-Fixture-Https: 1` serves it as HTTPS (`is_ssl()`, the secure login
@@ -88,20 +92,30 @@ $GLOBALS['wp_filter'] = [
         }
 
         $confirmed = hash_equals('Bearer ' . $bearerToken, $authorization);
+        $login = 'admin';
+        $asUser = 'Bearer ' . $bearerToken . RestFixtureKernel::AS_USER_SUFFIX;
 
-        if (!$confirmed && !hash_equals('Bearer ' . $bearerToken . RestFixtureKernel::UNCONFIRMED_SUFFIX, $authorization)) {
+        if (str_starts_with($authorization, $asUser)) {
+            $confirmed = true;
+            $login = substr($authorization, strlen($asUser));
+        } elseif (!$confirmed && !hash_equals('Bearer ' . $bearerToken . RestFixtureKernel::UNCONFIRMED_SUFFIX, $authorization)) {
             return $userId;
         }
 
-        $admin = get_user_by('login', 'admin');
+        $user = get_user_by('login', $login);
 
-        if (!$admin instanceof WP_User) {
+        if (!$user instanceof WP_User) {
             return $userId;
         }
 
-        RestFixtureKernel::$bearerConfirmed = $confirmed;
+        RestFixtureKernel::$bearerUser = $confirmed ? $user->ID : null;
 
-        return $admin->ID;
+        return $user->ID;
+    }, 'accepted_args' => 1]], 40 => [['function' => static function (mixed $userId): mixed {
+        $login = $_COOKIE[RestFixtureKernel::SSO_COOKIE] ?? null;
+        $user = is_string($login) ? get_user_by('login', $login) : false;
+
+        return $user instanceof WP_User ? $user->ID : $userId;
     }, 'accepted_args' => 1]]],
 ];
 

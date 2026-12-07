@@ -156,7 +156,7 @@ final class WpNonceVerifierTest extends TestCase
             // plugin's check confirms, which a browser never attaches by itself.
             unset($GLOBALS['__wp_test_app_password'], $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']);
             $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
-            $authenticator = new WpAuthenticator(static fn (): bool => true);
+            $authenticator = new WpAuthenticator(static fn (): int => 7);
             $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
             $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
 
@@ -166,7 +166,7 @@ final class WpNonceVerifierTest extends TestCase
 
             // The same bearer with Basic credentials beside it is checked for its origin.
             $_SERVER['PHP_AUTH_USER'] = 'admin';
-            $withBasic = new WpAuthenticator(static fn (): bool => true);
+            $withBasic = new WpAuthenticator(static fn (): int => 7);
             $basicVerifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $withBasic);
             $basicVerifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $withBasic));
             self::assertFalse($basicVerifier->isRequestValid((new WpRequestFactory(false, $withBasic))->fromRestRequest($this->restPost('https://elsewhere.example')), 'middag'));
