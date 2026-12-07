@@ -100,7 +100,7 @@ final class WpMessengerHooksTest extends TestCase
     #[Test]
     public function bootFailsForACronDeclarationWithoutThePackage(): void
     {
-        $hooks = new WpMessengerHooks('acme', static fn (): never => throw new LogicException(), static fn (): never => throw new LogicException(), null, PruneCommand::class);
+        $hooks = new WpMessengerHooks('acme', static fn (): never => throw new LogicException(), static fn (): never => throw new LogicException(), needsActionScheduler: PruneCommand::class);
 
         try {
             $hooks->register();

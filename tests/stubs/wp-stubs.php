@@ -1631,6 +1631,32 @@ if (!function_exists('did_action')) {
     }
 }
 
+// Stubbed wp_doing_cron(), doing_action() and wp_get_session_token():
+// $__wp_test_doing_cron, $__wp_test_current_action and
+// $__wp_test_session_token.
+if (!function_exists('wp_doing_cron')) {
+    function wp_doing_cron(): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_doing_cron'] ?? false);
+    }
+}
+
+if (!function_exists('doing_action')) {
+    function doing_action(?string $hook_name = null): bool
+    {
+        $current = $GLOBALS['__wp_test_current_action'] ?? null;
+
+        return $hook_name === null ? $current !== null : $current === $hook_name;
+    }
+}
+
+if (!function_exists('wp_get_session_token')) {
+    function wp_get_session_token(): string
+    {
+        return (string) ($GLOBALS['__wp_test_session_token'] ?? '');
+    }
+}
+
 // Stubbed determine_locale(): $__wp_test_locale, default en_US.
 if (!function_exists('determine_locale')) {
     function determine_locale(): string

@@ -42,7 +42,7 @@ final class WpKernelAccessOnWordPressTest extends AccessConformanceTestCase
     #[Test]
     public function theKitRunsOnARealWordPress(): void
     {
-        $requirements = new AccessRequirements(true, [$this->requirement('known.capability')], AccessSource::Declared);
+        $requirements = new AccessRequirements(true, [$this->requirement('known.capability')], AccessSource::Declared, false, 'middag');
 
         $this->actAsUser(1);
         self::assertTrue(current_user_can('manage_options'));

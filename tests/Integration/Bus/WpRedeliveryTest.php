@@ -20,6 +20,7 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
+use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Support\ActionSchedulerSupport;
@@ -28,7 +29,9 @@ use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 
 /**
  * WP-010, rules 12 to 14, against the real Action Scheduler and WP-Cron.
@@ -61,6 +64,36 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         self::assertSame($original['body'], $argument['body']);
         self::assertSame($original['headers'], $argument['headers']);
         self::assertSame($original['id'], $argument['id']);
+    }
+
+    #[Test]
+    public function aDeliveryPastTheRedeliveryCapGoesToTheFailureTable(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        $argument = self::argumentOf($action);
+        self::assertSame(0, $argument['redelivery']);
+
+        // A message that kills the process every time: redelivered up to the
+        // cap, then kept in the failure table instead of copied again.
+        for ($redelivery = 1; $redelivery <= WpRedelivery::DEFAULT_MAX_REDELIVERIES; ++$redelivery) {
+            do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+            [$action] = self::actions();
+            self::assertSame($redelivery, self::argumentOf($action)['redelivery']);
+            ActionScheduler::store()->mark_failure((string) $action);
+        }
+
+        do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+
+        self::assertSame([], self::actions(), 'no copy past the cap');
+        self::assertSame([], self::actions('failed'), 'the failed action is deleted');
+
+        $failure = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
+        $kept = [...$failure->all()];
+        self::assertCount(1, $kept, 'the message reached the failure table');
+        self::assertSame('failed', $kept[0]->getMessage()->value);
+        self::assertSame('async', $kept[0]->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName());
+        self::assertStringContainsString('after 5 redeliveries', (string) $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
     }
 
     #[Test]

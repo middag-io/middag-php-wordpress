@@ -31,9 +31,9 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * rule 19), so a retry runs the message through a Symfony Worker on the
  * plugin's bus, where {@see WpUserContextMiddleware} runs it as its user.
  *
- * The retry reads a claiming copy of {@see WpFailureTransport}: each row it
- * takes is claimed first, so two operators retrying at once never run the
- * same message twice.
+ * The commands read the failure transport of the receiver locator, the
+ * factory's {@see WpFailureTransport}, which claims each row it returns, so
+ * two operators retrying at once never run the same message twice.
  *
  * @api
  */
@@ -69,8 +69,7 @@ final readonly class FailedMessagesConsole
         }
 
         $transport = $this->failureTransports->get($this->failureTransport);
-        $reading = $name === 'retry' && $transport instanceof WpFailureTransport ? $transport->claiming() : $transport;
-        $locator = new ServiceLocator([$this->failureTransport => static fn (): mixed => $reading]);
+        $locator = new ServiceLocator([$this->failureTransport => static fn (): mixed => $transport]);
 
         $application = new Application();
         $application->setAutoExit(false);

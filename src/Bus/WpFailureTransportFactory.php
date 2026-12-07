@@ -23,7 +23,9 @@ use wpdb;
 
 /**
  * The factory of the DSN `wp-failure://default?table=<name>` (WP-010,
- * rule 15). `<name>` is the table after the site prefix.
+ * rule 15). `<name>` is the table after the site prefix. The transport it
+ * creates is the one the failure transport locator holds, so every
+ * `messenger:failed:*` command reads rows it claims (rule 16).
  *
  * @api
  *

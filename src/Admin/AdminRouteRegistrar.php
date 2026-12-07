@@ -528,7 +528,7 @@ final class AdminRouteRegistrar
             // No route: the component's default token id, the one a matched
             // route without its own #[Csrf] id checks, so a missing route and
             // a route of another page answer alike.
-            $controller === null => AccessRequirements::undeclared()->withCsrf(false, $this->reader->defaultCsrfTokenId()),
+            $controller === null => AccessRequirements::undeclared($this->reader->defaultCsrfTokenId()),
             default => throw new LogicException(sprintf('The admin route of page "%s" names a controller the access reader cannot read.', $page)),
         };
 
@@ -538,7 +538,7 @@ final class AdminRouteRegistrar
             array_push($requirements, ...$action->requirements);
         }
 
-        return (new AccessRequirements(true, $requirements, AccessSource::Declared))->withCsrf($action->csrfExempt, $action->csrfTokenId);
+        return new AccessRequirements(true, $requirements, AccessSource::Declared, $action->csrfExempt, $action->csrfTokenId);
     }
 
     /**

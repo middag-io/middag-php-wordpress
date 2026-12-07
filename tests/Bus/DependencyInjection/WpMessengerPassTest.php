@@ -12,13 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Bus\DependencyInjection;
 
+use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
+use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
+use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
+use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRecurringScheduler;
@@ -30,7 +34,7 @@ use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use stdClass;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -79,6 +83,105 @@ final class WpMessengerPassTest extends TestCase
         $builder = $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
 
         self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'the task knows its host transports');
+
+        $locator = $builder->getDefinition(WpFailureRoute::class)->getArgument(0);
+        self::assertInstanceOf(ServiceLocatorArgument::class, $locator);
+        self::assertSame(['async'], array_keys($locator->getValues()), 'the route knows the failure transport of each host transport');
+        self::assertSame('messenger.transport.failed', (string) $locator->getValues()['async']);
+    }
+
+    #[Test]
+    public function aMissingTopologyFailsTheCompile(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $builder->getParameterBag()->remove(MessengerConfigurator::TRANSPORTS_PARAMETER);
+
+        $this->expectCompileFailure($builder, '/"async" is not in the messenger topology|transports/');
+    }
+
+    #[Test]
+    public function aTransportMissingFromTheTopologyFailsTheCompile(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $metadata = $builder->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER);
+        self::assertIsArray($metadata);
+        unset($metadata['async']);
+        $builder->setParameter(MessengerConfigurator::TRANSPORTS_PARAMETER, $metadata);
+
+        $this->expectCompileFailure($builder, '/"async" is not in the messenger topology|async/');
+    }
+
+    #[Test]
+    public function anUnreadableDsnFailsTheCompile(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $metadata = $builder->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER);
+        self::assertIsArray($metadata);
+        $metadata['async']['dsn'] = ['wp-action-scheduler://default'];
+        $builder->setParameter(MessengerConfigurator::TRANSPORTS_PARAMETER, $metadata);
+
+        $this->expectCompileFailure($builder, '/DSN .*"async"|"async".*DSN|dsn/i');
+    }
+
+    #[Test]
+    public function aSchemeFromAPlaceholderFailsTheCompile(): void
+    {
+        foreach (['%env(QUEUE_DSN)%', '%queue.dsn%'] as $dsn) {
+            $builder = $this->builder(new MessengerOptions(['async' => new TransportOptions($dsn), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
+
+            $this->expectCompileFailure($builder, '/the DSN of the transport "async" does not start with a literal scheme/');
+        }
+    }
+
+    #[Test]
+    public function aPlaceholderAfterALiteralSchemeKeepsTheCredentialOutOfTheDsn(): void
+    {
+        $builder = $this->builder(new MessengerOptions([
+            'async' => new TransportOptions('wp-action-scheduler://default'),
+            'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures'),
+            'redis' => new TransportOptions('redis://%env(QUEUE_AUTH)%@%env(QUEUE_HOST)%:6379/messages'),
+        ], 'failed'));
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'a redis transport with its credential in an environment variable is accepted, and is not a host one');
+    }
+
+    #[Test]
+    public function theErrorNamesOnlyTheSchemeOfAFailureDsn(): void
+    {
+        $builder = $this->builder(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('redis://user:s3cr3t@cache:6379/failed')], 'failed'));
+
+        try {
+            (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+            self::fail('A redis failure transport is not a durable one.');
+        } catch (WordPressConfigurationException $wordPressConfigurationException) {
+            self::assertStringContainsString('is redis://, not a durable wp-failure:// transport', $wordPressConfigurationException->getMessage());
+            self::assertStringNotContainsString('s3cr3t', $wordPressConfigurationException->getMessage());
+            self::assertStringNotContainsString('user', $wordPressConfigurationException->getMessage());
+        }
+    }
+
+    #[Test]
+    public function theSchedulersOwnReceiversAreNotTransportsOfTheComposition(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $builder->register('messenger.transport.scheduler_default', stdClass::class)->addTag('messenger.receiver');
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3));
+    }
+
+    #[Test]
+    public function theDsnOfAnAdapterDefinitionIsReadFromTheTopology(): void
+    {
+        $builder = $this->builder($this->hostOptions());
+        $builder->getDefinition('messenger.transport.async')->setArguments([['options' => []], 'something else']);
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+
+        self::assertSame(['async'], $builder->getDefinition(WpMessengerTask::class)->getArgument(3), 'a host transport is recognised by its declared DSN, not by the shape of its definition');
     }
 
     #[Test]
@@ -115,7 +218,7 @@ final class WpMessengerPassTest extends TestCase
         self::assertIsArray($plan);
         self::assertCount(2, $plan);
         self::assertSame(['wp_cron_interval', 'action_scheduler_cron'], array_column($plan, 'target'));
-        self::assertSame(PruneCommand::class, $builder->getDefinition(WpMessengerHooks::class)->getArgument(4), 'the cron declaration needs Action Scheduler');
+        self::assertSame(PruneCommand::class, $builder->getDefinition(WpMessengerHooks::class)->getArgument(7), 'the cron declaration needs Action Scheduler');
     }
 
     #[Test]
@@ -123,8 +226,33 @@ final class WpMessengerPassTest extends TestCase
     {
         $builder = $this->process(new MessengerOptions());
 
-        self::assertNull($builder->getDefinition(WpMessengerHooks::class)->getArgument(3));
-        self::assertNull($builder->getDefinition(WpMessengerHooks::class)->getArgument(4));
+        self::assertNull($builder->getDefinition(WpMessengerHooks::class)->getArgument(6));
+        self::assertNull($builder->getDefinition(WpMessengerHooks::class)->getArgument(7));
+    }
+
+    #[Test]
+    public function aRecurringDeclarationWithoutTheCatalogFailsTheCompile(): void
+    {
+        $builder = $this->builder(new MessengerOptions());
+        $builder->register(ConformanceCommand::class, ConformanceCommand::class)
+            ->addResourceTag(RecurringCommandPass::TAG, get_object_vars(new RecurringCommand(every: 600, arguments: ['value' => 'nightly'])));
+
+        self::assertFalse($builder->hasDefinition(RecurringCommandCatalog::class), 'no catalog: the framework pass did not run');
+
+        $this->expectException(WordPressConfigurationException::class);
+        $this->expectExceptionMessage("are not in the framework's catalog, so none would run: " . ConformanceCommand::class);
+
+        (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+    }
+
+    private function expectCompileFailure(ContainerBuilder $builder, string $pattern): void
+    {
+        try {
+            (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+            self::fail('The compile must stop.');
+        } catch (LogicException|WordPressConfigurationException $exception) {
+            self::assertMatchesRegularExpression($pattern, $exception->getMessage());
+        }
     }
 
     private function process(MessengerOptions $options): ContainerBuilder
@@ -133,6 +261,11 @@ final class WpMessengerPassTest extends TestCase
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
 
         return $builder;
+    }
+
+    private function hostOptions(): MessengerOptions
+    {
+        return new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed');
     }
 
     private function builder(MessengerOptions $options, RecurringCommand ...$recurring): ContainerBuilder
@@ -148,9 +281,9 @@ final class WpMessengerPassTest extends TestCase
             foreach ($recurring as $attribute) {
                 $definition->addResourceTag(RecurringCommandPass::TAG, get_object_vars($attribute));
             }
-        }
 
-        (new RecurringCommandPass())->process($builder);
+            (new RecurringCommandPass())->process($builder);
+        }
 
         return $builder;
     }

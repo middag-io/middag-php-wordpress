@@ -1105,7 +1105,7 @@ database, and the ones that extend `SessionHttpTestCase` go through a
 Each guarantee names the tests that prove it (WP-010); the tests under
 `tests/Integration/Bus/` run on a real WordPress with Action Scheduler 3.9.3.
 
-- **S10: no PHP serialization.** The host queue, the WP-Cron fallback and the
+- **No PHP serialization.** The host queue, the WP-Cron fallback and the
   failure table store the JSON of the framework's `CommandSerializer`; no file
   of `src/` calls `serialize()` or `unserialize()`, and the adapter defines no
   retry strategy, attempt counter or stamp of its own: handler retries are
@@ -1129,13 +1129,18 @@ Each guarantee names the tests that prove it (WP-010); the tests under
 - **The failure transport is durable and runs a message once.** It is a table
   of the plugin, checked at compile (`wp-failure://default?table=<name>`, the
   plugin's own `<table prefix>messenger_failures`, never in memory, never a
-  WordPress table); a retry claims each row with one conditional update, so
-  two runners never run the same failed message
-  within one claim of `WpFailureTransport::CLAIM_SECONDS` (300 seconds, not
-  renewed while the handler runs: keep retried handlers shorter).
+  WordPress table). The transport the factory builds is the one in the
+  failure transport locator that every `messenger:failed:*` command reads,
+  and its `get()`, `find()` and `all()` claim each row with one conditional
+  update, so two retries of the same id never run its handler twice within
+  one claim of `WpFailureTransport::CLAIM_SECONDS` (300 seconds, not renewed
+  while the handler runs: keep retried handlers shorter). A retry that fails
+  again keeps its delay (`available_at`).
   `Bus\WpFailureTransportFactoryTest::validatesTheTable`,
   `Bus\DependencyInjection\WpMessengerPassTest::failsForAnInMemoryFailureTransport`,
   `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`,
+  `Integration\Bus\WpFailureTransportTest::symfonysRetryCommandRunsAMessageAnotherRunnerHoldsOnce`,
+  `Integration\Bus\WpFailureTransportTest::aDelayedRetryWaitsForItsTime`,
   `Integration\Bus\FailedMessagesConsoleTest::twoRunnersNeverRunAFailedMessageTwice`,
   `Bus\WpFailureTableTest::aCoreTableNameIsRefused`,
   `Integration\Bus\WpMessengerUninstallerTest::uninstallNeverDropsAWordPressTable`.
@@ -1144,7 +1149,27 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   once (the runner that claims the failed action with one conditional update
   makes the copy; the others make none), after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
   lease and are parked while the plugin is inactive. Delivery is at least
-  once. `Integration\Bus\WpRedeliveryTest`, `Integration\Bus\WpCronLeaseTest`.
+  once. A delivery redelivered `WpPluginOptions::$maxRedeliveries` times (5
+  by default) goes to the failure table with an `ErrorDetailsStamp` instead
+  of being copied again, and a task that throws on WP-Cron is logged, never
+  thrown into `wp-cron.php`. `Integration\Bus\WpRedeliveryTest`,
+  `Integration\Bus\WpCronLeaseTest`,
+  `Integration\Bus\WpRedeliveryTest::aDeliveryPastTheRedeliveryCapGoesToTheFailureTable`,
+  `Integration\Bus\WpCronLeaseTest::aTaskThatThrowsNeverStopsTheCronRun`.
+- **No delivery is dropped.** A malformed delivery, one of a transport the
+  plugin no longer declares and one that cannot be decoded are kept verbatim
+  in the failure table, with the reason in the `X-Middag-Undecodable` header.
+  `Bus\WpMessengerTaskTest::malformedArgumentIsKeptInTheFailureTableAndCompletes`,
+  `Bus\WpMessengerTaskTest::undecodableRowIsKeptInTheFailureTableAndCompletes`,
+  `Integration\Bus\WpFailureTransportTest::anUndecodableDeliveryIsKeptVerbatim`.
+- **The compile fails closed.** A transport whose entry or DSN the compile
+  cannot read, or a `#[RecurringCommand]` tag outside the framework's
+  catalog, stops the compile; a task built without the compile's transport list
+  refuses to build.
+  `Bus\DependencyInjection\WpMessengerPassTest::aMissingTopologyFailsTheCompile`,
+  `Bus\DependencyInjection\WpMessengerPassTest::aSchemeFromAPlaceholderFailsTheCompile`,
+  `Bus\DependencyInjection\WpMessengerPassTest::aRecurringDeclarationWithoutTheCatalogFailsTheCompile`,
+  `Bus\WpMessengerTaskTest::aTaskWithoutTheTransportListOfThePassRefusesToBuild`.
 - **Each plugin runs only its own work.** Hooks, the Action Scheduler group,
   options, intervals and the failure table derive from the component; the
   uninstall removes only the plugin's.
@@ -1167,8 +1192,31 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
 - `WpPluginOptions` takes `failureTable: true`, not a name: the failure
   table is `<table prefix>messenger_failures`, read from the `$failureTable`
   property, and needs a schema version of 1 or more and a table prefix of at
-  most 23 characters that starts with a letter. Passing a name is a
-  `TypeError`.
+  most 23 characters that starts with a letter. Under
+  `declare(strict_types=1)` passing a name is a `TypeError`; without it PHP
+  coerces a non-empty string to `true`, so the table is still the derived
+  one.
+- `WpPluginOptions` takes `maxRedeliveries` (1 to 50, 5 by default): the
+  redeliveries of a delivery that never completed before it goes to the
+  failure table.
+- `WpMessengerTask` and `WpMessengerHooks` are `@internal`, and the
+  constructors of `WpActionSchedulerTransport` and `WpFailureTransport` are
+  `@internal`: a plugin declares DSNs, the factories build the transports.
+- A transport DSN starts with a literal scheme (`redis://`, `doctrine://`):
+  a scheme that comes from a placeholder fails the compile, because the
+  scheme tells whether the transport is a host one. A placeholder after the
+  scheme is accepted, so a credential stays in the environment
+  (`redis://%env(QUEUE_AUTH)%@host`) and out of the dumped container.
+- The redelivery cap counts the same on both hosts: the original, then at
+  most `maxRedeliveries` redeliveries. On WP-Cron that is one redelivery more
+  than before.
+- A message that reaches the failure table past the cap, or from a
+  transport the plugin no longer declares, carries no delay and no retry
+  count, as one Symfony's failure listener sends: `messenger:failed:show`,
+  `retry` and `remove` see it at once.
+- A command payload carries no secret: it shows in Action Scheduler's admin
+  screen. The WP-Cron fallback is best effort under concurrency; a site with
+  real queue traffic loads Action Scheduler (WP-010, Deliberate exceptions).
 - A plugin with an async transport declares a `wp-failure://` failure
   transport on that table; the compile fails otherwise.
 - `WpFailureTable`, `WpFailureTransport`, its factory and
@@ -1441,8 +1489,6 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Bus\WpFailureTransport`
 - `Middag\WordPress\Bus\WpFailureTransportFactory`
 - `Middag\WordPress\Bus\WpHostEventBridge`
-- `Middag\WordPress\Bus\WpMessengerHooks`
-- `Middag\WordPress\Bus\WpMessengerTask`
 - `Middag\WordPress\Bus\WpMessengerUninstaller`
 - `Middag\WordPress\Bus\WpRecurringProjection`
 - `Middag\WordPress\Bus\WpRecurringScheduler`

@@ -85,7 +85,7 @@ final class FailedMessagesConsoleTest extends MessengerIntegrationTestCase
     public function twoRunnersNeverRunAFailedMessageTwice(): void
     {
         // Another operator's retry holds the row.
-        $other = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger(), true);
+        $other = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
         self::assertNotNull($other->find($this->rowId()));
 
         try {

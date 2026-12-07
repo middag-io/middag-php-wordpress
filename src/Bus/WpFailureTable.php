@@ -28,7 +28,8 @@ use wpdb;
  *
  * `claim_token` and `claimed_until` are the claim of a retry: a runner takes a
  * row with one conditional `UPDATE`, so two runners never run the same failed
- * message (rule 16).
+ * message (rule 16). `available_at` is the time a delayed retry becomes
+ * available again.
  *
  * @api
  */
@@ -88,8 +89,10 @@ final class WpFailureTable
             . "  created_gmt datetime NOT NULL,\n"
             . "  claim_token varchar(32) NOT NULL DEFAULT '',\n"
             . "  claimed_until bigint(20) unsigned NOT NULL DEFAULT 0,\n"
+            . "  available_at bigint(20) unsigned NOT NULL DEFAULT 0,\n"
             . "  PRIMARY KEY  (id),\n"
-            . "  KEY created_gmt (created_gmt)\n"
+            . "  KEY created_gmt (created_gmt),\n"
+            . "  KEY available_at (available_at)\n"
             . ') ' . $wpdb->get_charset_collate() . ';';
     }
 }

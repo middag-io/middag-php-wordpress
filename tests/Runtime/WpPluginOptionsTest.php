@@ -69,6 +69,8 @@ final class WpPluginOptionsTest extends TestCase
             'failure table without a schema' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', failureTable: true)],
             'empty vendor directory' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', vendorDirectory: '')],
             'empty container directory' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', containerDirectory: '')],
+            'no redelivery before the failure table' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', maxRedeliveries: 0)],
+            'a redelivery cap above 50' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', maxRedeliveries: 51)],
         ];
     }
 

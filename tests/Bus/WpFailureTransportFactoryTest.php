@@ -73,7 +73,9 @@ final class WpFailureTransportFactoryTest extends TestCase
         self::assertStringStartsWith("CREATE TABLE wp_acme_messenger_failures (\n", $sql);
         self::assertStringContainsString("  PRIMARY KEY  (id),\n", $sql, 'dbDelta() needs two spaces after PRIMARY KEY');
         self::assertStringContainsString("  claim_token varchar(32) NOT NULL DEFAULT '',\n", $sql);
-        self::assertStringContainsString("  KEY created_gmt (created_gmt)\n", $sql);
+        self::assertStringContainsString("  available_at bigint(20) unsigned NOT NULL DEFAULT 0,\n", $sql);
+        self::assertStringContainsString("  KEY created_gmt (created_gmt),\n", $sql);
+        self::assertStringContainsString("  KEY available_at (available_at)\n", $sql);
 
         foreach (explode("\n", $sql) as $line) {
             self::assertLessThanOrEqual(1, substr_count($line, ','), 'one column or key per line: ' . $line);
