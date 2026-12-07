@@ -295,6 +295,15 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Uninstall: after the container-free cleanup and `onUninstall()`,
+`Kernel::uninstall()` boots and runs the plugin's
+`Runtime\Contract\PluginUninstallInterface` entry when the plugin registered
+one as a host entry, for the uninstall work that needs its services. A failed
+boot or a throwing entry is logged and the uninstall returns. A plugin with no
+entry uninstalls as before; one that did service work in `onUninstall()` can
+move it to the entry.
+`Runtime\FixturePluginLifecycleTest::uninstallBootsAndRemovesEverything`.
+
 What a plugin built on this adapter does when it moves to the kernel:
 
 - declare `final class Kernel extends WpKernel` with its `WpPluginOptions`, the
@@ -1900,6 +1909,7 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Runtime
 
+- `Middag\WordPress\Runtime\Contract\PluginUninstallInterface`
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`

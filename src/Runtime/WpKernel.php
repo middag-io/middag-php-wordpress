@@ -51,6 +51,7 @@ use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
@@ -344,6 +345,10 @@ abstract class WpKernel implements HostKernelInterface
         delete_option(self::rewriteFingerprintOption($options));
 
         static::onUninstall();
+        self::runUninstallEntry($options);
+        // The boot of the entry may have written a dump again; nothing of the
+        // plugin's container outlives its uninstall.
+        self::lifecycleCache($options)?->remove();
     }
 
     /**
@@ -541,6 +546,40 @@ abstract class WpKernel implements HostKernelInterface
     final protected function shortcode(string $tag, Closure $callback): void
     {
         ShortcodeSupport::add($tag, $callback);
+    }
+
+    /**
+     * Boot and run the plugin's `PluginUninstallInterface` entry when it has
+     * one. A failed boot or a throwing entry is logged, never rethrown, so
+     * WordPress still deletes the plugin's files (WP-011, lifecycle).
+     */
+    private static function runUninstallEntry(WpPluginOptions $options): void
+    {
+        self::init();
+
+        try {
+            $entry = self::get(PluginUninstallInterface::class);
+        } catch (ServiceNotFoundException) {
+            return;
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
+                'plugin' => $options->componentName,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return;
+        }
+
+        try {
+            if ($entry instanceof PluginUninstallInterface) {
+                $entry->uninstall();
+            }
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->error('The uninstall entry of the plugin {plugin} failed: {exception}', [
+                'plugin' => $options->componentName,
+                'exception' => $throwable,
+            ]);
+        }
     }
 
     /**
