@@ -928,6 +928,11 @@ binds the framework interface to it.
   description and the fields inside the Settings API callbacks.
 - `WpRestKernel` takes an optional `WpResponseEmitter` in place of the old
   emitter: a REST response WordPress cannot serve as JSON goes out through it.
+- `InertiaAdapter::isInertiaRequest()` takes the request, not the server
+  array: `isInertiaRequest(array $server)` becomes
+  `isInertiaRequest(Request $request)` and reads the `X-Inertia` header of the
+  request the entry built. A caller passing `$_SERVER` passes the `Request` it
+  handles instead.
 
 ## Access and CSRF guarantees
 
