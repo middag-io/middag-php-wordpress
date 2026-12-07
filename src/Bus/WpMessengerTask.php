@@ -39,7 +39,7 @@ final readonly class WpMessengerTask
     private LoggerInterface $logger;
 
     /**
-     * @param list<string> $transports the names of the product's host transports
+     * @param list<string> $transports the names of the plugin's host transports
      */
     public function __construct(
         private WorkerFactory $factory,

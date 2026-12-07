@@ -134,7 +134,7 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
     #[Test]
     public function aWpCronMessageAfterActionSchedulerLoadsRunsOnce(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         [$original, $sendLease] = $this->send('loaded');
 
         // Action Scheduler is loaded now; the argument's origin picks the lease.

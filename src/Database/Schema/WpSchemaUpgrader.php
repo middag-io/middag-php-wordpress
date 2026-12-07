@@ -44,7 +44,7 @@ final readonly class WpSchemaUpgrader
      * @throws InvalidArgumentException when the target is lower than 1
      */
     /**
-     * @param null|string $failureTable the product's failure table, created with the schema (WP-010)
+     * @param null|string $failureTable the plugin's failure table, created with the schema (WP-010)
      */
     public function __construct(
         private WpMigrationRunner $runner,

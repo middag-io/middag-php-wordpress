@@ -159,7 +159,7 @@ final class FixturePluginLifecycleTest extends TestCase
         // The WP-Cron messages are parked: WP-Cron never consumes them without a callback.
         self::assertSame([['timestamp' => 1_700_000_000, 'args' => $message]], $GLOBALS['__wp_test_options']['lifecycle_messenger_parked']);
         self::assertSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['lifecycle_messenger_envelope']);
-        self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['globex_messenger_envelope'], 'another product keeps its messages');
+        self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['globex_messenger_envelope'], 'another plugin keeps its messages');
 
         // The session sweep and the rewrite rules, as before.
         self::assertSame([WpSessionGarbageCollector::hookFor('lifecycle')], $GLOBALS['__wp_test_cleared_hooks']);

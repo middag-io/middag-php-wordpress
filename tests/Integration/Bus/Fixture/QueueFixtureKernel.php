@@ -16,26 +16,26 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
-use Middag\WordPress\Runtime\WpProductOptions;
-use Middag\WordPress\Tests\Runtime\Fixture\FixtureProductKernel;
+use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product with a queue on a real WordPress and a real Action Scheduler: the
+ * A plugin with a queue on a real WordPress and a real Action Scheduler: the
  * async transport, the durable failure transport on its table and two
- * handlers, as a product declares them.
+ * handlers, as a plugin declares them.
  *
  * @internal
  */
-final class QueueFixtureKernel extends FixtureProductKernel
+final class QueueFixtureKernel extends FixturePluginKernel
 {
     public const string COMPONENT = 'queue_it';
 
     public const string FAILURE_TABLE = 'queue_it_messenger_failures';
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: self::COMPONENT,
             tablePrefix: 'queue_it_',

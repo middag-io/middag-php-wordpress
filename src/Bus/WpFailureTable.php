@@ -16,13 +16,13 @@ use Middag\WordPress\Exception\WordPressConfigurationException;
 use wpdb;
 
 /**
- * The definition of the product's failure table (WP-010, rule 17). The table
- * is the consumer's: `WpSchemaUpgrader::forProduct()` creates it with
- * `dbDelta()` when `WpProductOptions::$failureTable` is set, and
+ * The definition of the plugin's failure table (WP-010, rule 17). The table
+ * is the consumer's: `WpSchemaUpgrader::forPlugin()` creates it with
+ * `dbDelta()` when `WpPluginOptions::$failureTable` is set, and
  * `WpMessengerUninstaller` drops it.
  *
  * Its name is `<table prefix>messenger_failures` ({@see forPrefix()}), never
- * a name the product chooses: every name this class accepts ends with
+ * a name the plugin chooses: every name this class accepts ends with
  * {@see SUFFIX}, which no WordPress table does, so no table it creates,
  * checks or drops is one of WordPress.
  *
@@ -37,11 +37,11 @@ final class WpFailureTable
     /** The end of every failure table name. */
     public const string SUFFIX = 'messenger_failures';
 
-    /** The name after the site prefix: the product's table prefix, then {@see SUFFIX}. */
+    /** The name after the site prefix: the plugin's table prefix, then {@see SUFFIX}. */
     public const string PATTERN = '/^[a-z][a-z0-9_]{0,22}messenger_failures$/D';
 
     /**
-     * The failure table of a product: its table prefix, then {@see SUFFIX}.
+     * The failure table of a plugin: its table prefix, then {@see SUFFIX}.
      *
      * @throws WordPressConfigurationException when the prefix does not start with a letter or is longer than 23 characters
      */
@@ -59,7 +59,7 @@ final class WpFailureTable
     public static function assertName(string $table): void
     {
         if (preg_match(self::PATTERN, $table) !== 1) {
-            throw new WordPressConfigurationException('The failure table name is the product table prefix (a letter, then at most 22 of [a-z0-9_]) followed by messenger_failures, without the site prefix.');
+            throw new WordPressConfigurationException('The failure table name is the plugin table prefix (a letter, then at most 22 of [a-z0-9_]) followed by messenger_failures, without the site prefix.');
         }
     }
 

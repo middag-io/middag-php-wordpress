@@ -1127,8 +1127,8 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Bus\WpUserContextMiddlewareTest::anUnknownUserIsUnrecoverable`,
   `Integration\Bus\WpMessengerIntegrationTest::aFatalErrorIsRedelivered`.
 - **The failure transport is durable and runs a message once.** It is a table
-  of the product, checked at compile (`wp-failure://default?table=<name>`, the
-  product's own `<table prefix>messenger_failures`, never in memory, never a
+  of the plugin, checked at compile (`wp-failure://default?table=<name>`, the
+  plugin's own `<table prefix>messenger_failures`, never in memory, never a
   WordPress table); a retry claims each row with one conditional update, so
   two runners never run the same failed message
   within one claim of `WpFailureTransport::CLAIM_SECONDS` (300 seconds, not
@@ -1138,15 +1138,15 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`,
   `Bus\WpFailureTableTest::aCoreTableNameIsRefused`,
   `Integration\Bus\WpMessengerUninstallerTest::uninstallNeverDropsAWordPressTable`.
-- **No message is lost while the product can boot.** A plumbing failure, a
+- **No message is lost while the plugin can boot.** A plumbing failure, a
   fatal error, a run past the failure period and a failed boot are redelivered
   once (the runner that claims the failed action with one conditional update
   makes the copy; the others make none), after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
   lease and are parked while the plugin is inactive. Delivery is at least
   once. `Integration\Bus\WpRedeliveryTest`, `Integration\Bus\WpCronLeaseTest`.
-- **Each product runs only its own work.** Hooks, the Action Scheduler group,
+- **Each plugin runs only its own work.** Hooks, the Action Scheduler group,
   options and the failure table derive from the component; the
-  uninstall removes only the product's.
+  uninstall removes only the plugin's.
   `Runtime\TwoPluginsOneRequestTest::eachPluginRunsOnlyItsOwnActions`,
   `Integration\Bus\WpMessengerUninstallerTest::uninstallCleansEverything`.
 
@@ -1157,12 +1157,12 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
 
 ### Consumer impact
 
-- `WpProductOptions` takes `failureTable: true`, not a name: the failure
+- `WpPluginOptions` takes `failureTable: true`, not a name: the failure
   table is `<table prefix>messenger_failures`, read from the `$failureTable`
   property, and needs a schema version of 1 or more and a table prefix of at
   most 23 characters that starts with a letter. Passing a name is a
   `TypeError`.
-- A product with an async transport declares a `wp-failure://` failure
+- A plugin with an async transport declares a `wp-failure://` failure
   transport on that table; the compile fails otherwise.
 - `WpFailureTable`, `WpFailureTransport`, its factory and
   `WpMessengerUninstaller` refuse any failure table name that does not end
@@ -1173,9 +1173,9 @@ declaration. Deliberate exceptions, with their reasons, are in WP-010.
 - A `#[RecurringCommand]` declaration fails the compile: no WordPress
   scheduler runs one yet.
 - `woocommerce/action-scheduler` is suggested, never required.
-- Two products share a failure table only when they share a table prefix;
-  the uninstall drops the product's own by its derived name.
-- On a site where a `rewrite_rules_array` filter strips a product's public
+- Two plugins share a failure table only when they share a table prefix;
+  the uninstall drops the plugin's own by its derived name.
+- On a site where a `rewrite_rules_array` filter strips a plugin's public
   routes, the first request after the upgrade flushes the rewrite rules once
   (soft) more: the recorded hash of the stored rules is now taken over JSON,
   not `serialize()`, so it no longer matches.

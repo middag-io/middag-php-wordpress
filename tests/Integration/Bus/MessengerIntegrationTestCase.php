@@ -26,8 +26,8 @@ use WP_Hook;
 
 /**
  * A real WordPress with Action Scheduler loaded (the must-use loader that
- * bin/wp-integration-setup.sh writes), and the queue product activated and
- * booted. Each test starts with no action of the product's group, no WP-Cron
+ * bin/wp-integration-setup.sh writes), and the queue plugin activated and
+ * booted. Each test starts with no action of the plugin's group, no WP-Cron
  * event of its hooks, a fresh failure table and the hooks of WordPress as
  * they were.
  *
@@ -63,16 +63,16 @@ abstract class MessengerIntegrationTestCase extends TestCase
     }
 
     /**
-     * A new request where the product does not run: no kernel, and the hooks
+     * A new request where the plugin does not run: no kernel, and the hooks
      * of WordPress as they were before the test.
      */
-    protected function forgetTheProduct(): void
+    protected function forgetThePlugin(): void
     {
         WpKernel::resetAll();
         $GLOBALS['wp_filter'] = array_map(static fn (WP_Hook $hook): WP_Hook => clone $hook, $this->filters);
     }
 
-    protected function bootProduct(): void
+    protected function bootPlugin(): void
     {
         QueueFixtureKernel::activate();
         QueueFixtureKernel::init();

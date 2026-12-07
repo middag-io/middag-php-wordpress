@@ -21,7 +21,7 @@ use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
@@ -80,7 +80,7 @@ final class WpActionSchedulerTransportFactoryTest extends TestCase
     public function isTaggedAsATransportFactory(): void
     {
         $builder = new ContainerBuilder();
-        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_')))->configure($builder);
+        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpPluginOptions('/tmp/acme/acme.php', 'acme', 'acme_')))->configure($builder);
         MessengerDefinitions::register($builder);
         (new ResolveInstanceofConditionalsPass())->process($builder);
 

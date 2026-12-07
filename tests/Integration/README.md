@@ -29,7 +29,7 @@ of MySQL (8.0, 8.4) and MariaDB (10.11, 11.4).
    into `.wordpress/<major>` (gitignored). The script also installs Action
    Scheduler (version and SHA-256 pinned in the script) as a plugin of the
    tree, with a must-use loader that includes it before `plugins_loaded`, as
-   a product does from its main file:
+   a plugin does from its main file:
 
    ```bash
    bin/wp-integration-setup.sh 7.1

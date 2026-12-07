@@ -24,9 +24,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
- * WP-010, rule 21: the uninstall removes the product's own actions, events,
+ * WP-010, rule 21: the uninstall removes the plugin's own actions, events,
  * option and failure table with no container, and nothing of another
- * product, another group or a component whose name starts the same way.
+ * plugin, another group or a component whose name starts the same way.
  *
  * @internal
  */
@@ -34,7 +34,7 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(WpKernel::class)]
 final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
 {
-    /** Components whose names could be mistaken for the product's. */
+    /** Components whose names could be mistaken for the plugin's. */
     private const array OTHERS = ['globex', 'queue_it_x', 'queue_it_recurring'];
 
     protected function tearDown(): void
@@ -60,12 +60,12 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             dbDelta(WpFailureTable::createSql($GLOBALS['wpdb'], $component . '_messenger_failures'));
         }
 
-        // Another group on the product's own hook name is another product's.
+        // Another group on the plugin's own hook name is another plugin's.
         as_enqueue_async_action(WpMessengerHooks::hookFor(self::GROUP), [['id' => 'foreign']], 'globex');
 
         QueueFixtureKernel::uninstall();
 
-        self::assertSame([], self::actions('pending', self::GROUP), 'the product group is cancelled');
+        self::assertSame([], self::actions('pending', self::GROUP), 'the plugin group is cancelled');
         self::assertSame([], self::cronEvents(WpMessengerHooks::hookFor(self::GROUP)));
         self::assertFalse(get_option(self::GROUP . WpRedelivery::PARKED_OPTION_SUFFIX));
         self::assertNull($GLOBALS['wpdb']->get_var("SHOW TABLES LIKE '" . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE . "'"));

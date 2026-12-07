@@ -311,7 +311,7 @@ final class KernelBootFailureTest extends TestCase
 
         try {
             do_action(WpMessengerHooks::hookFor('faulty'), ['id' => 'a1', 'origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'transport' => 'async', 'redelivery' => 0]);
-            self::fail('The task hook of a product that did not boot must rethrow on Action Scheduler.');
+            self::fail('The task hook of a plugin that did not boot must rethrow on Action Scheduler.');
         } catch (KernelBootException $kernelBootException) {
             self::assertSame($this->failure(), $kernelBootException, 'the remembered failure, so Action Scheduler marks the action failed with the boot cause');
         }

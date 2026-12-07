@@ -30,7 +30,7 @@ use Throwable;
 /**
  * WP-010, rule 10, through the framework's host task kit: the task never
  * rethrows but for a failed retry or failure send, and the messenger hook of a
- * product that did not boot rethrows on Action Scheduler with one critical
+ * plugin that did not boot rethrows on Action Scheduler with one critical
  * line per process. The host settles the original by completing the action,
  * which it does exactly when the task returns.
  *

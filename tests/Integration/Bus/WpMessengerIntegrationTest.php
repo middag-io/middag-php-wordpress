@@ -32,10 +32,10 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
- * WP-010, end to end on a real WordPress with Action Scheduler: a product
+ * WP-010, end to end on a real WordPress with Action Scheduler: a plugin
  * that declares its queue in `MessengerOptions` sends, runs, retries and
  * fails messages through the compiled container, and the failure is kept in
- * the product's table with its user.
+ * the plugin's table with its user.
  *
  * @internal
  */
@@ -47,7 +47,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
     #[Test]
     public function sendRunRetryAndFail(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $admin = get_user_by('login', 'admin');
         self::assertNotFalse($admin);
 
@@ -77,7 +77,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
         self::assertSame([], self::actions('failed'), 'the action completed: the task did not rethrow');
         self::assertSame([['ok', $admin->ID], ['doomed', $admin->ID]], UserProbeHandler::$runs);
 
-        // The product's table keeps it with its user.
+        // The plugin's table keeps it with its user.
         $failure = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new NullLogger());
         $failed = [...$failure->all()];
         self::assertCount(1, $failed);
@@ -88,7 +88,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
     #[Test]
     public function aFatalErrorIsRedelivered(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $this->bus()->dispatch(new ConformanceCommand('fatal'), [new UserContextStamp('550e8400-e29b-41d4-a716-446655440000')]);
         [$action] = self::actions();
 
@@ -113,7 +113,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
     #[Test]
     public function theWpCronFallbackDelivers(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $hook = WpMessengerHooks::hookFor(QueueFixtureKernel::COMPONENT);
         $transport = new WpActionSchedulerTransport('async', $hook, QueueFixtureKernel::COMPONENT, new CommandSerializer(), false);
 

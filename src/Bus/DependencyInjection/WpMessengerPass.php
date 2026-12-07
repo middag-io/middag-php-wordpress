@@ -35,7 +35,7 @@ use Symfony\Component\DependencyInjection\Definition;
  *   WordPress yet, so a declaration would never run;
  * - refuses a host transport whose failure transport is missing, in memory,
  *   synchronous, not a `wp-failure://` one or on another table than
- *   `WpProductOptions::$failureTable`;
+ *   `WpPluginOptions::$failureTable`;
  * - inserts {@see WpUserContextMiddleware} into every bus between
  *   `failed_message_processing_middleware` and `send_message`, through the
  *   framework's extension point.
@@ -102,7 +102,7 @@ final readonly class WpMessengerPass implements CompilerPassInterface
             $dsn = $this->dsn($container, (string) $name);
 
             if (str_starts_with($dsn, WpFailureTransportFactory::SCHEME) && WpFailureTransportFactory::table($dsn) !== $this->failureTable) {
-                throw $this->misconfigured(sprintf('the failure transport "%s" uses the table "%s", not WpProductOptions::$failureTable (%s)', $name, WpFailureTransportFactory::table($dsn), $this->failureTable ?? 'null'));
+                throw $this->misconfigured(sprintf('the failure transport "%s" uses the table "%s", not WpPluginOptions::$failureTable (%s)', $name, WpFailureTransportFactory::table($dsn), $this->failureTable ?? 'null'));
             }
 
             if (!str_starts_with($dsn, WpActionSchedulerTransportFactory::SCHEME)) {
@@ -173,7 +173,7 @@ final readonly class WpMessengerPass implements CompilerPassInterface
         return new WordPressConfigurationException(sprintf(
             "The messenger of %s cannot run on WordPress: %s. Declare the failure transport in MessengerOptions and create its table in the schema step:\n"
             . "    transports: ['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=%s')], failureTransport: 'failed'\n"
-            . "    WpProductOptions(failureTable: true), whose table is %s; dbDelta(WpFailureTable::createSql(\$wpdb, '%s'))",
+            . "    WpPluginOptions(failureTable: true), whose table is %s; dbDelta(WpFailureTable::createSql(\$wpdb, '%s'))",
             $this->component,
             $missing,
             $this->failureTable ?? '<table prefix>messenger_failures',
