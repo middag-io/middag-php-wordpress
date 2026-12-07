@@ -378,9 +378,10 @@ protected static function messengerOptions(): MessengerOptions
   transport unhandled.
 - `#[RecurringCommand]` with a fixed frequency of 60 seconds or more runs on
   WP-Cron. A cron expression (five fields or one of the six macros, in UTC) or
-  a calendar frequency runs on Action Scheduler and needs the package: require
-  `woocommerce/action-scheduler` and include its `action-scheduler.php` from
-  the plugin main file before `plugins_loaded`. Anything else fails the
+  a calendar frequency runs on Action Scheduler: install and activate the
+  Action Scheduler plugin (or WooCommerce, which ships it) on the site, or
+  require `woocommerce/action-scheduler` and include its `action-scheduler.php`
+  from the plugin main file before `plugins_loaded`. Anything else fails the
   compile.
 - `Kernel::deactivate()` parks the WP-Cron messages and clears the recurring
   schedule; `Kernel::activate()` restores them; `Kernel::uninstall()` removes

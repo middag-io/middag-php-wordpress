@@ -42,7 +42,7 @@ final class ActionSchedulerRequirement
         }
 
         throw new WordPressConfigurationException(sprintf(
-            '%s needs Action Scheduler: require %s and include its action-scheduler.php from the plugin main file before plugins_loaded.',
+            '%s needs Action Scheduler: install and activate the Action Scheduler plugin (or WooCommerce, which ships it) on the site, or require %s in the plugin and include its action-scheduler.php from the plugin main file before plugins_loaded.',
             $neededBy,
             self::PACKAGE,
         ));
