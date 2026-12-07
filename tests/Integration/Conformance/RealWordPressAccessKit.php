@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Conformance;
 
+use LogicException;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Conformance\WpAccessKit;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
@@ -71,15 +72,22 @@ trait RealWordPressAccessKit
     }
 
     /**
+     * A WordPress user id is an integer (WP-008, rule 7): the kit proves the
+     * integer path with a large id instead of a string one.
+     */
+    protected function supportsStringIds(): bool
+    {
+        return false;
+    }
+
+    /**
      * @param list<string> $grantedKeys
      */
     protected function actAsUser(int|string $id, array $grantedKeys = []): void
     {
         if (!\is_int($id)) {
-            // The framework kit asserts string and UUID ids too; it lets a
-            // host declare the id type it supports from middag-io/framework
-            // 2.0.0-rc.14, when this skip goes away (WP-006 rule 4).
-            self::markTestSkipped('A WordPress user id is an integer; WpAuthenticator::id() is ?int (WP-008, rule 7).');
+            // supportsStringIds() is false, so the kit never asks for one.
+            throw new LogicException('A WordPress user id is an integer; WpAuthenticator::id() is ?int (WP-008, rule 7).');
         }
 
         $user = $this->user($id);

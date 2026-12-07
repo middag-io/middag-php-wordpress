@@ -860,6 +860,90 @@ Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the n
 
 Releases are cut by release-please from Conventional Commits. The contributor rules, the version check included, are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+## Ports
+
+The copy of the table "Ports and their WordPress ends" of WP-006 (rule 11);
+`Tooling\PortMatrixTest::theApiStabilityMatrixEqualsTheTable` keeps the two
+equal. Every contract that the framework calls and a host implements has one
+row: the class (A to E), the WordPress class, the mark and the test that
+proves it.
+
+WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark says otherwise. A concrete that only `WpBootstrap::configure()` names is `@internal`, and the promise of its port is the framework interface's. The current `@api` concretes stay `@api`. The proof column names the kit subclass by its class under `tests/`, at the path the owner record fixes; the clauses are those of the kit piece in FW-024.
+
+**Class A: common ports, full promise**
+
+| # | Framework port | WordPress end | Mark | Proof | Owner |
+|---|---|---|---|---|---|
+| 1 | `BootstrapInterface` | `Runtime\WpBootstrap` (instance `configure()`) | full | `WpBootstrapConformanceTest` (rule 8) | WP-011 |
+| 2 | `HostComponentContextInterface` | `Runtime\WpComponentContext` | full | `WpComponentContextConformanceTest` | WP-006 |
+| 3 | `ConfigResolverInterface` | `Config\WpConfigResolver` | full | `WpConfigResolverConformanceTest` (`seed()` writes the option the resolver reads) | WP-006 |
+| 4 | `MaintenanceGateInterface` | `Runtime\WpMaintenanceGate` (`@internal`) | full (port) | `WpMaintenanceGateConformanceTest` (`enterMaintenance()` writes the drop-in file, `leaveMaintenance()` deletes it) | WP-006 |
+| 5 | `HookfileLoaderInterface` | `Runtime\Loader\WpHookfileLoader` | full | `WpHookfileLoaderConformanceTest` (the factory points the loader's path filter at `$directory`) | WP-006 |
+| 6 | `ConnectionAdapterInterface` with `SqlDialectInterface` | `Database\WpdbConnectionAdapter` with `Database\WpdbSqlDialect` | full | `WpConnectionDialectConformanceTest` | WP-012 |
+| 7 | `VersionTrackerInterface` | `Persistence\VersionTracker` | full | `WpVersionTrackerConformanceTest` | WP-012 |
+| 8 | `FilesystemInterface` | `Filesystem\WpPrivateFilesystem`, the protected store: `<uploads basedir>/middaglib-private/<plugin slug>-<segment>` (a random segment the site draws once) or `WpPluginOptions::$privateDirectory`, with the controls b and d of the container dump (WP-011); no encryption and no MAC | full | `WpFilesystemConformanceTest` and `WpPrivateFilesystemTest` | WP-006 |
+| 9 | `UserContextResolverInterface` | `Bus\WpUserContext` | full | `WpUserContextConformanceTest` (`actAsUser()` calls `wp_set_current_user()`) | WP-006 |
+| 10 | `AuthenticatorInterface` with `CapabilityCheckerInterface` | `Http\Auth\WpAuthenticator` with `Security\WpCapabilityChecker` and `Security\WpCapabilityMap` | full | `WpKernelAccessConformanceTest` and `WpRestAccessConformanceTest` on the stubs, `WpKernelAccessOnWordPressTest` and `WpRestAccessOnWordPressTest` on a real WordPress (all extend `AccessConformanceTestCase`), and `WpRestPermissionCallbackAgreesWithTheGateTest` | WP-008 |
+| 11 | `CsrfTokenVerifierInterface` | `Security\WpNonceVerifier` | full | `WpNonceVerifierConformanceTest` | WP-004 |
+| 12 | `ResponseEmitterInterface` | `Http\WpResponseEmitter` | full | `WpResponseEmitterConformanceTest` | WP-007 |
+| 13 | Symfony mail `TransportInterface` | `Mail\WpMailTransport` | full | `WpMailTransportConformanceTest` | WP-012 |
+| 14 | Symfony `TranslatorInterface` with `TranslationProbeInterface` | `Translation\WpTranslator` | full | `WpTranslatorConformanceTest` | WP-012 |
+| 15 | Symfony cache `AdapterInterface` | `Cache\WpObjectCacheAdapter` | full | `WpObjectCacheAdapterConformanceTest` and `WpTransientCacheAdapterConformanceTest` (one per backend) | WP-012 |
+| 16 | Symfony `HttpClientInterface` as a guarded decorator | the framework's `GuardedHttpClient` with `Http\Client\WpDestinationGuard` (`@internal`) | full | `WpHttpClientDecoratorConformanceTest` | WP-012 |
+
+**Class B: host ports**
+
+| # | Framework port | WordPress end | Mark | Proof | Owner |
+|---|---|---|---|---|---|
+| 17 | `HostEventBridgeInterface` | `Bus\WpHostEventBridge` | host port | `WpHostEventBridgeTest::dispatchBroadcastsANativePrefixedAction` | WP-011 |
+| 18 | `ConditionCompilerInterface` | `Persistence\Query\WpdbConditionCompiler` | host port | `WpdbConditionCompilerTest::equalityEmitsANamedPlaceholder` | WP-012 |
+| 19 | `SchemaBuilderAdapterInterface` | `Database\Schema\WpDbDeltaSchemaBuilderAdapter` | host port | `WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration` | WP-012 |
+| 20 | `HostSessionStorage` | `Http\Session\WpSessionStorage` | host port | `WpSessionStorageConformanceTest` | WP-013 |
+| 21 | `TransactionManagerInterface` | `Database\WpTransactionManager` | `@api` | `WpTransactionManagerTest::executeAtomicRollsBackAndRethrows` | WP-012 |
+| 22 | `ComponentNameResolverInterface` | `Runtime\WpComponentNameResolver` | `@api` | `WpComponentNameResolverTest::returnsThePluginSlug` | WP-006 |
+| 23 | `FacadeLoaderInterface` | `Runtime\WpFacadeLoader` | `@api` | `FacadeSlotBootTest::aPluginOnTheDefaultFacadeSlotIsRefusedAtBoot` | WP-011 |
+| 47 | `HostLoginPolicyInterface` | refused: WordPress core has no site-wide forced login, so an end would always answer false. No end is bound, the framework's default policy stays, and a plugin that wants a private site registers its own policy | host port | `WpBootstrapTest::bindsNoHostLoginPolicy` | WP-008 |
+
+**Class C: services the standalone provides**
+
+| # | Framework port | WordPress end | Mark | Proof | Owner |
+|---|---|---|---|---|---|
+| 24 | `PasswordHasherInterface` | none bound; the default stays. WordPress offers `wp_hash_password()` (`pluggable.php:2747`) for its own users, and the adapter never hashes a WordPress user's password | full | `WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults` | WP-006 |
+| 25 | `SignatureVerifierInterface` | none bound; the default stays. `wp_hash()` (`pluggable.php:2713`) is a site-keyed hash, not a verifier of a third party's signature | full | same test | WP-006 |
+| 26 | `ErrorReporterInterface` | none bound; the framework default `NullErrorReporter` stays. WordPress offers the PHP error log through `WP_DEBUG_LOG` (`load.php:578`) | full | same test | WP-009 |
+| 27 | `ProfileCollectorInterface` | none bound; the default stays | full | same test | WP-006 |
+| 28 | `SecretRedactorInterface` | the framework's `DefaultSecretRedactor`, bound by `configure()` with the WordPress fragments (`nonce`, `cookie`, `session`, `wordpress_logged_in`, `wordpress_sec`, `salt`); no WordPress class | full | `WpSecretRedactionTest::wordpressKeysAreRedacted` | WP-009 |
+| 29 | `ActorResolverInterface` | `Logging\WpActorResolver` | full | `WpActorResolverTest::valuesByEntry` | WP-009 |
+| 30 | `OriginResolverInterface` | `Logging\WpOriginResolver` | full | `WpOriginResolverTest::valuesByEntry` | WP-009 |
+| 31 | PSR-3 `LoggerInterface` | `Logging\WpErrorLogLogger` as the inner logger of `FailSafeLogger(RedactingLogger(inner))` | full | `WpErrorLogLoggerTest::createsNoFileAndRaisesNoError` | WP-009 |
+| 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
+| 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
+| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
+
+Row 32 is a class C port that FW-024 leaves out of its table: the framework binds `DefaultExceptionRenderer` and a host overrides it (FW-010). This record classifies it. `PortMatrixTest` carries the row until the framework table has it.
+
+**Class D: concepts both adapters have and the framework has no port for**
+
+| # | Concept | WordPress end | Mark | Proof | Owner |
+|---|---|---|---|---|---|
+| 35 | Router | `Http\Routing\WpRouter` with `Http\Contract\RouterInterface` | host-specific | `WpRouterSignatureConformanceTest` (`createRouter(): UrlGeneratorInterface`) and `WpRouterTest::implementsTheAdapterContract` (coded) | WP-007 |
+| 36 | The host's own authentication objects behind the authenticator port | `WP_User` and the WordPress session, read only inside `WpAuthenticator`; `RequestAuthenticatorInterface` leaves | host-specific | `WpAuthenticatorTest::implementsTheFrameworkInterface` and `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-008 |
+| 37 | Capability registries and definitions, with `CapabilityDefinitionInterface` | `Security\CapabilityRegistrar`, `Security\Enum\WpCapability`, `Security\Enum\WooCommerceCapability`, `Security\Enum\CapabilityEnumInterface`; a definition class of the plugin implements `CapabilityDefinitionInterface`, which `configure()` autoconfigures with the tag `Http\CapabilityDefinitionLocator` (`@internal`) reads | host-specific | `CapabilityRegistrarTest::registerGrantsEveryDeclaredCapabilityPerRole` (coded) | WP-008 |
+| 38 | Plugin schema upgrade | `Database\WpTableNames`, `Database\Schema\WpMigrationRunner`, `Database\Schema\WpSchemaUpgrader` and the package-owned test case `Database\Schema\Conformance\PluginSchemaConformanceTestCase` (it is not a piece of the FW-024 kit) | host-specific | `WpSchemaUpgraderTest::runsOnceUnderALockAndKeepsVersionOnFailure`, `WpMigrationRunnerTest::installsAndUpgradesThroughTheAdapter`, `WpTableNamesTest::buildsPhysicalNamesAndFollowsSwitchToBlog` and `FixtureDomainSchemaTest` (a real database) | WP-012 |
+| 39 | Settings screens | `Settings\SettingsPageRegistrar` (a mapped capability key, no default), `Settings\SettingsRegistrar` (`@internal`) and the builders under `Settings\` | host-specific | `FieldRendererTest` (coded), `SettingsPageRegistrarAccessTest::takesAMappedKeyWithNoDefault` (coded) | WP-008 |
+| 40 | Privacy providers | `Privacy\PrivacyRegistrar` with `Privacy\Contract\PersonalDataProviderInterface` | host-specific | `PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd` (coded) | WP-006 |
+| 41 | The host's Inertia bootstrap | `Http\Inertia\InertiaAdapter` | host-specific | `InertiaAdapterWireTest::assetVersionSkewOnAGetVisitReturns409WithLocation` (coded) | WP-007 |
+| 42 | Library versions across plugins on one site | `Runtime\WpLibraryVersionNotice` (`@internal`), the WordPress implementation of `LibraryVersionNoticeInterface` (FW-016) | host-specific | `WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice` | WP-011 |
+| 43 | Host CSRF attributes | none: `Security\Attribute\Nonce` leaves; routes declare `#[Csrf]` (FW-021) | host-specific | `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-004 |
+
+**Class E: asymmetric between hosts**
+
+| # | Framework port | WordPress end | Mark | Proof | Owner |
+|---|---|---|---|---|---|
+| 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each plugin's `final class Kernel`, with the static entries keyed by `static::class` | `@api` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance` | WP-011 |
+| 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@api` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
+| 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@api` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
+
 ## The contracts this adapter fulfils
 
 The adapter does not define the host-bridge contracts — it implements the ones
