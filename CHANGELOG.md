@@ -1,5 +1,69 @@
 # Changelog
 
+## [2.0.0-rc.9](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.8...v2.0.0-rc.9) (2026-12-07)
+
+
+### Features
+
+* check the failure table in the boot report and doctor of every plugin that has one, with no check to declare ([d616a1f](https://github.com/middag-io/middag-php-wordpress/commit/d616a1ffb8d77c33e5d1b599f6dc0be4012d90f1))
+* **http:** InertiaAdapter::isInertiaRequest() reads the request the entry built ([5cbd674](https://github.com/middag-io/middag-php-wordpress/commit/5cbd6749ae4f958233604f87ff8e732026f78771))
+* **http:** WpResponseEmitter replaces the own response emitter contract ([963da92](https://github.com/middag-io/middag-php-wordpress/commit/963da92eece8428b1152844eff94f23d80ae21a1))
+* keep failed messages in the plugin's table, claimed by one runner ([1b93d6d](https://github.com/middag-io/middag-php-wordpress/commit/1b93d6d515737454bd9e3e0f7bc14780c9f5ac03))
+* project recurring commands to Action Scheduler and WP-Cron and refuse what neither can run ([2c47d9e](https://github.com/middag-io/middag-php-wordpress/commit/2c47d9ebcc7661f708d5be6c92dc95310ee7e8a2))
+* run Symfony's failed-message commands over the failure table from WP-CLI or an admin page ([78017b1](https://github.com/middag-io/middag-php-wordpress/commit/78017b14a2fd4d368b91fe5b212ba55297255949))
+* run the framework's failed-message commands and middag:recurring:run from one console, passing the options WP-CLI parsed ([a003ac0](https://github.com/middag-io/middag-php-wordpress/commit/a003ac0ba783e63d88f46fc8e161e8988db5815d))
+* send queued messages through Action Scheduler or a leased WP-Cron fallback and run each as its user ([4f50c72](https://github.com/middag-io/middag-php-wordpress/commit/4f50c72594bf1129ce24c9cbaf451de84b6b0a51))
+* wire the messenger into the bootstrap, the boot and the lifecycle of the plugin kernel ([a150387](https://github.com/middag-io/middag-php-wordpress/commit/a150387a5547f0bf4fe93221f64acd10260c3ff8))
+
+
+### Bug Fixes
+
+* **bus:** never copy or fail a redelivered Action Scheduler action twice ([ec9a7fb](https://github.com/middag-io/middag-php-wordpress/commit/ec9a7fb0c19887971d28110556c946f570af19c0))
+* **bus:** resolve no user in the whole loopback request of the Action Scheduler async runner ([f626b99](https://github.com/middag-io/middag-php-wordpress/commit/f626b993ba4bfbc5576ea16d9a69d625aebfc4fb))
+* **bus:** resolve no user in WP-Cron and the Action Scheduler runner ([e1edc9f](https://github.com/middag-io/middag-php-wordpress/commit/e1edc9fc960e60ab394c1631888182ae10c5d2dd))
+* check the dumped parameters after the framework drops the transport topology ([87e09e5](https://github.com/middag-io/middag-php-wordpress/commit/87e09e5c3c2c5f666edb1cdf93615b9ed8906de7))
+* claim a failed action before its redelivery so two runners make one copy ([811e083](https://github.com/middag-io/middag-php-wordpress/commit/811e0830a1806457ff818467a41bdaf55d4c180f))
+* claim every failed message the commands read and keep the delay of a retry that failed again ([0c69488](https://github.com/middag-io/middag-php-wordpress/commit/0c694884926fc14db02efd5a31ee054cccb787f5))
+* **deps:** require middag-io/framework ^2.0.0-rc.16 ([75ba42e](https://github.com/middag-io/middag-php-wordpress/commit/75ba42e98a31297e1a234771468ab725e0e236c9))
+* **deps:** require middag-io/framework ^2.0.0-rc.18 ([6a3ff45](https://github.com/middag-io/middag-php-wordpress/commit/6a3ff45cb2b51e0870c3d2ced74fd60997ff8561))
+* derive the failure table from the table prefix so no name reaches a WordPress table ([c356340](https://github.com/middag-io/middag-php-wordpress/commit/c356340f1395171435219a4d01e039d51cc6726c))
+* dispatch a recurring command with no current user, whoever loaded the runner request ([a58f931](https://github.com/middag-io/middag-php-wordpress/commit/a58f93133d3812e10b0c7084b7c371227575ee64))
+* fail the messenger compile closed and keep every delivery the task cannot run in the failure table ([38ff45c](https://github.com/middag-io/middag-php-wordpress/commit/38ff45c02d41a4bff4d65fbdf6657b4be0649b80))
+* fingerprint the rewrite rules and the session record without serialize() ([ee952d4](https://github.com/middag-io/middag-php-wordpress/commit/ee952d46d3f977873638373cb9de8c1bc171fb68))
+* **http:** keep the response status under status-hint headers and emit the admin shell through its own emitter ([f2b689b](https://github.com/middag-io/middag-php-wordpress/commit/f2b689b256ab2b12490ccb4cac5a03ade6a3865f))
+* name the redelivery claim status with the neutral marker and prove it fits the column ([182acb0](https://github.com/middag-io/middag-php-wordpress/commit/182acb0df784ed334eafd1a0918bc7b821c0647b))
+* refuse a failure table without the connection that creates it ([bfd6f76](https://github.com/middag-io/middag-php-wordpress/commit/bfd6f767ea4a22740bdb1305408de6be136af71f))
+* require a literal DSN scheme and allow placeholders after it, so a transport credential stays out of the dumped container ([1e662a2](https://github.com/middag-io/middag-php-wordpress/commit/1e662a2c698cb18e2391097128559745e682a7a6))
+* retire a redelivered action with its logs, skip the copy of a timed-out run that completed, and send a copy that no longer fits to the failure table ([6c79353](https://github.com/middag-io/middag-php-wordpress/commit/6c7935322dcf92bcf9a31e07ae601befd42f65c3))
+* send a delivery past the redelivery cap to the failure table and keep a throwing task inside the WP-Cron callback ([5b224f9](https://github.com/middag-io/middag-php-wordpress/commit/5b224f9c902dc8becb77199c8071f3d536b2326b))
+* send a given-up message with the failure stamps and count redeliveries alike on both hosts ([7da4247](https://github.com/middag-io/middag-php-wordpress/commit/7da4247b58324c42ad808b33a5ae633a1d46239f))
+
+
+### Refactoring
+
+* give every access requirement the component's token id ([906db1a](https://github.com/middag-io/middag-php-wordpress/commit/906db1a268b45c5eded7ced3f78e92522d863220))
+* name the consumer a plugin across the messenger, as the rename on main does ([b5c9d99](https://github.com/middag-io/middag-php-wordpress/commit/b5c9d99fd3cf5117c60f5ad232d2428aeb42b48e))
+* name the consumer a plugin in the failed-message commands and the cron fixture, as the rename on main does ([932024d](https://github.com/middag-io/middag-php-wordpress/commit/932024d23f04763a14d01d851a0cb12f2c7ac6ec))
+* read the messenger topology and the recurring commands through the framework's compile-time readers ([ff59cb5](https://github.com/middag-io/middag-php-wordpress/commit/ff59cb53b61b1462563daa9ebe8b85146a23a910))
+* remove the jobs API beside the bus and guard every cron registrar callback ([a3bb6ff](https://github.com/middag-io/middag-php-wordpress/commit/a3bb6ff929b949e70128dac0a892c8b6883b4ace))
+
+
+### Documentation
+
+* close the WP-007 rows, the Inertia consumer impact and the redelivery limits of WP-010 ([5bcf2b9](https://github.com/middag-io/middag-php-wordpress/commit/5bcf2b9b51ea550b0a2df55cd9e4a010cc697413))
+* name the consumer a plugin in the integration setup comments ([cdcb5e9](https://github.com/middag-io/middag-php-wordpress/commit/cdcb5e966660500f40cffe27f134477fb4dbc66a))
+* record the fail-closed compile, the claiming failure transport, the redelivery cap and the WP-Cron limits in WP-010 and API-STABILITY ([ab4b50f](https://github.com/middag-io/middag-php-wordpress/commit/ab4b50f17d56a5b5d471e80573af21263a25fd6f))
+* record the failed-message commands, the recurring commands and the jobs API removal in WP-010, WP-011, WP-009 and API-STABILITY ([1e26c0f](https://github.com/middag-io/middag-php-wordpress/commit/1e26c0f289010a130dd6c1e0bab6f345c0b82961))
+* record the messenger console, the recurring run command and the WP-CLI options in WP-010, WP-006, WP-011, README and API-STABILITY ([8367d29](https://github.com/middag-io/middag-php-wordpress/commit/8367d299901b3fb72956eeb5f09df5ee6d85f6ab))
+* record the messenger of WordPress in WP-010, WP-011 and API-STABILITY with its guarantees and consumer impact ([165bb06](https://github.com/middag-io/middag-php-wordpress/commit/165bb06665aec155cfe62a274498523a68d1c00b))
+* record the retired original, the superseded copy and the 7936-character limit in WP-010, README and API-STABILITY ([4dddbc4](https://github.com/middag-io/middag-php-wordpress/commit/4dddbc46e9a19686cd194aff8c6d64077e48bbaa))
+* record the status hints, the shell emitter and the private emitter alias in WP-007, and fix the rule 8 row of WP-010 ([91f7452](https://github.com/middag-io/middag-php-wordpress/commit/91f74523093d869e93fe2b3b67acad195021bc5d))
+* state the claim bound of the failure table and the prefix rule of its name ([fc955db](https://github.com/middag-io/middag-php-wordpress/commit/fc955db59a9abd32c5e597f76442a2ecea2f9d52))
+* state the derived failure table name and that no WordPress table is created or dropped ([3c71e97](https://github.com/middag-io/middag-php-wordpress/commit/3c71e97161b1d6a69894ea36db3247f527fea9f7))
+* state the literal DSN, the aligned redelivery count and the failure stamps in the consumer impact ([54de731](https://github.com/middag-io/middag-php-wordpress/commit/54de7314e4b917dea7d983b4f53e7e945cf2c3c3))
+* state the literal scheme rule and drop the stale reading of the transports parameter from WP-010 ([968cefd](https://github.com/middag-io/middag-php-wordpress/commit/968cefd95343bb217207a44be9f3f8510fb360be))
+* WP-007 emission rules, WP-006 rule 9 and the emitter consumer impact in API-STABILITY ([159f01e](https://github.com/middag-io/middag-php-wordpress/commit/159f01e4fc6884064535f0c5c961b555af1359de))
+
 ## [2.0.0-rc.8](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.7...v2.0.0-rc.8) (2026-12-07)
 
 
