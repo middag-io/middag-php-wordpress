@@ -41,7 +41,7 @@ final class WpMessengerHooks
     /**
      * @param Closure(): WpMessengerTask           $task
      * @param Closure(): WpRedelivery              $redelivery
-     * @param null|Closure(): WpRecurringScheduler $scheduler            null when the product declares no recurring command
+     * @param null|Closure(): WpRecurringScheduler $scheduler            null when the plugin declares no recurring command
      * @param null|string                          $needsActionScheduler the command class that needs Action Scheduler, or null
      */
     public function __construct(

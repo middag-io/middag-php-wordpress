@@ -58,7 +58,7 @@ final readonly class FailedMessagesCommandRegistrar
                 WP_CLI::halt($code);
             }
         }, [
-            'shortdesc' => 'Show, retry or remove the failed messages of the product.',
+            'shortdesc' => 'Show, retry or remove the failed messages of the plugin.',
         ]);
 
         return true;

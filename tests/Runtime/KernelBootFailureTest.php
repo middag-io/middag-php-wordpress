@@ -25,7 +25,7 @@ use Middag\WordPress\Runtime\WpModelConnectionResolver;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
-use Middag\WordPress\Tests\Runtime\Fixture\CronProductKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\CronPluginKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
@@ -309,10 +309,10 @@ final class KernelBootFailureTest extends TestCase
     #[Test]
     public function aMissingActionSchedulerLeavesTheLoginWorking(): void
     {
-        CronProductKernel::init();
+        CronPluginKernel::init();
 
         try {
-            CronProductKernel::container();
+            CronPluginKernel::container();
             self::fail('A cron declaration without Action Scheduler must fail the boot.');
         } catch (KernelBootException $kernelBootException) {
             $cause = $kernelBootException->getPrevious();
@@ -322,12 +322,12 @@ final class KernelBootFailureTest extends TestCase
         }
 
         // The assert ran before the session hooks: no hook of the broken
-        // product touches the login, so the site's login and logout work.
+        // plugin touches the login, so the site's login and logout work.
         foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout'] as $hook) {
             self::assertFalse($this->hasCallbacks($hook), $hook);
         }
 
-        self::assertSame([], $this->hooksFrom(CronProductKernel::PLUGIN_FILE));
+        self::assertSame([], $this->hooksFrom(CronPluginKernel::PLUGIN_FILE));
     }
 
     #[Test]

@@ -14,21 +14,21 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product that declares a recurring command on a cron expression, which
+ * A plugin that declares a recurring command on a cron expression, which
  * only Action Scheduler runs.
  *
  * @internal
  */
-final class CronProductKernel extends FixtureProductKernel
+final class CronPluginKernel extends FixturePluginKernel
 {
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'cronprod', tablePrefix: 'cronprod_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'cronprod', tablePrefix: 'cronprod_');
     }
 
     protected static function services(ContainerBuilder $builder): void

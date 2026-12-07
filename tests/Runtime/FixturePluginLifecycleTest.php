@@ -164,7 +164,7 @@ final class FixturePluginLifecycleTest extends TestCase
         self::assertSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['lifecycle_messenger_envelope']);
         self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['globex_messenger_envelope'], 'another plugin keeps its messages');
 
-        // The recurring schedule is cleared, only the product's own hooks.
+        // The recurring schedule is cleared, only the plugin's own hooks.
         self::assertArrayNotHasKey('lifecycle_recurring_state', $GLOBALS['__wp_test_options']);
         self::assertContains('lifecycle_recurring_0a1b2c3d', $GLOBALS['__wp_test_unscheduled_hooks']);
         self::assertContains('lifecycle_recurring_reconcile', $GLOBALS['__wp_test_unscheduled_hooks']);
