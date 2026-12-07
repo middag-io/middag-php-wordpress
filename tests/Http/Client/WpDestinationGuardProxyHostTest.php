@@ -63,13 +63,16 @@ final class WpDestinationGuardProxyHostTest extends TestCase
     #[Test]
     public function aSiteProxyAtAMetadataAddressIsRefused(): void
     {
-        foreach (['168.63.129.16', '100.100.100.200', '169.254.169.254', '::ffff:168.63.129.16', 'fd00:ec2::254'] as $address) {
+        // WireServer also in its IPv4-mapped, NAT64 and IPv4-compatible forms.
+        foreach (['168.63.129.16', '100.100.100.200', '169.254.169.254', '::ffff:168.63.129.16', '64:ff9b::a83f:8110', '::a83f:8110', 'fd00:ec2::254'] as $address) {
             $literal = new WpDestinationGuard(static fn (): array => [], 'http://' . (str_contains($address, ':') ? '[' . $address . ']' : $address) . ':3128');
             $this->assertRefused($literal, $address, 'link-local');
         }
 
-        $named = new WpDestinationGuard(static fn (): array => ['168.63.129.16'], 'http://proxy.example:3128');
-        $this->assertRefused($named, 'proxy.example', 'link-local');
+        foreach (['168.63.129.16', 'fd00:ec2::254'] as $address) {
+            $named = new WpDestinationGuard(static fn (): array => [$address], 'http://proxy.example:3128');
+            $this->assertRefused($named, 'proxy.example', 'link-local');
+        }
     }
 
     private function assertRefused(WpDestinationGuard $guard, string $host, string $reason = 'not the site proxy'): void
