@@ -69,6 +69,7 @@ env:
     symfony/http-foundation
     symfony/http-kernel
     symfony/mailer
+    symfony/messenger
     symfony/mime
     symfony/routing
     symfony/translation-contracts
