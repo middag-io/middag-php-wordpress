@@ -18,14 +18,14 @@ use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
 use Middag\WordPress\Http\Routing\WpRouter;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product with admin routes: its controller is discovered from
+ * A plugin with admin routes: its controller is discovered from
  * `Fixture/Admin` and read by id to load its routes into the router. Its
  * `wire()` registers the menu on `admin_menu` (main page on `/` and
  * `things.view`, a `things` sub-page on `/things` that inherits the key, a
@@ -34,7 +34,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-final class AdminKernel extends FixtureProductKernel
+final class AdminKernel extends FixturePluginKernel
 {
     /** The capability map: two domain keys, each mapped to a capability the plugin registers. */
     public const array CAPABILITIES = [
@@ -46,7 +46,7 @@ final class AdminKernel extends FixtureProductKernel
     public static ?Closure $change = null;
 
     /**
-     * The menu tree, read by the tests as the product's `admin_menu` call.
+     * The menu tree, read by the tests as the plugin's `admin_menu` call.
      *
      * @return array{0: MenuPage, 1: list<SubMenuPage>}
      */
@@ -61,9 +61,9 @@ final class AdminKernel extends FixtureProductKernel
         ];
     }
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: 'admin-fixture',
             tablePrefix: 'admin_fixture_',

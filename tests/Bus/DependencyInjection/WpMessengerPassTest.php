@@ -25,7 +25,7 @@ use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -74,7 +74,7 @@ final class WpMessengerPassTest extends TestCase
     }
 
     #[Test]
-    public function passesWithTheProductsTable(): void
+    public function passesWithThePluginsTable(): void
     {
         $builder = $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=acme_messenger_failures')], 'failed'));
 
@@ -119,7 +119,7 @@ final class WpMessengerPassTest extends TestCase
     }
 
     #[Test]
-    public function aProductWithoutRecurringCommandsBuildsNoScheduler(): void
+    public function aPluginWithoutRecurringCommandsBuildsNoScheduler(): void
     {
         $builder = $this->process(new MessengerOptions());
 
@@ -138,7 +138,7 @@ final class WpMessengerPassTest extends TestCase
     private function builder(MessengerOptions $options, RecurringCommand ...$recurring): ContainerBuilder
     {
         $builder = new ContainerBuilder();
-        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: true)))->configure($builder);
+        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpPluginOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: true)))->configure($builder);
         MessengerDefinitions::register($builder);
         MessengerConfigurator::configure($builder, $options);
 

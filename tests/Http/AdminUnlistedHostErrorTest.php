@@ -80,14 +80,14 @@ final class AdminUnlistedHostErrorTest extends FrontEntryTestCase
     }
 
     /**
-     * An admin request of a page of the product, on a fresh boot: the status
+     * An admin request of a page of the plugin, on a fresh boot: the status
      * and the number of `critical` records.
      *
      * @return array{0: null|int, 1: int}
      */
     private function admin(): array
     {
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
 
         $admin = FrontKernel::get(AdminRouteRegistrar::class);
@@ -113,13 +113,13 @@ final class AdminUnlistedHostErrorTest extends FrontEntryTestCase
     }
 
     /**
-     * A front request of a route of the product, on a fresh boot.
+     * A front request of a route of the plugin, on a fresh boot.
      *
      * @return array{0: null|int, 1: int}
      */
     private function front(): array
     {
-        $this->resetProduct();
+        $this->resetPlugin();
         $this->boot();
         $this->request('/orders/42', 'GET', [], [], ['HTTP_ACCEPT' => 'application/json']);
         $this->templateRedirect();

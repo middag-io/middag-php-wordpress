@@ -28,7 +28,7 @@ use WP_Role;
  * a permission check without reaching across seams.
  *
  * Caller supplies every role and capability name — this class hard-codes none,
- * keeping the adapter free of product-specific authorization vocabulary.
+ * keeping the adapter free of plugin-specific authorization vocabulary.
  *
  * Every method degrades to a safe "nothing happened" result (false / no-op /
  * null) when the roles API is absent, which matches boot-before-pluggable,

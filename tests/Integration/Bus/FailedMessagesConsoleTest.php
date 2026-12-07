@@ -26,7 +26,7 @@ use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeExcept
 use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
- * WP-010, rule 19: Symfony's failed-message commands over the product's
+ * WP-010, rule 19: Symfony's failed-message commands over the plugin's
  * failure table, a retry that runs as the message's user, and two runners
  * that never run the same failed message.
  *
@@ -41,7 +41,7 @@ final class FailedMessagesConsoleTest extends MessengerIntegrationTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->bootProduct();
+        $this->bootPlugin();
         $admin = get_user_by('login', 'admin');
         self::assertNotFalse($admin);
         $this->user = $admin->ID;

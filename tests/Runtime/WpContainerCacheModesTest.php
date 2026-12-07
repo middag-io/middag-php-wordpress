@@ -269,7 +269,7 @@ final class WpContainerCacheModesTest extends DumpTestCase
                 self::assertTrue($this->cache($this->directory)->ensureDirectory(), 'A setgid 02750 directory is accepted.');
             }
 
-            // A product whose directory the group can write compiles in memory.
+            // A plugin whose directory the group can write compiles in memory.
             chmod($this->directory, 0o770);
             DumpKernel::init();
             self::assertInstanceOf(ContainerBuilder::class, DumpKernel::container());

@@ -27,7 +27,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use WP_Error;
 
 /**
- * WP-006 S12, WP-008 rule 9: a capability key the product's map does not
+ * WP-006 S12, WP-008 rule 9: a capability key the plugin's map does not
  * hold is denied, never granted and never a failure. The framework's kit
  * runs against the compiled gate; through the REST permission callback, the
  * REST route and the kernel, a caller who holds every mapped capability

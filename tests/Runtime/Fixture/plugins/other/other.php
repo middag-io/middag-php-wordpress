@@ -9,7 +9,7 @@ declare(strict_types=1);
  * @copyright   2026 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
-// Header-only fixture: the plugin file of the other product when a test gives it its own plugin directory.
+// Header-only fixture: the plugin file of the other plugin when a test gives it its own plugin directory.
 /*
  * Plugin Name: Other Fixture
  * Version: 1.2.3

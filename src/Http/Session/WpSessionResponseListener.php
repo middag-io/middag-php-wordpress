@@ -19,12 +19,12 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * Writes the product's session once, at the end of its outermost handling
+ * Writes the plugin's session once, at the end of its outermost handling
  * (WP-013).
  *
- * It acts on the `kernel.response` of depth 0 of the product's own
+ * It acts on the `kernel.response` of depth 0 of the plugin's own
  * `RequestStack`, whether that handling is the main request or a sub-request
- * (a guest product inside another product's page, a REST batch item), after
+ * (a guest plugin inside another plugin's page, a REST batch item), after
  * the framework's `SessionCacheControlListener` (-1000). When the session was
  * started it saves it, then puts the anonymous cookie the storage reports on
  * that response, and makes that response private when the route opted out of

@@ -22,7 +22,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The lifecycle entries of a fixture product: plain objects only, never a boot.
+ * The lifecycle entries of a fixture plugin: plain objects only, never a boot.
  *
  * @internal
  */
@@ -52,7 +52,7 @@ final class FixturePluginLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function activationRunsTheProductHookWithoutBooting(): void
+    public function activationRunsThePluginHookWithoutBooting(): void
     {
         LifecycleKernel::$schemaVersion = 2;
 
@@ -62,13 +62,13 @@ final class FixturePluginLifecycleTest extends TestCase
         // The schema reached the target first, with no container.
         self::assertSame(2, $GLOBALS['__wp_test_options']['lifecycle_schema_version'] ?? null);
         self::assertNotSame([], $GLOBALS['__wp_test_dbdelta']);
-        // The next init flushes the product's rewrite rules.
+        // The next init flushes the plugin's rewrite rules.
         self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
         $this->assertNotBooted();
     }
 
     #[Test]
-    public function uninstallRunsTheProductHook(): void
+    public function uninstallRunsThePluginHook(): void
     {
         LifecycleKernel::uninstall();
 
@@ -162,9 +162,9 @@ final class FixturePluginLifecycleTest extends TestCase
         // The WP-Cron messages are parked: WP-Cron never consumes them without a callback.
         self::assertSame([['timestamp' => 1_700_000_000, 'args' => $message]], $GLOBALS['__wp_test_options']['lifecycle_messenger_parked']);
         self::assertSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['lifecycle_messenger_envelope']);
-        self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['globex_messenger_envelope'], 'another product keeps its messages');
+        self::assertNotSame([], $GLOBALS['__wp_test_cron'][1_700_000_000]['globex_messenger_envelope'], 'another plugin keeps its messages');
 
-        // The recurring schedule is cleared, only the product's own hooks.
+        // The recurring schedule is cleared, only the plugin's own hooks.
         self::assertArrayNotHasKey('lifecycle_recurring_state', $GLOBALS['__wp_test_options']);
         self::assertContains('lifecycle_recurring_0a1b2c3d', $GLOBALS['__wp_test_unscheduled_hooks']);
         self::assertContains('lifecycle_recurring_reconcile', $GLOBALS['__wp_test_unscheduled_hooks']);

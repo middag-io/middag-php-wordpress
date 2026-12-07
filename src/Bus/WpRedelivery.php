@@ -91,7 +91,7 @@ final readonly class WpRedelivery
 
     /**
      * Redelivers at most `$limit` failed actions of the component's hook and
-     * group: what failed while the product was inactive or did not boot, and
+     * group: what failed while the plugin was inactive or did not boot, and
      * what a hook could not see.
      *
      * @return int the number of actions redelivered

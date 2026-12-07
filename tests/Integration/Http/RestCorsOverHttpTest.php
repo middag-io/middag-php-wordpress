@@ -22,7 +22,7 @@ use WP_User;
 
 /**
  * WP-008, rule 17, over real HTTP: the suite's WordPress served by `php -S`
- * with the fixture product booted, so a response carries the headers PHP
+ * with the fixture plugin booted, so a response carries the headers PHP
  * really sends after WordPress core's `rest_send_cors_headers()`. A route of
  * the kernel carries only the CORS headers of its `#[Cors]`, and the index of
  * a namespace of the kernel none; a route of WordPress keeps WordPress's.

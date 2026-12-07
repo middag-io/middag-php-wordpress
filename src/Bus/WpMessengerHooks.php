@@ -16,7 +16,7 @@ use Closure;
 use Middag\WordPress\Support\HookSupport;
 
 /**
- * The messenger hooks of a product, registered by the base kernel at boot
+ * The messenger hooks of a plugin, registered by the base kernel at boot
  * step 7 (WP-010, rule 6; WP-011): the task on `<component>_messenger_envelope`,
  * the three redelivery hooks and the reconcile of Action Scheduler, and the
  * recurring scheduler. The closures build the task, the redelivery and the
@@ -41,7 +41,7 @@ final class WpMessengerHooks
     /**
      * @param Closure(): WpMessengerTask           $task
      * @param Closure(): WpRedelivery              $redelivery
-     * @param null|Closure(): WpRecurringScheduler $scheduler            null when the product declares no recurring command
+     * @param null|Closure(): WpRecurringScheduler $scheduler            null when the plugin declares no recurring command
      * @param null|string                          $needsActionScheduler the command class that needs Action Scheduler, or null
      */
     public function __construct(

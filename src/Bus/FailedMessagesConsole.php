@@ -27,9 +27,9 @@ use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * Symfony's `messenger:failed:show`, `messenger:failed:retry` and
- * `messenger:failed:remove` over the product's failure transport (WP-010,
+ * `messenger:failed:remove` over the plugin's failure transport (WP-010,
  * rule 19), so a retry runs the message through a Symfony Worker on the
- * product's bus, where {@see WpUserContextMiddleware} runs it as its user.
+ * plugin's bus, where {@see WpUserContextMiddleware} runs it as its user.
  *
  * The retry reads a claiming copy of {@see WpFailureTransport}: each row it
  * takes is claimed first, so two operators retrying at once never run the

@@ -13,19 +13,19 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product that overrides the InertiaConfiguration definition in services().
+ * A plugin that overrides the InertiaConfiguration definition in services().
  *
  * @internal
  */
-final class InertiaOverrideKernel extends FixtureProductKernel
+final class InertiaOverrideKernel extends FixturePluginKernel
 {
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'inertia-override', tablePrefix: 'inertia_override_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'inertia-override', tablePrefix: 'inertia_override_');
     }
 
     protected static function hostEntries(): array
@@ -36,6 +36,6 @@ final class InertiaOverrideKernel extends FixtureProductKernel
     protected static function services(ContainerBuilder $builder): void
     {
         $builder->register(InertiaConfiguration::class, InertiaConfiguration::class)
-            ->setArguments(['$appId' => 'product-app', '$version' => 'product-1']);
+            ->setArguments(['$appId' => 'plugin-app', '$version' => 'plugin-1']);
     }
 }

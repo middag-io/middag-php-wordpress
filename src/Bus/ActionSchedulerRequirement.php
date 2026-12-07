@@ -15,7 +15,7 @@ namespace Middag\WordPress\Bus;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 
 /**
- * Whether Action Scheduler is loaded, and the boot failure of a product that
+ * Whether Action Scheduler is loaded, and the boot failure of a plugin that
  * needs it and does not ship it (WP-010, rule 30). The library suggests
  * `woocommerce/action-scheduler` and never requires it.
  *

@@ -52,10 +52,10 @@ final class WordPressDomainDtoTest extends TestCase
     #[Test]
     public function woocommerceReferencesDoNotRequireWooCommerceRuntime(): void
     {
-        $product = new ProductReference(10, 'SKU-10', 'simple');
+        $plugin = new ProductReference(10, 'SKU-10', 'simple');
         $order = new OrderReference(11, '100011', 'processing');
 
-        self::assertSame('SKU-10', $product->sku);
+        self::assertSame('SKU-10', $plugin->sku);
         self::assertSame('processing', $order->status);
         self::assertFalse(WooCommerceAvailability::isAvailable());
     }

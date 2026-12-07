@@ -26,7 +26,7 @@ use WP_Error;
  * (through {@see PrivacySupport}). It contributes one exporter entry and one
  * eraser entry per registered provider; when WordPress dispatches a request for
  * a given email + page it routes the call back to the owning provider. The
- * provider logic stays fully pluggable and OSS-clean — product packages
+ * provider logic stays fully pluggable and OSS-clean — plugin packages
  * register against the contract without importing anything beyond this contract.
  *
  * An exporter and an eraser are user callbacks (WP-008, rule 24): the
@@ -34,7 +34,7 @@ use WP_Error;
  * its own `#[Auth(capabilities: [...])]`, and the registrar asks
  * {@see WpCallbackGate::isGranted()} before it calls them. WordPress already
  * checks its own privacy capability and nonce before it calls the callback;
- * the gate adds the product's capability. On a refusal the exporter and the
+ * the gate adds the plugin's capability. On a refusal the exporter and the
  * eraser return a `WP_Error`, which WordPress sends as the error of the
  * request: the export fails visibly instead of looking complete without the
  * provider's data, and the eraser removes nothing and never reports a page

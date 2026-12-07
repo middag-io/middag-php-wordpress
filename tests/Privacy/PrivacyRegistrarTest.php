@@ -26,7 +26,7 @@ use WP_Error;
  * The registrar wires the providers into WordPress's privacy filters, and
  * each exporter and eraser is a user callback (WP-008, rule 24): it runs
  * the provider only when the gate grants the provider's `export` or `erase`
- * action. The registrar and its gate are the ones the product's compiled
+ * action. The registrar and its gate are the ones the plugin's compiled
  * container holds.
  *
  * @internal
@@ -69,7 +69,7 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
         self::assertInstanceOf(WP_Error::class, $result);
         self::assertSame('forbidden', $result->get_error_code());
 
-        // Logged in without the product capability, with WordPress's own
+        // Logged in without the plugin capability, with WordPress's own
         // privacy capabilities.
         $this->logIn();
         $GLOBALS['__wp_test_caps'] = ['export_others_personal_data' => true, 'manage_options' => true];
@@ -100,7 +100,7 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
         self::assertInstanceOf(WP_Error::class, $result);
         self::assertSame('forbidden', $result->get_error_code());
 
-        // Logged in without the product capability, with WordPress's own
+        // Logged in without the plugin capability, with WordPress's own
         // privacy capabilities.
         $this->logIn();
         $GLOBALS['__wp_test_caps'] = ['erase_others_personal_data' => true, 'delete_users' => true, 'manage_options' => true];

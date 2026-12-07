@@ -42,7 +42,7 @@ final class KernelSignatureTest extends TestCase
         'deactivate' => 'final public static deactivate(): void',
         'uninstall' => 'final public static uninstall(): void',
         'resetAll' => 'final public static resetAll(): void',
-        'product' => 'abstract protected static product(): Middag\WordPress\Runtime\WpProductOptions',
+        'plugin' => 'abstract protected static plugin(): Middag\WordPress\Runtime\WpPluginOptions',
         'facadeBase' => 'abstract protected static facadeBase(): string',
         'hookFacade' => 'abstract protected static hookFacade(): string',
         'modelBase' => 'abstract protected static modelBase(): string',
@@ -66,7 +66,8 @@ final class KernelSignatureTest extends TestCase
 
         self::assertTrue($kernel->isAbstract());
         self::assertTrue($kernel->implementsInterface(HostKernelInterface::class));
-        self::assertStringContainsString('@experimental', (string) $kernel->getDocComment());
+        self::assertStringContainsString('@api', (string) $kernel->getDocComment());
+        self::assertStringNotContainsString('@experimental', (string) $kernel->getDocComment());
 
         foreach ((new ReflectionClass(HostKernelInterface::class))->getMethods() as $contract) {
             $method = $kernel->getMethod($contract->getName());

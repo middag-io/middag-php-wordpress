@@ -34,6 +34,6 @@ final class WpSessionPayloadException extends WordPressAdapterException
      */
     public static function tooLarge(int $bytes, int $limit): self
     {
-        return new self(sprintf('The session record is %d bytes, over the limit of %d; keep large data in a table of the product and a key in the session.', $bytes, $limit));
+        return new self(sprintf('The session record is %d bytes, over the limit of %d; keep large data in a table of the plugin and a key in the session.', $bytes, $limit));
     }
 }

@@ -34,7 +34,7 @@ use WP_Error;
  *
  * Only this class says which request is stateless: a REST request on which
  * WordPress validated a non-cookie credential (an application password, or a
- * bearer token the product's `bearerTokenCheck` confirms) and that carries no
+ * bearer token the plugin's `bearerTokenCheck` confirms) and that carries no
  * login cookie. The verdict is a fact of the physical request, computed once,
  * and answered only for a `Request` the request factory built with
  * `fromGlobals()` or `fromRestRequest()` and registered with {@see adopt()}.
@@ -69,9 +69,9 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     private ArrayObject $verdict;
 
     /**
-     * @param null|Closure(): bool $bearerTokenCheck the product's answer to "a token plugin authenticated this request";
+     * @param null|Closure(): bool $bearerTokenCheck the plugin's answer to "a token plugin authenticated this request";
      *                                               the container passes a closure over `WpBearerTokenCheck`, which reads
-     *                                               `WpProductOptions::$bearerTokenCheck` at run time
+     *                                               `WpPluginOptions::$bearerTokenCheck` at run time
      */
     public function __construct(
         private ?Closure $bearerTokenCheck = null,

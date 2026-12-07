@@ -17,7 +17,7 @@ use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * A product listener that runs on kernel.controller before the access
+ * A plugin listener that runs on kernel.controller before the access
  * listener and stops the event: what the reserved priority range refuses.
  *
  * @internal

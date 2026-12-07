@@ -22,7 +22,7 @@ use wpdb;
  * It touches only what the component owns: the pending actions of its Action
  * Scheduler group, the WP-Cron events of its messenger hook and of its
  * recurring hooks, its parked and recurring options, and its failure table.
- * Another product's group, hooks, options and tables are left alone.
+ * Another plugin's group, hooks, options and tables are left alone.
  *
  * @api
  */

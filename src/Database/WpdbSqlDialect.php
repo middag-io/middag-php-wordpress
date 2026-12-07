@@ -24,7 +24,7 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  * {@see WpTableNames} for raw SQL. Everything else follows the idioms MySQL and
  * MariaDB share; the supported series of each are listed in API-STABILITY.md.
  *
- * Public surface: consumers instantiate it with the product's {@see WpTableNames}
+ * Public surface: consumers instantiate it with the plugin's {@see WpTableNames}
  * and register it for the framework {@see SqlDialectInterface}.
  *
  * @api

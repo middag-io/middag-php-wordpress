@@ -17,12 +17,14 @@ use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
@@ -44,7 +46,8 @@ use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
-use Middag\WordPress\Filesystem\WpUploadsFilesystem;
+use Middag\WordPress\Database\WpTransactionManager;
+use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
@@ -59,11 +62,12 @@ use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpComponentNameResolver;
 use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
 use Middag\WordPress\Runtime\WpModules;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -150,7 +154,7 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function theTableNamesTakeTheProductPrefixOfTheBootstrap(): void
+    public function theTableNamesTakeThePluginPrefixOfTheBootstrap(): void
     {
         $arguments = $this->builder->getDefinition(WpTableNames::class)->getArguments();
 
@@ -195,7 +199,7 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function optionsCarryTheProductValuesByName(): void
+    public function optionsCarryThePluginValuesByName(): void
     {
         self::assertSame(
             [
@@ -234,10 +238,12 @@ final class WpBootstrapTest extends TestCase
             MaintenanceGateInterface::class => WpMaintenanceGate::class,
             HookfileLoaderInterface::class => WpHookfileLoader::class,
             HostEventBridgeInterface::class => WpHostEventBridge::class,
+            ComponentNameResolverInterface::class => WpComponentNameResolver::class,
             ConnectionAdapterInterface::class => WpdbConnectionAdapter::class,
             SqlDialectInterface::class => WpdbSqlDialect::class,
             VersionTrackerInterface::class => VersionTracker::class,
-            FilesystemInterface::class => WpUploadsFilesystem::class,
+            FilesystemInterface::class => WpPrivateFilesystem::class,
+            TransactionManagerInterface::class => WpTransactionManager::class,
             CacheBindings::SERVICE_ID => WpObjectCacheAdapter::class,
             HostSessionStorage::class => WpSessionStorage::class,
         ];
@@ -249,11 +255,11 @@ final class WpBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function theProductIdentityReachesTheEndsThatHoldOne(): void
+    public function thePluginIdentityReachesTheEndsThatHoldOne(): void
     {
         self::assertSame(['acme/'], $this->builder->getDefinition(HostEventBridgeInterface::class)->getArguments());
         self::assertSame(['acme_schema_version'], $this->builder->getDefinition(VersionTrackerInterface::class)->getArguments());
-        self::assertSame(['acme'], $this->builder->getDefinition(FilesystemInterface::class)->getArguments());
+        self::assertSame(['acme', null, '/var/www/wp-content/plugins/acme'], $this->builder->getDefinition(FilesystemInterface::class)->getArguments());
         self::assertSame(['acme'], $this->builder->getDefinition(CacheBindings::SERVICE_ID)->getArguments());
     }
 
@@ -325,7 +331,7 @@ final class WpBootstrapTest extends TestCase
 
         return new WpBootstrap(
             new WpComponentContext('acme', '1.0.0', \dirname($pluginFile)),
-            new WpProductOptions(pluginFile: $pluginFile, componentName: 'acme', tablePrefix: 'acme_'),
+            new WpPluginOptions(pluginFile: $pluginFile, componentName: 'acme', tablePrefix: 'acme_'),
         );
     }
 }

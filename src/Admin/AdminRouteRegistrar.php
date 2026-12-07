@@ -57,10 +57,10 @@ use Symfony\Component\Routing\RouteCollection;
 use Throwable;
 
 /**
- * The admin entry of a product (WP-007, WP-008 rule 23, WP-011).
+ * The admin entry of a plugin (WP-007, WP-008 rule 23, WP-011).
  *
- * The library registers it, with the product's kernel (`http_kernel`) and the
- * kernel's access gate, and the product kernel's `handle()` calls
+ * The library registers it, with the plugin's kernel (`http_kernel`) and the
+ * kernel's access gate, and the plugin kernel's `handle()` calls
  * {@see handleEarlyRequest()} on `admin_init`. Three steps:
  *
  * - **`register()` on `admin_menu`** adds the menu tree. Each page carries a
@@ -68,7 +68,7 @@ use Throwable;
  *   so WordPress hides the entry from users without it. An unmapped key is a
  *   `LogicException`; there is no default capability.
  * - **`handleEarlyRequest()` on `admin_init`** acts only on `admin.php` with a
- *   `page` this product registered; in `admin-post.php`, `admin-ajax.php` or
+ *   `page` this plugin registered; in `admin-post.php`, `admin-ajax.php` or
  *   any other script it does nothing. It builds the request once through
  *   {@see WpRequestFactory}, re-targeted at the synthetic route path (the
  *   `route` query value, or the page's route base), matches it once with the
@@ -79,7 +79,7 @@ use Throwable;
  *   into the request's attributes and handed to the kernel as the main
  *   request, so the kernel's `RouterListener` does not match again and the
  *   kernel runs exactly the route the gate decided. A safe request that
- *   matches no route runs the product's {@see AdminPageFallbackInterface};
+ *   matches no route runs the plugin's {@see AdminPageFallbackInterface};
  *   without one, or for an unsafe method, the entry answers 404 (405 for a
  *   method the page's route does not take). Before the gate is asked, the
  *   path is bound to the page: a path, or a route (the routes behind a 405
@@ -161,7 +161,7 @@ final class AdminRouteRegistrar
      *
      * @param list<SubMenuPage> $subPages
      *
-     * @throws LogicException when a page's capability key is not in the product's capability map, or when two pages own the same route base under different keys
+     * @throws LogicException when a page's capability key is not in the plugin's capability map, or when two pages own the same route base under different keys
      */
     public function register(MenuPage $main, array $subPages): void
     {
@@ -221,9 +221,9 @@ final class AdminRouteRegistrar
     }
 
     /**
-     * The admin early entry, called by the product kernel's `handle()` on
+     * The admin early entry, called by the plugin kernel's `handle()` on
      * `admin_init`. It acts only when WordPress serves `admin.php` with a
-     * `page` this product registered, and handles that request once, whatever
+     * `page` this plugin registered, and handles that request once, whatever
      * its method.
      */
     public function handleEarlyRequest(): void
@@ -691,12 +691,12 @@ final class AdminRouteRegistrar
     /**
      * The WordPress capability a page's key maps to.
      *
-     * @throws LogicException when the key is not in the product's capability map
+     * @throws LogicException when the key is not in the plugin's capability map
      */
     private function capabilityFor(string $key, string $slug): string
     {
         return $this->capabilities->capabilityFor($key) ?? throw new LogicException(sprintf(
-            'The admin page "%s" declares the capability key "%s", which is not in the capability map of the product: map it in WpProductOptions; there is no default capability.',
+            'The admin page "%s" declares the capability key "%s", which is not in the capability map of the plugin: map it in WpPluginOptions; there is no default capability.',
             $slug,
             $key,
         ));

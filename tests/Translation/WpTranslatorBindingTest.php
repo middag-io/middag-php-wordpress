@@ -16,7 +16,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Translation\WpTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -58,7 +58,7 @@ final class WpTranslatorBindingTest extends TestCase
         $builder = new ContainerBuilder();
         (new WpBootstrap(
             new WpComponentContext('acme', '1.0.0'),
-            new WpProductOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_', textDomain: 'acme-text'),
+            new WpPluginOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_', textDomain: 'acme-text'),
         ))->configure($builder);
 
         $definition = $builder->getDefinition(TranslatorInterface::class);

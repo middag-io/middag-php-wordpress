@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 
 /**
- * The REST actions of the access kit product: one that needs the kit's
+ * The REST actions of the access kit plugin: one that needs the kit's
  * known capability, one the map does not know, and a public one.
  *
  * @internal

@@ -12,24 +12,24 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product over a chosen vendor directory, whose compile can be made to fail.
+ * A plugin over a chosen vendor directory, whose compile can be made to fail.
  *
  * @internal
  */
-final class VersionKernel extends FixtureProductKernel
+final class VersionKernel extends FixturePluginKernel
 {
     public static ?string $vendor = null;
 
     public static bool $failBuild = false;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'versioned', tablePrefix: 'versioned_', vendorDirectory: self::$vendor);
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'versioned', tablePrefix: 'versioned_', vendorDirectory: self::$vendor);
     }
 
     protected static function services(ContainerBuilder $builder): void

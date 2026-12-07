@@ -111,7 +111,7 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
     }
 
     /**
-     * One scenario on a fresh product: the gate's outcome on the converted
+     * One scenario on a fresh plugin: the gate's outcome on the converted
      * request, asserted equal to the permission callback's answer and to the
      * listener's answer through `handle()`.
      *

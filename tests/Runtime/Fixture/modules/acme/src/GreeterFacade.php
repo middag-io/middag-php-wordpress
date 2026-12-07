@@ -15,7 +15,7 @@ namespace Middag\WordPress\Tests\Fixture\Acme;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeFacade;
 
 /**
- * A facade of the Acme fixture product, in its facade slot.
+ * A facade of the Acme fixture plugin, in its facade slot.
  *
  * @internal
  */

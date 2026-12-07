@@ -133,7 +133,7 @@ final class WpSessionHooksTest extends SessionTestCase
     public function anonymousDataIsNotMigrated(): void
     {
         // An anonymous visitor (or a planted id) holds data; the login happens
-        // in the same request, then the product writes.
+        // in the same request, then the plugin writes.
         $this->visit();
         $session = $this->session($this->subject);
         $session->set('planted', 'yes');
@@ -245,7 +245,7 @@ final class WpSessionHooksTest extends SessionTestCase
     }
 
     #[Test]
-    public function theSweepRunsOnTheHookOfTheProduct(): void
+    public function theSweepRunsOnTheHookOfThePlugin(): void
     {
         $collector = new WpSessionGarbageCollector(new WpComponentContext(self::COMPONENT, '1.0.0'));
         (new WpSessionHooks(fn (): WpSessionStorage => $this->subject, $collector))->register();

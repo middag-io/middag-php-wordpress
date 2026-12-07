@@ -25,7 +25,7 @@ use Middag\WordPress\Runtime\WpModelConnectionResolver;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
-use Middag\WordPress\Tests\Runtime\Fixture\CronProductKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\CronPluginKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
@@ -41,7 +41,7 @@ use WP_Hook;
 /**
  * WP-011, "Hook snapshot" and "Failure": a failed boot is caught once per
  * process, leaves no hook of its own and no slot, logs one `critical` line and
- * keeps every other product running.
+ * keeps every other plugin running.
  *
  * @internal
  */
@@ -228,7 +228,7 @@ final class KernelBootFailureTest extends TestCase
     #[Test]
     public function anotherPluginsHookAddedDuringTheBootIsKept(): void
     {
-        // This test file plays another plugin: outside the product and the library.
+        // This test file plays another plugin: outside the plugin and the library.
         $theirs = static function (): void {};
         FaultyKernel::$duringWire = static function () use ($theirs): void {
             add_action('init', $theirs, 3);
@@ -274,7 +274,7 @@ final class KernelBootFailureTest extends TestCase
         FaultyKernel::handle(...);
 
         // Only the critical lines: the version guard may add its own warning
-        // the first time a product boots in the process.
+        // the first time a plugin boots in the process.
         $lines = array_values(array_filter(explode("\n", (string) file_get_contents($this->log)), static fn (string $line): bool => str_contains($line, 'critical')));
 
         self::assertCount(1, $lines);
@@ -295,13 +295,13 @@ final class KernelBootFailureTest extends TestCase
     }
 
     #[Test]
-    public function aBrokenProductDoesNotBreakAnotherProductsPage(): void
+    public function aBrokenPluginDoesNotBreakAnotherPluginsPage(): void
     {
         AcmeKernel::init();
         FaultyKernel::init();
 
         self::assertInstanceOf(stdClass::class, AcmeKernel::get(AcmeKernel::MARKER));
-        // Acme's wire() hook on init stays; the broken product's is gone.
+        // Acme's wire() hook on init stays; the broken plugin's is gone.
         self::assertCount(1, array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)));
         self::assertNotNull(WpHookSnapshot::fileOf(array_values(array_merge(...array_values($GLOBALS['wp_filter']['init']->callbacks)))[0]['function']));
     }
@@ -309,10 +309,10 @@ final class KernelBootFailureTest extends TestCase
     #[Test]
     public function aMissingActionSchedulerLeavesTheLoginWorking(): void
     {
-        CronProductKernel::init();
+        CronPluginKernel::init();
 
         try {
-            CronProductKernel::container();
+            CronPluginKernel::container();
             self::fail('A cron declaration without Action Scheduler must fail the boot.');
         } catch (KernelBootException $kernelBootException) {
             $cause = $kernelBootException->getPrevious();
@@ -322,12 +322,12 @@ final class KernelBootFailureTest extends TestCase
         }
 
         // The assert ran before the session hooks: no hook of the broken
-        // product touches the login, so the site's login and logout work.
+        // plugin touches the login, so the site's login and logout work.
         foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout'] as $hook) {
             self::assertFalse($this->hasCallbacks($hook), $hook);
         }
 
-        self::assertSame([], $this->hooksFrom(CronProductKernel::PLUGIN_FILE));
+        self::assertSame([], $this->hooksFrom(CronPluginKernel::PLUGIN_FILE));
     }
 
     #[Test]
@@ -338,7 +338,7 @@ final class KernelBootFailureTest extends TestCase
 
         try {
             do_action(WpMessengerHooks::hookFor('faulty'), ['id' => 'a1', 'origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'transport' => 'async', 'redelivery' => 0]);
-            self::fail('The task hook of a product that did not boot must rethrow on Action Scheduler.');
+            self::fail('The task hook of a plugin that did not boot must rethrow on Action Scheduler.');
         } catch (KernelBootException $kernelBootException) {
             self::assertSame($this->failure(), $kernelBootException, 'the remembered failure, so Action Scheduler marks the action failed with the boot cause');
         }

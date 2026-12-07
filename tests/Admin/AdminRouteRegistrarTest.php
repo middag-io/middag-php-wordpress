@@ -27,7 +27,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
- * WP-008 rules 10 and 23, through the real compiled kernel of a product: the
+ * WP-008 rules 10 and 23, through the real compiled kernel of a plugin: the
  * menu receives the mapped capability of a domain key, an unmapped key fails
  * the registration, and every admin page request is decided by the kernel's
  * access gate on the page's requirement joined with the action's, the
@@ -239,7 +239,7 @@ final class AdminRouteRegistrarTest extends AdminEntryTestCase
     public function theActionRequirementIsJoinedIntoTheEntrysOneDecision(): void
     {
         // The admin entry renders with a recording renderer; the kernel keeps
-        // the product's. An action stricter than its page (audit:
+        // the plugin's. An action stricter than its page (audit:
         // things.report, page things: things.view) is refused by the entry's
         // single decision, before the kernel and its listener.
         RecordingRenderer::$statuses = [];

@@ -29,7 +29,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * WP-011, "Facades": `swap()` rebinds every later resolution of an accessor in
- * the product's own container.
+ * the plugin's own container.
  *
  * @internal
  */

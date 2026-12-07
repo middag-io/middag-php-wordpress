@@ -212,6 +212,9 @@ if (!function_exists('get_post')) {
 // ─── wpdb stub ────────────────────────────────────────────────────────────────
 
 if (!class_exists('wpdb')) {
+    // WordPress marks wpdb so too: the adapter keeps the transaction state of
+    // the connection on it.
+    #[AllowDynamicProperties]
     class wpdb
     {
         public string $prefix = 'wp_';
@@ -231,6 +234,9 @@ if (!class_exists('wpdb')) {
 
         /** @var null|string Mock value for get_var() */
         public ?string $mock_var = null;
+
+        /** @var list<mixed> Mock column for get_col() */
+        public array $mock_col = [];
 
         /** @var array<int, array{method: string, args: array<int, mixed>}> Recorded calls */
         public array $calls = [];
@@ -400,6 +406,17 @@ if (!class_exists('wpdb')) {
             return $this->mock_var;
         }
 
+        /**
+         * @return list<mixed>
+         */
+        public function get_col(?string $query = null, int $x = 0): array
+        {
+            $this->calls[] = ['method' => 'get_col', 'args' => [$query, $x]];
+            $this->send($query);
+
+            return $this->mock_col;
+        }
+
         public function query(string $query): bool|int
         {
             $this->calls[] = ['method' => 'query', 'args' => [$query]];
@@ -409,8 +426,8 @@ if (!class_exists('wpdb')) {
         }
 
         /**
-         * Mirrors `wpdb::query()`, which `get_row()`, `get_results()` and
-         * `get_var()` call: the SQL runs through the `query` filter, where
+         * Mirrors `wpdb::query()`, which `get_row()`, `get_results()`,
+         * `get_var()` and `get_col()` call: the SQL runs through the `query` filter, where
          * remove_placeholder_escape() (priority 0), unless it was removed,
          * restores every `%`.
          */
@@ -446,6 +463,10 @@ if (!defined('ABSPATH')) {
     // Per-process temp dir, not a shared fixed path: a stale /tmp/wordpress
     // owned by another local user (different uid/gid) breaks writes here.
     define('ABSPATH', rtrim(sys_get_temp_dir(), '/') . '/wp-test-' . getmypid() . '/');
+}
+
+if (!defined('WPINC')) {
+    define('WPINC', 'wp-includes');
 }
 
 if (!defined('DAY_IN_SECONDS')) {
@@ -484,6 +505,14 @@ if (!function_exists('update_option')) {
 if (!function_exists('get_transient')) {
     function get_transient(string $transient): mixed
     {
+        // An expiration is honoured as WordPress does: a transient past its
+        // deadline reads as missing.
+        $deadline = $GLOBALS['__wp_test_transient_deadline'][$transient] ?? 0;
+
+        if ($deadline > 0 && $deadline <= microtime(true)) {
+            return false;
+        }
+
         return $GLOBALS['__wp_test_transients'][$transient] ?? false;
     }
 }
@@ -494,6 +523,7 @@ if (!function_exists('set_transient')) {
     {
         $GLOBALS['__wp_test_transients'][$transient] = $value;
         $GLOBALS['__wp_test_transient_expiry'][$transient] = $expiration;
+        $GLOBALS['__wp_test_transient_deadline'][$transient] = $expiration > 0 ? microtime(true) + $expiration : 0;
 
         return true;
     }
@@ -1345,6 +1375,15 @@ if (!function_exists('delete_site_transient')) {
 if (!function_exists('wp_cache_get')) {
     function wp_cache_get(string $key, string $group = '', bool $force = false, ?bool &$found = null): mixed
     {
+        // An expiration is honoured as a persistent drop-in does.
+        $deadline = $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] ?? 0;
+
+        if ($deadline > 0 && $deadline <= microtime(true)) {
+            $found = false;
+
+            return false;
+        }
+
         $found = isset($GLOBALS['__wp_test_object_cache'][$group][$key]);
 
         return $GLOBALS['__wp_test_object_cache'][$group][$key] ?? false;
@@ -1355,6 +1394,7 @@ if (!function_exists('wp_cache_set')) {
     {
         $GLOBALS['__wp_test_object_cache'][$group][$key] = $data;
         $GLOBALS['__wp_test_object_cache_expire'][$group][$key] = $expire;
+        $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] = $expire > 0 ? microtime(true) + $expire : 0;
 
         return true;
     }
@@ -2148,5 +2188,38 @@ if (!function_exists('rest_get_authenticated_app_password')) {
         $uuid = $GLOBALS['__wp_test_app_password'] ?? null;
 
         return \is_string($uuid) ? $uuid : null;
+    }
+}
+
+// Stubbed wp_http_validate_url(): an http or https URL with a host and no
+// user info passes, anything else is false. Only the unit suite runs on it:
+// the destination guard is proved on a real WordPress in tests/Integration.
+if (!function_exists('wp_http_validate_url')) {
+    function wp_http_validate_url(mixed $url): false|string
+    {
+        if (!\is_string($url) || $url === '') {
+            return false;
+        }
+
+        $parts = parse_url($url);
+
+        if (!\is_array($parts) || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true) || ($parts['host'] ?? '') === '' || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        return $url;
+    }
+}
+
+// Stubbed _wp_http_get_object(): block_request() answers $__wp_test_block_request (false by default).
+if (!function_exists('_wp_http_get_object')) {
+    function _wp_http_get_object(): object
+    {
+        return new class {
+            public function block_request(string $uri): bool
+            {
+                return (bool) ($GLOBALS['__wp_test_block_request'] ?? false);
+            }
+        };
     }
 }

@@ -14,20 +14,20 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Closure;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product with front routes: its controller is discovered from
+ * A plugin with front routes: its controller is discovered from
  * `Fixture/Front`. Its `wire()` adds the routes and registers them on
  * `init`, and hooks the front entry on `template_redirect`, as the
  * documented composition does.
  *
  * @internal
  */
-final class FrontKernel extends FixtureProductKernel
+final class FrontKernel extends FixturePluginKernel
 {
     public const string COMPONENT = 'front-fixture';
 
@@ -40,7 +40,7 @@ final class FrontKernel extends FixtureProductKernel
     public static ?Closure $routes = null;
 
     /**
-     * The default routes of the product.
+     * The default routes of the plugin.
      */
     public static function addRoutes(PublicRouteRegistrar $public): void
     {
@@ -50,9 +50,9 @@ final class FrontKernel extends FixtureProductKernel
         $public->addRoute('webhook', '/hooks/{source}', OrdersController::class, 'webhook', ['source' => '[a-z]+'], ['POST']);
     }
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: self::COMPONENT,
             tablePrefix: 'front_fixture_',

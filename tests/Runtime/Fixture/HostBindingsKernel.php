@@ -13,21 +13,21 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Middag\Framework\Http\HttpKernelFactory;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
- * A product with one autowired probe of the host ports, published as a host
+ * A plugin with one autowired probe of the host ports, published as a host
  * entry so a test reads it from the compiled container.
  *
  * @internal
  */
-final class HostBindingsKernel extends FixtureProductKernel
+final class HostBindingsKernel extends FixturePluginKernel
 {
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'host-bindings', tablePrefix: 'host_bindings_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'host-bindings', tablePrefix: 'host_bindings_');
     }
 
     protected static function hostEntries(): array

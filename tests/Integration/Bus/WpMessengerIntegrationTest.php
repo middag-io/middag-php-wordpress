@@ -33,7 +33,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
- * WP-010, end to end on a real WordPress with Action Scheduler: a product
+ * WP-010, end to end on a real WordPress with Action Scheduler: a plugin
  * that declares its queue in `MessengerOptions` sends, runs, retries and
  * fails messages through the compiled container, and the failure survives a
  * new request and is retried as its user.
@@ -49,7 +49,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
     #[Test]
     public function sendRunRetryAndFail(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $admin = get_user_by('login', 'admin');
         self::assertNotFalse($admin);
 
@@ -97,7 +97,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
     #[Test]
     public function aFatalErrorIsRedelivered(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $this->bus()->dispatch(new ConformanceCommand('fatal'), [new UserContextStamp('550e8400-e29b-41d4-a716-446655440000')]);
         [$action] = self::actions();
 
@@ -122,7 +122,7 @@ final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
     #[Test]
     public function theWpCronFallbackDelivers(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $hook = WpMessengerHooks::hookFor(QueueFixtureKernel::COMPONENT);
         $transport = new WpActionSchedulerTransport('async', $hook, QueueFixtureKernel::COMPONENT, new CommandSerializer(), false);
 

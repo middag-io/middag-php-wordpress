@@ -67,7 +67,7 @@ final class HostCallbackTableTest extends TestCase
         // The scan reaches the system callbacks of the table.
         $hooks = array_column(array_filter($scanner->registrations(), static fn (array $r): bool => $r['class'] === HostCallbackScanner::SYSTEM), 'hook');
 
-        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'http_api_curl', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue'] as $hook) {
+        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue'] as $hook) {
             self::assertContains($hook, $hooks);
         }
     }

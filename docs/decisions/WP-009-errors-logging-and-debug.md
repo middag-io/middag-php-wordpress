@@ -119,7 +119,7 @@ WordPress facts that shape the design:
 
 ### Fatal errors
 
-16. **Fatal errors.** Only the serving product registers the framework's `FatalErrorHandler` and `ShutdownCleanup`, once per process, from the entry that handles the main request: the REST callback, the admin page entry on `admin_init` or the front entry (WP-007 rule 3; the flag is `WpKernel::$shutdownGuard`, WP-011). A product that is not the serving one never registers them, and the shell callback that only emits a kept render does not register them again. WordPress's own handler (`wp-settings.php:69`) is registered first and owns recovery mode: when it is enabled (`wp_is_fatal_error_handler_enabled()`) the framework handler only writes its log line with the correlation id and prints nothing, so one body leaves; when it is disabled the framework handler writes the envelope of FW-010 if headers are not sent. A throwable from code outside the kernel (a hook callback, a task) follows rule 12.
+16. **Fatal errors.** Only the serving plugin registers the framework's `FatalErrorHandler` and `ShutdownCleanup`, once per process, from the entry that handles the main request: the REST callback, the admin page entry on `admin_init` or the front entry (WP-007 rule 3; the flag is `WpKernel::$shutdownGuard`, WP-011). A plugin that is not the serving one never registers them, and the shell callback that only emits a kept render does not register them again. WordPress's own handler (`wp-settings.php:69`) is registered first and owns recovery mode: when it is enabled (`wp_is_fatal_error_handler_enabled()`) the framework handler only writes its log line with the correlation id and prints nothing, so one body leaves; when it is disabled the framework handler writes the envelope of FW-010 if headers are not sent. A throwable from code outside the kernel (a hook callback, a task) follows rule 12.
 
 ## Symfony reference
 
@@ -201,19 +201,19 @@ WordPress host references (WordPress 6.9.4, paths relative to the WordPress root
 | Rule 13: the environment type is never read for debug | `tests/Runtime/WpDebugTest::environmentTypeIsNotADebugSwitch` | coded |
 | Rule 14: `kernel.debug`, the logger threshold and the renderer detail come from `WpDebug`; `WP_DEBUG` true with display off logs at debug and shows no detail | `tests/Runtime/WpBootstrapTest::debugParametersFollowWpDebug`, `::getOptionsDebugIsWpDebugEnabled`, `tests/Runtime/WpDebugTest::noOtherClassReadsWpDebugConstant`, `tests/Http/WpExceptionRendererTest::noDetailWhenDisplayIsOff` | planned |
 | Rule 15: no argument value in the trace, with `zend.exception_ignore_args` off; previous exceptions; the frame cap | `tests/Logging/TraceFormatterTest::neverPrintsArguments`, `::followsPrevious`, `::capsFrames` | coded |
-| Rule 16: only the serving product registers `FatalErrorHandler` and `ShutdownCleanup`, once per process; with WordPress's handler enabled the framework handler prints nothing; changing `WP_DEBUG_DISPLAY` changes the detail with no recompile | `tests/Runtime/FatalErrorGuardTest::twoProductsRegisterOneShutdownGuard`, `::aProductThatIsNotTheServingOneDoesNotRegisterIt`, `::wordPressOwnsTheBodyWhenItsHandlerIsEnabled`, `tests/Http/WpExceptionRendererTest::displayIsReadAtRunTime` | planned |
+| Rule 16: only the serving plugin registers `FatalErrorHandler` and `ShutdownCleanup`, once per process; with WordPress's handler enabled the framework handler prints nothing; changing `WP_DEBUG_DISPLAY` changes the detail with no recompile | `tests/Runtime/FatalErrorGuardTest::twoPluginsRegisterOneShutdownGuard`, `::aPluginThatIsNotTheServingOneDoesNotRegisterIt`, `::wordPressOwnsTheBodyWhenItsHandlerIsEnabled`, `tests/Http/WpExceptionRendererTest::displayIsReadAtRunTime` | planned |
 
 ## Consumer impact
 
-**WordPress products**
-- Get logging, rendering, redaction and the two resolvers from `WpBootstrap::configure()`, which the base kernel calls in the build (WP-011). A product that wants another sink binds only `middag.wordpress.logger.inner`; the redaction and fail-safe decorators stay.
+**WordPress plugins**
+- Get logging, rendering, redaction and the two resolvers from `WpBootstrap::configure()`, which the base kernel calls in the build (WP-011). A plugin that wants another sink binds only `middag.wordpress.logger.inner`; the redaction and fail-safe decorators stay.
 - Pass `LoggerInterface` to every class that logs. Classes that default a logger (the mail sender and template, the hookfile loader) take it by constructor, and `LogSupport` and its `LoggerFactory` branch do not exist.
 - Read server errors from the site's PHP error log, one line per failure with `actor` and `origin`, and find a task failure by `origin=task`.
-- A product with `WP_DEBUG` true and `WP_DEBUG_DISPLAY` false gets debug-level lines and a response without detail; with both on it also gets the `debug` member in the JSON envelope and a `<pre>` block in HTML, with no argument values.
-- Register no fatal handler of their own: the adapter registers the framework's for the serving product, and WordPress's recovery mode keeps the body.
+- A plugin with `WP_DEBUG` true and `WP_DEBUG_DISPLAY` false gets debug-level lines and a response without detail; with both on it also gets the `debug` member in the JSON envelope and a `<pre>` block in HTML, with no argument values.
+- Register no fatal handler of their own: the adapter registers the framework's for the serving plugin, and WordPress's recovery mode keeps the body.
 
 **WordPress boilerplate**
-- Ships a product kernel and a `WP_DEBUG`-aware example of a failing controller whose 4xx and 5xx bodies show on admin, front and REST.
+- Ships a plugin kernel and a `WP_DEBUG`-aware example of a failing controller whose 4xx and 5xx bodies show on admin, front and REST.
 - Shows `#[WithLogLevel]` on a custom exception and `middag.exceptions_mapping` for a foreign exception.
 
 **Demo, WordPress shell**

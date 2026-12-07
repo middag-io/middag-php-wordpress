@@ -29,11 +29,11 @@ use WpDieSignal;
 /**
  * WP-008, rule 23, "Settings screens": a Settings page takes a mapped
  * capability key with no default, WordPress's `options.php` save checks the
- * product's capability through `option_page_capability_<group>`, and the
+ * plugin's capability through `option_page_capability_<group>`, and the
  * page callback runs its render only when the callback gate grants the
  * page's named domain action.
  *
- * The registrar and its gate are the ones the product's compiled container
+ * The registrar and its gate are the ones the plugin's compiled container
  * holds.
  *
  * @internal
@@ -101,7 +101,7 @@ final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
     }
 
     #[Test]
-    public function theOptionsSaveChecksTheProductCapability(): void
+    public function theOptionsSaveChecksThePluginCapability(): void
     {
         $this->settingsPages()->register('acme', 'acme_group', $this->tabs(), 'orders.view');
 
@@ -130,8 +130,8 @@ final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
     public function aFieldNamedAfterAnOptionOfWordPressIsRefused(): void
     {
         // options.php saves every option a group lists with the group's
-        // capability: a field named after a core option in the product's
-        // group would let the product's capability write it.
+        // capability: a field named after a core option in the plugin's
+        // group would let the plugin's capability write it.
         foreach (['default_role', 'users_can_register', 'siteurl', 'home', 'admin_email', 'active_plugins', 'template', 'wp_user_roles', 'wp_2_user_roles'] as $name) {
             $tabs = [new Tab('general', 'General', [new Section('acme_core', 'Core', [new Field('acme_name', 'Name'), new Field($name, 'Core')])])];
 
@@ -148,7 +148,7 @@ final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
         self::assertSame([], $GLOBALS['__wp_test_settings_sections']);
         self::assertArrayNotHasKey('option_page_capability_acme_settings', $GLOBALS['__wp_test_filters']);
 
-        // The product's own options pass.
+        // The plugin's own options pass.
         $this->settingsPages()->register('acme', 'acme_settings', $this->tabs(), 'orders.view');
         self::assertArrayHasKey('option_page_capability_acme_settings', $GLOBALS['__wp_test_filters']);
     }
@@ -185,7 +185,7 @@ final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
     public function aWordPressOptionGroupIsRefused(): void
     {
         // options.php checks only option_page_capability_<group> before it
-        // saves the group: lowering a core group would let the product's
+        // saves the group: lowering a core group would let the plugin's
         // capability write users_can_register and default_role ('general'),
         // or any option listed in page_options ('options').
         foreach (SettingsPageRegistrar::WORDPRESS_OPTION_GROUPS as $group) {

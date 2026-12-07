@@ -19,7 +19,7 @@ use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -151,13 +151,13 @@ final class WpSchemaUpgraderTest extends TestCase
     }
 
     #[Test]
-    public function forProductNeedsNoContainer(): void
+    public function forPluginNeedsNoContainer(): void
     {
         $GLOBALS['wpdb'] = $this->wpdb;
 
         try {
-            $upgrader = WpSchemaUpgrader::forProduct(
-                new WpProductOptions(pluginFile: '/var/www/wp-content/plugins/acme/acme.php', componentName: 'acme', tablePrefix: 'acme_', schemaVersion: 2),
+            $upgrader = WpSchemaUpgrader::forPlugin(
+                new WpPluginOptions(pluginFile: '/var/www/wp-content/plugins/acme/acme.php', componentName: 'acme', tablePrefix: 'acme_', schemaVersion: 2),
                 [WidgetsSchema::class, OwnersSchema::class],
             );
 

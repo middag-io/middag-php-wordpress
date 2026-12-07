@@ -16,7 +16,7 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
 
 /**
- * Model base of the Fixture fixture product: its own Model slot.
+ * Model base of the Fixture fixture plugin: its own Model slot.
  *
  * @internal
  */

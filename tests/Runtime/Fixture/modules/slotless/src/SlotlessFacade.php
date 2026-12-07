@@ -16,7 +16,7 @@ use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
  * A facade that extends the framework base directly: it resolves through the
- * default slot, which a product must never use.
+ * default slot, which a plugin must never use.
  */
 final class SlotlessFacade extends AbstractFacade
 {

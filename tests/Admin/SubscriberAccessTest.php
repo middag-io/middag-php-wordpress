@@ -25,7 +25,7 @@ use PHPUnit\Framework\Attributes\Test;
 
 /**
  * WP-008: on WordPress any visitor can be a logged-in user, so a subscriber
- * (logged in, none of the product's capabilities) reaches no product route
+ * (logged in, none of the plugin's capabilities) reaches no plugin route
  * through the admin entry.
  *
  * @internal

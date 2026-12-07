@@ -15,7 +15,7 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 use Middag\Framework\Kernel\Facade\HookFacade;
 
 /**
- * Hook facade of the Acme fixture product, in its facade slot.
+ * Hook facade of the Acme fixture plugin, in its facade slot.
  *
  * @internal
  */

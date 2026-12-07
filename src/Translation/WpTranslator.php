@@ -26,7 +26,7 @@ use WP_Translations;
  * The WordPress translator (WP-012, "Translation").
  *
  * It implements the Symfony Contracts translator and the framework's probe
- * over the catalogue of the product's text domain:
+ * over the catalogue of the plugin's text domain:
  *
  * - the text domain defaults to the component name, the plugin slug; a null
  *   domain, `messages` and `validators` mean it; the text domain itself and the
@@ -47,8 +47,8 @@ use WP_Translations;
  */
 final readonly class WpTranslator implements TranslatorInterface, TranslationProbeInterface
 {
-    /** The domains that mean the product's own text domain. */
-    private const array PRODUCT_DOMAINS = ['messages', 'validators'];
+    /** The domains that mean the plugin's own text domain. */
+    private const array PLUGIN_DOMAINS = ['messages', 'validators'];
 
     private string $textDomain;
 
@@ -59,9 +59,9 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
     private TranslatorInterface $formatter;
 
     /**
-     * @param HostComponentContextInterface $component    the product's component context
-     * @param null|string                   $textDomain   the product's text domain; default: the component name
-     * @param list<string>                  $extraDomains text domains of the product's own libraries
+     * @param HostComponentContextInterface $component    the plugin's component context
+     * @param null|string                   $textDomain   the plugin's text domain; default: the component name
+     * @param list<string>                  $extraDomains text domains of the plugin's own libraries
      */
     public function __construct(
         HostComponentContextInterface $component,
@@ -126,11 +126,11 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
     }
 
     /**
-     * The text domain a domain argument reads, or null when it is not one of the product's.
+     * The text domain a domain argument reads, or null when it is not one of the plugin's.
      */
     private function textDomainOf(?string $domain): ?string
     {
-        if ($domain === null || \in_array($domain, self::PRODUCT_DOMAINS, true) || $domain === $this->textDomain) {
+        if ($domain === null || \in_array($domain, self::PLUGIN_DOMAINS, true) || $domain === $this->textDomain) {
             return $this->textDomain;
         }
 

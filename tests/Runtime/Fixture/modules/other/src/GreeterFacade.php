@@ -15,7 +15,7 @@ namespace Middag\WordPress\Tests\Fixture\Other;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherFacade;
 
 /**
- * A facade of the Other fixture product, in its facade slot.
+ * A facade of the Other fixture plugin, in its facade slot.
  *
  * @internal
  */

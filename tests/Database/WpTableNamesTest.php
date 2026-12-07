@@ -52,7 +52,7 @@ final class WpTableNamesTest extends TestCase
     }
 
     #[Test]
-    public function anEmptyProductPrefixOnlyAddsTheSitePrefix(): void
+    public function anEmptyPluginPrefixOnlyAddsTheSitePrefix(): void
     {
         self::assertSame('wp_orders', (new WpTableNames(new wpdb(), ''))->physical('orders'));
     }
@@ -116,7 +116,7 @@ final class WpTableNamesTest extends TestCase
     }
 
     #[Test]
-    public function refusesAProductPrefixOutsideItsPattern(): void
+    public function refusesAPluginPrefixOutsideItsPattern(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
