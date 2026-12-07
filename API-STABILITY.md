@@ -981,6 +981,44 @@ response, and it arms no `terminate()`.
 - `WpRestKernel` takes an optional `HostComponentContextInterface` as its
   last argument; the container passes the plugin's.
 
+## Errors and logging
+
+WP-009. The container's `LoggerInterface` is
+`FailSafeLogger(RedactingLogger(inner))`: a plugin replaces the inner logger
+(`middag.wordpress.logger.inner`, a `WpErrorLogLogger` by default), and a
+plugin that binds `LoggerInterface` itself, by definition or alias, replaces
+the inner logger too. The redaction and fail-safe decorators always stay.
+`LoggerInterface` is a host entry. Every adapter class that logs takes the
+logger by constructor, with no null and no default; only the kernel before its
+container exists writes through the framework's `ErrorLogFallbackLogger`.
+`Runtime\WpLoggerChainTest`, `Logging\WpSecretRedactionTest`,
+`Architecture\LoggerInjectionTest`.
+
+### Consumer impact
+
+The logger is a required constructor argument of these classes. Where
+optional arguments came before it, it moves ahead of them. The container
+passes its own; code that builds one of them with `new` passes a
+`LoggerInterface`:
+
+| Class | Before | Now |
+|---|---|---|
+| `Admin\AdminRouteRegistrar` | `…, $renderer, WpResponseEmitter $emitter = new WpResponseEmitter(), $fallback, $requests, ?LoggerInterface $logger = null, $authenticator, $end` | `…, $renderer, LoggerInterface $logger, ?WpResponseEmitter $emitter = null, $fallback, $requests, $authenticator, $end` |
+| `Http\Routing\PublicRouteRegistrar` | `…, $renderer, WpResponseEmitter $emitter = new WpResponseEmitter(), $requests, ?LoggerInterface $logger = null, $authenticator, $end` | `…, $renderer, LoggerInterface $logger, ?WpResponseEmitter $emitter = null, $requests, $authenticator, $end` |
+| `Http\WpRestKernel` | `$kernel, $gate, $reader, $requests, $capabilities = null, $authenticator = null, ?LoggerInterface $logger = null, …` | `$kernel, $gate, $reader, $requests, LoggerInterface $logger, $capabilities = null, $authenticator = null, …` |
+| `Http\WpResponseEmitter` | `?LoggerInterface $logger = null, $inAdminShell = false, …` | `LoggerInterface $logger, $inAdminShell = false, …` |
+| `Http\Auth\WpAuthenticator` | `?Closure $bearerTokenCheck = null, ?LoggerInterface $logger = null` | `LoggerInterface $logger, ?Closure $bearerTokenCheck = null` |
+| `Security\WpCapabilityChecker` | `$map, ?CapabilityDefinitionLocator $definitions = null, ?LoggerInterface $logger = null` | `$map, LoggerInterface $logger, ?CapabilityDefinitionLocator $definitions = null` |
+| `Security\WpCallbackGate` | `…, $nonces, ?LoggerInterface $logger = null, $authenticator = null` | `…, $nonces, LoggerInterface $logger, $authenticator = null` |
+| `Bus\WpFailureTransportFactory` | `$wpdb, ?LoggerInterface $logger = null` | `$wpdb, LoggerInterface $logger` |
+| `Bus\WpRecurringScheduler` | `…, $bus, ?LoggerInterface $logger = null` | `…, $bus, LoggerInterface $logger` |
+| `Runtime\Loader\WpHookfileLoader` | `$filterName = …, $contentDir = null, $activeTheme = null, LoggerInterface $logger = new NullLogger(), $hookfileName = …` | `LoggerInterface $logger, $filterName = …, $contentDir = null, $activeTheme = null, $hookfileName = …` |
+
+The `@internal` `WpCronLease`, `WpFailureRoute`, `WpMessengerHooks`,
+`WpMessengerTask` and `WpRedelivery` no longer fall back to `error_log()`
+outside the redacting chain. Before, a class built without a logger dropped
+its records or wrote them unredacted; now every record goes through the chain.
+
 ## Access and CSRF guarantees
 
 Each guarantee names the tests that prove it; a test under
