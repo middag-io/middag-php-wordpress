@@ -62,6 +62,7 @@ env:
     psr/log
     symfony/cache
     symfony/config
+    symfony/console
     symfony/dependency-injection
     symfony/event-dispatcher
     symfony/http-client
@@ -72,6 +73,7 @@ env:
     symfony/messenger
     symfony/mime
     symfony/routing
+    symfony/scheduler
     symfony/translation-contracts
 
 jobs:
