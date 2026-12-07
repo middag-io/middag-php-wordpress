@@ -1641,6 +1641,14 @@ if (!function_exists('wp_doing_cron')) {
     }
 }
 
+// Stubbed wp_doing_ajax(): $__wp_test_doing_ajax.
+if (!function_exists('wp_doing_ajax')) {
+    function wp_doing_ajax(): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_doing_ajax'] ?? false);
+    }
+}
+
 if (!function_exists('doing_action')) {
     function doing_action(?string $hook_name = null): bool
     {

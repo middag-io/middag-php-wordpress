@@ -45,6 +45,8 @@ final class WpUserContextSystemRunTest extends MessengerIntegrationTestCase
     protected function tearDown(): void
     {
         remove_all_filters('wp_doing_cron');
+        remove_all_filters('wp_doing_ajax');
+        unset($_REQUEST['action']);
         parent::tearDown();
     }
 
@@ -76,6 +78,16 @@ final class WpUserContextSystemRunTest extends MessengerIntegrationTestCase
         do_action('action_scheduler_run_queue', 'Async Request');
 
         self::assertSame([null], $this->seen);
+    }
+
+    #[Test]
+    public function theAsyncRunnerLoopbackResolvesNoUserOutsideTheRunner(): void
+    {
+        // admin-ajax.php?action=as_async_request_queue_runner: init, admin_init and shutdown run outside the runner hook.
+        add_filter('wp_doing_ajax', '__return_true');
+        $_REQUEST['action'] = 'as_async_request_queue_runner';
+
+        self::assertNull((new WpUserContext())->getCurrentUserId());
     }
 
     #[Test]

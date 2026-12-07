@@ -27,7 +27,10 @@ use PHPUnit\Framework\TestCase;
  * One reader is sanctioned beside it: `WpAuthenticator` computes the
  * stateless verdict once per process from the physical request (the login
  * cookies and the `Authorization` header) and WordPress's state, never from
- * a `Request` (WP-008, rule 7).
+ * a `Request` (WP-008, rule 7). `ActionSchedulerSupport` reads the `action`
+ * of `$_REQUEST` only to tell Action Scheduler's async runner loopback, whose
+ * cookies are not the user of the work, so the user context resolves no user
+ * there (WP-006 row 9); it feeds no handler.
  *
  * @internal
  */
@@ -43,6 +46,7 @@ final class NoRequestFromGlobalsOutsideTheFactoryTest extends TestCase
     private const array SANCTIONED = [
         'Http/WpRequestFactory.php' => ['$_COOKIE', '$_FILES', '$_GET', '$_POST', '$_SERVER'],
         'Http/Auth/WpAuthenticator.php' => ['$_COOKIE', '$_GET', '$_SERVER'],
+        'Support/ActionSchedulerSupport.php' => ['$_REQUEST'],
     ];
 
     #[Test]

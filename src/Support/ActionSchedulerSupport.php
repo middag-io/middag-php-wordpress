@@ -35,6 +35,21 @@ final class ActionSchedulerSupport
      */
     public const string STATUS_REDELIVERING = 'middaglib-redeliver';
 
+    /** The `admin-ajax.php` action of the async runner's loopback request. */
+    private const string ASYNC_RUNNER_AJAX_ACTION = 'as_async_request_queue_runner';
+
+    /**
+     * Whether this request is the loopback of Action Scheduler's async runner,
+     * outside its runner hook too (`init`, `admin_init`, `shutdown`). It reads
+     * the physical request, as `ActionScheduler_AsyncRequest_QueueRunner`
+     * itself does, and decides no client input: the loopback carries the
+     * cookies of whoever triggered it.
+     */
+    public static function inAsyncRunnerLoopback(): bool
+    {
+        return wp_doing_ajax() && ($_REQUEST['action'] ?? null) === self::ASYNC_RUNNER_AJAX_ACTION;
+    }
+
     /**
      * Whether the data store is ready: `as_*` calls before `init` priority 1
      * return 0.

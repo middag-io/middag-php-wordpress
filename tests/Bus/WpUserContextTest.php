@@ -39,7 +39,7 @@ final class WpUserContextTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_doing_cron'], $GLOBALS['__wp_test_current_action']);
+        unset($GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_doing_cron'], $GLOBALS['__wp_test_current_action'], $GLOBALS['__wp_test_doing_ajax'], $_REQUEST['action']);
     }
 
     // -------------------------------------------------------------------------
@@ -120,6 +120,36 @@ final class WpUserContextTest extends TestCase
         $GLOBALS['__wp_test_current_action'] = 'action_scheduler_run_queue';
 
         self::assertNull($this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function returnsNullInTheWholeActionSchedulerLoopbackRequest(): void
+    {
+        // init, admin_init and shutdown of the loopback run outside action_scheduler_run_queue.
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_doing_ajax'] = true;
+        $_REQUEST['action'] = 'as_async_request_queue_runner';
+
+        self::assertNull($this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function anotherAjaxRequestStillResolvesTheUser(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_doing_ajax'] = true;
+        $_REQUEST['action'] = 'heartbeat';
+
+        self::assertSame(42, $this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function theLoopbackActionOutsideAjaxStillResolvesTheUser(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $_REQUEST['action'] = 'as_async_request_queue_runner';
+
+        self::assertSame(42, $this->context->getCurrentUserId());
     }
 
     #[Test]

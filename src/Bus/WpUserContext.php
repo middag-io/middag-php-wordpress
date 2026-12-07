@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Support\UserSupport;
 
 /**
@@ -23,14 +24,19 @@ use Middag\WordPress\Support\UserSupport;
  * the work, whoever WordPress has authenticated there:
  *
  * - a WP-Cron run (`wp_doing_cron()`);
- * - Action Scheduler's queue runner (`action_scheduler_run_queue`): its async
- *   runner is a loopback request that carries the cookies of whoever
+ * - Action Scheduler's queue runner (`action_scheduler_run_queue`);
+ * - the whole loopback request of Action Scheduler's async runner
+ *   (`admin-ajax.php` with `action=as_async_request_queue_runner`), its `init`,
+ *   `admin_init` and `shutdown` included: it carries the cookies of whoever
  *   triggered it, so WordPress authenticates that user;
  * - an Action Scheduler action being processed, by any runner (WP-Cron, the
  *   async request, `wp action-scheduler run`, the admin list table's "Run").
+ *   This relies on the runner extending `ActionScheduler_Abstract_QueueRunner`.
  *
  * Without this, a message dispatched in such a run would carry another
- * person's id and be handled as them. The return type is the narrowing the port
+ * person's id and be handled as them. Another library's loopback that
+ * forwards the cookies is not detected: whoever dispatches there passes an
+ * explicit `UserContextStamp`. The return type is the narrowing the port
  * allows (`?int`): a WordPress user id is always an integer, so a `string` arm
  * would be unreachable.
  *
@@ -47,7 +53,7 @@ final class WpUserContext implements UserContextResolverInterface
 
     public function getCurrentUserId(): ?int
     {
-        if (wp_doing_cron() || doing_action('action_scheduler_run_queue') || $this->processingAnAction()) {
+        if (wp_doing_cron() || doing_action('action_scheduler_run_queue') || ActionSchedulerSupport::inAsyncRunnerLoopback() || $this->processingAnAction()) {
             return null;
         }
 
