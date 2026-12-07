@@ -23,7 +23,7 @@ declare(strict_types=1);
 // (`rest_fixture_sso=<login>`, not a WordPress login cookie) names, whatever
 // user was picked before, as an SSO plugin that trusts its cookie does.
 //
-// Five request headers shape the fixture for one request:
+// Seven request headers shape the fixture for one request:
 // `X-Rest-Fixture-Https: 1` serves it as HTTPS (`is_ssl()`, the secure login
 // cookie); `X-Rest-Fixture-No-Bearer-Check: 1` boots the plugin without a
 // bearer token check; `X-Rest-Fixture-No-App-Passwords: 1` turns application
@@ -33,8 +33,15 @@ declare(strict_types=1);
 // (`REMOTE_USER`, `PHP_AUTH_USER`) to a user does, which a browser repeats
 // on every request to the site; `X-Rest-Fixture-Inner-Write: 1` makes the public
 // `/ping` route run an internal `rest_do_request()` write to `/items`, with
-// no nonce, and answer its status and error code.
+// no nonce, and answer its status and error code; `X-Rest-Fixture-Serving: 1`
+// sends the serving plugin as `X-Rest-Fixture-Serving` on the response and,
+// on a route outside the plugin, runs a nested `rest_do_request()` read of
+// `/ping` and answers its status and the serving plugin after it;
+// `X-Rest-Fixture-Early-Dispatch: 1` runs a `rest_do_request()` of a route
+// outside the plugin on `rest_api_init`, before WordPress dispatches the
+// served request.
 
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
@@ -70,7 +77,31 @@ $innerWrite = static function (mixed $result, WP_REST_Server $server, WP_REST_Re
     return new WP_REST_Response(['inner_status' => $response->get_status(), 'inner_code' => is_array($data) ? ($data['code'] ?? null) : null]);
 };
 
+$serving = ($_SERVER['HTTP_X_REST_FIXTURE_SERVING'] ?? '') === '1';
+
+$nestedRead = static function (WP_REST_Request $request): WP_REST_Response {
+    $inner = rest_do_request(new WP_REST_Request('GET', '/' . RestFixtureKernel::COMPONENT . '/v1/ping'));
+
+    return new WP_REST_Response(['inner_status' => $inner->get_status(), 'serving_after_inner' => WpKernel::servingComponent()]);
+};
+
 $GLOBALS['wp_filter'] = [
+    'rest_api_init' => [10 => [['function' => static function () use ($serving, $nestedRead): void {
+        if ($serving) {
+            register_rest_route('serving-fixture/v1', '/nested', ['methods' => 'GET', 'callback' => $nestedRead, 'permission_callback' => '__return_true']);
+        }
+    }, 'accepted_args' => 0]], PHP_INT_MAX => [['function' => static function (): void {
+        if (($_SERVER['HTTP_X_REST_FIXTURE_EARLY_DISPATCH'] ?? '') === '1') {
+            rest_do_request(new WP_REST_Request('GET', '/serving-fixture/v1/early'));
+        }
+    }, 'accepted_args' => 0]]],
+    'rest_post_dispatch' => [PHP_INT_MAX => [['function' => static function (mixed $response) use ($serving): mixed {
+        if ($serving && $response instanceof WP_HTTP_Response) {
+            $response->header('X-Rest-Fixture-Serving', WpKernel::servingComponent() ?? 'none');
+        }
+
+        return $response;
+    }, 'accepted_args' => 1]]],
     'plugins_loaded' => [10 => [['function' => static function (): void {
         RestFixtureKernel::init();
     }, 'accepted_args' => 0]]],

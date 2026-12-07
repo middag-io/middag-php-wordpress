@@ -121,6 +121,38 @@ final readonly class WpRequestFactory
     }
 
     /**
+     * The route and method of the REST request WordPress serves in this
+     * request, as `rest_api_loaded()` and `WP_REST_Server::serve_request()`
+     * build them: the `rest_route` query variable without a trailing slash
+     * (`/` when empty), and the method of the request line, replaced by
+     * `$_GET['_method']` or else the `X-HTTP-Method-Override` header. Null
+     * when WordPress has no REST route for this request.
+     *
+     * @internal the REST kernel tells the outermost dispatch from a nested one
+     *           made before it (WP-011, "Serving plugin")
+     *
+     * @return null|array{route: string, method: string}
+     */
+    public static function servedRestRoute(): ?array
+    {
+        $wp = $GLOBALS['wp'] ?? null;
+        $route = \is_object($wp) && isset($wp->query_vars) && \is_array($wp->query_vars) ? ($wp->query_vars['rest_route'] ?? null) : null;
+
+        if (!\is_string($route) || $route === '') {
+            return null;
+        }
+
+        $route = untrailingslashit($route);
+        $method = $_GET['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? null;
+
+        if (!\is_string($method) || $method === '') {
+            return null;
+        }
+
+        return ['route' => $route === '' ? '/' : $route, 'method' => strtoupper($method)];
+    }
+
+    /**
      * Re-target a physical request at a synthetic route path, keeping its bags.
      * The routed request has no script path, so its base URL is empty and its
      * path info is the path, whatever the path spells.

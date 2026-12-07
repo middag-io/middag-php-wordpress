@@ -61,6 +61,24 @@ final class WpDestinationGuardProxyHostTest extends TestCase
     }
 
     #[Test]
+    public function theFirstAddressIsTheOneConnectedToAndAnAnswerWithoutAnAddressIsRefused(): void
+    {
+        // The framework connects to the first address of the list (FW-023):
+        // the guard keeps the resolver's order.
+        $ordered = new WpDestinationGuard(static fn (): array => ['10.0.0.9', '10.0.0.8'], 'http://proxy.example:3128');
+        self::assertSame(['10.0.0.9', '10.0.0.8'], $ordered->resolveProxy('proxy.example'));
+
+        $empty = new WpDestinationGuard(static fn (): array => [], 'http://proxy.example:3128');
+
+        try {
+            $empty->resolveProxy('proxy.example');
+            self::fail('A proxy name without an IP address was resolved.');
+        } catch (TransportExceptionInterface) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
+    #[Test]
     public function aSiteProxyAtAMetadataAddressIsRefused(): void
     {
         // WireServer also in its IPv4-mapped, NAT64 and IPv4-compatible forms.

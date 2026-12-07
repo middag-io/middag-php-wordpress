@@ -36,6 +36,7 @@ use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpSurface;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Support\AdminSupport;
 use Middag\WordPress\Support\HookSupport;
@@ -118,6 +119,9 @@ final class AdminRouteRegistrar
 
     /** The early entry handles one request once. */
     private bool $handled = false;
+
+    /** The type of that handling: main for the serving plugin only. */
+    private int $type = HttpKernelInterface::SUB_REQUEST;
 
     private readonly EntryResponder $responder;
 
@@ -244,6 +248,9 @@ final class AdminRouteRegistrar
         }
 
         $this->handled = true;
+        // The plugin's registered page is the handler WordPress dispatched:
+        // the first such claim of the request is its main request (WP-011).
+        $this->type = WpKernel::claimMainRequest($this->context->componentName()) ? HttpKernelInterface::MAIN_REQUEST : HttpKernelInterface::SUB_REQUEST;
 
         $route = $this->queryString($physical, 'route') ?? '';
         $path = $route !== '' ? '/' . trim($route, '/') : $this->pages[$page]['routeBase'];
@@ -404,7 +411,7 @@ final class AdminRouteRegistrar
             return $this->responder->notFound($request);
         }
 
-        return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
+        return $this->kernel->handle($request, $this->type);
     }
 
     /**
@@ -684,7 +691,8 @@ final class AdminRouteRegistrar
 
     private function terminate(Request $request, Response $response): void
     {
-        if (!$this->kernel instanceof TerminableInterface) {
+        // A sub-request calls no terminate (WP-007, rule 3).
+        if (!$this->kernel instanceof TerminableInterface || $this->type !== HttpKernelInterface::MAIN_REQUEST) {
             return;
         }
 

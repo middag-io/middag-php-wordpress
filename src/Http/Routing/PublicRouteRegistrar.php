@@ -113,6 +113,11 @@ final class PublicRouteRegistrar
 
     private bool $handled = false;
 
+    /** The type of the handling: main for the serving plugin only. */
+    private int $type = HttpKernelInterface::SUB_REQUEST;
+
+    private readonly string $component;
+
     /**
      * @param null|Closure(): never $end @internal test seam: ends the request after the emit and the terminate; `exit` by default; a plugin leaves it at its default
      */
@@ -133,6 +138,7 @@ final class PublicRouteRegistrar
         $slug = str_replace('-', '_', SanitizeSupport::key($context->componentName()));
         $this->queryVar = $slug . '_route';
         $this->fingerprintOption = $context->componentName() . '_rewrite_fingerprint';
+        $this->component = $context->componentName();
         $this->responder = new EntryResponder($renderer, $emitter, $end);
     }
 
@@ -273,6 +279,9 @@ final class PublicRouteRegistrar
         }
 
         $this->handled = true;
+        // The rule WordPress matched is this plugin's: the first such claim
+        // of the request is its main request (WP-011).
+        $this->type = WpKernel::claimMainRequest($this->component) ? HttpKernelInterface::MAIN_REQUEST : HttpKernelInterface::SUB_REQUEST;
 
         $physical = $this->requests->fromGlobals(WpSurface::Front);
         $request = $this->requests->forRoute($physical, '/' . ltrim((string) $wp->request, '/'));
@@ -362,7 +371,7 @@ final class PublicRouteRegistrar
         try {
             ApprovedRoute::write($request, $parameters, $this->kernel, $context);
 
-            return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST);
+            return $this->kernel->handle($request, $this->type);
         } catch (Throwable $throwable) {
             $this->logger?->error('The front route failed outside the kernel: {exception}', ['exception' => $throwable]);
 
@@ -382,7 +391,8 @@ final class PublicRouteRegistrar
             $this->logger?->error('The front response could not be emitted: {exception}', ['exception' => $throwable]);
         }
 
-        if ($this->kernel instanceof TerminableInterface) {
+        // A sub-request calls no terminate (WP-007, rule 3).
+        if ($this->kernel instanceof TerminableInterface && $this->type === HttpKernelInterface::MAIN_REQUEST) {
             try {
                 $this->kernel->terminate($request, $response);
             } catch (Throwable $throwable) {
