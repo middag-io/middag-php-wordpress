@@ -2,11 +2,11 @@
 title: 'Ports parity and the promise of each port'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-07
 lang: en
 domains: [wordpress, adapters, ports, stability]
 deciders: [leadership]
-decision: 'Every framework port has a WordPress end or a stated refusal, listed once in a closed table by class A to E with its mark and the conformance test that proves it; marks follow the framework, no type is experimental to avoid an implementation, and every end is built per plugin.'
+decision: 'Every framework port has a WordPress end or a stated refusal, listed once in a closed table by class A to E with its mark and the conformance test that proves it; marks follow the framework, every type is `@api` or `@internal` (no experimental tier since the amendment of 2026-12-07), and every end is built per plugin.'
 related: [middag-php-framework:FW-001, middag-php-framework:FW-008, middag-php-framework:FW-010, middag-php-framework:FW-015, middag-php-framework:FW-016, middag-php-framework:FW-017, middag-php-framework:FW-020, middag-php-framework:FW-021, middag-php-framework:FW-022, middag-php-framework:FW-023, middag-php-framework:FW-024, middag-php-moodle:MDL-023, middag-php-moodle:MDL-024, middag-php-moodle:MDL-025, middag-php-moodle:MDL-026, middag-php-moodle:MDL-027, middag-php-moodle:MDL-028, WP-003, WP-007, WP-008, WP-009, WP-010, WP-011, WP-012, WP-013]
 enforced_by:
   mdgstan: []
@@ -34,8 +34,8 @@ WordPress shapes the problem in three ways. Several plugins share one process an
 ### The table is the list
 
 1. **One closed table.** The table "Ports and their WordPress ends" below is the whole list. It has one row for every contract that FW-024 puts in a class and for every Symfony contract that FW-024 names. A row names the framework port, the WordPress end, the mark, the test that proves it and the record that owns the behaviour. A port with neither a WordPress class, nor a framework default left bound on purpose, nor a stated refusal is a defect of this package. `PortMatrixTest` reads the framework's `Contract` interfaces and fails on a port that is missing from the table.
-2. **Marks follow the framework.** Class A and class C ends carry the full promise. Class B ends with two implementations carry the full promise with the label "host port". Class D ends carry the label "host-specific". Class E ends and class B ends with one implementation carry the framework's `@experimental` mark. The package adds no mark of its own. No type is `@experimental` because an implementation is missing: a port without a WordPress end does not exist (rule 1).
-3. **A type that implements an `@experimental` framework port is `@experimental`.** An adapter cannot promise a shape that the framework does not. The closed list of experimental types of this package is `Database\WpTransactionManager`, `Runtime\WpComponentNameResolver`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. The exit rule is FW-024's: a type leaves the list, and becomes `@api`, in the MINOR that carries the framework's promotion of its port. Entering the list is announced in the `CHANGELOG`. `ExperimentalListTest` fails when the list and the tags in `src/` differ.
+2. **Marks follow the framework.** Class A and class C ends carry the full promise. Class B ends with two implementations carry the full promise with the label "host port". Class D ends carry the label "host-specific". Class E ends and class B ends with one implementation carry the framework's mark, `@api` since its 2.0.0-rc.14 (amendment of 2026-12-07). The package adds no mark of its own. A port without a WordPress end does not exist (rule 1).
+3. **No type is `@experimental`.** An adapter cannot promise a shape that the framework does not, and the framework promises every port (`@api`) since its 2.0.0-rc.14. `Database\WpTransactionManager`, `Runtime\WpComponentNameResolver`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`, the types that implement the ports the framework kept experimental before, are `@api` (amendment of 2026-12-07). `ExperimentalListTest` fails when an `@experimental` tag appears in `src/` or an experimental level or entry in `API-STABILITY.md`.
 4. **Every end runs the kit.** For each kit piece of FW-024 the package has one `final` subclass under `tests/`, at the path and with the name the owner record fixes. `KitCoverageTest` and `NoSkippedClauseTest` find every subclass by the kit class it extends, wherever it lives, never by its directory or its name. A subclass supplies the factories and the capability methods of the kit class and nothing else. It never overrides a clause, never skips one and never marks one incomplete. A release is cut only when the subclasses pass. One clause is the known exception: WordPress has only integer user ids (`id(): ?int`, `WP-008` rule 7), so the access kits skip the string and UUID ids of `theIdKeepsItsTypeForAnIntegerAndForAUuid`. The framework kit lets a host declare the id type it supports (integer, string or both) from `middag-io/framework` 2.0.0-rc.14; the skip goes away when the floor moves there. The answers a capability method gives are fixed in "Kit answers" below, so a reviewer reads them in one place.
 5. **A port without a kit piece is proved by a named test of the package.** FW-024 has no kit piece for `HostEventBridgeInterface`, `ConditionCompilerInterface`, `SchemaBuilderAdapterInterface`, `TransactionManagerInterface`, `ComponentNameResolverInterface`, `FacadeLoaderInterface`, `ExceptionRendererInterface`, the actor, origin and PSR-3 logger ports, and the projection of `RecurringCommandCatalog`. Each of those rows names its own test, and `PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest` fails when a row of these ports has no test or names one that does not exist. When the framework adds a kit piece for one of them, the package adds the subclass in its next MINOR and the row changes its test.
 6. **Every end is built per plugin.** An end that holds the identity of a plugin (the cache group, the nonce action prefix, the session key, the text domain, the capability map, the facade slot, the route collection) receives it by constructor from that plugin's `HostComponentContextInterface` or from a value the plugin's composition passes. No class in the table reads the process-wide `HostContext` slot, holds a static property (the base kernel's closed list of WP-011, keyed by product class, is the one exception) or keeps a default that two plugins would share. Two plugins in one request, each with its own container, resolve their own context, nonces, session keys, cache group, text domain, capability map, routes, facade slot and Model slot, and neither reads the other's. `TwoPluginsOneRequestTest` (WP-011) proves it. The product kernel that carries the per-plugin state is WP-011's. This record fixes the port side.
@@ -78,9 +78,9 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 18 | `ConditionCompilerInterface` | `Persistence\Query\WpdbConditionCompiler` | host port | `WpdbConditionCompilerTest::equalityEmitsANamedPlaceholder` | WP-012 |
 | 19 | `SchemaBuilderAdapterInterface` | `Database\Schema\WpDbDeltaSchemaBuilderAdapter` | host port | `WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration` | WP-012 |
 | 20 | `HostSessionStorage` | `Http\Session\WpSessionStorage` | host port | `WpSessionStorageConformanceTest` | WP-013 |
-| 21 | `TransactionManagerInterface` | `Database\WpTransactionManager` | `@experimental` | `WpTransactionManagerTest::executeAtomicRollsBackAndRethrows` | WP-012 |
-| 22 | `ComponentNameResolverInterface` | `Runtime\WpComponentNameResolver` | `@experimental` | `WpComponentNameResolverTest::returnsThePluginSlug` | WP-006 |
-| 23 | `FacadeLoaderInterface` | `Runtime\WpFacadeLoader` | `@experimental` | `FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot` | WP-011 |
+| 21 | `TransactionManagerInterface` | `Database\WpTransactionManager` | `@api` | `WpTransactionManagerTest::executeAtomicRollsBackAndRethrows` | WP-012 |
+| 22 | `ComponentNameResolverInterface` | `Runtime\WpComponentNameResolver` | `@api` | `WpComponentNameResolverTest::returnsThePluginSlug` | WP-006 |
+| 23 | `FacadeLoaderInterface` | `Runtime\WpFacadeLoader` | `@api` | `FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot` | WP-011 |
 
 **Class C: services the standalone provides**
 
@@ -118,9 +118,9 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 
 | # | Framework port | WordPress end | Mark | Proof | Owner |
 |---|---|---|---|---|---|
-| 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each product's `final class Kernel`, with the static entries keyed by `static::class` | `@experimental` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance` | WP-011 |
-| 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@experimental` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
-| 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@experimental` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
+| 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each product's `final class Kernel`, with the static entries keyed by `static::class` | `@api` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance` | WP-011 |
+| 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@api` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
+| 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@api` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
 
 ### Public API fixed by this record
 
@@ -188,7 +188,7 @@ A capability method picks between two assertions of the kit and never skips a cl
 
 ### Ports and promise: the text for `API-STABILITY.md`
 
-The file gains the third level, the closed experimental list and the section "Ports". The paragraph that names the extension points names `Http\Controller\AbstractWpController`, `Http\Controller\AbstractWpRestController` and `Runtime\WpKernel`, which each product extends with its own `final class Kernel` (WP-011).
+The file gains the section "Ports"; since the amendment of 2026-12-07 it has two levels and no experimental list. The paragraph that names the extension points names `Http\Controller\AbstractWpController`, `Http\Controller\AbstractWpRestController` and `Runtime\WpKernel`, which each product extends with its own `final class Kernel` (WP-011).
 
 ```markdown
 ### Stability levels
@@ -197,23 +197,9 @@ The file gains the third level, the closed experimental list and the section "Po
 |---|---|
 | `@api` | Public and supported. Changes follow "Versioning from 2.0.0". |
 | `@internal` | Implementation detail. May change in any release, patches included. |
-| `@experimental` | Public and documented. May change in an incompatible way in a MINOR, never in a PATCH. Not covered by the deprecation cycle. |
 
-Every type carries exactly one of the three tags. A type with none is `@internal`.
-
-#### Experimental types
-
-The list is closed. A test fails when the list and the tags in `src/` differ.
-
-| Type | Why | Leaves the list when |
-|---|---|---|
-| `Database\WpTransactionManager` | implements `TransactionManagerInterface` | the framework promotes it |
-| `Runtime\WpComponentNameResolver` | implements `ComponentNameResolverInterface` | the framework promotes it |
-| `Runtime\WpFacadeLoader` | implements `FacadeLoaderInterface` | the framework promotes it |
-| `Runtime\WpKernel` | implements `HostKernelInterface` | the framework promotes it |
-
-A type enters the list only if it has never been `@api` in a stable release, and the CHANGELOG
-says so. A type leaves it, and becomes `@api`, in a MINOR.
+Every type carries exactly one of the two tags. A type with none is `@internal`. There is no
+experimental tier, and a test fails when an `@experimental` tag appears in `src/`.
 
 ### Ports
 
@@ -224,10 +210,10 @@ Every contract that the framework calls and a host implements has one row: the c
 |---|---|---|
 | A | full | The standalone default and both adapters implement the contract. |
 | B | full, "host port" | A host-side port with two implementations. |
-| B, one end | `@experimental` | A host-side port with fewer than two implementations. |
+| B, one end | full, "host port" | A host-side port with fewer than two implementations; the framework names the second one it owes. |
 | C | full | A service the standalone provides. WordPress binds an end or leaves the default, and the row says what WordPress offers instead. |
 | D | full, "host-specific" | A concept both adapters have and the framework does not promise as portable. |
-| E | `@experimental` | The adapters shape the contract differently. |
+| E | full | The adapters shape the contract differently; the contract states only what both promise. |
 
 Every class A port and every two-ended class B port is proved by a conformance class of the
 framework that this package extends; the tests find each subclass by the kit class it extends. A new kit class arrives in a
@@ -240,6 +226,10 @@ existing kit class arrives in a MAJOR.
 - `WpBootstrap::configure()` binds every row of classes A to C that has a WordPress class and is not a consumer binding (rule 7).
 - The consumer passes its values in `WpProductOptions`: the cache group, the text domain, the table prefix, the failure table and the `WpCapabilityMap` of its own capabilities. The base kernel passes its facade base, hook facade and discovered facades to `WpFacadeLoader` (WP-011).
 - Row 33 is registered by `configure()` only through the WP-010 entry points. This record does not repeat their arguments.
+
+### Amendment of 2026-12-07: no experimental tier
+
+The framework retired its experimental tier in 2.0.0-rc.14 (FW-024, amendment of 2026-12-06): every port it ships is `@api`. Rule 3 tied this package's marks to the framework's, so the four types that implemented the experimental ports, `Database\WpTransactionManager`, `Runtime\WpComponentNameResolver`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`, are `@api` from the release that requires `middag-io/framework` `^2.0.0-rc.14`. Rules 2 and 3, the table, the text for `API-STABILITY.md` and the tests of rule 3 above read as amended. `ExperimentalListTest` now guards that no `@experimental` tag comes back.
 
 ## Symfony reference
 
@@ -306,7 +296,6 @@ WordPress 6.9.4 host references (`/wp-includes` unless the path says otherwise):
 | `ModuleLoaderInterface` has no WordPress class. | The framework's `ModuleLoader` takes the rows the consumer builds. A WordPress loader would copy it. |
 | Class C ports of rows 24 to 27 stay on the framework default. | WordPress offers no better answer than the default for a hasher, a webhook signature check, an error reporter and a profiler. The documentation says what it offers instead. |
 | Eleven ports are proved by a test of this package and not by a kit piece. | FW-024 ships no kit piece for them (rule 5). The rows name the tests, and a kit piece that arrives replaces the test in the next MINOR. |
-| Four types are `@experimental` in a package that otherwise carries the full promise. | Three are the one-ended class B ends and one implements the class E `HostKernelInterface`. Each has a WordPress class and a test, so no type is experimental for want of an implementation (rule 2). |
 | The host HTTP client is `GuardedHttpClient` over Symfony's client, so the filters `pre_http_request`, `http_request_args` and `http_response` do not fire. Discarded alternative: a client over `WP_Http` that keeps those filters. | `WP_Http::request()` blocks and returns the whole response, streams only to a file, and offers no concurrent response objects (`class-wp-http.php:169`, `:230`, `:310`, `:355`). The alternative loses streaming and concurrency, and a decorator over it checks an address that the transport can then replace by resolving again. A plugin test suite uses `MockHttpClient` in place of the filter. |
 | The nonce action is built from the plugin's component name and the token id, except on REST, where the action is `wp_rest`. | Two plugins that both use the default token id would accept each other's nonce for the same user. The prefix keeps the check per plugin, so a nonce of one plugin never validates in another. |
 | The protected store (row 8) defaults to a directory under uploads, which the web server serves. | The uploads directory is the one place WordPress needs writable on every host, as for the container dump (WP-011). The store applies the dump's controls: three deny files for Apache and IIS, the documented nginx rule, modes, no link, no directory of another user. A product exposes `privateDirectory` as a constant, which the site points outside the web root where the host allows it. That a stored file answers 403 or 404 over a real web server is proved with the web servers of the CI (`PrivateStoreNotServedTest::aStoredFileAnswers403Or404OverHttp`): the `php -S` server of the integration suite reads no deny file. Apache reads the `.htaccess` only under `AllowOverride AuthConfig` or `All`; with `None` it serves the file, so that proof runs Apache with `AllowOverride None` too and expects the server-level rule the documentation gives, and the store stores a name only when it has an extension and every extension of every segment is on the inert list `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`, which the stock types of Apache (its own `mime.types` and the `/etc/mime.types` of Debian and Ubuntu), nginx and IIS map to text, an image, a PDF, an archive or `application/octet-stream` and to no handler, so a server without any rule has no script to run and no same-origin page to serve: a name without an extension (Apache sends no Content-Type and the browser sniffs it), an `application/*+xml` extension (`xslt`, `rdf`, `atom`, `mathml`, `wsdl`, `kml`, whose XHTML elements run script) and any extension a site may map to a handler (`php`, `cgi`, `pl`, `py`, `jsp` and the like) are refused. Where the server reads them and has the module, the deny files also send `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`. The default directory name ends with 128 random bits the site stores once in the option `middaglib_private_store_segment` (never autoloaded, never in a URL), so a stored file's URL cannot be derived from the public plugin slug, and the area directory holds the deny files too, so it lists no store. The store gives no confidentiality or integrity beyond the web server's denial and the file modes: nothing is encrypted and nothing carries a MAC; a product encrypts a secret itself. |
@@ -321,9 +310,9 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 |---|---|---|
 | Rule 1: every framework port has a row with a WordPress end or a stated refusal | tests/Tooling/PortMatrixTest::everyFrameworkPortHasARowWithAWordPressEndOrARefusal | planned |
 | Rule 1: the matrix in `API-STABILITY.md` equals the table of this record | tests/Tooling/PortMatrixTest::theApiStabilityMatrixEqualsTheTable | planned |
-| Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types are `@experimental` and nothing else is | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | planned |
-| Rule 3: the experimental list is exactly the four types, and every coded one carries the tag | tests/Tooling/ExperimentalListTest::theExperimentalListIsExactlyTheFourTypes | coded |
-| Rule 3: the experimental lists of `API-STABILITY.md` are the `@experimental` types of `src/` | tests/Tooling/ExperimentalListTest::theApiStabilityListsAreTheExperimentalTypesInSrc | coded |
+| Rule 2: class D types are `@api` and labelled host-specific; class E and one-ended class B types carry the framework's mark | tests/Tooling/PortMatrixTest::marksFollowTheClassOfThePort | planned |
+| Rule 3: no type in `src/` is `@experimental`, and the scan finds the tag on a fixture | tests/Tooling/ExperimentalListTest::noTypeInSrcIsTaggedExperimental, ::theScanFindsAnExperimentalTagOnAFixture | coded |
+| Rule 3: `API-STABILITY.md` has no experimental level and no experimental entry | tests/Tooling/ExperimentalListTest::apiStabilityListsNoExperimentalLevelOrEntry | coded |
 | Rule 3: every type carries exactly one of the three tags | tests/Tooling/ApiStabilityListTest::everyTypeInSrcCarriesExactlyOneStabilityTag | coded |
 | Rule 3: the `@api` list is the `@api` types of `src/` | tests/Tooling/ApiStabilityListTest::theListedPublicSurfaceIsExactlyTheApiTypesInSrc | coded |
 | Rule 5: every port without a kit piece names a package test that exists | tests/Tooling/PortsWithoutAKitPieceTest::everyPortWithoutAKitPieceNamesAPackageTest | planned |
@@ -392,6 +381,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 22: the native component is the plugin slug | tests/Runtime/WpComponentNameResolverTest::returnsThePluginSlug | coded |
 | Row 23: a facade on the default slot is refused | tests/Runtime/Facade/FacadeSlotBootTest::aProductOnTheDefaultFacadeSlotIsRefusedAtBoot (WP-011) | coded |
 | Row 23: `getDefinitions()` returns each class once keyed by its short name and refuses two classes with one short name | tests/Runtime/WpFacadeLoaderTest::everyClassIsReturnedOnceByShortNameWithTheHookFacadeLast, ::twoFacadesWithOneShortNameAreRefusedNamingBoth | coded |
+| Row 23: one class spelled with a leading backslash or in another letter case is no collision | tests/Runtime/WpFacadeLoaderTest::oneClassSpelledWithALeadingBackslashIsNoCollision, ::oneClassSpelledInAnotherCaseIsNoCollision | coded |
 | Rows 24 to 27: `configure()` binds none of these class C defaults | tests/Runtime/WpBootstrapTest::leavesClassCDefaultsToFrameworkDefaults | coded |
 | Rows 9 and 26: in the compiled container of a product, `UserContextResolverInterface` resolves to `WpUserContext`, never the framework's null resolver, and `ErrorReporterInterface` to the framework's `NullErrorReporter` | tests/Runtime/WpBootstrapTest::theWordPressUserContextWinsOverTheFrameworkNullDefault, tests/Runtime/Composition/HostBindingsCompositionTest::theUserContextIsTheWordPressOneNotTheNullDefault, ::theErrorReporterIsTheFrameworkDefaultOfAClassCPort | coded |
 | Rows 29 and 30: actor and origin values for each entry kind | tests/Logging/WpActorResolverTest::valuesByEntry, tests/Logging/WpOriginResolverTest::valuesByEntry | planned |
@@ -432,7 +422,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
   - pass a cache group of their own and a `WpCapabilityMap` of their own capabilities in `WpProductOptions`;
   - stop using `RequestAuthenticatorInterface`, the own `ResponseEmitterInterface`, `WpMailer`, `HttpClient`, `CacheSupportPsr16` and the own translator contract: each has a Symfony contract or a framework port in the table, with the owner record that names the replacement;
   - replace `WpUploadsFilesystem` with the `FilesystemInterface` the container binds, the protected store (row 8): the files move from `<uploads>/<component>` to `<uploads>/middaglib-private/<plugin slug>-<segment>` (a random segment the site draws once) or to the product's `privateDirectory`, a file is no longer served by its URL, and a path with a dot segment, `web.config` or `index.php` is refused, and a name is stored only when it has an extension and every extension of every segment is on the inert list `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin` (rename a `key.pem` to `key.bin` or `key.txt`); the deny files also send `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; the store encrypts nothing and adds no MAC, so a product encrypts a secret itself; a product that served uploads publicly through the port keeps those files in the media library instead;
-  - read `@experimental` as a promise with a limit for `WpTransactionManager`, `WpComponentNameResolver`, `WpFacadeLoader` and `WpKernel`;
+  - rely on `WpTransactionManager`, `WpComponentNameResolver`, `WpFacadeLoader` and `WpKernel` as `@api` (amendment of 2026-12-07): `WpFacadeLoader` and `WpKernel` were `@experimental` up to 2.0.0-rc.7;
   - run the conformance subclasses that the boilerplate ships when they replace a port end with their own.
 - **WordPress boilerplate:**
   - ships the product kernel with its `WpProductOptions`;

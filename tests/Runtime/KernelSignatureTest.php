@@ -66,7 +66,8 @@ final class KernelSignatureTest extends TestCase
 
         self::assertTrue($kernel->isAbstract());
         self::assertTrue($kernel->implementsInterface(HostKernelInterface::class));
-        self::assertStringContainsString('@experimental', (string) $kernel->getDocComment());
+        self::assertStringContainsString('@api', (string) $kernel->getDocComment());
+        self::assertStringNotContainsString('@experimental', (string) $kernel->getDocComment());
 
         foreach ((new ReflectionClass(HostKernelInterface::class))->getMethods() as $contract) {
             $method = $kernel->getMethod($contract->getName());

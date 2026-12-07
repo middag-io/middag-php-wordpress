@@ -17,11 +17,19 @@ Every type carries a class-level annotation that states its stability:
 | Annotation | Meaning |
 |---|---|
 | `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
-| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Database\WpTransactionManager`, `Runtime\WpComponentNameResolver`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has no annotation, treat it as `@internal`. Every type in `src/`
-carries exactly one of the three tags.
+carries exactly one of the two tags.
+
+There is no experimental tier. Up to 2.0.0-rc.7, `Runtime\WpFacadeLoader`
+and `Runtime\WpKernel` carried `@experimental` because the framework ports
+they implement did. The framework moved its ports to `@api` in 2.0.0-rc.14,
+and the next release of this package ships those two types, with
+`Database\WpTransactionManager` and `Runtime\WpComponentNameResolver`, as
+`@api` (WP-006, amendment of 2026-12-07).
+`tests/Tooling/ExperimentalListTest.php` fails when an `@experimental` tag
+appears in `src/`.
 
 The public surface is the set of `@api`-annotated types: the consumer-facing API
 of the adapter — the REST controller base and its `Http\Contract\` interfaces,
@@ -71,8 +79,8 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   adapter, `Http\Controller\AbstractWpController` and
   `Http\Controller\AbstractWpRestController`. Their overridable signatures
   change only in a MAJOR. `Runtime\WpKernel` is extended too, by the product's
-  `final class Kernel`, and is `@experimental`: its members may change in a
-  MINOR, as the framework's host kernel port does.
+  `final class Kernel`, and is `@api`: its public and protected members
+  change only in a MAJOR.
 - **The host wrappers are a second tier.** The other `@api` classes of
   `Support`, `Domain` and `Settings`, the wrappers and value objects over a
   WordPress API, are `final`. Call and instantiate them; do not extend them.
@@ -305,7 +313,7 @@ What a product built on this adapter does when it moves to the kernel:
   act only on `admin.php`;
 - read the plugin slug through the framework `ComponentNameResolverInterface`
   where a custom boot failure policy needs the native component: the container
-  binds `Runtime\WpComponentNameResolver` (`@experimental`, additive), whose
+  binds `Runtime\WpComponentNameResolver` (`@api`, additive), whose
   `nativeComponent()` is the product's component name;
 - declare every admin route under the route base of the page that serves it:
   a route belongs to the page with the longest route base that owns its path
@@ -636,7 +644,7 @@ What a product built on this adapter does when it moves to the kernel:
   [Protected store](#protected-store). Keep files that must be public in the
   media library;
 - type-hint `TransactionManagerInterface` for the transaction boundaries:
-  the container binds `Database\WpTransactionManager` (`@experimental`) over
+  the container binds `Database\WpTransactionManager` (`@api`) over
   the connection adapter. Inside an open boundary a failure rethrows and
   undoes only the inner work; the outer boundary decides. The transaction
   belongs to the `$wpdb` connection: a boundary another product opens inside
@@ -1318,7 +1326,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Database\WpTableNames`
 - `Middag\WordPress\Database\WpdbConnectionAdapter`
 - `Middag\WordPress\Database\WpdbSqlDialect`
-- `Middag\WordPress\Database\WpTransactionManager` (`@experimental`)
+- `Middag\WordPress\Database\WpTransactionManager`
 
 ### Definition
 
@@ -1416,11 +1424,11 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Runtime\Loader\WpHookfileLoader`
 - `Middag\WordPress\Runtime\WpBootstrap`
 - `Middag\WordPress\Runtime\WpComponentContext`
-- `Middag\WordPress\Runtime\WpComponentNameResolver` (`@experimental`)
+- `Middag\WordPress\Runtime\WpComponentNameResolver`
 - `Middag\WordPress\Runtime\WpContainerCache`
 - `Middag\WordPress\Runtime\WpDebug`
-- `Middag\WordPress\Runtime\WpFacadeLoader` (`@experimental`)
-- `Middag\WordPress\Runtime\WpKernel` (`@experimental`)
+- `Middag\WordPress\Runtime\WpFacadeLoader`
+- `Middag\WordPress\Runtime\WpKernel`
 - `Middag\WordPress\Runtime\WpProductOptions`
 
 ### Security

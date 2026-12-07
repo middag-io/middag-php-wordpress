@@ -2,7 +2,7 @@
 title: 'Runtime, container, events and facades: one product kernel class per plugin over the adapter base kernel'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-07
 lang: en
 domains: [wordpress, container, runtime, security]
 deciders: [leadership]
@@ -137,7 +137,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 
 ### `WpKernel`
 
-`Middag\WordPress\Runtime\WpKernel` is `abstract` and implements the framework's `HostKernelInterface`. It is `@experimental` because that port is class E (FW-024, WP-006 rule 3).
+`Middag\WordPress\Runtime\WpKernel` is `abstract` and implements the framework's `HostKernelInterface`. It is `@api`, as the framework's port is since 2.0.0-rc.14 (FW-024; WP-006, amendment of 2026-12-07). The lifecycle, by entry of the port, as the framework leaves each choice to the host: `init()` boots once per process and never throws for a product kernel (a boot failure is kept and the plugin stays inert); `container()`, `get()` and `dispatch()` before a boot, or after a failed one, throw `KernelBootException`; `handle()` runs only on `admin_init` and `template_redirect` and throws `LogicException` on any other action.
 
 ```php
 abstract class WpKernel implements HostKernelInterface
@@ -281,7 +281,7 @@ A warm boot runs none of them and never calls `WpBootstrap::configure()`; the du
 - The library ships no facade base and no concrete facade: a library base would put every product in one slot.
 - Boot step 5 binds the product's facade slot (`facadeBase()::setFacadeContainer()`) and sets its Model slot, then the hook classes run. A failed boot unbinds both, and `WpKernel::resetAll()` unbinds the slots of every booted product.
 - `WpBootstrap::configure()` binds `HookManagerInterface` to the framework's `HookManager`: the product's hook facade is over it, and `FrameworkDefaults::register()` returns the framework's `HookFacade` once it is bound.
-- `Middag\WordPress\Runtime\WpFacadeLoader` (`final readonly`, implements `FacadeLoaderInterface`, `@experimental`; `__construct(string $productKernel, string $facadeBase, string $hookFacade, array $facades)`, `getDefinitions(): array`, which returns each class once keyed by its short name, `array<string, class-string<FacadeInterface>>` as the framework port states from rc.12, and refuses two distinct classes with one short name) reads, with `AbstractFacade::slotOf()` (FW-022), the slot of every facade class that reaches `KernelPasses::register()`: the discovered ones, the product's `hookFacade()` and the facades of `FrameworkDefaults::register()`. A class on the default slot (`AbstractFacade::class`), `HookFacade` without a subclass included, is refused with `LogicException` that names the product kernel class and the facade class, before anything is bound, and so is a class on any slot other than the slot of the product's facade base (`slotOf($facade) !== slotOf($facadeBase)`): a facade copied from another plugin, or extending another product's base, would resolve from that product's container, a read across products. That is a configuration error found at the first cold boot.
+- `Middag\WordPress\Runtime\WpFacadeLoader` (`final readonly`, implements `FacadeLoaderInterface`, `@api`; `__construct(string $productKernel, string $facadeBase, string $hookFacade, array $facades)`, `getDefinitions(): array`, which returns each class once keyed by its short name, `array<string, class-string<FacadeInterface>>` as the framework port states from rc.12, and refuses two distinct classes with one short name; the short name and the class are read through reflection, so a class-string with a leading backslash or in another letter case names the same class and is no collision) reads, with `AbstractFacade::slotOf()` (FW-022), the slot of every facade class that reaches `KernelPasses::register()`: the discovered ones, the product's `hookFacade()` and the facades of `FrameworkDefaults::register()`. A class on the default slot (`AbstractFacade::class`), `HookFacade` without a subclass included, is refused with `LogicException` that names the product kernel class and the facade class, before anything is bound, and so is a class on any slot other than the slot of the product's facade base (`slotOf($facade) !== slotOf($facadeBase)`): a facade copied from another plugin, or extending another product's base, would resolve from that product's container, a read across products. That is a configuration error found at the first cold boot.
 - **An occupied slot is a different case.** When the product's own slot already holds another container (a test that rebuilds the kernel, a second boot of the same product after `resetAll()`), the framework clears it, rebinds it and logs a warning in both containers' loggers; it never throws (FW-022).
 - `Kernel::swap()` asks the container's `FacadeSwapRegistry` (which refuses a non-accessor with `LogicException` and a wrong type with `InvalidArgumentException`) and drops the product's cached facade root of that accessor. `ProductFacade::swap()` and `Kernel::swap()` rebind every later resolution of the accessor in that product: the facade root, `Kernel::get()` and an action argument. They do not reach an object built before the swap or a consumer wired by another id of the same service (FW-022).
 
@@ -486,7 +486,7 @@ Versions: 7.4 is `symfony/dependency-injection`, `symfony/http-foundation`, `sym
 ## Deliberate exceptions
 
 - **The adapter keeps static state of its own.** `HostKernelInterface` has static entries, so the base kernel holds the instance map in a static point keyed by product class, and the serving-product record and the shutdown-guard flag will join it as two more static points when they land. The list is closed and tested, and `resetAll()` clears it.
-- **`WpKernel` is `@experimental`.** It implements `HostKernelInterface`, which the framework keeps class E (FW-024); WP-006 rule 3 applies.
+- **`WpKernel` was `@experimental` up to 2.0.0-rc.7.** It implements `HostKernelInterface`, which the framework kept experimental until its 2.0.0-rc.14; WP-006 rule 3 tied the mark to the framework's, and the amendment of 2026-12-07 moved it to `@api`.
 - **`uninstall()` does not stop on a failed boot.** WordPress runs `uninstall.php` before it deletes the files; a throw would keep a broken plugin from being deleted. The container-free cleanup runs, and the product's own `Uninstall` entry is skipped with a logged failure.
 - **A boot failure is caught, not thrown.** `plugins_loaded` runs for every request of the site, and an uncaught exception there takes the whole site down. The failure is logged at `critical`, shown to administrators and leaves the plugin inert; a route of the product therefore answers WordPress's own 404, and a task of the product rethrows (FW-008).
 - **A hook class is a service.** `HookRegisterInterface::register()` takes the product's hook manager, so a hook class holds injected state that lives as long as the product's container.
@@ -503,7 +503,7 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
 | Clause | Test | State |
 |---|---|---|
 | The adapter base kernel keeps one instance per product class; a static entry never reads another product's kernel; a static entry on the base class throws | tests/Runtime/KernelSlotPerProductTest::twoProductKernelsKeepTheirOwnInstance, ::aStaticEntryNeverReadsAnotherProductsKernel, ::aStaticEntryOnTheBaseClassThrows | coded |
-| `WpKernel` implements `HostKernelInterface`, is `@experimental`, and its members keep their signatures | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, ::theMembersKeepTheirSignatures | coded |
+| `WpKernel` implements `HostKernelInterface`, is `@api`, and its members keep their signatures | tests/Runtime/KernelSignatureTest::theBaseImplementsTheStaticContract, ::theMembersKeepTheirSignatures | coded |
 | The adapter's static points are the closed list of three, each with its reset | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList, ::resetAllClearsEveryPoint | planned |
 | `init()` is idempotent; the boot steps run in the documented order; the hint is reported before the build on the cold and on the warm path | tests/Runtime/KernelTest::initIsIdempotent, ::theBootStepsRunInOrder, ::theHintIsReportedBeforeTheBuildOnBothPaths | planned |
 | `get()` reads facade accessors and host entries; a private id throws `ServiceNotFoundException` that names the tag; a `ServiceNotFoundException` for another id (a missing dependency of a host entry) reaches the caller as thrown; before a boot or after a failed one it throws `KernelBootException` | tests/Runtime/KernelTest::anAccessorResolves, ::aHostEntryResolves, ::aPrivateServiceThrowsNotFoundAndCitesTheTag, ::aNotFoundExceptionForAnotherIdReachesTheCallerAsThrown, ::getBeforeBootThrowsKernelBootException | coded |

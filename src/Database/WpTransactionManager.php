@@ -50,7 +50,7 @@ use Throwable;
  * refusal is returned at depth 0 and rethrown when nested. The atomic
  * boundary returns whatever the operation returns.
  *
- * @experimental the framework port is experimental; its shape may change in a MINOR
+ * @api
  */
 final readonly class WpTransactionManager implements TransactionManagerInterface
 {

@@ -25,7 +25,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
  * call the port itself; a host adapter or a custom boot failure policy reads it
  * to tell the classes of the running plugin from those of third-party modules.
  *
- * @experimental it implements `ComponentNameResolverInterface`, which is experimental in the framework
+ * @api
  */
 final readonly class WpComponentNameResolver implements ComponentNameResolverInterface
 {

@@ -65,7 +65,18 @@ use Throwable;
  * The adapter's static state is a closed list of properties of this class,
  * all cleared by {@see resetAll()}.
  *
- * @experimental the framework's host kernel port is class E
+ * The lifecycle, by entry of `HostKernelInterface`, as the framework leaves
+ * each choice to the host:
+ * - {@see init()} boots once per process and never throws for a product
+ *   kernel: a boot failure is kept, the plugin stays inert, and no later call
+ *   boots again;
+ * - {@see container()}, {@see get()} and {@see dispatch()} before a boot, or
+ *   after a failed one, throw {@see KernelBootException} (the kept failure
+ *   itself after a failed boot);
+ * - {@see handle()} runs only on `admin_init` and `template_redirect`, and
+ *   throws {@see LogicException} on any other action.
+ *
+ * @api
  */
 abstract class WpKernel implements HostKernelInterface
 {
