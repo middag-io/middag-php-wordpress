@@ -84,7 +84,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
         VersionKernel::init();
 
         self::assertCount(1, $this->stored(), 'the result is stored although the compile failed');
-        self::assertStringContainsString('Product "versioned" ships middag-io/framework 1.0.0', $this->logText());
+        self::assertStringContainsString('Component "versioned" ships middag-io/framework 1.0.0', $this->logText());
     }
 
     #[Test]
@@ -152,7 +152,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
         self::assertCount(1, $results);
         self::assertTrue($results[0]->isUnverifiable());
         self::assertCount(1, $this->stored());
-        self::assertStringContainsString('could not be compared for product "acme"', $this->logText());
+        self::assertStringContainsString('could not be compared for component "acme"', $this->logText());
     }
 
     #[Test]
@@ -233,7 +233,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
 
         self::assertCount(1, $results);
         self::assertSame('symfony/http-foundation', $results[0]->package);
-        self::assertStringContainsString('Product "acme" ships symfony/http-foundation 7.1.4', $this->logText());
+        self::assertStringContainsString('Component "acme" ships symfony/http-foundation 7.1.4', $this->logText());
     }
 
     #[Test]
@@ -263,7 +263,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
 
         $results = $this->check($this->notice($this->sets($own, $other)), $own);
 
-        self::assertSame('acme', $results[0]->lowerProduct);
+        self::assertSame('acme', $results[0]->lowerComponent);
         self::assertStringContainsString('the lower version comes from "acme"', $this->logText());
     }
 
