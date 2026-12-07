@@ -16,11 +16,11 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
-use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use ReflectionClass;
 use ReflectionNamedType;
 use ReflectionType;
 use ReflectionUnionType;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 
 /**
  * WP-011, locators: no class of `src/` takes a PSR-11 container to look a
@@ -66,7 +66,7 @@ final class NoContainerLookupTest extends TestCase
             $short = substr($class, \strlen('Middag\WordPress\\'));
 
             foreach ($reflection->getProperties() as $property) {
-                if ($property->getDeclaringClass()->getName() === $class && self::isContainer($property->getType())) {
+                if ($property->getDeclaringClass()->getName() === $class && $this->isContainer($property->getType())) {
                     $found[] = $short . '::$' . $property->getName();
                 }
             }
@@ -76,10 +76,10 @@ final class NoContainerLookupTest extends TestCase
                     continue;
                 }
 
-                $typed = self::isContainer($method->getReturnType());
+                $typed = $this->isContainer($method->getReturnType());
 
                 foreach ($method->getParameters() as $parameter) {
-                    $typed = $typed || self::isContainer($parameter->getType());
+                    $typed = $typed || $this->isContainer($parameter->getType());
                 }
 
                 if ($typed) {
@@ -95,7 +95,7 @@ final class NoContainerLookupTest extends TestCase
         self::assertSame($sanctioned, $found, 'a member typed with a PSR-11 container is a lookup unless it is in the closed list');
     }
 
-    private static function isContainer(?ReflectionType $type): bool
+    private function isContainer(?ReflectionType $type): bool
     {
         $types = $type instanceof ReflectionUnionType ? $type->getTypes() : [$type];
 
