@@ -31,7 +31,7 @@ use Psr\Log\NullLogger;
  *
  * The file name and the filter name are constructor arguments. Their defaults
  * are the neutral library marker (`middaglib_hooks.php`, `middaglib_hookfiles`),
- * which names no product: a consumer passes its own pair.
+ * which names no plugin: a consumer passes its own pair.
  *
  * Source order matters: later sources override earlier ones because the bus
  * reflects last-wins semantics for re-registered keys. Plugin contributions

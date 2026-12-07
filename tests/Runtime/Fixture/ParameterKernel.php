@@ -12,21 +12,21 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product that writes a site value into a container parameter.
+ * A plugin that writes a site value into a container parameter.
  *
  * @internal
  */
-final class ParameterKernel extends FixtureProductKernel
+final class ParameterKernel extends FixturePluginKernel
 {
     public const string PARAMETER = 'parameter.site_url';
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'parameter', tablePrefix: 'parameter_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'parameter', tablePrefix: 'parameter_');
     }
 
     protected static function services(ContainerBuilder $builder): void

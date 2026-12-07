@@ -31,10 +31,10 @@ use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
  * WP-006 rules 1 and 10, WP-011 "Inertia has one writer": in the compiled
- * container of a product, the WordPress bindings win over the framework's
+ * container of a plugin, the WordPress bindings win over the framework's
  * null defaults of the same ports, the class C error reporter is the
  * framework default, and the Inertia request listener the WordPress adapter
- * needs is registered and carries the product's configuration.
+ * needs is registered and carries the plugin's configuration.
  *
  * @internal
  */
@@ -65,7 +65,7 @@ final class HostBindingsCompositionTest extends TestCase
     }
 
     #[Test]
-    public function theInertiaListenerIsRegisteredWithTheProductConfigurationAndSubscribed(): void
+    public function theInertiaListenerIsRegisteredWithThePluginConfigurationAndSubscribed(): void
     {
         $listener = $this->probe()->inertiaListener;
         $configuration = (new ReflectionProperty(InertiaRequestListener::class, 'configuration'))->getValue($listener);

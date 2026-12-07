@@ -60,8 +60,10 @@ final class WpObjectCacheAdapterClearTest extends WpCacheTestCase
     }
 
     #[Test]
-    public function theTransientBackendCollectsTheClearedRowsWithOnePreparedQuery(): void
+    public function theTransientBackendListsTheClearedRowsWithOnePreparedQueryAndDeletesEachThroughWordPress(): void
     {
+        require_once __DIR__ . '/../stubs/wp-schema-stubs.php';
+
         $this->useDropIn(false);
         $GLOBALS['wpdb'] = $wpdb = new class extends wpdb {
             public string $options = 'wp_options';
@@ -69,20 +71,43 @@ final class WpObjectCacheAdapterClearTest extends WpCacheTestCase
 
         $pool = new WpObjectCacheAdapter('acme', 'ns');
         $pool->save($pool->getItem('a')->set(1));
-        $pool->clear();
 
-        $prepares = array_values(array_filter($wpdb->calls, static fn (array $c): bool => $c['method'] === 'prepare'));
-        self::assertCount(1, $prepares);
-        self::assertSame(
-            'DELETE FROM wp_options WHERE option_name LIKE %s OR option_name LIKE %s',
-            $prepares[0]['args'][0],
-        );
-        // Both the value row and the timeout row of the cleared namespace, with the prefix escaped for LIKE.
-        self::assertStringStartsWith('\_transient\_acme\_ns:', $prepares[0]['args'][1]);
-        self::assertStringStartsWith('\_transient\_timeout\_acme\_ns:', $prepares[0]['args'][2]);
+        $rows = [
+            '_transient_acme_ns:v1:a',
+            '_transient_timeout_acme_ns:v1:a',
+            '_transient_acme_:ns:',
+            '_transient_timeout_acme_:ns:',
+        ];
+        $wpdb->mock_col = $rows;
+        $saved = $GLOBALS['__wp_test_options'] ?? null;
+        $GLOBALS['__wp_test_options'] = array_fill_keys($rows, 'x');
 
-        $queries = array_values(array_filter($wpdb->calls, static fn (array $c): bool => $c['method'] === 'query'));
-        self::assertCount(1, $queries);
+        try {
+            self::assertTrue($pool->clear());
+
+            $prepares = array_values(array_filter($wpdb->calls, static fn (array $c): bool => $c['method'] === 'prepare'));
+            self::assertCount(1, $prepares);
+            self::assertSame(
+                'SELECT option_name FROM wp_options WHERE option_name LIKE %s OR option_name LIKE %s',
+                $prepares[0]['args'][0],
+            );
+            // Both the value row and the timeout row of the cleared namespace, with the prefix escaped for LIKE.
+            self::assertStringStartsWith('\_transient\_acme\_ns:', $prepares[0]['args'][1]);
+            self::assertStringStartsWith('\_transient\_timeout\_acme\_ns:', $prepares[0]['args'][2]);
+
+            // No raw DELETE: each row goes through delete_option(), which keeps the options cache in step.
+            self::assertSame([], array_values(array_filter($wpdb->calls, static fn (array $c): bool => $c['method'] === 'query')));
+            self::assertCount(1, array_filter($wpdb->calls, static fn (array $c): bool => $c['method'] === 'get_col'));
+
+            // The namespace-version rows are never collected.
+            self::assertSame(['_transient_acme_:ns:', '_transient_timeout_acme_:ns:'], array_keys($GLOBALS['__wp_test_options']));
+        } finally {
+            if ($saved === null) {
+                unset($GLOBALS['__wp_test_options']);
+            } else {
+                $GLOBALS['__wp_test_options'] = $saved;
+            }
+        }
     }
 
     #[Test]

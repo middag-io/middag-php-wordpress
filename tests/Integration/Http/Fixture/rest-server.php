@@ -15,13 +15,13 @@ declare(strict_types=1);
 // `plugins_loaded`, so a response goes through `serve_request()` and the
 // headers PHP really sends. With MIDDAG_REST_FIXTURE_BEARER_TOKEN set, a
 // minimal token plugin on `determine_current_user` authenticates
-// `Authorization: Bearer <token>` as admin and tells the product so through
+// `Authorization: Bearer <token>` as admin and tells the plugin so through
 // RestFixtureKernel::$bearerConfirmed; `<token>.unconfirmed` authenticates
-// admin too, without telling the product.
+// admin too, without telling the plugin.
 //
 // Five request headers shape the fixture for one request:
 // `X-Rest-Fixture-Https: 1` serves it as HTTPS (`is_ssl()`, the secure login
-// cookie); `X-Rest-Fixture-No-Bearer-Check: 1` boots the product without a
+// cookie); `X-Rest-Fixture-No-Bearer-Check: 1` boots the plugin without a
 // bearer token check; `X-Rest-Fixture-No-App-Passwords: 1` turns application
 // passwords off (`wp_is_application_passwords_available`);
 // `X-Rest-Fixture-Ambient: 1` adds a plugin that signs in admin from any

@@ -16,8 +16,8 @@ use RuntimeException;
 use Throwable;
 
 /**
- * A product kernel that is not booted: before its first boot, or after a boot
- * that failed. Carries the product kernel class and, after a failure, the cause.
+ * A plugin kernel that is not booted: before its first boot, or after a boot
+ * that failed. Carries the plugin kernel class and, after a failure, the cause.
  *
  * @api
  */

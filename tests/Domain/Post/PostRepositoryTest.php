@@ -39,13 +39,13 @@ final class PostRepositoryTest extends TestCase
     #[Test]
     public function newQueryReturnsPostQueryBuilderScopedToPostType(): void
     {
-        $repo = new PostRepository('product');
+        $repo = new PostRepository('plugin');
         $builder = $this->callNewQuery($repo);
 
         self::assertInstanceOf(PostQueryBuilder::class, $builder);
 
         $args = $builder->toArgs();
-        self::assertSame('product', $args['post_type']);
+        self::assertSame('plugin', $args['post_type']);
     }
 
     #[Test]
@@ -74,7 +74,7 @@ final class PostRepositoryTest extends TestCase
     #[Test]
     public function newQueryReturnsFreshBuilderEachTime(): void
     {
-        $repo = new PostRepository('product');
+        $repo = new PostRepository('plugin');
 
         $builder1 = $this->callNewQuery($repo);
         $builder2 = $this->callNewQuery($repo);

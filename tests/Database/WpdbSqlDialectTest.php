@@ -44,7 +44,7 @@ final class WpdbSqlDialectTest extends TestCase
     }
 
     #[Test]
-    public function tableAppliesTheProductPrefixAfterTheSitePrefix(): void
+    public function tableAppliesThePluginPrefixAfterTheSitePrefix(): void
     {
         $dialect = new WpdbSqlDialect(new WpTableNames(new wpdb(), 'acme_'));
 

@@ -18,12 +18,12 @@ use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
 /**
- * Registers every hook class the product's discovery found.
+ * Registers every hook class the plugin's discovery found.
  *
  * A class that adds WordPress actions and filters implements the framework's
  * {@see HookRegisterInterface}. Discovery makes it a service, autoconfiguration
  * tags it `middag.hook_register`, and boot step 6 calls {@see register()},
- * which calls each instance's `register()` with the product's hook manager. A
+ * which calls each instance's `register()` with the plugin's hook manager. A
  * class outside the discovered resources is never registered, and no file
  * name decides. A class a discovered module lists in its `HOOKS` constant is
  * skipped here ({@see WpModules}): an enabled module runs it at `boot()`, so

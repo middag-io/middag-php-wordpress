@@ -27,8 +27,8 @@ use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
 /**
- * WP-011, "Library versions across products": the guard runs at boot over the
- * product's own vendor, the notice is the site's one channel for its result.
+ * WP-011, "Library versions across plugins": the guard runs at boot over the
+ * plugin's own vendor, the notice is the site's one channel for its result.
  *
  * @internal
  */
@@ -105,7 +105,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
     }
 
     #[Test]
-    public function theGuardRunsOverTheProductsOwnVendor(): void
+    public function theGuardRunsOverThePluginsOwnVendor(): void
     {
         VersionKernel::$vendor = $this->vendor('own', [self::LIB => $this->realEntry()]);
         $this->register('own');
@@ -113,7 +113,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
 
         VersionKernel::init();
 
-        self::assertSame([], $this->stored(), 'the product vendor is registered and equal: no result');
+        self::assertSame([], $this->stored(), 'the plugin vendor is registered and equal: no result');
         self::assertStringNotContainsString('could not be compared', $this->logText());
     }
 
@@ -131,7 +131,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
     }
 
     #[Test]
-    public function theProductKeepsRunning(): void
+    public function thePluginKeepsRunning(): void
     {
         VersionKernel::$vendor = $this->vendor('own', [self::LIB => '1.0.0']);
         $this->register('own');
@@ -163,7 +163,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
 
         $html = $this->renderOf($notice);
 
-        self::assertStringContainsString('The library versions could not be compared for the product &quot;acme&quot;.', $html);
+        self::assertStringContainsString('The library versions could not be compared for the plugin &quot;acme&quot;.', $html);
     }
 
     #[Test]
@@ -256,7 +256,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
     }
 
     #[Test]
-    public function aLowerVersionIsAnErrorNamingTheLowerProduct(): void
+    public function aLowerVersionIsAnErrorNamingTheLowerPlugin(): void
     {
         $own = $this->vendor('own', [self::LIB => '1.0.0']);
         $other = $this->vendor('other', [self::LIB => '1.2.0']);
@@ -334,7 +334,7 @@ final class WpLibraryVersionNoticeTest extends TestCase
     }
 
     #[Test]
-    public function theNoticeEscapesProductAndVersion(): void
+    public function theNoticeEscapesPluginAndVersion(): void
     {
         $own = $this->vendor('own', [self::LIB => '<b>1.0.0</b>'], '<script>alert(1)</script>');
         $other = $this->vendor('other', [self::LIB => '2.0.0']);

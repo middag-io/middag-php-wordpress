@@ -26,7 +26,7 @@ use WP_User;
 
 /**
  * WP-008 rules 20 to 22 on a real WordPress: `WP::parse_request()` matches
- * the product's rewrite rules, and the front entry serves a route only when
+ * the plugin's rewrite rules, and the front entry serves a route only when
  * that rule matched. A public query variable that names a route, which
  * WordPress reads from `$_GET` and `$_POST` into `query_vars`, selects
  * nothing; the rules are stored by one flush and the fingerprint keeps them.
@@ -130,12 +130,12 @@ final class PublicRouteIntegrationTest extends TestCase
         self::assertSame('front_it_route=welcome', $wp->matched_query);
         self::assertSame([200, 'welcome'], $this->dispatch());
 
-        // A path no rule of the product takes: WordPress matched another rule.
+        // A path no rule of the plugin takes: WordPress matched another rule.
         $wp = $this->parse('GET', '/front-it/orders/abc');
         self::assertNotSame('^front\-it/orders/(?:\d+)/?$', $wp->matched_rule);
         self::assertNull($this->dispatch());
 
-        // Another plugin's rule whose target names this product's route: the
+        // Another plugin's rule whose target names this plugin's route: the
         // query names the route, but the rule WordPress matched is not its own.
         add_rewrite_rule('^front-it-other/([0-9]+)/?$', 'index.php?front_it_route=order', 'top');
         flush_rewrite_rules(false);
@@ -159,7 +159,7 @@ final class PublicRouteIntegrationTest extends TestCase
         wp_set_current_user(self::$viewer);
 
         // WordPress reads the public variable from the query and the body
-        // into query_vars, but no rule of the product matched.
+        // into query_vars, but no rule of the plugin matched.
         $wp = $this->parse('GET', '/?front_it_route=order&id=42');
         self::assertSame('order', $wp->query_vars['front_it_route'] ?? null);
         self::assertNull($this->dispatch());

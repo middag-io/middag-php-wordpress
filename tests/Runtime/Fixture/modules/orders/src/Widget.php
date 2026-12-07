@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Fixture\Orders;
 
 /**
- * A discovered service the product reads by id.
+ * A discovered service the plugin reads by id.
  *
  * @internal
  */

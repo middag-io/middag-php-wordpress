@@ -122,10 +122,21 @@ final class NoUnusedRuntimeDependencyTest extends TestCase
         }
 
         $imports = [];
-        preg_match_all('/^use (?:function |const )?([A-Za-z_][A-Za-z0-9_]*(?:\\\[A-Za-z_][A-Za-z0-9_]*)+)/m', $this->sourceCode(), $matches);
+        preg_match_all('/^use (?:function |const )?([A-Za-z_][A-Za-z0-9_]*(?:\\\[A-Za-z_][A-Za-z0-9_]*)+)/m', $this->sourceCode(false), $matches);
 
         foreach ($matches[1] as $import) {
             if (!str_starts_with($import, 'Middag\WordPress\\')) {
+                $imports[$import] = true;
+            }
+        }
+
+        // A test case the package ships for the plugins' own test suites
+        // (src/**/Conformance/, as the framework's kits) imports PHPUnit,
+        // which those suites install as a dev dependency; nothing else may.
+        preg_match_all('/^use ([A-Za-z_][A-Za-z0-9_]*(?:\\\[A-Za-z_][A-Za-z0-9_]*)+)/m', $this->sourceCode(true), $kitImports);
+
+        foreach ($kitImports[1] as $import) {
+            if (!str_starts_with($import, 'PHPUnit\\') && !str_starts_with($import, 'Middag\WordPress\\')) {
                 $imports[$import] = true;
             }
         }
@@ -180,7 +191,10 @@ final class NoUnusedRuntimeDependencyTest extends TestCase
         return $namespaces;
     }
 
-    private function sourceCode(): string
+    /**
+     * @param null|bool $conformance true: only the files under a Conformance directory; false: every other file; null: all
+     */
+    private function sourceCode(?bool $conformance = null): string
     {
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/src', FilesystemIterator::SKIP_DOTS),
@@ -189,7 +203,7 @@ final class NoUnusedRuntimeDependencyTest extends TestCase
         $source = '';
 
         foreach ($iterator as $file) {
-            if ($file->isFile() && $file->getExtension() === 'php') {
+            if ($file->isFile() && $file->getExtension() === 'php' && ($conformance === null || $conformance === str_contains($file->getPathname(), '/Conformance/'))) {
                 $source .= (string) file_get_contents($file->getPathname());
             }
         }

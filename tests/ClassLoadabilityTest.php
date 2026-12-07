@@ -42,7 +42,7 @@ use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Settings\SettingDefinition;
 use Middag\WordPress\Settings\SettingsRegistrar;
 use Middag\WordPress\Translation\WpTranslator;
@@ -83,7 +83,7 @@ final class ClassLoadabilityTest extends TestCase
             'WpConfigResolver' => [WpConfigResolver::class],
             'CronRegistrar' => [CronRegistrar::class],
             'WpKernel' => [WpKernel::class],
-            'WpProductOptions' => [WpProductOptions::class],
+            'WpPluginOptions' => [WpPluginOptions::class],
             'EmailTemplateBuilder' => [EmailTemplateBuilder::class],
             'WpMailTransport' => [WpMailTransport::class],
             'AbstractWpRestController' => [AbstractWpRestController::class],

@@ -17,7 +17,7 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product compiler pass that runs one closure on the container.
+ * A plugin compiler pass that runs one closure on the container.
  *
  * @internal
  */

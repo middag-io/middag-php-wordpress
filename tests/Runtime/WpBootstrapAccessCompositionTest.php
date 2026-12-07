@@ -42,8 +42,8 @@ use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AlwaysValidCsrfVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\CallbackPass;
 use Middag\WordPress\Tests\Runtime\Fixture\ControllerHijackListener;
-use Middag\WordPress\Tests\Runtime\Fixture\ProductEventDispatcher;
-use Middag\WordPress\Tests\Runtime\Fixture\ProductHttpKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\PluginEventDispatcher;
+use Middag\WordPress\Tests\Runtime\Fixture\PluginHttpKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -65,7 +65,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * with the three ports WpBootstrap binds, and a container whose gate lost or
  * replaced any one of them, or its RequireLogin default, fails its boot instead
  * of falling back to a public default with the CSRF step off. The check reads
- * the compiled container after ContainerBuilder::compile(), so no product
+ * the compiled container after ContainerBuilder::compile(), so no plugin
  * compiler pass, of any type or priority, runs after it; the framework's
  * access listener must decide with that gate.
  *
@@ -125,9 +125,9 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassBeforeTheFrameworkAccessConfigurationCannotRemoveTheAuthenticator(): void
+    public function aPluginPassBeforeTheFrameworkAccessConfigurationCannotRemoveTheAuthenticator(): void
     {
-        // Priority 5 of TYPE_BEFORE_OPTIMIZATION: after the product's
+        // Priority 5 of TYPE_BEFORE_OPTIMIZATION: after the plugin's
         // services(), before the framework pass at priority 0, which would
         // then derive a Public default and switch the CSRF step off.
         $this->assertTheBootFails(
@@ -141,7 +141,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductCannotBindAnAlwaysValidCsrfVerifier(): void
+    public function aPluginCannotBindAnAlwaysValidCsrfVerifier(): void
     {
         $this->assertTheBootFails(
             static function (ContainerBuilder $builder): void {
@@ -152,18 +152,18 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductCannotDecorateTheCsrfVerifier(): void
+    public function aPluginCannotDecorateTheCsrfVerifier(): void
     {
         $this->assertTheBootFails(
             static function (ContainerBuilder $builder): void {
-                $builder->register('product.csrf', AlwaysValidCsrfVerifier::class)->setDecoratedService(CsrfTokenVerifierInterface::class);
+                $builder->register('plugin.csrf', AlwaysValidCsrfVerifier::class)->setDecoratedService(CsrfTokenVerifierInterface::class);
             },
             sprintf('The access gate decides with %s for the access port %s', AlwaysValidCsrfVerifier::class, CsrfTokenVerifierInterface::class),
         );
     }
 
     #[Test]
-    public function aProductPassAfterTheFrameworkAccessConfigurationCannotMakeTheDefaultPublic(): void
+    public function aPluginPassAfterTheFrameworkAccessConfigurationCannotMakeTheDefaultPublic(): void
     {
         $this->assertTheBootFails(
             static function (ContainerBuilder $builder): void {
@@ -176,7 +176,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassLastInBeforeRemovingCannotSwapTheCsrfVerifier(): void
+    public function aPluginPassLastInBeforeRemovingCannotSwapTheCsrfVerifier(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_BEFORE_REMOVING, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
@@ -187,7 +187,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductRemovePassCannotDropTheAuthenticator(): void
+    public function aPluginRemovePassCannotDropTheAuthenticator(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_REMOVE, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
@@ -200,7 +200,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotSwapTheCsrfVerifier(): void
+    public function aPluginPassAfterRemovingCannotSwapTheCsrfVerifier(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_AFTER_REMOVING, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
@@ -211,7 +211,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotDropTheAuthenticator(): void
+    public function aPluginPassAfterRemovingCannotDropTheAuthenticator(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_AFTER_REMOVING, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
@@ -223,7 +223,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotMakeTheDefaultPublic(): void
+    public function aPluginPassAfterRemovingCannotMakeTheDefaultPublic(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_AFTER_REMOVING, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
@@ -234,7 +234,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassCannotUnpublishTheGate(): void
+    public function aPluginPassCannotUnpublishTheGate(): void
     {
         // After the visibility pass: the private gate is inlined into the
         // listener and its definition removed.
@@ -247,19 +247,19 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassCannotPointTheListenerAtAnotherGate(): void
+    public function aPluginPassCannotPointTheListenerAtAnotherGate(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_BEFORE_REMOVING, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
-                $container->register('product.gate', AccessGate::class)->setArguments([null, null, AccessDefault::Public]);
-                $container->getDefinition(WpAccessCheck::LISTENER_ID)->replaceArgument(0, new Reference('product.gate'));
+                $container->register('plugin.gate', AccessGate::class)->setArguments([null, null, AccessDefault::Public]);
+                $container->getDefinition(WpAccessCheck::LISTENER_ID)->replaceArgument(0, new Reference('plugin.gate'));
             }),
             sprintf('The access listener "%s" must decide with the access gate', WpAccessCheck::LISTENER_ID),
         );
     }
 
     #[Test]
-    public function aProductPassCannotRemoveTheListener(): void
+    public function aPluginPassCannotRemoveTheListener(): void
     {
         $this->assertTheBootFails(
             $this->pass(PassConfig::TYPE_AFTER_REMOVING, \PHP_INT_MIN, static function (ContainerBuilder $container): void {
@@ -275,7 +275,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassCannotUnregisterTheListener(): void
+    public function aPluginPassCannotUnregisterTheListener(): void
     {
         // Before RegisterListenersPass: the listener stays defined but is
         // never added to the event dispatcher.
@@ -288,7 +288,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRemoveTheListener(): void
+    public function aPluginPassAfterRemovingCannotRemoveTheListener(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
@@ -302,14 +302,14 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRemoveTheListenerThroughAnAlias(): void
+    public function aPluginPassAfterRemovingCannotRemoveTheListenerThroughAnAlias(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->setAlias('product.listener', WpAccessCheck::LISTENER_ID);
+                $container->setAlias('plugin.listener', WpAccessCheck::LISTENER_ID);
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('removeListener', [
                     KernelEvents::CONTROLLER,
-                    [new Reference('product.listener'), '__invoke'],
+                    [new Reference('plugin.listener'), '__invoke'],
                 ]);
             }),
             sprintf('The event dispatcher "%s" calls removeListener()', EventDispatcherRegistrar::SERVICE_ID),
@@ -317,7 +317,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRemoveTheListenerAsASubscriber(): void
+    public function aPluginPassAfterRemovingCannotRemoveTheListenerAsASubscriber(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
@@ -328,7 +328,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRemoveTheListenerByALowercaseCall(): void
+    public function aPluginPassAfterRemovingCannotRemoveTheListenerByALowercaseCall(): void
     {
         // PHP method names are case-insensitive: removelistener() runs
         // EventDispatcher::removeListener().
@@ -344,19 +344,19 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRemoveTheListenerThroughAFactoryBuiltId(): void
+    public function aPluginPassAfterRemovingCannotRemoveTheListenerThroughAFactoryBuiltId(): void
     {
         // Another id whose factory returns the same listener instance: the
         // check refuses every removeListener() whatever it names.
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.same_listener', RouteAccessListener::class)
+                $container->register('plugin.same_listener', RouteAccessListener::class)
                     ->setFactory([new Reference('service_container'), 'get'])
                     ->setArguments([WpAccessCheck::LISTENER_ID])
                     ->setPublic(true);
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('removeListener', [
                     KernelEvents::CONTROLLER,
-                    [new ServiceClosureArgument(new Reference('product.same_listener')), '__invoke'],
+                    [new ServiceClosureArgument(new Reference('plugin.same_listener')), '__invoke'],
                 ]);
             }),
             sprintf('The event dispatcher "%s" calls removeListener()', EventDispatcherRegistrar::SERVICE_ID),
@@ -364,7 +364,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotMakeTheEventDispatcherCallAnyOtherMethod(): void
+    public function aPluginPassAfterRemovingCannotMakeTheEventDispatcherCallAnyOtherMethod(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
@@ -375,14 +375,14 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotAddAListenerInTheReservedRangeByAMixedCaseCall(): void
+    public function aPluginPassAfterRemovingCannotAddAListenerInTheReservedRangeByAMixedCaseCall(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->register('plugin.hijack', ControllerHijackListener::class)->setPublic(true);
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('AddListener', [
                     KernelEvents::CONTROLLER,
-                    [new ServiceClosureArgument(new Reference('product.hijack')), '__invoke'],
+                    [new ServiceClosureArgument(new Reference('plugin.hijack')), '__invoke'],
                     ReservedListenerPriorityPass::RESERVED_FROM,
                 ]);
             }),
@@ -391,90 +391,90 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotAddASubscriberInTheReservedRangeByALowercaseCall(): void
+    public function aPluginPassAfterRemovingCannotAddASubscriberInTheReservedRangeByALowercaseCall(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
-                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addsubscriber', [new Reference('product.hijack')]);
+                $container->register('plugin.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addsubscriber', [new Reference('plugin.hijack')]);
             }),
             sprintf('runs %s on "kernel.controller" at priority 1000', ControllerHijackListener::class),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotReplaceTheEventDispatcher(): void
+    public function aPluginPassAfterRemovingCannotReplaceTheEventDispatcher(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->setClass(ProductEventDispatcher::class);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->setClass(PluginEventDispatcher::class);
             }),
             sprintf('The event dispatcher "%s" must be built as %s', EventDispatcherRegistrar::SERVICE_ID, EventDispatcher::class),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotBuildTheEventDispatcherByAFactory(): void
+    public function aPluginPassAfterRemovingCannotBuildTheEventDispatcherByAFactory(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->setFactory([ProductEventDispatcher::class, 'create']);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->setFactory([PluginEventDispatcher::class, 'create']);
             }),
             sprintf('The event dispatcher "%s" must be built as %s', EventDispatcherRegistrar::SERVICE_ID, EventDispatcher::class),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotReplaceTheHttpKernel(): void
+    public function aPluginPassAfterRemovingCannotReplaceTheHttpKernel(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->getDefinition(HttpKernelFactory::KERNEL_ID)->setClass(ProductHttpKernel::class);
+                $container->getDefinition(HttpKernelFactory::KERNEL_ID)->setClass(PluginHttpKernel::class);
             }),
             sprintf('The HTTP kernel "%s" must be built as %s', HttpKernelFactory::KERNEL_ID, HttpKernel::class),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotGiveTheHttpKernelAnotherDispatcher(): void
+    public function aPluginPassAfterRemovingCannotGiveTheHttpKernelAnotherDispatcher(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.dispatcher', EventDispatcher::class)->setPublic(true);
-                $container->getDefinition(HttpKernelFactory::KERNEL_ID)->replaceArgument(0, new Reference('product.dispatcher'));
+                $container->register('plugin.dispatcher', EventDispatcher::class)->setPublic(true);
+                $container->getDefinition(HttpKernelFactory::KERNEL_ID)->replaceArgument(0, new Reference('plugin.dispatcher'));
             }),
             sprintf('dispatch through the event dispatcher "%s"', EventDispatcherRegistrar::SERVICE_ID),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotPointTheKernelAliasAtAnotherKernel(): void
+    public function aPluginPassAfterRemovingCannotPointTheKernelAliasAtAnotherKernel(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
-                $container->setAlias(HttpKernelInterface::class, 'product.kernel')->setPublic(true);
+                $container->register('plugin.kernel', PluginHttpKernel::class)->setPublic(true);
+                $container->setAlias(HttpKernelInterface::class, 'plugin.kernel')->setPublic(true);
             }),
             sprintf('The id %s must be an alias of the HTTP kernel "%s"', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotReplaceTheKernelAliasByADefinition(): void
+    public function aPluginPassAfterRemovingCannotReplaceTheKernelAliasByADefinition(): void
     {
         // Code autowired on HttpKernelInterface (AdminRouteRegistrar) would
-        // dispatch through the product kernel, without the access listener.
+        // dispatch through the plugin kernel, without the access listener.
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
                 $container->removeAlias(HttpKernelInterface::class);
-                $container->register(HttpKernelInterface::class, ProductHttpKernel::class)->setPublic(true);
+                $container->register(HttpKernelInterface::class, PluginHttpKernel::class)->setPublic(true);
             }),
             sprintf('The id %s must be an alias of the HTTP kernel "%s"', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRemoveTheKernelAlias(): void
+    public function aPluginPassAfterRemovingCannotRemoveTheKernelAlias(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
@@ -493,14 +493,14 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotAddAListenerInTheReservedRange(): void
+    public function aPluginPassAfterRemovingCannotAddAListenerInTheReservedRange(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->register('plugin.hijack', ControllerHijackListener::class)->setPublic(true);
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addListener', [
                     KernelEvents::CONTROLLER,
-                    [new ServiceClosureArgument(new Reference('product.hijack')), '__invoke'],
+                    [new ServiceClosureArgument(new Reference('plugin.hijack')), '__invoke'],
                     ReservedListenerPriorityPass::RESERVED_FROM,
                 ]);
             }),
@@ -509,12 +509,12 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotAddASubscriberInTheReservedRange(): void
+    public function aPluginPassAfterRemovingCannotAddASubscriberInTheReservedRange(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
-                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addSubscriber', [new Reference('product.hijack')]);
+                $container->register('plugin.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addSubscriber', [new Reference('plugin.hijack')]);
             }),
             sprintf('runs %s on "kernel.controller" at priority 1000', ControllerHijackListener::class),
         );
@@ -525,14 +525,14 @@ final class WpBootstrapAccessCompositionTest extends TestCase
      */
     #[Test]
     #[DataProvider('unlistedArgumentsProvider')]
-    public function aProductPassAfterRemovingCannotAddAListenerWithUnlistedArguments(Closure $shape): void
+    public function aPluginPassAfterRemovingCannotAddAListenerWithUnlistedArguments(Closure $shape): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container) use ($shape): void {
-                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->register('plugin.hijack', ControllerHijackListener::class)->setPublic(true);
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addListener', $shape([
                     KernelEvents::CONTROLLER,
-                    [new ServiceClosureArgument(new Reference('product.hijack')), '__invoke'],
+                    [new ServiceClosureArgument(new Reference('plugin.hijack')), '__invoke'],
                     ReservedListenerPriorityPass::RESERVED_FROM,
                 ]));
             }),
@@ -562,11 +562,11 @@ final class WpBootstrapAccessCompositionTest extends TestCase
      */
     #[Test]
     #[DataProvider('unlistedSubscriberArgumentsProvider')]
-    public function aProductPassAfterRemovingCannotAddASubscriberWithUnlistedArguments(array $arguments): void
+    public function aPluginPassAfterRemovingCannotAddASubscriberWithUnlistedArguments(array $arguments): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container) use ($arguments): void {
-                $container->register('product.hijack', ControllerHijackListener::class)->setPublic(true);
+                $container->register('plugin.hijack', ControllerHijackListener::class)->setPublic(true);
                 $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addSubscriber', $arguments);
             }),
             'calls addSubscriber() with arguments that are not a list of at most 1 positional values',
@@ -578,11 +578,11 @@ final class WpBootstrapAccessCompositionTest extends TestCase
      */
     public static function unlistedSubscriberArgumentsProvider(): iterable
     {
-        yield 'named subscriber' => [['subscriber' => new Reference('product.hijack')]];
+        yield 'named subscriber' => [['subscriber' => new Reference('plugin.hijack')]];
 
-        yield 'integer gap' => [[3 => new Reference('product.hijack')]];
+        yield 'integer gap' => [[3 => new Reference('plugin.hijack')]];
 
-        yield 'one too many' => [[new Reference('product.hijack'), 0]];
+        yield 'one too many' => [[new Reference('plugin.hijack'), 0]];
     }
 
     #[Test]
@@ -598,36 +598,36 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotPointTheAdminEntryAtAnotherMatcher(): void
+    public function aPluginPassAfterRemovingCannotPointTheAdminEntryAtAnotherMatcher(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->setDefinition('product.matcher', clone $container->getDefinition(HttpKernelFactory::URL_MATCHER_ID));
-                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('product.matcher'));
+                $container->setDefinition('plugin.matcher', clone $container->getDefinition(HttpKernelFactory::URL_MATCHER_ID));
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(2, new Reference('plugin.matcher'));
             }),
             sprintf('must take the reference "%s" as its $matcher argument', HttpKernelFactory::URL_MATCHER_ID),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotPointTheAdminEntryAtAnotherKernel(): void
+    public function aPluginPassAfterRemovingCannotPointTheAdminEntryAtAnotherKernel(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
-                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.kernel'));
+                $container->register('plugin.kernel', PluginHttpKernel::class)->setPublic(true);
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('plugin.kernel'));
             }),
             sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotPointTheRestEntryAtAnotherKernelOrGate(): void
+    public function aPluginPassAfterRemovingCannotPointTheRestEntryAtAnotherKernelOrGate(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->register('product.kernel', ProductHttpKernel::class)->setPublic(true);
-                $container->getDefinition(WpRestKernel::class)->replaceArgument(0, new Reference('product.kernel'));
+                $container->register('plugin.kernel', PluginHttpKernel::class)->setPublic(true);
+                $container->getDefinition(WpRestKernel::class)->replaceArgument(0, new Reference('plugin.kernel'));
             }),
             sprintf('The REST entry "%s" must take the reference "%s" as its $kernel argument', WpRestKernel::class, HttpKernelFactory::KERNEL_ID),
         );
@@ -636,8 +636,8 @@ final class WpBootstrapAccessCompositionTest extends TestCase
 
         $this->assertTheBootFails(
             static function (ContainerBuilder $builder): void {
-                $builder->register('product.gate', AccessGate::class)->setArguments([null, null, AccessDefault::Public]);
-                $builder->getDefinition(WpRestKernel::class)->replaceArgument(1, new Reference('product.gate'));
+                $builder->register('plugin.gate', AccessGate::class)->setArguments([null, null, AccessDefault::Public]);
+                $builder->getDefinition(WpRestKernel::class)->replaceArgument(1, new Reference('plugin.gate'));
             },
             sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
         );
@@ -645,15 +645,15 @@ final class WpBootstrapAccessCompositionTest extends TestCase
 
     #[Test]
     #[DataProvider('restEntryPorts')]
-    public function aProductPassAfterRemovingCannotRepointAPortOfTheRestEntry(int $index, string $argument, ?string $replacement): void
+    public function aPluginPassAfterRemovingCannotRepointAPortOfTheRestEntry(int $index, string $argument, ?string $replacement): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
                 if ($replacement !== null) {
-                    $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
+                    $container->setDefinition('plugin.port', clone $container->findDefinition($replacement))->setPublic(true);
                 }
 
-                $container->getDefinition(WpRestKernel::class)->replaceArgument($index, $replacement === null ? null : new Reference('product.port'));
+                $container->getDefinition(WpRestKernel::class)->replaceArgument($index, $replacement === null ? null : new Reference('plugin.port'));
             }),
             sprintf('as its %s argument', $argument),
         );
@@ -673,12 +673,12 @@ final class WpBootstrapAccessCompositionTest extends TestCase
 
     #[Test]
     #[DataProvider('frontEntryPorts')]
-    public function aProductPassAfterRemovingCannotRepointAPortOfTheFrontEntry(int $index, string $argument, string $replacement): void
+    public function aPluginPassAfterRemovingCannotRepointAPortOfTheFrontEntry(int $index, string $argument, string $replacement): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
-                $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
-                $container->getDefinition(PublicRouteRegistrar::class)->replaceArgument($index, new Reference('product.port'));
+                $container->setDefinition('plugin.port', clone $container->findDefinition($replacement))->setPublic(true);
+                $container->getDefinition(PublicRouteRegistrar::class)->replaceArgument($index, new Reference('plugin.port'));
             }),
             sprintf('The front entry "%s" must take the reference "%s" as its %s argument', PublicRouteRegistrar::class, $replacement, $argument),
         );
@@ -702,12 +702,12 @@ final class WpBootstrapAccessCompositionTest extends TestCase
 
     #[Test]
     #[DataProvider('callbackGatePorts')]
-    public function aProductPassAfterRemovingCannotRepointAPortOfTheCallbackGate(int $index, string $argument, string $replacement): void
+    public function aPluginPassAfterRemovingCannotRepointAPortOfTheCallbackGate(int $index, string $argument, string $replacement): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container) use ($index, $replacement): void {
-                $container->setDefinition('product.port', clone $container->findDefinition($replacement))->setPublic(true);
-                $container->getDefinition(WpCallbackGate::class)->replaceArgument($index, new Reference('product.port'));
+                $container->setDefinition('plugin.port', clone $container->findDefinition($replacement))->setPublic(true);
+                $container->getDefinition(WpCallbackGate::class)->replaceArgument($index, new Reference('plugin.port'));
             }),
             sprintf('The callback gate "%s" must take the reference "%s" as its %s argument', WpCallbackGate::class, $replacement, $argument),
         );
@@ -730,38 +730,38 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotRepointTheAuthenticatorOfTheAdminEntry(): void
+    public function aPluginPassAfterRemovingCannotRepointTheAuthenticatorOfTheAdminEntry(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->setDefinition('product.port', clone $container->findDefinition(WpAuthenticator::class))->setPublic(true);
-                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(12, new Reference('product.port'));
+                $container->setDefinition('plugin.port', clone $container->findDefinition(WpAuthenticator::class))->setPublic(true);
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(12, new Reference('plugin.port'));
             }),
             sprintf('The admin entry "%s" must take the reference "%s" as its $authenticator argument', AdminRouteRegistrar::class, WpAuthenticator::class),
         );
     }
 
     #[Test]
-    public function aProductCannotRegisterTheAdminEntryOnAnotherKernel(): void
+    public function aPluginCannotRegisterTheAdminEntryOnAnotherKernel(): void
     {
-        // Product services() run after the library binding: a definition of
+        // Plugin services() run after the library binding: a definition of
         // its own, wired on another kernel, fails the boot too.
         $this->assertTheBootFails(
             static function (ContainerBuilder $builder): void {
-                $builder->register('product.kernel', ProductHttpKernel::class);
-                $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('product.kernel'));
+                $builder->register('plugin.kernel', PluginHttpKernel::class);
+                $builder->getDefinition(AdminRouteRegistrar::class)->replaceArgument(3, new Reference('plugin.kernel'));
             },
             sprintf('must take the reference "%s" as its $kernel argument', HttpKernelFactory::KERNEL_ID),
         );
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotPointTheAdminEntryAtAnotherGate(): void
+    public function aPluginPassAfterRemovingCannotPointTheAdminEntryAtAnotherGate(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->setDefinition('product.gate', clone $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID));
-                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(4, new Reference('product.gate'));
+                $container->setDefinition('plugin.gate', clone $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID));
+                $container->getDefinition(AdminRouteRegistrar::class)->replaceArgument(4, new Reference('plugin.gate'));
             }),
             sprintf('must take the reference "%s" as its $gate argument', HttpKernelFactory::ACCESS_GATE_ID),
         );
@@ -782,11 +782,11 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductPassAfterRemovingCannotReplaceOrRemoveTheAdminEntry(): void
+    public function aPluginPassAfterRemovingCannotReplaceOrRemoveTheAdminEntry(): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container): void {
-                $container->getDefinition(AdminRouteRegistrar::class)->setFactory([new Reference('product.factory'), 'build']);
+                $container->getDefinition(AdminRouteRegistrar::class)->setFactory([new Reference('plugin.factory'), 'build']);
             }),
             sprintf('The admin entry "%s" must be built as', AdminRouteRegistrar::class),
         );
@@ -826,7 +826,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
      */
     #[Test]
     #[DataProvider('unlistedConstructorArgumentsProvider')]
-    public function aProductPassAfterRemovingCannotRewriteAccessConstructorArgumentsOutOfAList(string $id, string $class, Closure $shape): void
+    public function aPluginPassAfterRemovingCannotRewriteAccessConstructorArgumentsOutOfAList(string $id, string $class, Closure $shape): void
     {
         $this->assertTheBootFails(
             $this->afterRemoving(static function (ContainerBuilder $container) use ($id, $shape): void {
@@ -867,13 +867,13 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
-    public function aProductListenerBelowTheReservedRangeBoots(): void
+    public function aPluginListenerBelowTheReservedRangeBoots(): void
     {
         AccessPortsKernel::$change = $this->afterRemoving(static function (ContainerBuilder $container): void {
-            $container->register('product.late', ControllerHijackListener::class)->setPublic(true);
+            $container->register('plugin.late', ControllerHijackListener::class)->setPublic(true);
             $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->addMethodCall('addListener', [
                 KernelEvents::CONTROLLER,
-                [new ServiceClosureArgument(new Reference('product.late')), '__invoke'],
+                [new ServiceClosureArgument(new Reference('plugin.late')), '__invoke'],
                 ReservedListenerPriorityPass::RESERVED_FROM - 1,
             ]);
         });
@@ -911,7 +911,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     /**
-     * A product compiler pass last in TYPE_AFTER_REMOVING, the last pass type.
+     * A plugin compiler pass last in TYPE_AFTER_REMOVING, the last pass type.
      *
      * @param Closure(ContainerBuilder): void $callback
      *
@@ -923,7 +923,7 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     /**
-     * A product compiler pass, added from services(), of the given type and priority.
+     * A plugin compiler pass, added from services(), of the given type and priority.
      *
      * @param Closure(ContainerBuilder): void $callback
      *

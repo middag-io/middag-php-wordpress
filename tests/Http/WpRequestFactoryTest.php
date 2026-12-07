@@ -186,7 +186,7 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
-    public function theMethodParameterIsIgnoredUnlessTheProductTurnedItOn(): void
+    public function theMethodParameterIsIgnoredUnlessThePluginTurnedItOn(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_POST = ['_method' => 'DELETE'];

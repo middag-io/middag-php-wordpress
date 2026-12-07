@@ -11,8 +11,8 @@ declare(strict_types=1);
  */
 
 // The router of `php -S` for the session suite: it serves the WordPress of
-// WORDPRESS_DIR with two products booted on `plugins_loaded`, their pages at
-// `/session/<product>/...` (SessionPageEntry) and `wp-login.php` as it is, so
+// WORDPRESS_DIR with two plugins booted on `plugins_loaded`, their pages at
+// `/session/<plugin>/...` (SessionPageEntry) and `wp-login.php` as it is, so
 // the session cookies and headers are the ones PHP really sends.
 
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\OtherSessionKernel;

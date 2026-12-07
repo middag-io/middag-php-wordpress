@@ -12,8 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Cache;
 
+use Middag\Framework\Cache\CacheBindings;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Exception\WordPressAdapterException;
+use Middag\WordPress\Runtime\WpBootstrap;
+use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -21,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionParameter;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * @internal
@@ -52,6 +57,17 @@ final class WpObjectCacheAdapterConstructionTest extends TestCase
         // A well-formed group builds the pool.
         self::assertInstanceOf(AbstractAdapter::class, new WpObjectCacheAdapter('acme'));
         self::assertInstanceOf(AbstractAdapter::class, new WpObjectCacheAdapter(str_repeat('a', 40)));
+
+        // WpBootstrap::configure() binds cache.app over the plugin's group option.
+        foreach ([[null, 'acme_orders'], ['orders_cache', 'orders_cache']] as [$group, $expected]) {
+            $builder = new ContainerBuilder();
+            $pluginFile = '/srv/plugins/acme-orders/acme-orders.php';
+            (new WpBootstrap(new WpComponentContext('acme-orders', '1.0.0', \dirname($pluginFile)), new WpPluginOptions($pluginFile, 'acme-orders', 'acme_', cacheGroup: $group)))->configure($builder);
+
+            $definition = $builder->getDefinition(CacheBindings::SERVICE_ID);
+            self::assertSame(WpObjectCacheAdapter::class, $definition->getClass());
+            self::assertSame([$expected], $definition->getArguments());
+        }
     }
 
     #[Test]

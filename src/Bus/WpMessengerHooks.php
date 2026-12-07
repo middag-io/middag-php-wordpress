@@ -16,7 +16,7 @@ use Closure;
 use Middag\WordPress\Support\HookSupport;
 
 /**
- * The messenger hooks of a product, registered by the base kernel at boot
+ * The messenger hooks of a plugin, registered by the base kernel at boot
  * step 7 (WP-010, rule 6; WP-011): the task on `<component>_messenger_envelope`,
  * the three redelivery hooks and the reconcile of Action Scheduler. The
  * closures build the task and the redelivery only when a hook fires, so a

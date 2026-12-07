@@ -29,7 +29,7 @@ of MySQL (8.0, 8.4) and MariaDB (10.11, 11.4).
    into `.wordpress/<major>` (gitignored). The script also installs Action
    Scheduler (version and SHA-256 pinned in the script) as a plugin of the
    tree, with a must-use loader that includes it before `plugins_loaded`, as
-   a product does from its main file:
+   a plugin does from its main file:
 
    ```bash
    bin/wp-integration-setup.sh 7.1
@@ -50,3 +50,14 @@ else. `WORDPRESS_DB_NAME`, `WORDPRESS_DB_USER` and `WORDPRESS_DB_HOST` are
 required: the generated `wp-config.php` refuses to run without them instead of
 falling back to a guessed database. `WORDPRESS_MAJOR` is optional; when set, a test asserts that the loaded
 WordPress belongs to that major.
+
+The HTTP client tests (`tests/Integration/Http/Client`) start two `php -S`
+servers on one free port, on `127.0.0.1` and on `[::1]`, so the IPv6 loopback
+must be up. They stub no WordPress function: the site's `home` and `siteurl`
+are filtered to a name the system cannot resolve, and the guard's DNS seam
+answers for it, so a request that reaches a server was connected to the
+address the guard checked. The cases that need a constant WordPress reads once
+(`WP_ACCESSIBLE_HOSTS`, `WP_PROXY_*`) run `Fixture/client-probe.php` in a
+process of their own. One case lets curl try a public address that does not
+answer on the test port, with a one-second timeout, and asserts that no local
+server got the request.

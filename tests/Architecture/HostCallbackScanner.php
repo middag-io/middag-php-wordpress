@@ -186,8 +186,8 @@ final class HostCallbackScanner
 
     /**
      * The methods that register a callback their caller gives, and who
-     * answers for it: a product's hook, shortcode, cron task or host event
-     * listener is the product's callback, which calls the gate itself
+     * answers for it: a plugin's hook, shortcode, cron task or host event
+     * listener is the plugin's callback, which calls the gate itself
      * (README, "Callbacks outside the kernel"); the snapshot puts back a
      * shortcode a module replaced.
      *
@@ -203,7 +203,7 @@ final class HostCallbackScanner
         // A Settings field's render, staged by SettingsPageRegistrar.
         SettingsRegistrar::class . '::register',
         // A post type's or taxonomy's meta box callback, from the arguments
-        // of the product's definition.
+        // of the plugin's definition.
         DefinitionRegistrar::class . '::register',
     ];
 

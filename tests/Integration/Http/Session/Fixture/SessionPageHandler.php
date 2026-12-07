@@ -19,9 +19,9 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 
 /**
- * A product's page handling, a host entry of its container: the physical
+ * A plugin's page handling, a host entry of its container: the physical
  * request from the factory, re-targeted at the route path, through the
- * product's own HTTP kernel.
+ * plugin's own HTTP kernel.
  */
 final readonly class SessionPageHandler
 {

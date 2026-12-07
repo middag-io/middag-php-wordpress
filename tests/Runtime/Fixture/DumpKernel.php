@@ -13,31 +13,31 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Closure;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Fixture\Orders\Widget;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product whose library fingerprint can be computed, so its container is
+ * A plugin whose library fingerprint can be computed, so its container is
  * dumped into the directory a test sets.
  *
  * @internal
  */
-final class DumpKernel extends FixtureProductKernel
+final class DumpKernel extends FixturePluginKernel
 {
     public const string VENDOR = __DIR__ . '/dump-vendor';
 
     public static ?string $directory = null;
 
-    /** @var null|Closure(): bool the product's bearer token check, or null for none */
+    /** @var null|Closure(): bool the plugin's bearer token check, or null for none */
     public static ?Closure $bearerTokenCheck = null;
 
     /** @var null|Closure(ContainerBuilder): void the change services() makes, or null to keep the bootstrap wiring */
     public static ?Closure $change = null;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: 'dumped',
             tablePrefix: 'dumped_',

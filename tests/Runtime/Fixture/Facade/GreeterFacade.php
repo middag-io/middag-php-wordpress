@@ -16,7 +16,7 @@ use Middag\WordPress\Tests\Fixture\Acme\Greeter;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeFacade;
 
 /**
- * A second facade of the Acme fixture product, in its slot, with the short
+ * A second facade of the Acme fixture plugin, in its slot, with the short
  * name of the module's `GreeterFacade`.
  *
  * @internal

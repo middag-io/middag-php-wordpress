@@ -117,7 +117,7 @@ final class WpAccessPassTest extends TestCase
     public function thePageRequirementCountsForAnAdminRoute(): void
     {
         // The admin fixture's controller has routes without #[Auth]: its
-        // page carries a capability, so the product boots.
+        // page carries a capability, so the plugin boots.
         AdminKernel::init();
         self::assertNotNull(AdminKernel::container());
 
@@ -143,7 +143,7 @@ final class WpAccessPassTest extends TestCase
     }
 
     #[Test]
-    public function theBootOfAProductWithALoginOnlyRestRouteFails(): void
+    public function theBootOfAPluginWithALoginOnlyRestRouteFails(): void
     {
         AccessPortsKernel::$change = static function (ContainerBuilder $builder): void {
             $builder->register(LoginOnlyAttributeController::class, LoginOnlyAttributeController::class)->addTag(WpBootstrap::REST_CONTROLLER_TAG);
@@ -159,7 +159,7 @@ final class WpAccessPassTest extends TestCase
     }
 
     #[Test]
-    public function theBootOfAProductWithAStaticLoginOnlyRestActionFails(): void
+    public function theBootOfAPluginWithAStaticLoginOnlyRestActionFails(): void
     {
         AccessPortsKernel::$change = static function (ContainerBuilder $builder): void {
             $builder->register(StaticLoginOnlyListedController::class, StaticLoginOnlyListedController::class)->addTag(WpBootstrap::REST_CONTROLLER_TAG);

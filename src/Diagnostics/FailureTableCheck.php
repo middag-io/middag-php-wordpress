@@ -50,6 +50,6 @@ final readonly class FailureTableCheck implements DiagnosticCheckInterface
 
         return $found === $name
             ? CheckResult::pass(self::NAME, sprintf('The failure table %s exists.', $name))
-            : CheckResult::fail(self::NAME, sprintf('The failure table %s is missing: run the schema step (WpSchemaUpgrader::forProduct()) so failed messages are kept.', $name));
+            : CheckResult::fail(self::NAME, sprintf('The failure table %s is missing: run the schema step (WpSchemaUpgrader::forPlugin()) so failed messages are kept.', $name));
     }
 }

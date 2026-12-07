@@ -16,7 +16,7 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
 
 /**
- * The domain actions that the callbacks of a product name: each carries the
+ * The domain actions that the callbacks of a plugin name: each carries the
  * declaration `WpCallbackGate` reads. The bodies never run; the callback
  * runs its own body on a grant.
  *

@@ -29,7 +29,7 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
  * WP-008, rule 7: only the authenticator says which request is stateless,
  * once per process, from WordPress's state and the physical request: a REST
  * request with a credential WordPress validated (an application password,
- * or a bearer token the product's check confirms) and no login cookie. The
+ * or a bearer token the plugin's check confirms) and no login cookie. The
  * verdict is answered only for a request the factory built from the
  * physical request, and the request object never changes it.
  *
@@ -90,12 +90,12 @@ final class WpAuthenticatorStatelessTest extends TestCase
     }
 
     #[Test]
-    public function aBearerNeedsTheProductCheck(): void
+    public function aBearerNeedsThePluginCheck(): void
     {
         unset($GLOBALS['__wp_test_app_password']);
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
 
-        self::assertFalse($this->verdict(), 'Without the product check a bearer is never stateless.');
+        self::assertFalse($this->verdict(), 'Without the plugin check a bearer is never stateless.');
         self::assertFalse($this->verdict(static fn (): bool => false));
         self::assertFalse($this->verdict(static fn (): never => throw new RuntimeException('The token plugin is down.')));
         self::assertTrue($this->verdict(static fn (): bool => true));

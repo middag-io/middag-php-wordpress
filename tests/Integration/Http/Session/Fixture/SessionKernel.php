@@ -17,20 +17,20 @@ use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Runtime\WpBootstrap;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\Pages\PagesController;
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\Pages\StateController;
-use Middag\WordPress\Tests\Runtime\Fixture\FixtureProductKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
- * A product of the session suite: its pages run through its own HTTP kernel
+ * A plugin of the session suite: its pages run through its own HTTP kernel
  * from {@see SessionPageEntry}, its REST route through the REST entry. Two
  * subclasses are two plugins on one site.
  */
-abstract class SessionKernel extends FixtureProductKernel
+abstract class SessionKernel extends FixturePluginKernel
 {
     public const string COMPONENT = '';
 
@@ -42,9 +42,9 @@ abstract class SessionKernel extends FixtureProductKernel
         return str_replace('-', '_', static::COMPONENT) . '_view';
     }
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: static::COMPONENT,
             tablePrefix: str_replace('-', '_', static::COMPONENT) . '_',

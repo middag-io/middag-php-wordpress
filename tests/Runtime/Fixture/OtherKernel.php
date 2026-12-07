@@ -12,30 +12,31 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * Second product of the two-product fixtures.
+ * Second plugin of the two-plugin fixtures.
  *
  * @internal
  */
-final class OtherKernel extends FixtureProductKernel
+final class OtherKernel extends FixturePluginKernel
 {
-    /** The plugin file of the product's own plugin directory, used when {@see $ownPlugin} is set. */
+    /** The plugin file of the plugin's own plugin directory, used when {@see $ownPlugin} is set. */
     public const string OWN_PLUGIN_FILE = __DIR__ . '/plugins/other/other.php';
 
-    /** Whether the product boots from its own plugin directory, with a computable library fingerprint. */
+    /** Whether the plugin boots from its own plugin directory, with a computable library fingerprint. */
     public static bool $ownPlugin = false;
 
     /** The container dump directory, or null for the default. */
     public static ?string $directory = null;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::$ownPlugin ? self::OWN_PLUGIN_FILE : self::PLUGIN_FILE,
             componentName: 'other',
             tablePrefix: 'other_',
@@ -66,11 +67,11 @@ final class OtherKernel extends FixtureProductKernel
 
     protected static function hostEntries(): array
     {
-        return [AcmeKernel::MARKER, HostEventBridgeInterface::class];
+        return [AcmeKernel::MARKER, HostEventBridgeInterface::class, ComponentNameResolverInterface::class, ...self::INFRASTRUCTURE_ENTRIES];
     }
 
     protected static function services(ContainerBuilder $builder): void
     {
-        $builder->register(AcmeKernel::MARKER, stdClass::class)->setProperty('product', 'other');
+        $builder->register(AcmeKernel::MARKER, stdClass::class)->setProperty('plugin', 'other');
     }
 }

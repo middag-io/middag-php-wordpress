@@ -13,12 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Privacy\Contract;
 
 /**
- * Contract a host/product package implements to plug domain data into the
+ * Contract a host/plugin package implements to plug domain data into the
  * WordPress personal-data export and erasure flows.
  *
  * The adapter knows nothing about the domain: it registers the WordPress
  * filters and, when WordPress dispatches a request for a given email address,
- * delegates to the registered providers. Product packages supply the actual
+ * delegates to the registered providers. Plugin packages supply the actual
  * personal data without importing any other package namespace — they depend only
  * on this contract.
  *
@@ -27,7 +27,7 @@ namespace Middag\WordPress\Privacy\Contract;
  * `done` flag is `true`.
  *
  * `export()` and `erase()` are the provider's named domain actions: each
- * declares `#[Auth(capabilities: [...])]` with a key of the product's
+ * declares `#[Auth(capabilities: [...])]` with a key of the plugin's
  * capability map, and the registrar runs it only when the gate grants it
  * (WP-008, rule 24). A method without a capability is refused at every call.
  *

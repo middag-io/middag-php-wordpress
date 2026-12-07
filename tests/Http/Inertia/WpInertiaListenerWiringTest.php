@@ -23,7 +23,7 @@ use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -37,7 +37,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * WP-011, "Inertia has one writer": the framework's listener carries the
- * product's configuration and writes on the main request only.
+ * plugin's configuration and writes on the main request only.
  *
  * @internal
  */
@@ -48,12 +48,12 @@ final class WpInertiaListenerWiringTest extends TestCase
     use InertiaHarness;
 
     #[Test]
-    public function theListenerCarriesTheProductConfiguration(): void
+    public function theListenerCarriesThePluginConfiguration(): void
     {
         $builder = new ContainerBuilder();
         (new WpBootstrap(
             new WpComponentContext('acme', '3.1.4'),
-            new WpProductOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_'),
+            new WpPluginOptions(pluginFile: __DIR__ . '/acme.php', componentName: 'acme', tablePrefix: 'acme_'),
         ))->configure($builder);
         HttpKernelFactory::register($builder);
 
@@ -89,7 +89,7 @@ final class WpInertiaListenerWiringTest extends TestCase
             {
                 ++$this->calls;
 
-                return ['product' => 'acme'];
+                return ['plugin' => 'acme'];
             }
         };
         $listener = new InertiaRequestListener($stack, WpInertiaConfiguration::create(new WpComponentContext('acme', '3.1.4')), null, ['acme.props' => $provider]);

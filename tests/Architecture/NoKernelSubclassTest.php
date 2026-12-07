@@ -22,7 +22,7 @@ use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
- * WP-007, rule 7: every request goes through the product's Symfony kernel;
+ * WP-007, rule 7: every request goes through the plugin's Symfony kernel;
  * the adapter ships no kernel of its own.
  *
  * @internal

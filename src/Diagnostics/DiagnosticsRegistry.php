@@ -25,7 +25,7 @@ use Middag\WordPress\Support\HookSupport;
  * name its family agreed on; there is no static registry to collide on.
  *
  * The default filter name is the neutral library marker `middaglib_diagnostics`,
- * which names no product: a consumer passes its own (for example
+ * which names no plugin: a consumer passes its own (for example
  * `acme_diagnostics`). Third-party code can also contribute directly:
  *
  *     add_filter('acme_diagnostics', static fn (array $probes): array =>

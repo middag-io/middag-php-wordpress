@@ -96,9 +96,9 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 
 ## Consumer impact
 
-**WordPress products (consumer plugins)**
-- A page controller extends `AbstractWpController` and declares `#[Route]` and `#[Auth]`. It calls no login or capability member, and it returns `$this->render('Orders/Index', $props)`. A product that called `setRequireLogin()` or `setRequireCapabilities()` in a constructor or in an action declares the same requirement with `#[Auth]`.
-- A product that overrides `container()` removes the override and reads `$this->container()`.
+**WordPress plugins (consumer plugins)**
+- A page controller extends `AbstractWpController` and declares `#[Route]` and `#[Auth]`. It calls no login or capability member, and it returns `$this->render('Orders/Index', $props)`. A plugin that called `setRequireLogin()` or `setRequireCapabilities()` in a constructor or in an action declares the same requirement with `#[Auth]`.
+- A plugin that overrides `container()` removes the override and reads `$this->container()`.
 - A controller that needs another service lists it in `getSubscribedServices()` with `array_merge(parent::getSubscribedServices(), [...])`, or takes it as an action argument.
 
 **WordPress boilerplate**

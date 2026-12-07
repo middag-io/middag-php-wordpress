@@ -21,15 +21,15 @@ use Middag\WordPress\Support\HookSupport;
 
 /**
  * The WordPress channel of the framework's `LibraryVersionGuard` (WP-011,
- * "Library versions across products").
+ * "Library versions across plugins").
  *
  * {@see notify()} keeps each result in one site transient under its
  * fingerprint, so the guard logs a standing mismatch once per site;
- * {@see reconcile()} drops what a later check of the product no longer
- * returns; {@see render()} prints the product's stored results on
+ * {@see reconcile()} drops what a later check of the plugin no longer
+ * returns; {@see render()} prints the plugin's stored results on
  * `admin_notices` (`network_admin_notices` on a network) for a user who can
  * activate plugins (`manage_network_plugins` on a network). The text is
- * escaped, names products and plugin folders only and shows no file path.
+ * escaped, names plugins and plugin folders only and shows no file path.
  *
  * @internal
  */
@@ -43,13 +43,13 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
     private bool $storeFailureReported = false;
 
     /**
-     * @param string                                                  $product         the product's component name
-     * @param string                                                  $vendorDirectory the product's own vendor directory
+     * @param string                                                  $plugin          the plugin's component name
+     * @param string                                                  $vendorDirectory the plugin's own vendor directory
      * @param null|Closure(): (null|array<string, null|array<mixed>>) $source          the guard's source of Composer sets; the guard
      *                                                                                 reads Composer's registered loaders when null
      */
     public function __construct(
-        private readonly string $product,
+        private readonly string $plugin,
         private readonly string $vendorDirectory,
         private readonly ?Closure $source = null,
     ) {}
@@ -92,9 +92,9 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
     }
 
     /**
-     * Remove this product's stored results that a check no longer returned.
+     * Remove this plugin's stored results that a check no longer returned.
      *
-     * @param list<LibraryVersionMismatch> $results what the check of this product returned
+     * @param list<LibraryVersionMismatch> $results what the check of this plugin returned
      */
     public function reconcile(array $results): void
     {
@@ -107,7 +107,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
 
         $kept = array_filter(
             $stored,
-            fn (array $row, string $fingerprint): bool => $row['product'] !== $this->product || isset($current[$fingerprint]),
+            fn (array $row, string $fingerprint): bool => $row['product'] !== $this->plugin || isset($current[$fingerprint]),
             ARRAY_FILTER_USE_BOTH,
         );
 
@@ -126,7 +126,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
 
     /**
      * Run a check now, when every active plugin's main file is included, and
-     * print this product's stored results for an administrator.
+     * print this plugin's stored results for an administrator.
      */
     public function render(): void
     {
@@ -135,10 +135,10 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
         }
 
         $guard = new LibraryVersionGuard(new ErrorLogFallbackLogger(), $this, $this->source);
-        $this->reconcile($guard->check($this->product, $this->vendorDirectory));
+        $this->reconcile($guard->check($this->plugin, $this->vendorDirectory));
 
         foreach ($this->stored() as $row) {
-            if ($row['product'] !== $this->product) {
+            if ($row['product'] !== $this->plugin) {
                 continue;
             }
 
@@ -152,11 +152,11 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
     private function message(array $row): string
     {
         if ($row['unverifiable']) {
-            return sprintf('The library versions could not be compared for the product "%s".', $row['product']);
+            return sprintf('The library versions could not be compared for the plugin "%s".', $row['product']);
         }
 
         return sprintf(
-            'The product "%s" ships %s %s, but %s ships %s. The fixes of the higher version may not be active.',
+            'The plugin "%s" ships %s %s, but %s ships %s. The fixes of the higher version may not be active.',
             $row['product'],
             (string) $row['package'],
             (string) $row['expected'],

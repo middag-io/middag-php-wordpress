@@ -145,7 +145,7 @@ final class RestNonceTest extends TestCase
     public function aForgedAuthorizationHeaderDoesNotSkipTheOrigin(): void
     {
         // A page of another origin rides the victim's login cookie and adds
-        // an Authorization header, which even a product check that answers
+        // an Authorization header, which even a plugin check that answers
         // true does not turn stateless: the origin check refuses it, a valid
         // nonce included.
         $this->physical(applicationPassword: false, authorization: 'Bearer x', loginCookie: true);

@@ -65,9 +65,9 @@ final class PostQueryBuilderTest extends TestCase
     #[Test]
     public function postTypeSetsType(): void
     {
-        $args = (new PostQueryBuilder())->postType('product')->toArgs();
+        $args = (new PostQueryBuilder())->postType('plugin')->toArgs();
 
-        self::assertSame('product', $args['post_type']);
+        self::assertSame('plugin', $args['post_type']);
     }
 
     #[Test]
@@ -294,7 +294,7 @@ final class PostQueryBuilderTest extends TestCase
     public function fluentChainBuildsComplexQuery(): void
     {
         $args = (new PostQueryBuilder())
-            ->postType('product')
+            ->postType('plugin')
             ->status('publish')
             ->metaWhere('color', 'red')
             ->metaWhere('price', 50, '<=', 'NUMERIC')
@@ -305,7 +305,7 @@ final class PostQueryBuilderTest extends TestCase
             ->page(2)
             ->toArgs();
 
-        self::assertSame('product', $args['post_type']);
+        self::assertSame('plugin', $args['post_type']);
         self::assertSame('publish', $args['post_status']);
         self::assertSame(7, $args['author']);
         self::assertSame('title', $args['orderby']);

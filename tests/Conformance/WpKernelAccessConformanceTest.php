@@ -27,7 +27,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 /**
  * WP-008 rule 28: the framework's access kit against the gate the fixture
- * product's container compiles, with admin requests the factory builds; a
+ * plugin's container compiles, with admin requests the factory builds; a
  * valid token is the nonce of `<component>:<tokenId>`.
  *
  * The kit's `theIdKeepsItsTypeForAnIntegerAndForAUuid` is skipped at its

@@ -14,21 +14,21 @@ namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 use Closure;
 use Middag\Framework\Kernel\Container\KernelPasses;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A product that fails at a chosen boot step. Its hook class, a module-like
+ * A plugin that fails at a chosen boot step. Its hook class, a module-like
  * direct registration and wire() each add hooks from this plugin's directory
  * before the failure, and a test can run code from "another plugin" during
  * the boot.
  *
  * @internal
  */
-final class FaultyKernel extends FixtureProductKernel
+final class FaultyKernel extends FixturePluginKernel
 {
     public const string OPTIONS = 'options';
 
@@ -45,13 +45,13 @@ final class FaultyKernel extends FixtureProductKernel
 
     public static int $boots = 0;
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
         if (self::$failAt === self::OPTIONS) {
-            return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'Not Valid', tablePrefix: 'faulty_');
+            return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'Not Valid', tablePrefix: 'faulty_');
         }
 
-        return new WpProductOptions(pluginFile: self::PLUGIN_FILE, componentName: 'faulty', tablePrefix: 'faulty_');
+        return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'faulty', tablePrefix: 'faulty_');
     }
 
     protected static function services(ContainerBuilder $builder): void

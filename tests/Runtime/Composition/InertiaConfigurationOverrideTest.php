@@ -20,7 +20,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * WP-011: the product configures Inertia the Symfony way, by overriding the
+ * WP-011: the plugin configures Inertia the Symfony way, by overriding the
  * InertiaConfiguration definition in services(); its definition wins over the
  * bootstrap default.
  *
@@ -47,7 +47,7 @@ final class InertiaConfigurationOverrideTest extends TestCase
         $configuration = InertiaOverrideKernel::get(InertiaConfiguration::class);
 
         self::assertInstanceOf(InertiaConfiguration::class, $configuration);
-        self::assertSame('product-app', $configuration->appId);
-        self::assertSame('product-1', $configuration->version);
+        self::assertSame('plugin-app', $configuration->appId);
+        self::assertSame('plugin-1', $configuration->version);
     }
 }

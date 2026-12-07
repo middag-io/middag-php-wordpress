@@ -35,7 +35,7 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
- * The messenger of a product without a container, for the task, the receiver
+ * The messenger of a plugin without a container, for the task, the receiver
  * and the middleware tests: the framework's bus stack with the user context
  * middleware in its place, the official retry and failure listeners, a host
  * queue the retry listener sends to, an in-memory failure transport and a

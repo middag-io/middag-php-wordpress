@@ -21,12 +21,12 @@ use ReflectionMethod;
 
 /**
  * WP-008 rule 26: the plugin main file, `uninstall.php` and the lifecycle
- * hooks call the product kernel's static entries, and those entries hold no
+ * hooks call the plugin kernel's static entries, and those entries hold no
  * access code: activation, deactivation and uninstall are system callbacks
  * (rule 24), which read no request input and no current user and decide
  * nothing. The lifecycle entries of {@see WpKernel} and the private steps
  * they run are read token by token, and so are the plugin files of the
- * fixtures, which stand for a product's main file.
+ * fixtures, which stand for a plugin's main file.
  *
  * @internal
  */
@@ -46,7 +46,7 @@ final class EntryPointsHoldNoAccessCodeTest extends TestCase
     private const array REQUEST_VARIABLES = ['$_COOKIE', '$_FILES', '$_GET', '$_POST', '$_REQUEST', '$_SERVER'];
 
     /** The lifecycle entries of the base kernel and the private steps they run. */
-    private const array LIFECYCLE_METHODS = ['init', 'activate', 'deactivate', 'uninstall', 'upgradeSchema', 'lifecycleCache', 'containerDirectory', 'rewriteFingerprintOption', 'productOptions'];
+    private const array LIFECYCLE_METHODS = ['init', 'activate', 'deactivate', 'uninstall', 'upgradeSchema', 'lifecycleCache', 'containerDirectory', 'rewriteFingerprintOption', 'pluginOptions'];
 
     #[Test]
     public function theMainFileUninstallAndActivationHoldNoAccessCode(): void

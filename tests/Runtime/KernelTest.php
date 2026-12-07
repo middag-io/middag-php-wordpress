@@ -110,7 +110,7 @@ final class KernelTest extends TestCase
         $marker = AcmeKernel::get(AcmeKernel::MARKER);
 
         self::assertInstanceOf(stdClass::class, $marker);
-        self::assertSame('acme', $marker->product);
+        self::assertSame('acme', $marker->plugin);
     }
 
     #[Test]

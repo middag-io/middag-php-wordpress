@@ -34,7 +34,7 @@ final class WpMessengerHooksIntegrationTest extends MessengerIntegrationTestCase
             $before[$hook] = $this->callbacks($hook);
         }
 
-        $this->bootProduct();
+        $this->bootPlugin();
 
         foreach ($this->hooks() as $hook) {
             self::assertSame($before[$hook] + 1, $this->callbacks($hook), $hook);

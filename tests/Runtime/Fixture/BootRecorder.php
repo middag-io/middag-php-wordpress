@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
 /**
- * Records what the fixture products do during a boot.
+ * Records what the fixture plugins do during a boot.
  *
  * @internal
  */

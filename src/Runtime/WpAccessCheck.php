@@ -59,15 +59,15 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * event and at the priority it declares, on Symfony's `EventDispatcher` that
  * Symfony's `HttpKernel` dispatches through and `HttpKernelInterface` aliases,
  * with no dispatcher call other than `addListener()` and `addSubscriber()` in
- * any letter case, each with its arguments a positional list, and no product
+ * any letter case, each with its arguments a positional list, and no plugin
  * listener in the framework's reserved range of `kernel.controller`, or the
  * boot fails closed and the plugin stays inert (WP-011). The constructor
  * arguments it reads must be a positional list too: the container honours
  * named keys, integer gaps and reordered keys that a positional read misses.
  *
- * Threat model: product code is trusted. The check guards the access wiring
+ * Threat model: plugin code is trusted. The check guards the access wiring
  * against misconfiguration and accidental third-party compiler passes, not
- * against a hostile product, which can bypass the gate in plain PHP anyway.
+ * against a hostile plugin, which can bypass the gate in plain PHP anyway.
  * It covers the gate's ports and default, the listener's gate, event, method
  * and priority, the dispatcher's class, calls and argument shape, the kernel's
  * class, dispatcher and interface alias, and the reserved range, whose
@@ -135,7 +135,7 @@ final readonly class WpAccessCheck
         $gate = self::publicDefinition($container, HttpKernelFactory::ACCESS_GATE_ID, 'access gate');
 
         if (AccessGate::class !== self::classOf($container, $gate)) {
-            throw new LogicException(sprintf('The access gate "%s" must be built as %s; a product replaced it.', HttpKernelFactory::ACCESS_GATE_ID, AccessGate::class));
+            throw new LogicException(sprintf('The access gate "%s" must be built as %s; a plugin replaced it.', HttpKernelFactory::ACCESS_GATE_ID, AccessGate::class));
         }
 
         foreach (self::PORTS as $argument => [$port, $class]) {
@@ -181,14 +181,14 @@ final readonly class WpAccessCheck
         $registrar = self::publicDefinition($container, AdminRouteRegistrar::class, 'admin entry');
 
         if (AdminRouteRegistrar::class !== self::classOf($container, $registrar) || null !== $registrar->getConfigurator()) {
-            throw new LogicException(sprintf('The admin entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', AdminRouteRegistrar::class, AdminRouteRegistrar::class));
+            throw new LogicException(sprintf('The admin entry "%s" must be built as %s, with no factory and no configurator; a plugin replaced it.', AdminRouteRegistrar::class, AdminRouteRegistrar::class));
         }
 
         foreach (['$matcher' => HttpKernelFactory::URL_MATCHER_ID, '$kernel' => HttpKernelFactory::KERNEL_ID, '$gate' => HttpKernelFactory::ACCESS_GATE_ID, '$authenticator' => WpAuthenticator::class] as $argument => $id) {
             $value = self::argument(AdminRouteRegistrar::class, $registrar, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {
-                throw new LogicException(sprintf('The admin entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', AdminRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+                throw new LogicException(sprintf('The admin entry "%s" must take the reference "%s" as its %s argument; a plugin pointed it at %s.', AdminRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }
@@ -204,7 +204,7 @@ final readonly class WpAccessCheck
         $kernel = self::publicDefinition($container, WpRestKernel::class, 'REST entry');
 
         if (WpRestKernel::class !== self::classOf($container, $kernel) || null !== $kernel->getConfigurator()) {
-            throw new LogicException(sprintf('The REST entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', WpRestKernel::class, WpRestKernel::class));
+            throw new LogicException(sprintf('The REST entry "%s" must be built as %s, with no factory and no configurator; a plugin replaced it.', WpRestKernel::class, WpRestKernel::class));
         }
 
         // The reader decides what each route requires, the factory builds the
@@ -222,7 +222,7 @@ final readonly class WpAccessCheck
             $value = self::argument(WpRestKernel::class, $kernel, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {
-                throw new LogicException(sprintf('The REST entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', WpRestKernel::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+                throw new LogicException(sprintf('The REST entry "%s" must take the reference "%s" as its %s argument; a plugin pointed it at %s.', WpRestKernel::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }
@@ -237,7 +237,7 @@ final readonly class WpAccessCheck
         $registrar = self::publicDefinition($container, PublicRouteRegistrar::class, 'front entry');
 
         if (PublicRouteRegistrar::class !== self::classOf($container, $registrar) || null !== $registrar->getConfigurator()) {
-            throw new LogicException(sprintf('The front entry "%s" must be built as %s, with no factory and no configurator; a product replaced it.', PublicRouteRegistrar::class, PublicRouteRegistrar::class));
+            throw new LogicException(sprintf('The front entry "%s" must be built as %s, with no factory and no configurator; a plugin replaced it.', PublicRouteRegistrar::class, PublicRouteRegistrar::class));
         }
 
         $ports = [
@@ -252,7 +252,7 @@ final readonly class WpAccessCheck
             $value = self::argument(PublicRouteRegistrar::class, $registrar, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {
-                throw new LogicException(sprintf('The front entry "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', PublicRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+                throw new LogicException(sprintf('The front entry "%s" must take the reference "%s" as its %s argument; a plugin pointed it at %s.', PublicRouteRegistrar::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }
@@ -267,7 +267,7 @@ final readonly class WpAccessCheck
         $gate = self::publicDefinition($container, WpCallbackGate::class, 'callback gate');
 
         if (WpCallbackGate::class !== self::classOf($container, $gate) || null !== $gate->getConfigurator()) {
-            throw new LogicException(sprintf('The callback gate "%s" must be built as %s, with no factory and no configurator; a product replaced it.', WpCallbackGate::class, WpCallbackGate::class));
+            throw new LogicException(sprintf('The callback gate "%s" must be built as %s, with no factory and no configurator; a plugin replaced it.', WpCallbackGate::class, WpCallbackGate::class));
         }
 
         $ports = [
@@ -282,7 +282,7 @@ final readonly class WpAccessCheck
             $value = self::argument(WpCallbackGate::class, $gate, $argument);
 
             if (!$value instanceof Reference || $id !== (string) $value) {
-                throw new LogicException(sprintf('The callback gate "%s" must take the reference "%s" as its %s argument; a product pointed it at %s.', WpCallbackGate::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
+                throw new LogicException(sprintf('The callback gate "%s" must take the reference "%s" as its %s argument; a plugin pointed it at %s.', WpCallbackGate::class, $id, $argument, $value instanceof Reference ? '"' . $value . '"' : get_debug_type($value)));
             }
         }
     }
@@ -291,7 +291,7 @@ final readonly class WpAccessCheck
      * The listener is the framework's, decides with the checked gate and is
      * registered on the event dispatcher where the framework declares it; the
      * dispatcher is Symfony's, the kernel is Symfony's and dispatches through
-     * it, the dispatcher receives only registering calls and no product
+     * it, the dispatcher receives only registering calls and no plugin
      * listener runs before it.
      */
     private static function verifyListener(ContainerBuilder $container): void
@@ -299,19 +299,19 @@ final readonly class WpAccessCheck
         $listener = self::publicDefinition($container, self::LISTENER_ID, 'access listener');
 
         if (RouteAccessListener::class !== self::classOf($container, $listener)) {
-            throw new LogicException(sprintf('The access listener "%s" must be built as %s; a product replaced it.', self::LISTENER_ID, RouteAccessListener::class));
+            throw new LogicException(sprintf('The access listener "%s" must be built as %s; a plugin replaced it.', self::LISTENER_ID, RouteAccessListener::class));
         }
 
         $gate = self::argument(RouteAccessListener::class, $listener, '$gate');
 
         if (!$gate instanceof Reference || HttpKernelFactory::ACCESS_GATE_ID !== (string) $gate) {
-            throw new LogicException(sprintf('The access listener "%s" must decide with the access gate "%s"; a product pointed it at another gate.', self::LISTENER_ID, HttpKernelFactory::ACCESS_GATE_ID));
+            throw new LogicException(sprintf('The access listener "%s" must decide with the access gate "%s"; a plugin pointed it at another gate.', self::LISTENER_ID, HttpKernelFactory::ACCESS_GATE_ID));
         }
 
         $dispatcher = self::publicDefinition($container, EventDispatcherRegistrar::SERVICE_ID, 'event dispatcher');
 
         if (EventDispatcher::class !== self::classOf($container, $dispatcher) || null !== $dispatcher->getConfigurator()) {
-            throw new LogicException(sprintf('The event dispatcher "%s" must be built as %s, with no factory and no configurator; a product replaced it.', EventDispatcherRegistrar::SERVICE_ID, EventDispatcher::class));
+            throw new LogicException(sprintf('The event dispatcher "%s" must be built as %s, with no factory and no configurator; a plugin replaced it.', EventDispatcherRegistrar::SERVICE_ID, EventDispatcher::class));
         }
 
         self::verifyKernel($container);
@@ -344,7 +344,7 @@ final readonly class WpAccessCheck
         [$event, $method, $priority] = self::LISTENER_CALL;
 
         if (!self::listens($dispatcher, $event, $method, $priority)) {
-            throw new LogicException(sprintf('The access listener "%s" must listen to "%s" at priority %d on the event dispatcher "%s"; a product unregistered or moved it.', self::LISTENER_ID, $event, $priority, EventDispatcherRegistrar::SERVICE_ID));
+            throw new LogicException(sprintf('The access listener "%s" must listen to "%s" at priority %d on the event dispatcher "%s"; a plugin unregistered or moved it.', self::LISTENER_ID, $event, $priority, EventDispatcherRegistrar::SERVICE_ID));
         }
     }
 
@@ -362,11 +362,11 @@ final readonly class WpAccessCheck
             : null;
 
         if (!$dispatcher instanceof Reference || EventDispatcherRegistrar::SERVICE_ID !== (string) $dispatcher) {
-            throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator, and dispatch through the event dispatcher "%s"; a product replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
+            throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator, and dispatch through the event dispatcher "%s"; a plugin replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
         }
 
         if (!$container->hasAlias(HttpKernelInterface::class) || HttpKernelFactory::KERNEL_ID !== (string) $container->getAlias(HttpKernelInterface::class)) {
-            throw new LogicException(sprintf('The id %s must be an alias of the HTTP kernel "%s"; a product removed it, pointed it at another kernel or registered another service under it.', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID));
+            throw new LogicException(sprintf('The id %s must be an alias of the HTTP kernel "%s"; a plugin removed it, pointed it at another kernel or registered another service under it.', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID));
         }
     }
 
@@ -393,7 +393,7 @@ final readonly class WpAccessCheck
                 continue;
             }
 
-            throw new LogicException(sprintf('The event dispatcher "%s" runs %s on "%s" at priority %s, and priority %d and above on that event is reserved for the framework: a product listener there could run before the access listener "%s".', EventDispatcherRegistrar::SERVICE_ID, $class ?? 'a listener of no known class', KernelEvents::CONTROLLER, \is_int($priority) ? (string) $priority : get_debug_type($priority), ReservedListenerPriorityPass::RESERVED_FROM, self::LISTENER_ID));
+            throw new LogicException(sprintf('The event dispatcher "%s" runs %s on "%s" at priority %s, and priority %d and above on that event is reserved for the framework: a plugin listener there could run before the access listener "%s".', EventDispatcherRegistrar::SERVICE_ID, $class ?? 'a listener of no known class', KernelEvents::CONTROLLER, \is_int($priority) ? (string) $priority : get_debug_type($priority), ReservedListenerPriorityPass::RESERVED_FROM, self::LISTENER_ID));
         }
     }
 
@@ -463,7 +463,7 @@ final readonly class WpAccessCheck
     private static function publicDefinition(ContainerBuilder $container, string $id, string $role): Definition
     {
         if (!$container->hasDefinition($id) || !$container->getDefinition($id)->isPublic()) {
-            throw new LogicException(sprintf('The %s "%s" is not a public definition of the compiled container: a WordPress container always decides access with it, and a product removed, inlined or unpublished it.', $role, $id));
+            throw new LogicException(sprintf('The %s "%s" is not a public definition of the compiled container: a WordPress container always decides access with it, and a plugin removed, inlined or unpublished it.', $role, $id));
         }
 
         return $container->getDefinition($id);
@@ -498,7 +498,7 @@ final readonly class WpAccessCheck
         $parameters = (new ReflectionMethod($class, '__construct'))->getParameters();
 
         if (!array_is_list($arguments) || \count($arguments) > \count($parameters)) {
-            throw new LogicException(sprintf('The definition of %s passes constructor arguments that are not a list of at most %d positional values, and a WordPress container reads them only by position: a product rewrote the access wiring.', $class, \count($parameters)));
+            throw new LogicException(sprintf('The definition of %s passes constructor arguments that are not a list of at most %d positional values, and a WordPress container reads them only by position: a plugin rewrote the access wiring.', $class, \count($parameters)));
         }
 
         foreach ($parameters as $parameter) {

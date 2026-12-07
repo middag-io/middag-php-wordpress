@@ -45,7 +45,7 @@ use Throwable;
 use WP;
 
 /**
- * The front entry of a product (WP-008 rules 20 to 22), the third routing
+ * The front entry of a plugin (WP-008 rules 20 to 22), the third routing
  * surface beside the REST registrars and the admin
  * {@see AdminRouteRegistrar}.
  *
@@ -58,18 +58,18 @@ use WP;
  *   requires login with no capability is refused here, as every surface
  *   refuses it (rule 4). Routes are bound at boot: a call after
  *   {@see register()} is a `LogicException`.
- * - **`register()` on `init`** exposes the product's query variable and adds
+ * - **`register()` on `init`** exposes the plugin's query variable and adds
  *   one rewrite rule per route, derived from its path and requirements, with
  *   the target `index.php?<queryVar>=<name>`. It stores a fingerprint of the
  *   rules in the option `<component>_rewrite_fingerprint` and flushes the
  *   rewrite rules once (soft) when the fingerprint changed or a rule is
  *   missing from the stored `rewrite_rules`: after the activation (which
  *   deletes the fingerprint, {@see WpKernel::activate()}), after an update
- *   that changes the routes, and after a flush that ran without the product.
- * - **{@see dispatch()} on `template_redirect`**, called by the product
+ *   that changes the routes, and after a flush that ran without the plugin.
+ * - **{@see dispatch()} on `template_redirect`**, called by the plugin
  *   kernel's `handle()` only, acts when WordPress matched one of this
- *   product's rules: `$wp->matched_rule` equals the route's rule and the
- *   exact key of the product's query variable names the route in
+ *   plugin's rules: `$wp->matched_rule` equals the route's rule and the
+ *   exact key of the plugin's query variable names the route in
  *   `$wp->matched_query`. A query variable never selects a route or a
  *   capture: WordPress fills `query_vars` from `$_POST` and `$_GET` too, so a
  *   request that sends `?<queryVar>=<name>` without the rule having matched
@@ -194,7 +194,7 @@ final class PublicRouteRegistrar
     /**
      * Wire the front routing (call once, on `init`): expose the query var,
      * add a rewrite rule per route and flush the rules when their fingerprint
-     * changed or one of them is missing. It hooks no dispatcher: the product
+     * changed or one of them is missing. It hooks no dispatcher: the plugin
      * kernel's `handle()` on `template_redirect` dispatches.
      *
      * @throws LogicException on a second call
@@ -233,8 +233,8 @@ final class PublicRouteRegistrar
 
     /**
      * `redirect_canonical` filter callback: no canonical redirect for a path
-     * that matched one of this product's rules. WordPress runs
-     * `redirect_canonical()` on `template_redirect` before the product's
+     * that matched one of this plugin's rules. WordPress runs
+     * `redirect_canonical()` on `template_redirect` before the plugin's
      * entry, and under a permalink structure that ends with a slash it would
      * answer a route's path with a 301 to the same path with a slash, which
      * a browser follows with a GET whatever the method was. The route's own
@@ -250,9 +250,9 @@ final class PublicRouteRegistrar
     }
 
     /**
-     * The front entry, called by the product kernel's `handle()` on
+     * The front entry, called by the plugin kernel's `handle()` on
      * `template_redirect`. It acts only when WordPress matched one of this
-     * product's rules, and then answers the request and ends it; otherwise
+     * plugin's rules, and then answers the request and ends it; otherwise
      * WordPress renders its own template.
      */
     public function dispatch(): void
@@ -285,8 +285,8 @@ final class PublicRouteRegistrar
     }
 
     /**
-     * The route WordPress matched for this product: the rule WordPress
-     * matched is this route's own, and the exact key of the product's query
+     * The route WordPress matched for this plugin: the rule WordPress
+     * matched is this route's own, and the exact key of the plugin's query
      * variable in the query of that rule names it. Never the request's query
      * variables, which the client fills.
      */
@@ -468,12 +468,12 @@ final class PublicRouteRegistrar
 
     /**
      * Flush the rewrite rules once (soft) when the stored fingerprint of the
-     * product's rules differs, or when a rule of the product is missing from
+     * plugin's rules differs, or when a rule of the plugin is missing from
      * the stored `rewrite_rules`. WordPress defers a flush before
      * `wp_loaded` to that action, so every plugin's rules are in it. With no
      * stored rules (plain permalinks, or rules WordPress will rebuild) only a
      * changed fingerprint flushes. A repair that leaves the stored rules
-     * without the product's records their hash, and the same stored rules
+     * without the plugin's records their hash, and the same stored rules
      * are not repaired again.
      */
     private function flushWhenStale(): void
@@ -493,7 +493,7 @@ final class PublicRouteRegistrar
             return;
         }
 
-        // A repair that left the rules without the product's (a
+        // A repair that left the rules without the plugin's (a
         // `rewrite_rules_array` filter strips them) is not repeated until
         // the stored rules change.
         if ($current && $recorded === $fingerprint . ':' . $this->hashOf($stored)) {
@@ -506,7 +506,7 @@ final class PublicRouteRegistrar
     }
 
     /**
-     * Whether stored rules lack a rule of the product; no stored rules is
+     * Whether stored rules lack a rule of the plugin; no stored rules is
      * not a lack, since WordPress rebuilds them with every rule.
      */
     private function missing(mixed $stored): bool

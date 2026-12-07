@@ -14,6 +14,8 @@ namespace Middag\WordPress\Cache;
 
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
+use Throwable;
 use wpdb;
 
 /**
@@ -31,7 +33,12 @@ use wpdb;
  * `clear()` bumps a namespace version, so entries of the old version are never
  * read again; it never flushes a group or the whole object cache, which would
  * clear other namespaces or other plugins. The TTL is per item. A stored
- * `false` is a hit: values are wrapped in a one-element array.
+ * `false` is a hit: values are wrapped in a one-element array. On the
+ * transient backend the value inside the array is marshalled by Symfony's
+ * `DefaultMarshaller` and base64-encoded, because a transient is a row of
+ * the text options table: the metadata Symfony keeps with an item holds
+ * bytes that are not UTF-8, which wpdb strips, and the row would no longer
+ * unserialize.
  *
  * Public surface: the constructor takes the cache group (`[a-z0-9_]{1,40}`),
  * an optional namespace and default lifetime.
@@ -48,8 +55,26 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /** Longest key a Memcached-backed object cache accepts. */
     private const int OBJECT_CACHE_KEY_LIMIT = 250;
 
+    /**
+     * Bytes left for what a Memcached drop-in puts before the group in its
+     * key (`<WP_CACHE_KEY_SALT><blog id>:`): a salt of up to 52 bytes and
+     * the largest blog id.
+     */
+    private const int OBJECT_CACHE_KEY_RESERVE = 64;
+
+    /**
+     * A namespace version as Symfony writes it: five characters of base64
+     * (with `/` as `_`) and the separator, or `1:` when saving it failed.
+     */
+    private const string VERSION_PATTERN = '/^(?:[A-Za-z0-9+_]{5}|1):$/D';
+
+    /** The pool namespace with its separator, `''` for the root namespace. */
+    private readonly string $poolNamespace;
+
     /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
     private ?bool $persistent = null;
+
+    private readonly DefaultMarshaller $marshaller;
 
     /**
      * @param string $group                     cache group, `[a-z0-9_]{1,40}`
@@ -73,7 +98,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             ));
         }
 
+        $this->marshaller = new DefaultMarshaller();
         parent::__construct($namespace, $defaultLifetime);
+        $this->poolNamespace = $namespace === '' ? '' : $namespace . self::NS_SEPARATOR;
         $this->enableVersioning();
     }
 
@@ -120,11 +147,31 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /**
      * Garbage collection only: the version bump already made the old entries
      * unreadable.
+     *
+     * On the transient backend the rows of the cleared namespace, value and
+     * timeout, are listed with one query and each is deleted by
+     * `delete_option()`, so the options cache of WordPress never serves a
+     * deleted row. A namespace-version row (an id that starts with `:`) is
+     * never deleted: clearing the root namespace before any version was
+     * stored would otherwise delete the version that `clear()` just saved.
+     *
+     * Only a namespace that ends with a stored version is collected. Without
+     * a stored version (a fresh install, or a version row that expired) the
+     * prefix `<group>_<namespace>` would also match the transients of another
+     * group that starts with this one, such as `acme_shop` for `acme`, so
+     * nothing is deleted: the old rows expire by their own TTL.
      */
     protected function doClear(string $namespace): bool
     {
         if ($this->usesObjectCache()) {
             // Entries of the old version expire by their TTL.
+            return true;
+        }
+
+        if (
+            !str_starts_with($namespace, $this->poolNamespace)
+            || preg_match(self::VERSION_PATTERN, substr($namespace, strlen($this->poolNamespace))) !== 1
+        ) {
             return true;
         }
 
@@ -134,15 +181,26 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             return true;
         }
 
-        $prefix = $wpdb->esc_like($this->group . '_' . $namespace) . '%';
-        $transient = $wpdb->esc_like('_transient_') . $prefix;
-        $timeout = $wpdb->esc_like('_transient_timeout_') . $prefix;
-
-        $wpdb->query($wpdb->prepare(
-            sprintf('DELETE FROM %s WHERE option_name LIKE %%s OR option_name LIKE %%s', $wpdb->options),
-            $transient,
-            $timeout,
+        $group = $this->group . '_';
+        $prefix = $wpdb->esc_like($group . $namespace) . '%';
+        $names = $wpdb->get_col($wpdb->prepare(
+            sprintf('SELECT option_name FROM %s WHERE option_name LIKE %%s OR option_name LIKE %%s', $wpdb->options),
+            $wpdb->esc_like('_transient_') . $prefix,
+            $wpdb->esc_like('_transient_timeout_') . $prefix,
         ));
+
+        foreach ($names as $name) {
+            $name = (string) $name;
+
+            if (
+                str_starts_with($name, '_transient_' . $group . self::NS_SEPARATOR)
+                || str_starts_with($name, '_transient_timeout_' . $group . self::NS_SEPARATOR)
+            ) {
+                continue;
+            }
+
+            delete_option($name);
+        }
 
         return true;
     }
@@ -154,11 +212,18 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
         foreach ($values as $id => $value) {
             $id = (string) $id;
-            $wrapped = [$value];
 
             if ($persistent) {
-                $saved = wp_cache_set($id, $wrapped, $this->group, $lifetime);
+                $saved = wp_cache_set($id, [$value], $this->group, $lifetime);
             } else {
+                $wrapped = $this->encode($value);
+
+                if ($wrapped === null) {
+                    $failed[] = $id;
+
+                    continue;
+                }
+
                 $name = $this->transientName($id);
                 // A lifetime of 0 would make set_transient() autoload the row.
                 $saved = set_transient($name, $wrapped, $lifetime > 0 ? $lifetime : $this->noExpiryTransientLifetime);
@@ -183,8 +248,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     protected function getId(mixed $key, ?string $namespace = null): string
     {
+        // The drop-in key is '<salt><blog id>:<group>:<id>'; the transient name is '<group>_<id>'.
         $this->maxIdLength = $this->usesObjectCache()
-            ? self::OBJECT_CACHE_KEY_LIMIT
+            ? self::OBJECT_CACHE_KEY_LIMIT - self::OBJECT_CACHE_KEY_RESERVE - strlen($this->group) - 1
             : self::TRANSIENT_NAME_LIMIT - strlen($this->group) - 1;
 
         return parent::getId($key, $namespace);
@@ -192,7 +258,8 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
     private function usesObjectCache(): bool
     {
-        return $this->persistent ??= wp_using_ext_object_cache();
+        // WordPress answers null, not false, when no drop-in was ever loaded.
+        return $this->persistent ??= wp_using_ext_object_cache() === true;
     }
 
     private function read(string $id): mixed
@@ -204,7 +271,46 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             return $found ? $stored : false;
         }
 
-        return get_transient($this->transientName($id));
+        return $this->decode(get_transient($this->transientName($id)));
+    }
+
+    /**
+     * The transient form of a value: a one-element array holding the
+     * base64 of its marshalled form, or null when it cannot be marshalled.
+     *
+     * @return null|array{string}
+     */
+    private function encode(mixed $value): ?array
+    {
+        $failed = [];
+        $marshalled = $this->marshaller->marshall(['v' => $value], $failed);
+
+        return isset($marshalled['v']) && $failed === [] ? [base64_encode($marshalled['v'])] : null;
+    }
+
+    /**
+     * The value of a transient form, as `[value]`, or false for a miss or a
+     * row that does not decode.
+     *
+     * @return array{mixed}|false
+     */
+    private function decode(mixed $stored): array|false
+    {
+        if (!\is_array($stored) || !\is_string($stored[0] ?? null)) {
+            return false;
+        }
+
+        $marshalled = base64_decode($stored[0], true);
+
+        if ($marshalled === false) {
+            return false;
+        }
+
+        try {
+            return [$this->marshaller->unmarshall($marshalled)];
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     private function transientName(string $id): string

@@ -17,7 +17,7 @@ use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
 
 /**
  * WP-010, rule 18: `configure()` registers the two transport factories and
- * the pass, and no transport: the product declares its transports in
+ * the pass, and no transport: the plugin declares its transports in
  * `MessengerOptions`.
  *
  * @internal
@@ -38,7 +38,7 @@ final class WpBootstrapMessengerTest extends TestCase
     public function configureRegistersOnlyFactoriesAndPass(): void
     {
         $builder = new ContainerBuilder();
-        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpProductOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: true)))->configure($builder);
+        (new WpBootstrap(new WpComponentContext('acme', '1.0.0'), new WpPluginOptions('/tmp/acme/acme.php', 'acme', 'acme_', 1, failureTable: true)))->configure($builder);
 
         $factories = [];
         foreach ($builder->getDefinitions() as $id => $definition) {

@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
  * What an admin page renders when its request matches no route.
  *
  * The library registers {@see AdminRouteRegistrar}, so it cannot receive a
- * product closure: the product binds this interface in its kernel's
+ * plugin closure: the plugin binds this interface in its kernel's
  * `services()` (`$builder->setAlias(AdminPageFallbackInterface::class,
  * MyFallback::class)`). Without a binding, a request that matches no route
  * answers 404 (405 when the page's route takes other methods).

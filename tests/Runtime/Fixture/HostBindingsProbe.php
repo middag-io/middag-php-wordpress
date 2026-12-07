@@ -18,8 +18,8 @@ use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 
 /**
- * An autowired service of the ports a product asks for by type: what the
- * compiled container hands it is what any product service gets.
+ * An autowired service of the ports a plugin asks for by type: what the
+ * compiled container hands it is what any plugin service gets.
  *
  * @internal
  */

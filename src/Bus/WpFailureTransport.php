@@ -26,7 +26,7 @@ use wpdb;
 
 /**
  * The durable failure transport of WordPress (WP-010, rules 15 to 17): one
- * row per failed message in the product's table, read by Symfony's
+ * row per failed message in the plugin's table, read by Symfony's
  * `messenger:failed:*` commands.
  *
  * **One runner per message.** `get()` takes the oldest free row with one

@@ -94,10 +94,25 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private const string GAP = '(?:[\s\x80-\xFF]|/\*M?!\d*|\*/|/\*.*?(?:\*/|\z)|#[^\n]*|--(?=[\x00-\x20\x7F-\xFF]|\z)[^\n]*)';
 
+    /**
+     * The property of the `$wpdb` object that holds the state of its
+     * transaction (see {@see sharedState()}). A plain name, not a class: a
+     * plugin that bundles its own copy of this package reads the same one.
+     */
+    private const string STATE = 'middaglib_transaction_state';
+
+    /**
+     * The version of the shape of that state (see {@see sharedState()}). A
+     * change of the shape raises it.
+     */
+    private const int STATE_VERSION = 1;
+
     private SqlDialectInterface $dialect;
 
     /**
-     * Nesting depth of the open transaction, shared by every call on this adapter.
+     * Nesting depth of the open transaction, and whether the server ended it.
+     * It belongs to the connection, not to this adapter: every adapter over
+     * the same `$wpdb` shares it.
      */
     private stdClass $transactionState;
 
@@ -107,8 +122,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         ?SqlDialectInterface $dialect = null,
     ) {
         $this->dialect = $dialect ?? new WpdbSqlDialect($tables);
-        $this->transactionState = new stdClass();
-        $this->transactionState->depth = 0;
+        $this->transactionState = $this->sharedState($wpdb);
     }
 
     public function supports(Capability $feature): bool
@@ -176,16 +190,51 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      *
      * `OPTIMIZE`, `ANALYZE`, `REPAIR` and `CHECK TABLE` are not DDL: they
      * answer with a status result set, which wpdb reads as rows, and are run
-     * with {@see fetchAll()} to read it. Through `execute()` they return
-     * what the driver reports for that result set, as the framework's PDO
-     * adapter does on MySQL.
+     * with {@see fetchAll()} to read it, outside a transaction boundary.
+     * Through `execute()` they return what the driver reports for that
+     * result set, as the framework's PDO adapter does on MySQL.
+     *
+     * Inside a {@see transaction()} call, DDL and every statement that ends
+     * the open transaction or may end it (see {@see endsTransaction()}:
+     * transaction control, the statements the server commits the open
+     * transaction before, such as `LOCK TABLES`, `OPTIMIZE`, `CHECK TABLE`
+     * or `GRANT`, and a compound statement, `CALL` or `EXECUTE`, whose body
+     * is not read) are refused before they are sent, and so is a
+     * `SAVEPOINT` with a name the adapter reserves (see
+     * {@see setsAdapterSavepoint()}). Only `execute()` is
+     * guarded: {@see fetch()} and {@see fetchAll()} are reads and send what
+     * they are given, so a statement that ends the transaction sent through
+     * them is caught only by the savepoint the outermost boundary holds
+     * (see {@see transaction()}).
      */
     public function execute(string $sql, array $params = []): int
     {
-        $result = $this->wpdb->query($this->finalSql($sql, $params, $statements));
+        $final = $this->finalSql($sql, $params, $statements, $words);
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
+        // A server may skip a version-gated executable comment, so the first
+        // keyword is read with its text and without it.
+        $skipped = $this->withoutGatedComments($statements);
+
+        if ($this->transactionState->depth > 0 && ($this->isDdl($statements) || $this->isDdl($skipped))) {
+            throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
+        }
+
+        if ($this->transactionState->depth > 0 && ($this->endsTransaction($statements, $words) || $this->endsTransaction($skipped, $this->withoutGatedComments($words)))) {
+            throw new WordPressDatabaseException('A statement that ends the open transaction, or may end it, is refused inside a transaction boundary: transaction control, one the server commits the open transaction before (such as LOCK TABLES, OPTIMIZE, CHECK TABLE or GRANT), or a compound statement, CALL or EXECUTE, whose body the adapter does not read. Run it outside the boundary.');
+        }
+
+        if ($this->transactionState->depth > 0 && ($this->setsAdapterSavepoint($words) || $this->setsAdapterSavepoint($this->withoutGatedComments($words)))) {
+            throw new WordPressDatabaseException("A SAVEPOINT named like the adapter's own (wp_adapter_sp_<n>) is refused inside a transaction boundary: the name is reserved by the adapter, and reusing it would replace the savepoint a failed boundary rolls back to. Use another name.");
+        }
+
+        $this->beforeWrite();
+        $result = $this->wpdb->query($final);
+        // Read before the session check, which may send a query of its own.
+        $failure = $result === false ? $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error)) : null;
+        $this->afterWrite();
+
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
 
         if ($result === true || $this->isDdl($statements)) {
@@ -228,28 +277,136 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         return $rows ?: [];
     }
 
+    /**
+     * How many {@see transaction()} calls are open on the connection, by this
+     * adapter or by any other over the same `$wpdb`: 0 outside one, 1 inside
+     * the outermost, more inside a nested one.
+     */
+    public function transactionDepth(): int
+    {
+        return $this->transactionState->depth;
+    }
+
+    /**
+     * Runs the work in a transaction, or in a savepoint when one is open: a
+     * failure rolls back its own work and is rethrown, and an outer
+     * transaction is not doomed by it. A write to a table whose engine has no
+     * transactions (MyISAM, on old installs) is not undone by the rollback.
+     * The transaction belongs to the connection: a call on another adapter
+     * over the same `$wpdb`, such as another plugin's, nests in it.
+     *
+     * A deadlock, a DDL statement, a lock wait timeout when
+     * `innodb_rollback_on_timeout` is ON (with InnoDB's default, OFF, the
+     * timeout rolls back only its statement), or a session the server
+     * dropped and wpdb replaced ends the whole transaction on the server:
+     * the savepoint is then gone, so its rollback or release throws a
+     * {@see WordPressDatabaseException}, no nested call opens, and the
+     * outermost call rolls back and throws instead of committing. A deadlock
+     * or such a timeout that the work catches, from a statement this adapter
+     * sent, is recorded too. A savepoint statement, the `COMMIT` or the
+     * rollback of a failed call that fails, or that runs on another session
+     * than the one that started the transaction (a reconnect, or a
+     * read/write-splitting drop-in that read from a replica), rolls back the
+     * whole transaction with a plain `ROLLBACK` before it throws, in a
+     * nested call too: no failed call leaves the transaction open on the
+     * session that holds it. `execute()` refuses DDL and every statement
+     * that ends the open transaction or may end it inside a call (see
+     * {@see endsTransaction()}), and every write
+     * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
+     * transaction is known to be ended, since it would run in autocommit.
+     *
+     * The outermost call holds a savepoint of its own (`wp_adapter_sp_0`)
+     * and releases it before the `COMMIT`. A transaction the server ended
+     * through a statement sent straight through `$wpdb`, whose error wpdb
+     * swallows (a deadlock, a lock wait timeout that rolls back, DDL or any
+     * other implicit commit, a `COMMIT` or `ROLLBACK`), has lost that
+     * savepoint too: its release fails, and the outermost call rolls back
+     * and throws instead of committing, with or without a nested call. Such
+     * a statement is seen only there, not when it runs: the work before it
+     * and the adapter's writes after it may then be committed, as the
+     * exception says.
+     */
     public function transaction(callable $work): mixed
     {
         // The outermost call owns the real transaction; a nested call runs in a
         // SAVEPOINT, so its failure rolls back only its own work.
-        $depth = $this->transactionState->depth;
+        $state = $this->transactionState;
+        $depth = $state->depth;
         $savepoint = 'wp_adapter_sp_' . $depth;
 
-        $this->wpdb->query($depth === 0 ? 'START TRANSACTION' : 'SAVEPOINT ' . $savepoint);
-        ++$this->transactionState->depth;
+        if ($state->version !== self::STATE_VERSION) {
+            throw new WordPressDatabaseException('The transaction state on this connection was left by another copy of middag-io/wordpress, of an unknown version: no boundary opens, since that copy may hold an open transaction that a START TRANSACTION would commit. Install one version of the package for every plugin on the site.');
+        }
+
+        if ($depth > 0 && $state->ended) {
+            throw new WordPressDatabaseException('The transaction was ended by the server; no boundary opens in it.');
+        }
+
+        if ($depth === 0) {
+            $this->control('START TRANSACTION');
+            $state->ended = false;
+
+            try {
+                $state->session = $this->sessionId();
+            } catch (Throwable $throwable) {
+                // A drop-in without mysqli that throws on SELECT
+                // CONNECTION_ID(): the transaction is open already, so it is
+                // rolled back with a plain ROLLBACK, as on any other failure
+                // of the session check (see control()).
+                $this->wpdb->query('ROLLBACK');
+
+                throw new WordPressDatabaseException('The database session of the new transaction could not be read; the transaction was rolled back.', 0, $throwable);
+            }
+
+            $this->control('SAVEPOINT ' . $savepoint, null, true);
+        } else {
+            $this->control('SAVEPOINT ' . $savepoint, null, true);
+        }
+
+        ++$state->depth;
 
         try {
             $result = $work($this);
-            --$this->transactionState->depth;
-            $this->wpdb->query($depth === 0 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $savepoint);
-
-            return $result;
         } catch (Throwable $throwable) {
-            $this->transactionState->depth = $depth;
-            $this->wpdb->query($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint);
+            $state->depth = $depth;
+            $this->control($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint, $throwable, true);
 
             throw $throwable;
         }
+
+        $state->depth = $depth;
+
+        if ($depth > 0) {
+            $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+
+            return $result;
+        }
+
+        $released = null;
+
+        if (!$state->ended) {
+            try {
+                // Gone when the server ended the transaction, even through a
+                // statement sent past the adapter whose error wpdb swallowed.
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                // control() rolled the transaction back already.
+                $state->ended = true;
+                $released = $wordPressDatabaseException;
+            }
+        }
+
+        if ($state->ended) {
+            if (!$released instanceof WordPressDatabaseException) {
+                $this->control('ROLLBACK');
+            }
+
+            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
+        }
+
+        $this->control('COMMIT', null, true);
+
+        return $result;
     }
 
     public function insert(string $table, array $record): int
@@ -257,10 +414,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $physical = $this->physicalTable($table);
         $this->assertColumns($record);
 
+        $this->beforeWrite();
         $result = $this->wpdb->insert($physical, $record);
+        $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
+        $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
 
         return $this->wpdb->insert_id;
@@ -278,10 +438,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $id = $record['id'];
         unset($record['id']);
 
+        $this->beforeWrite();
         $result = $this->wpdb->update($physical, $record, ['id' => $id]);
+        $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
+        $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
     }
 
@@ -296,10 +459,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             throw new MiddagPersistenceException(sprintf('wpdb delete from [%s] refused: empty conditions would delete every row.', $table));
         }
 
+        $this->beforeWrite();
         $result = $this->wpdb->delete($physical, $conditions);
+        $failure = $result === false ? $this->failure(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
+        $this->afterWrite();
 
-        if ($result === false) {
-            throw new WordPressDatabaseException(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error));
+        if ($failure instanceof WordPressDatabaseException) {
+            throw $failure;
         }
     }
 
@@ -344,12 +510,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * @param array<int|string, mixed> $params
      *
      * @param-out string                 $statements the SQL as {@see bind()} walked it
+     * @param-out string                 $words      the same, with a one-word quoted identifier kept (see {@see bind()})
      *
      * @throws WordPressDatabaseException
      */
-    private function finalSql(string $sql, array $params, ?string &$statements = null): string
+    private function finalSql(string $sql, array $params, ?string &$statements = null, ?string &$words = null): string
     {
-        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params, $statements));
+        return $this->wpdb->remove_placeholder_escape($this->bind($sql, $params, $statements, $words));
     }
 
     /**
@@ -368,7 +535,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * server older than the version in `/*!NNNNN`, or MySQL for `/*M!`,
      * skips that comment, so `/*!99999 DROP TABLE t *\/ UPDATE t SET a = 1`
      * runs the `UPDATE` and returns 0. Accepted: the server version is not
-     * known here, and such SQL is written by its author.
+     * known here, and such SQL is written by its author. Inside a boundary
+     * {@see execute()} reads the statement a second time without each
+     * version-gated comment (see {@see withoutGatedComments()}), so
+     * `/*!99999 SELECT 1 *\/ DROP TABLE t` is refused too.
+     *
+     * `CREATE TEMPORARY TABLE` and `DROP TEMPORARY TABLE` read as DDL too,
+     * although they do not commit the open transaction: inside a boundary
+     * they are refused, an over-refusal that fails closed.
      *
      * `$statements` is the SQL as {@see bind()} walked it, so a comment is
      * already one space and a quoted run never reads as a keyword.
@@ -376,6 +550,88 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private function isDdl(string $statements): bool
     {
         return preg_match('~\A(?>' . self::GAP . ')*(?:CREATE|ALTER|TRUNCATE|DROP|RENAME)(?![\w$])~is', $statements) === 1;
+    }
+
+    /**
+     * Whether the statement ends the open transaction, or may end it, and
+     * is not DDL, by its first keyword as {@see isDdl()} reads it:
+     *
+     * - transaction control: `COMMIT`, `ROLLBACK` (`ROLLBACK TO` a savepoint
+     *   too), `BEGIN` (MariaDB's `BEGIN NOT ATOMIC` block too), `START`
+     *   (`START TRANSACTION`, and `START REPLICA` or `SLAVE`), `RELEASE`,
+     *   `XA`, and a `SET` that names `autocommit`, in any scope and quoted
+     *   or not (`` `autocommit` ``, `@@session.autocommit`, and
+     *   `"autocommit"` under `ANSI_QUOTES`, read from `$words`);
+     * - the statements MySQL 8.4 and MariaDB 11.4 commit the open
+     *   transaction before: `LOCK`, `UNLOCK`, `OPTIMIZE`, `ANALYZE`,
+     *   `REPAIR`, `CHECK`, `FLUSH`, `GRANT`, `REVOKE`, `RESET`, `INSTALL`,
+     *   `UNINSTALL`, `IMPORT`, `LOAD INDEX`, `CACHE INDEX`, `SET PASSWORD`,
+     *   `STOP` (`STOP REPLICA` or `SLAVE`), `CHANGE` (`CHANGE REPLICATION
+     *   SOURCE TO`, `CHANGE MASTER TO`), MariaDB's `BACKUP` (`BACKUP STAGE`)
+     *   and `SHUTDOWN`; DDL is {@see isDdl()}'s;
+     * - a statement whose body the adapter does not read, which may hold
+     *   any of these: a compound statement outside a routine (MariaDB's
+     *   `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT` and `FOR` blocks, and a block
+     *   that opens with a label, `lbl:`), `CALL`, and `EXECUTE` (MariaDB's
+     *   `EXECUTE IMMEDIATE` too), and under MariaDB's `sql_mode=ORACLE` a
+     *   block that opens with `DECLARE` or a `<<label>>`. `PREPARE` runs
+     *   nothing, so it passes; the `EXECUTE` of what it prepared is refused.
+     *
+     * {@see execute()} asks it twice, for the SQL as written and without
+     * each version-gated executable comment, which a server may skip:
+     * `/*!99999 SELECT 1 *\/ COMMIT` runs the `COMMIT` on MySQL 8.4 and
+     * MariaDB 11.4, and is refused.
+     *
+     * A `GRANT` or `FLUSH` the server then refuses for lack of privilege has
+     * committed already. `ROLLBACK TO` and `RELEASE` a savepoint are refused
+     * too: the adapter's own savepoints are on the same connection. The
+     * check reads the first keyword only, so a column named like one of them
+     * (`UPDATE t SET commit = 1`) passes. A double-quoted string that is one
+     * word is read as a name, so `SET @a = "autocommit"` is refused too: a
+     * known false positive that fails closed. Only the first statement is
+     * read: a drop-in that runs several statements per query would run a
+     * second one unread. A `SAVEPOINT` that reuses an adapter savepoint
+     * name (`wp_adapter_sp_<n>`) is refused by {@see setsAdapterSavepoint()}.
+     * A statement sent straight through `$wpdb`, past the adapter, is not
+     * read at all; the savepoint
+     * the outermost boundary holds makes it fail instead of committing (see
+     * {@see transaction()}).
+     */
+    private function endsTransaction(string $statements, string $words): bool
+    {
+        $gap = '(?>' . self::GAP . ')';
+
+        return preg_match('~\A' . $gap . '*(?:(?:COMMIT|ROLLBACK|BEGIN|START|RELEASE|XA|LOCK|UNLOCK|OPTIMIZE|ANALYZE|REPAIR|CHECK|FLUSH|GRANT|REVOKE|RESET|INSTALL|UNINSTALL|IMPORT|STOP|CHANGE|BACKUP|SHUTDOWN|CALL|EXECUTE|IF|CASE|WHILE|LOOP|REPEAT|FOR|DECLARE|(?:LOAD|CACHE)' . $gap . '+INDEX|SET' . $gap . '+PASSWORD)(?![\w$])|<<)~is', $statements) === 1
+            // A label: a word (non-ASCII letters included), quoted or not,
+            // then a colon, where a statement starts. A quoted label of more
+            // than one word is blanked, which leaves the colon first.
+            || preg_match('~\A' . $gap . '*(?:[\w$\x80-\xFF]+' . $gap . '*|([`"])[\w$\x80-\xFF]+\1' . $gap . '*)?:~is', $words) === 1
+            || preg_match('~\A' . $gap . '*SET(?:(?=[`"])|(?![\w$]).*?(?:(?<![\w$@`"])|(?<=@@)))([`"]?)autocommit\1(?![\w$])~is', $words) === 1;
+    }
+
+    /**
+     * Whether the statement sets a savepoint with a name the adapter
+     * reserves (`wp_adapter_sp_<n>`), bare or quoted, in any case. The
+     * server would replace the adapter's savepoint of that name, so the
+     * rollback of a failed boundary would undo only the work after it.
+     * Read from `$words`, where a quoted name of one word is kept.
+     */
+    private function setsAdapterSavepoint(string $words): bool
+    {
+        $gap = '(?>' . self::GAP . ')';
+
+        return preg_match('~\A' . $gap . '*SAVEPOINT(?:' . $gap . '+|(?=[`"]))([`"]?)wp_adapter_sp_\d+\1(?![\w$])~is', $words) === 1;
+    }
+
+    /**
+     * The SQL as {@see bind()} walked it, with each version-gated executable
+     * comment (`/*!NNNNN ... *\/`, and MariaDB's `/*M! ... *\/`, which MySQL
+     * skips whatever its version) as one space: the reading of a server that
+     * skips it. `/*!` with no version is run by every server and stays.
+     */
+    private function withoutGatedComments(string $statements): string
+    {
+        return (string) preg_replace('~/\*(?:M!|!\d).*?(?:\*/|\z)~s', ' ', $statements);
     }
 
     /**
@@ -417,10 +673,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * @param array<int|string, mixed> $params
      *
      * @param-out string                 $statements the SQL with each literal and comment as one space, as the checks read it
+     * @param-out string                 $words      the same, with a backtick or double-quoted run that is one plain word kept as written
      *
      * @throws WordPressDatabaseException on `SET STATEMENT`, a charset change, a missing named param, an executable comment, a backslash in a quoted run, charset-dependent SQL or a value with no SQL literal
      */
-    private function bind(string $sql, array $params, ?string &$statements = null): string
+    private function bind(string $sql, array $params, ?string &$statements = null, ?string &$words = null): string
     {
         $hasParams = $params !== [];
 
@@ -810,10 +1067,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private function mysqli(): ?mysqli
     {
-        $read = Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class);
-        $connection = $read instanceof Closure ? $read($this->wpdb) : null;
+        $connection = $this->handle();
 
         return $connection instanceof mysqli ? $connection : null;
+    }
+
+    /**
+     * The handle in the protected property `$dbh` of `$wpdb`, whatever it
+     * is, or null when there is none.
+     */
+    private function handle(): mixed
+    {
+        $read = Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class);
+
+        return $read instanceof Closure ? $read($this->wpdb) : null;
     }
 
     private function multibyteRefusal(): WordPressDatabaseException
@@ -900,11 +1167,305 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
     }
 
+    /**
+     * The transaction state of the connection, kept on the `$wpdb` object.
+     *
+     * Each plugin on a site builds its own adapter, in its own container,
+     * over the one global `$wpdb`: one MySQL session. Kept per adapter, a
+     * second plugin's boundary inside the first one's would send
+     * `START TRANSACTION`, which commits the open transaction implicitly.
+     * Kept on the connection, every adapter sees the same depth, so that
+     * boundary is a savepoint, and its name, from the shared depth, is unique
+     * on the connection.
+     *
+     * The state is a protocol between the copies of this package that the
+     * plugins on a site bundle: the property `middaglib_transaction_state`
+     * of `$wpdb` holds a `stdClass` with `version` (int, {@see STATE_VERSION}),
+     * `depth` (int), `ended` (bool), and, once set, `session` (?int) and
+     * `rollbackOnTimeout` (bool). A change of that shape raises the version.
+     * The property is set when it is unset or null; a value of any other
+     * kind, or a state of another version, is left as it is and fails
+     * closed: this adapter opens no boundary (see {@see transaction()}),
+     * since the copy that left it may hold an open transaction that a
+     * `START TRANSACTION` would commit. Its other calls run as outside a
+     * boundary.
+     *
+     * The supported WordPress versions are 7.0 and 7.1 (see the README),
+     * where `wpdb` is `#[AllowDynamicProperties]` (it is from 6.1), so the
+     * property raises no PHP 8.2 deprecation, and `wpdb::__set()` and
+     * `__get()` pass it through.
+     */
+    private function sharedState(wpdb $wpdb): stdClass
+    {
+        $state = $wpdb->{self::STATE} ?? null;
+
+        if ($state === null) {
+            $state = new stdClass();
+            $state->version = self::STATE_VERSION;
+            $state->depth = 0;
+            $state->ended = false;
+            // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the state lives on the connection)
+            $wpdb->{self::STATE} = $state;
+
+            return $state;
+        }
+
+        if ($state instanceof stdClass && ($state->version ?? null) === self::STATE_VERSION && \is_int($state->depth ?? null) && \is_bool($state->ended ?? null)) {
+            return $state;
+        }
+
+        // Fails closed: kept apart from the foreign state, with no version.
+        $local = new stdClass();
+        $local->version = null;
+        $local->depth = 0;
+        $local->ended = false;
+
+        return $local;
+    }
+
+    /**
+     * Checks a write in an open transaction before it is sent: once the
+     * server ended the transaction, a write would run in autocommit and stay
+     * whatever the outermost boundary does, so it is refused.
+     */
+    private function beforeWrite(): void
+    {
+        if ($this->transactionState->depth === 0) {
+            return;
+        }
+
+        if ($this->transactionState->ended) {
+            throw new WordPressDatabaseException('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
+        }
+
+        $this->assertSession();
+    }
+
+    /**
+     * Checks a write in an open transaction after it ran, failed or not: wpdb
+     * may have run it again on a new session.
+     */
+    private function afterWrite(): void
+    {
+        if ($this->transactionState->depth > 0) {
+            $this->assertSession();
+        }
+    }
+
+    /**
+     * Runs a transaction control statement. Inside an open transaction a
+     * failure means the server ended it, which marks it so the outermost
+     * call cannot commit. With `$inSession`, the statement belongs to the
+     * open transaction: the session is checked before it and after it (see
+     * {@see assertSession()}).
+     *
+     * A statement of the open transaction (`$inSession`) that fails, or
+     * that the session check stops before or after it, rolls back the whole
+     * transaction with a plain `ROLLBACK` sent through `$wpdb->query()`
+     * before the exception is thrown, and marks it ended in a nested frame:
+     * a nested frame that cannot roll back to its own savepoint on the
+     * recorded session escalates to the full rollback, since the outer
+     * frames can no longer commit either. Without it the session that holds
+     * the transaction would keep it open, with its locks, while the depth is
+     * back at 0, and the next `START TRANSACTION` on it would commit the
+     * failed work. That `ROLLBACK` is sent whatever the session check found:
+     * on a session wpdb replaced it is a no-op, since the new session runs
+     * in autocommit, and a read/write-splitting drop-in (HyperDB,
+     * LudicrousDB) reads it as a write, as it reads any statement that is
+     * not a `SELECT`, `SHOW`, `DESCRIBE` or `EXPLAIN`, so it sends it to the
+     * primary, which holds the transaction, even after a read inside the
+     * boundary pointed `$wpdb->dbh` at a replica. A drop-in that sends it
+     * elsewhere leaves the transaction open until its connection to the
+     * primary closes, which rolls it back. A `ROLLBACK` that itself failed
+     * is not sent again. A statement whose `$wpdb->query()` throws instead
+     * of returning false (a `query` filter, a drop-in, mysqli strict
+     * reporting) is handled the same way, and its exception is rethrown.
+     */
+    private function control(string $sql, ?Throwable $previous = null, bool $inSession = false): void
+    {
+        $sent = false;
+
+        try {
+            if ($inSession) {
+                $this->assertSession($previous);
+            }
+
+            $sent = true;
+
+            if ($this->wpdb->query($sql) === false) {
+                $this->transactionState->ended = $this->transactionState->depth > 0;
+
+                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
+            }
+
+            if ($inSession) {
+                $this->assertSession($previous);
+            }
+        } catch (Throwable $throwable) {
+            // A WordPressDatabaseException marked the transaction ended
+            // already (see above and assertSession()); anything else thrown
+            // by $wpdb->query() (a filter, a drop-in, mysqli strict
+            // reporting) is a failure of the statement too.
+            if (!$throwable instanceof WordPressDatabaseException) {
+                $this->transactionState->ended = $this->transactionState->depth > 0;
+            }
+
+            if ($inSession && (!$sent || $sql !== 'ROLLBACK')) {
+                $this->wpdb->query('ROLLBACK');
+            }
+
+            throw $throwable;
+        }
+    }
+
+    /**
+     * Throws when the statements of the open transaction no longer run on
+     * the session that started it, and marks the transaction ended.
+     *
+     * `wpdb::query()` reconnects on its own when the server dropped the
+     * session (error 2006, or an empty handle: a `wait_timeout` passed
+     * during a slow call, a restart, a failover, a `KILL`) and runs the
+     * statement again on the new session. The server rolled the transaction
+     * back with the old session, and the new one runs in autocommit: a write
+     * there is committed at once, and a `COMMIT` there succeeds and commits
+     * nothing. The session recorded at `START TRANSACTION` is compared before
+     * and after each savepoint statement and the `COMMIT`, and before and
+     * after each write while a transaction is open: a local call
+     * (`mysqli_thread_id()`) on the mysqli handle of `$wpdb`. A drop-in that
+     * keeps another handle there is asked `SELECT CONNECTION_ID()`, a query
+     * per check; one that cannot answer it, or keeps no handle, is not
+     * checked.
+     *
+     * The id is per server: a read/write-splitting drop-in (HyperDB,
+     * LudicrousDB) that points the handle at a replica for a read inside a
+     * boundary changes it, and so does a drop-in that cannot answer
+     * `SELECT CONNECTION_ID()` there. The boundary then fails closed under
+     * that drop-in: the next write or savepoint statement is refused, and
+     * the boundary rolls the whole transaction back with a plain `ROLLBACK`,
+     * which the drop-in sends to the primary that holds it (see
+     * {@see control()}), and throws.
+     * A new session after a restart or a failover may get the recorded id
+     * again, and that reconnect is not seen here; the savepoint the
+     * outermost boundary holds is gone with the old session, so its release
+     * fails and the boundary still does not commit.
+     */
+    private function assertSession(?Throwable $previous = null): void
+    {
+        $state = $this->transactionState;
+        $session = $state->session ?? null;
+
+        if (!\is_int($session) || $this->sessionId() === $session) {
+            return;
+        }
+
+        $state->ended = true;
+
+        throw new WordPressDatabaseException('The database session changed inside the transaction (wpdb reconnected after the server dropped it): the transaction was ended by the server, and work before and after that point may be committed.', 0, $previous);
+    }
+
+    /**
+     * The id of the database session `$wpdb` holds, or null when it is not
+     * known.
+     */
+    private function sessionId(): ?int
+    {
+        $handle = $this->handle();
+
+        if ($handle instanceof mysqli) {
+            try {
+                return mysqli_thread_id($handle);
+            } catch (Error) {
+                // A connection that is not open (closed, or never connected).
+                return null;
+            }
+        }
+
+        if (!\is_object($handle)) {
+            return null;
+        }
+
+        $id = $this->wpdb->get_var('SELECT CONNECTION_ID()');
+
+        return \is_numeric($id) ? (int) $id : null;
+    }
+
     private function assertNoError(): void
     {
         if ($this->wpdb->last_error !== '') {
-            throw new WordPressDatabaseException(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
+            throw $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
         }
+    }
+
+    /**
+     * The exception for a statement that failed. Inside an open transaction
+     * it first marks the transaction ended when the server rolled it back
+     * whole: on a deadlock (1213), on a full lock table (1206), on
+     * MariaDB's record changed since last read (1020, which
+     * `innodb_snapshot_isolation`, ON by default from 11.8, answers), and
+     * on a lock wait timeout (1205) only when `innodb_rollback_on_timeout`
+     * is ON. With InnoDB's default (OFF)
+     * the timeout rolls back the statement alone and the transaction goes
+     * on. So a failure the work catches cannot let the outermost boundary
+     * report a commit.
+     */
+    private function failure(string $message): WordPressDatabaseException
+    {
+        $exception = new WordPressDatabaseException($message);
+        $state = $this->transactionState;
+
+        if ($state->depth > 0) {
+            $errno = $this->errno();
+
+            if (in_array($errno, [1213, 1206, 1020], true) || ($errno === 1205 && $this->rollsBackOnTimeout())) {
+                $state->ended = true;
+            }
+        }
+
+        return $exception;
+    }
+
+    /**
+     * The error number of the statement that just failed: from the mysqli
+     * handle of `$wpdb`, or, for a drop-in that keeps none, read from the
+     * server's English message wpdb kept in `last_error`.
+     */
+    private function errno(): int
+    {
+        $connection = $this->mysqli();
+
+        if ($connection instanceof mysqli) {
+            try {
+                return mysqli_errno($connection);
+            } catch (Error) {
+                return 0;
+            }
+        }
+
+        return match (true) {
+            str_starts_with($this->wpdb->last_error, 'Deadlock found when trying to get lock') => 1213,
+            str_starts_with($this->wpdb->last_error, 'Lock wait timeout exceeded') => 1205,
+            str_starts_with($this->wpdb->last_error, 'The total number of locks exceeds the lock table size') => 1206,
+            str_starts_with($this->wpdb->last_error, 'Record has changed since last read') => 1020,
+            default => 0,
+        };
+    }
+
+    /**
+     * Whether the server rolls back the whole transaction on a lock wait
+     * timeout (`innodb_rollback_on_timeout`, read-only at runtime), read
+     * once per connection when a timeout first happens. Unknown counts as
+     * ON, so the outermost boundary does not commit.
+     */
+    private function rollsBackOnTimeout(): bool
+    {
+        $state = $this->transactionState;
+
+        if (!\is_bool($state->rollbackOnTimeout ?? null)) {
+            $value = $this->wpdb->get_var('SELECT @@innodb_rollback_on_timeout');
+            $state->rollbackOnTimeout = !\in_array(strtoupper((string) $value), ['0', 'OFF'], true);
+        }
+
+        return $state->rollbackOnTimeout;
     }
 
     /**

@@ -42,7 +42,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function redeliversAFailedExecution(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         // A plumbing failure: the failure table is gone, so the failure send
         // throws, the task rethrows and Action Scheduler marks the action failed.
         $GLOBALS['wpdb']->query('DROP TABLE ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE);
@@ -66,7 +66,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function redeliversAFatalError(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $action = $this->failedAction();
 
         do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
@@ -78,7 +78,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function redeliversATimedOutAction(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $action = $this->failedAction();
 
         do_action('action_scheduler_failed_action', $action, 300);
@@ -90,7 +90,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function atLeastOnceAfterTheFailurePeriod(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $this->bus()->dispatch(new ConformanceCommand('slow'));
         [$action] = self::actions();
         ActionScheduler::store()->log_execution((string) $action);
@@ -106,7 +106,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function deletesTheFailedActionOnce(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $action = $this->failedAction();
 
         do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
@@ -119,7 +119,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function twoRunnersRedeliverOneFailedActionOnce(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $action = $this->failedAction();
         $second = new WpRedelivery(self::GROUP);
         $interleaved = false;
@@ -143,7 +143,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function aClaimLeftByADeadRunnerIsRedeliveredByTheNextReconcile(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $action = $this->failedAction();
         // The runner died after its claim and before the copy.
         self::assertTrue(ActionSchedulerSupport::claimFailed($action));
@@ -160,7 +160,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function ignoresOtherHooks(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $other = as_enqueue_async_action('globex_messenger_envelope', [['id' => 'x', 'redelivery' => 0]], 'globex');
         $sameHookOtherGroup = as_enqueue_async_action(WpMessengerHooks::hookFor(self::GROUP), [['id' => 'y', 'redelivery' => 0]], 'globex');
         ActionScheduler::store()->mark_failure((string) $other);
@@ -169,7 +169,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         do_action('action_scheduler_failed_action', $other, 300);
         do_action('action_scheduler_failed_action', $sameHookOtherGroup, 300);
 
-        self::assertSame([$other, $sameHookOtherGroup], self::actions('failed', 'globex'), "another product's actions stay as they are");
+        self::assertSame([$other, $sameHookOtherGroup], self::actions('failed', 'globex'), "another plugin's actions stay as they are");
         self::assertSame([], self::actions('pending', 'globex'));
         self::resetQueue('globex');
     }
@@ -188,12 +188,12 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function reconcileRedeliversAfterAFailedBoot(): void
     {
-        // The action failed in a request where the product did not boot: no hook saw it.
-        $id = $this->sendWithoutTheProduct();
+        // The action failed in a request where the plugin did not boot: no hook saw it.
+        $id = $this->sendWithoutThePlugin();
         self::runAction($id);
         self::assertSame([$id], self::actions('failed'));
 
-        $this->bootProduct();
+        $this->bootPlugin();
         do_action('action_scheduler_before_process_queue');
 
         self::assertSame([], self::actions('failed'));
@@ -203,14 +203,14 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function reconcileRedeliversAfterReactivation(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         QueueFixtureKernel::deactivate();
-        $this->forgetTheProduct();
-        $id = $this->sendWithoutTheProduct();
+        $this->forgetThePlugin();
+        $id = $this->sendWithoutThePlugin();
         self::runAction($id);
         self::assertSame([$id], self::actions('failed'), 'with no callback, Action Scheduler marks the action failed');
 
-        $this->bootProduct();
+        $this->bootPlugin();
         do_action('action_scheduler_before_process_queue');
         self::runAction(self::actions()[0]);
 
@@ -258,7 +258,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         $hook = WpMessengerHooks::hookFor(self::GROUP);
         $argument = ['id' => 'boot1', 'origin' => WpActionSchedulerTransport::ORIGIN_WP_CRON, 'transport' => 'async', 'redelivery' => 0];
 
-        // wp-cron.php removed the event; the product did not boot; no lease is pending.
+        // wp-cron.php removed the event; the plugin did not boot; no lease is pending.
         WpCronLease::rescheduleAfterFailedBoot(self::GROUP, $argument);
 
         $events = self::cronEvents($hook);
@@ -270,7 +270,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     #[Test]
     public function aDeactivatedPluginKeepsItsPendingWpCronMessages(): void
     {
-        $this->bootProduct();
+        $this->bootPlugin();
         $hook = WpMessengerHooks::hookFor(self::GROUP);
         $this->fallback()->send(new Envelope(new ConformanceCommand('parked')));
         $before = self::cronEvents($hook);
@@ -298,7 +298,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     }
 
     /**
-     * An action of the product's hook, failed, with a well-formed argument.
+     * An action of the plugin's hook, failed, with a well-formed argument.
      */
     private function failedAction(bool $throughTheBus = true): int
     {
@@ -306,7 +306,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
             $this->bus()->dispatch(new ConformanceCommand('failed'));
             [$id] = self::actions();
         } else {
-            $id = $this->sendWithoutTheProduct();
+            $id = $this->sendWithoutThePlugin();
         }
 
         ActionScheduler::store()->mark_failure((string) $id);
@@ -314,7 +314,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         return $id;
     }
 
-    private function sendWithoutTheProduct(): int
+    private function sendWithoutThePlugin(): int
     {
         $this->fallbackTransport(true)->send(new Envelope(new ConformanceCommand('inactive')));
 

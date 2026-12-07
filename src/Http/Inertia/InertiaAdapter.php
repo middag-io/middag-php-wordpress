@@ -23,18 +23,18 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Builds Inertia responses for the product's pages (WP-001, WP-011).
+ * Builds Inertia responses for the plugin's pages (WP-001, WP-011).
  *
  * The protocol (prop resolution, partial reloads, deferred and merge props,
  * asset-version skew) is the framework's {@see InertiaFactory}. The Inertia
  * state it reads is written by one writer only, the framework's
- * {@see InertiaRequestListener}, on the main request the product's kernel
- * serves, with the product's configuration ({@see WpInertiaConfiguration}).
+ * {@see InertiaRequestListener}, on the main request the plugin's kernel
+ * serves, with the plugin's configuration ({@see WpInertiaConfiguration}).
  * This class builds responses and never emits, exits or redirects; it refuses
- * a request the listener did not record (a sub-request, another product's
- * request), so a guest product never renders into another product's page.
+ * a request the listener did not record (a sub-request, another plugin's
+ * request), so a guest plugin never renders into another plugin's page.
  *
- * Shared props are `SharedPropsProviderInterface` services of the product
+ * Shared props are `SharedPropsProviderInterface` services of the plugin
  * (tag `middag.inertia.shared_props`); the CSRF token reaches the page as the
  * framework's `csrfToken` prop (WP-004, rule 12).
  *
@@ -124,7 +124,7 @@ final readonly class InertiaAdapter
 
         if (!$request instanceof Request || !$this->listener->isRecorded($request)) {
             throw new LogicException(sprintf(
-                'The product "%s" renders an Inertia page only for the main request its kernel serves; this request is a sub-request or another product\'s.',
+                'The plugin "%s" renders an Inertia page only for the main request its kernel serves; this request is a sub-request or another plugin\'s.',
                 $this->context->componentName(),
             ));
         }

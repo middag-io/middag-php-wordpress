@@ -17,7 +17,7 @@ use Middag\WordPress\Security\Enum\WooCommerceCapability;
 use Middag\WordPress\Security\Enum\WpCapability;
 
 /**
- * The product's map from domain keys to its own WordPress capabilities.
+ * The plugin's map from domain keys to its own WordPress capabilities.
  *
  * The map is a bijection onto the capabilities the plugin registers and never
  * names a WordPress core or WooCommerce capability. An empty map grants

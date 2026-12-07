@@ -23,8 +23,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * WP-007 rules 2, 3 and 13 and WP-008 rule 23, through the real compiled
- * kernel of a product: the early entry acts only on `admin.php` with a page
- * the product registered, handles each page request once on `admin_init`,
+ * kernel of a plugin: the early entry acts only on `admin.php` with a page
+ * the plugin registered, handles each page request once on `admin_init`,
  * splits a 200 render (head on `admin_init`, body in the shell) and emits any
  * other response on `admin_init` before it ends the request.
  *
@@ -47,7 +47,7 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
             $this->adminInit();
         }
 
-        // admin.php with another product's slug, or with none.
+        // admin.php with another plugin's slug, or with none.
         $this->request('admin.php', ['page' => 'another-plugin']);
         $this->adminInit();
         $this->request('admin.php', []);
@@ -278,7 +278,7 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
     }
 
     /**
-     * Record each `kernel.terminate` of the product's kernel.
+     * Record each `kernel.terminate` of the plugin's kernel.
      */
     private function recordTerminate(): void
     {

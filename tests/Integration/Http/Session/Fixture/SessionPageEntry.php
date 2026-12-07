@@ -16,16 +16,16 @@ use Middag\WordPress\Http\PhpSapiEmitter;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The page entry of the session suite's server: `/session/<product>/<path>`
- * runs `<path>` through the product's own HTTP kernel; `<product>` `both`
- * runs it through each product in turn, two plugins in one request, and
+ * The page entry of the session suite's server: `/session/<plugin>/<path>`
+ * runs `<path>` through the plugin's own HTTP kernel; `<plugin>` `both`
+ * runs it through each plugin in turn, two plugins in one request, and
  * answers `{"<component>": <body>}`. The response leaves through the
  * adapter's emitter after WordPress queued its own `Cache-Control`
  * (`nocache_headers()`), as on wp-admin.
  */
 final class SessionPageEntry
 {
-    private const array PRODUCTS = [
+    private const array PLUGINS = [
         'fixture' => [SessionFixtureKernel::class],
         'other' => [OtherSessionKernel::class],
         'both' => [SessionFixtureKernel::class, OtherSessionKernel::class],
@@ -43,7 +43,7 @@ final class SessionPageEntry
 
         $responses = [];
 
-        foreach (self::PRODUCTS[$match[1]] as $kernelClass) {
+        foreach (self::PLUGINS[$match[1]] as $kernelClass) {
             $handler = $kernelClass::get(SessionPageHandler::class);
 
             if ($handler instanceof SessionPageHandler) {

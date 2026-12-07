@@ -31,7 +31,7 @@ use WeakReference;
 use WP_Session_Tokens;
 
 /**
- * The session of one product on WordPress, with no PHP session (WP-013).
+ * The session of one plugin on WordPress, with no PHP session (WP-013).
  *
  * A logged-in user's record is one user meta row keyed by the component and
  * the WordPress session token; an anonymous visitor's record is one transient
@@ -49,7 +49,7 @@ use WP_Session_Tokens;
  * - `save()` writes only when the bags changed since `start()` or, for an
  *   anonymous record, when less than half of its idle lifetime is left. The
  *   record is JSON, never PHP serialization, and has a size limit.
- * - The storage follows the main request of the product's stack: when it
+ * - The storage follows the main request of the plugin's stack: when it
  *   changes, the next use loads the record of the new request.
  *
  * @api
@@ -106,8 +106,8 @@ final class WpSessionStorage implements HostSessionStorage
     private readonly Closure $sendHeader;
 
     /**
-     * @param HostComponentContextInterface $component                the product
-     * @param RequestStack                  $requests                 the product's request stack
+     * @param HostComponentContextInterface $component                the plugin
+     * @param RequestStack                  $requests                 the plugin's request stack
      * @param WpAuthenticator               $authenticator            the one object that says which request is stateless
      * @param int                           $anonymousIdleTtl         seconds an anonymous record lives after its last write
      * @param int                           $anonymousMaxLifetime     seconds an anonymous record lives at most
@@ -119,7 +119,7 @@ final class WpSessionStorage implements HostSessionStorage
      *
      * `$sapi`, `$headersSent` and `$sendHeader` are test seams outside the
      * compatibility promise: they may be renamed, reordered or removed in a
-     * MINOR. A product leaves them at their defaults.
+     * MINOR. A plugin leaves them at their defaults.
      */
     public function __construct(
         private readonly HostComponentContextInterface $component,
@@ -150,7 +150,7 @@ final class WpSessionStorage implements HostSessionStorage
     }
 
     /**
-     * The storage key of one bag of a product: `_middaglib_<component>_<bag>`.
+     * The storage key of one bag of a plugin: `_middaglib_<component>_<bag>`.
      *
      * @param string $bag `attributes` or `flashes`
      */
@@ -475,7 +475,7 @@ final class WpSessionStorage implements HostSessionStorage
     }
 
     /**
-     * Forgets the loaded state when the product's main request changed.
+     * Forgets the loaded state when the plugin's main request changed.
      */
     private function follow(): void
     {

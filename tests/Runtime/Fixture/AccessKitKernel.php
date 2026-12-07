@@ -12,16 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
-use Middag\WordPress\Runtime\WpProductOptions;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
 
 /**
- * The product the access conformance kits run against: its map holds the
+ * The plugin the access conformance kits run against: its map holds the
  * keys the framework's kit grants; `unknown.capability` is not in it.
  *
  * @internal
  */
-final class AccessKitKernel extends FixtureProductKernel
+final class AccessKitKernel extends FixturePluginKernel
 {
     public const string COMPONENT = 'access-kit';
 
@@ -37,9 +37,9 @@ final class AccessKitKernel extends FixtureProductKernel
         return [[__DIR__, 'Middag\WordPress\Tests\Runtime\Fixture\AccessKit\\', 'sourceDirectory' => 'AccessKit']];
     }
 
-    protected static function product(): WpProductOptions
+    protected static function plugin(): WpPluginOptions
     {
-        return new WpProductOptions(
+        return new WpPluginOptions(
             pluginFile: self::PLUGIN_FILE,
             componentName: self::COMPONENT,
             tablePrefix: 'access_kit_',

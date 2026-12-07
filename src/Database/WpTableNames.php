@@ -16,7 +16,7 @@ use InvalidArgumentException;
 use wpdb;
 
 /**
- * Maps a logical table name to the physical name `$wpdb->prefix . <product prefix> . <name>`.
+ * Maps a logical table name to the physical name `$wpdb->prefix . <plugin prefix> . <name>`.
  *
  * The schema adapter, the SQL dialect and the connection adapter all take the
  * same instance, so they agree on one physical name. The `$wpdb->prefix` is read
@@ -32,22 +32,22 @@ use wpdb;
 final readonly class WpTableNames
 {
     /**
-     * @param string $productPrefix prefix of the product's own tables, `[a-z0-9_]*`
+     * @param string $pluginPrefix prefix of the plugin's own tables, `[a-z0-9_]*`
      *
-     * @throws InvalidArgumentException when the product prefix is malformed
+     * @throws InvalidArgumentException when the plugin prefix is malformed
      */
     public function __construct(
         private wpdb $wpdb,
-        private string $productPrefix,
+        private string $pluginPrefix,
     ) {
-        if (preg_match('/^[a-z0-9_]*$/D', $productPrefix) !== 1) {
-            throw new InvalidArgumentException(sprintf('Product table prefix "%s" must match [a-z0-9_]*.', WpSqlIdentifier::excerpt($productPrefix)));
+        if (preg_match('/^[a-z0-9_]*$/D', $pluginPrefix) !== 1) {
+            throw new InvalidArgumentException(sprintf('Plugin table prefix "%s" must match [a-z0-9_]*.', WpSqlIdentifier::excerpt($pluginPrefix)));
         }
     }
 
     /**
      * Physical name of a logical table. A name that already starts with the
-     * prefix and the product prefix is returned unchanged.
+     * prefix and the plugin prefix is returned unchanged.
      *
      * @throws InvalidArgumentException when the name is not a bare identifier, or the physical name exceeds 64 characters
      */
@@ -57,7 +57,7 @@ final readonly class WpTableNames
             throw new InvalidArgumentException(sprintf('Table name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($logicalName)));
         }
 
-        $prefix = $this->wpdb->prefix . $this->productPrefix;
+        $prefix = $this->wpdb->prefix . $this->pluginPrefix;
         $physical = $prefix !== '' && str_starts_with($logicalName, $prefix) ? $logicalName : $prefix . $logicalName;
 
         if (strlen($physical) > WpSqlIdentifier::MAX_LENGTH) {

@@ -80,7 +80,7 @@ final readonly class WpRequestFactory
 
     /**
      * @param bool                 $honourMethodParameter whether the `_method` form/query parameter may override the method of a
-     *                                                    POST. Off by default; the product turns it on. It works per request: the
+     *                                                    POST. Off by default; the plugin turns it on. It works per request: the
      *                                                    factory copies `_method` into the `X-HTTP-Method-Override` header of the
      *                                                    request it builds and never touches Symfony's process-wide switch
      * @param null|WpAuthenticator $authenticator         the authenticator that adopts the requests of fromGlobals() and fromRestRequest(); null adopts none
@@ -247,7 +247,7 @@ final readonly class WpRequestFactory
     }
 
     /**
-     * When the product honours `_method` and the real method is POST, copy the
+     * When the plugin honours `_method` and the real method is POST, copy the
      * parameter (request bag first, then query) into the override header of
      * this request's server bag. Symfony's process-wide switch is never used.
      *
