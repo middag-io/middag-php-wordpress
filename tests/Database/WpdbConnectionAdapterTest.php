@@ -461,7 +461,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         });
 
         self::assertSame(
-            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_1'], ['RELEASE SAVEPOINT wp_adapter_sp_1'], ['COMMIT']],
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['RELEASE SAVEPOINT wp_adapter_sp_1'], ['RELEASE SAVEPOINT wp_adapter_sp_0'], ['COMMIT']],
             array_column($this->wpdb->calls, 'args'),
         );
     }
@@ -479,8 +479,103 @@ final class WpdbConnectionAdapterTest extends TestCase
         });
 
         self::assertSame(
-            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['COMMIT']],
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['RELEASE SAVEPOINT wp_adapter_sp_0'], ['COMMIT']],
             array_column($this->wpdb->calls, 'args'),
+        );
+    }
+
+    #[Test]
+    public function theOutermostBoundaryHoldsASavepointItReleasesBeforeTheCommit(): void
+    {
+        $this->adapter->transaction(static fn (): null => null);
+
+        self::assertSame(
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['RELEASE SAVEPOINT wp_adapter_sp_0'], ['COMMIT']],
+            array_column($this->wpdb->calls, 'args'),
+        );
+    }
+
+    #[Test]
+    public function aTransactionEndedByTheServerWithNoNestedBoundaryIsNeverReportedAsCommitted(): void
+    {
+        // A deadlock or DDL sent straight through $wpdb, whose error wpdb
+        // swallows, leaves no exception in the work; the outermost
+        // boundary's own savepoint is gone, so its release fails.
+        $ended = new class extends wpdb {
+            public function query(string $query): bool|int
+            {
+                parent::query($query);
+                $this->last_error = $query === 'RELEASE SAVEPOINT wp_adapter_sp_0' ? 'SAVEPOINT wp_adapter_sp_0 does not exist' : '';
+
+                return $this->last_error === '' ? 1 : false;
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($ended, new WpTableNames($ended, ''));
+
+        try {
+            $adapter->transaction(static fn (): string => 'done');
+            self::fail('The boundary reported a commit the server never made.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('may be committed', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('does not exist', (string) $wordPressDatabaseException->getPrevious()?->getMessage());
+        }
+
+        self::assertSame(0, $adapter->transactionDepth());
+        self::assertSame(
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['RELEASE SAVEPOINT wp_adapter_sp_0'], ['ROLLBACK']],
+            array_column($ended->calls, 'args'),
+        );
+    }
+
+    #[Test]
+    public function aTransactionEndedByTheServerFailsTheNestedAndTheOuterBoundary(): void
+    {
+        // A deadlock or a DDL statement ends the transaction: the savepoint
+        // is gone, so its rollback fails and the outer one cannot commit.
+        $ended = new class extends wpdb {
+            public function query(string $query): bool|int
+            {
+                parent::query($query);
+                $this->last_error = str_starts_with($query, 'ROLLBACK TO') ? 'SAVEPOINT wp_adapter_sp_1 does not exist' : '';
+
+                return $this->last_error === '' ? 1 : false;
+            }
+        };
+        $adapter = new WpdbConnectionAdapter($ended, new WpTableNames($ended, ''));
+        $inner = null;
+
+        try {
+            $adapter->transaction(static function (WpdbConnectionAdapter $connection) use (&$inner): void {
+                try {
+                    $connection->transaction(static function (): never {
+                        throw new RuntimeException('deadlock');
+                    });
+                } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                    $inner = $wordPressDatabaseException;
+                }
+
+                try {
+                    $connection->transaction(static fn (): null => null);
+                    self::fail('A nested boundary opened in a transaction the server ended.');
+                } catch (WordPressDatabaseException) {
+                    // No SAVEPOINT is sent: it would run outside any transaction.
+                }
+            });
+            self::fail('The outer boundary committed a transaction the server ended.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $inner);
+        self::assertStringContainsString('does not exist', $inner->getMessage());
+        self::assertSame('deadlock', $inner->getPrevious()?->getMessage());
+        self::assertSame(0, $adapter->transactionDepth());
+        // The failed ROLLBACK TO escalates to a full ROLLBACK at once; the
+        // outermost boundary rolls back again when it ends.
+        self::assertSame(
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK'], ['ROLLBACK']],
+            array_column($ended->calls, 'args'),
         );
     }
 
@@ -519,7 +614,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertSame('done', $result);
         $statements = array_column($this->wpdb->calls, 'args');
         self::assertSame(['START TRANSACTION'], $statements[0]);
-        self::assertSame(['COMMIT'], $statements[1]);
+        self::assertSame(['COMMIT'], $statements[array_key_last($statements)]);
     }
 
     #[Test]
@@ -535,7 +630,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         }
 
         $statements = array_column($this->wpdb->calls, 'args');
-        self::assertSame(['ROLLBACK'], $statements[1]);
+        self::assertSame(['ROLLBACK'], $statements[array_key_last($statements)]);
     }
 
     #[Test]
@@ -696,5 +791,32 @@ final class WpdbConnectionAdapterTest extends TestCase
         $rows = iterator_to_array($this->adapter->cursor('SELECT * FROM wp_t'));
 
         self::assertSame([['id' => '1'], ['id' => '2']], $rows);
+    }
+
+    #[Test]
+    public function transactionDepthCountsNestedCalls(): void
+    {
+        self::assertSame(0, $this->adapter->transactionDepth());
+        $seen = [];
+
+        $this->adapter->transaction(function () use (&$seen): void {
+            $seen[] = $this->adapter->transactionDepth();
+
+            $this->adapter->transaction(function () use (&$seen): void {
+                $seen[] = $this->adapter->transactionDepth();
+            });
+
+            try {
+                $this->adapter->transaction(static function (): never {
+                    throw new RuntimeException('inner');
+                });
+            } catch (RuntimeException) {
+                $seen[] = $this->adapter->transactionDepth();
+            }
+        });
+
+        self::assertSame([1, 2, 1], $seen);
+        self::assertSame(0, $this->adapter->transactionDepth());
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $this->wpdb->sent);
     }
 }

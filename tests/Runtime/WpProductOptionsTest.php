@@ -62,6 +62,7 @@ final class WpProductOptionsTest extends TestCase
             'table prefix with a trailing newline' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', "acme_\n")],
             'negative schema version' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', schemaVersion: -1)],
             'cache group with a dash' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', cacheGroup: 'acme-cache')],
+            'cache group of 41 characters' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', cacheGroup: str_repeat('g', 41))],
             'text domain with upper case' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', textDomain: 'Acme')],
             'failure table with a dot' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', failureTable: 'acme.failed')],
             'empty vendor directory' => [static fn (): WpProductOptions => new WpProductOptions($file, 'acme', 'acme_', vendorDirectory: '')],
@@ -86,6 +87,8 @@ final class WpProductOptionsTest extends TestCase
         $options = new WpProductOptions(self::PLUGIN_FILE, 'acme-orders', 'acme_orders_', schemaVersion: 3);
 
         self::assertSame('acme_orders', $options->cacheGroup);
+        // The longest group the cache pool takes, as the options take it.
+        self::assertSame(str_repeat('g', 40), (new WpProductOptions(self::PLUGIN_FILE, 'acme', 'acme_', cacheGroup: str_repeat('g', 40)))->cacheGroup);
         self::assertSame('acme-orders', $options->textDomain);
         self::assertSame('acme_orders_schema_version', $options->versionOption());
     }

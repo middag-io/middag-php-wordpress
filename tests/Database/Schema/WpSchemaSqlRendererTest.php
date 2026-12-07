@@ -40,14 +40,14 @@ final class WpSchemaSqlRendererTest extends TestCase
 
         self::assertSame(
             "CREATE TABLE wp_acme_widgets (\n"
-            . "  id BIGINT NOT NULL AUTO_INCREMENT,\n"
-            . "  title VARCHAR(100) NOT NULL DEFAULT 'untitled',\n"
-            . "  quantity INT(10) NOT NULL DEFAULT '0',\n"
-            . "  notes TEXT,\n"
-            . "  PRIMARY KEY  (id),\n"
-            . "  KEY owner (owner_id),\n"
-            . "  KEY title_idx (title),\n"
-            . "  UNIQUE KEY quantity_uniq (quantity,title)\n"
+            . "  `id` BIGINT(20) NOT NULL AUTO_INCREMENT,\n"
+            . "  `title` VARCHAR(100) NOT NULL DEFAULT 'untitled',\n"
+            . "  `quantity` INT(10) NOT NULL DEFAULT '0',\n"
+            . "  `notes` TEXT,\n"
+            . "  PRIMARY KEY  (`id`),\n"
+            . "  KEY `owner` (`owner_id`),\n"
+            . "  KEY `title_idx` (`title`),\n"
+            . "  UNIQUE KEY `quantity_uniq` (`quantity`,`title`)\n"
             . ') ' . self::CHARSET . ';',
             $sql,
         );
@@ -56,7 +56,7 @@ final class WpSchemaSqlRendererTest extends TestCase
         self::assertStringNotContainsString('FOREIGN KEY', $sql);
         self::assertStringNotContainsString('REFERENCES', $sql);
         // PRIMARY KEY is followed by two spaces, as dbDelta() requires.
-        self::assertStringContainsString('PRIMARY KEY  (id)', $sql);
+        self::assertStringContainsString('PRIMARY KEY  (`id`)', $sql);
     }
 
     /**
@@ -71,11 +71,18 @@ final class WpSchemaSqlRendererTest extends TestCase
         $wpSql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
         $frameworkSql = $this->frameworkSql($descriptor);
 
-        preg_match('/^  c (\S+)/m', $wpSql, $wp);
+        preg_match('/^  `c` (\S+)/m', $wpSql, $wp);
         preg_match('/^  `?c`? (\S+)/m', $frameworkSql, $framework);
 
         self::assertNotEmpty($wp);
-        self::assertSame($framework[1], $wp[1]);
+        // The one difference is the integer display width, which the renderer
+        // writes as MariaDB reports it so dbDelta() reads no type change.
+        $withoutWidth = static fn (string $type): string => (string) preg_replace('/^(INT|BIGINT|SMALLINT)\(\d+\)$/', '$1', $type);
+        self::assertSame($withoutWidth($framework[1]), $withoutWidth($wp[1]));
+
+        if (\in_array($column['type'], ['int', 'integer', 'bigint', 'smallint'], true)) {
+            self::assertMatchesRegularExpression('/^(INT|BIGINT|SMALLINT)\(\d+\)$/', $wp[1], 'An integer column carries its display width.');
+        }
     }
 
     /**
@@ -103,8 +110,8 @@ final class WpSchemaSqlRendererTest extends TestCase
 
         $sql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
 
-        self::assertStringContainsString("a INT DEFAULT '5'", $sql);
-        self::assertStringContainsString("b VARCHAR(10) DEFAULT 'it\\'s'", $sql);
+        self::assertStringContainsString("`a` INT(11) DEFAULT '5'", $sql);
+        self::assertStringContainsString("`b` VARCHAR(10) DEFAULT 'it\\'s'", $sql);
         self::assertStringNotContainsString('ignored', $sql);
     }
 
@@ -116,7 +123,7 @@ final class WpSchemaSqlRendererTest extends TestCase
             ['name' => 'b', 'type' => 'int', 'notnull' => true],
         ], 'keys' => [['type' => 'primary', 'fields' => ['a', 'b'], 'name' => 'primary']]];
 
-        self::assertStringContainsString('PRIMARY KEY  (a,b)', (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', ''));
+        self::assertStringContainsString('PRIMARY KEY  (`a`,`b`)', (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', ''));
     }
 
     /**

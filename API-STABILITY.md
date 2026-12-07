@@ -17,7 +17,7 @@ Every type carries a class-level annotation that states its stability:
 | Annotation | Meaning |
 |---|---|
 | `@api` | **Public, supported surface.** Consumer plugins may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend the named extension points. Changes follow [Versioning from `2.0.0`](#versioning-from-200); [Extending](#extending) says what each use is promised. |
-| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
+| `@experimental` | **Public, without the promise.** A type that implements a framework port the framework marks `@experimental` (WP-006 rule 3): consumers use it, and its shape may change in a MINOR. Today: `Database\WpTransactionManager`, `Runtime\WpFacadeLoader` and `Runtime\WpKernel`. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the package. |
 
 If a type has no annotation, treat it as `@internal`. Every type in `src/`
@@ -578,6 +578,126 @@ What a product built on this adapter does when it moves to the kernel:
   charset with `$wpdb->set_charset()` or `DB_CHARSET` instead. An `UPDATE`
   whose `SET` clause writes a column named `names` or `character_set_client`,
   and a read such as `SELECT @@character_set_client`, are sent as before;
+- replace `Http\Client\HttpClient` and `HttpResponse`, removed with no
+  alias, with Symfony's `HttpClientInterface` (or the PSR-18
+  `ClientInterface`) the container binds: `request()` returns a
+  `ResponseInterface`, a refused destination and a transport failure throw
+  `TransportExceptionInterface`, and a 4xx or 5xx throws when the content is
+  read unless `getContent(false)` is used. The certificate arguments
+  `certPath`, `certPassword` and `keyPath` become the request options
+  `local_cert`, `passphrase` and `local_pk`. Test with `MockHttpClient`;
+- expect the HTTP client to refuse, before it connects, a destination any of
+  whose A or AAAA addresses is not public (loopback, private, link-local and
+  cloud metadata, CGNAT, every private IPv6 range and every IPv6 form that
+  embeds an IPv4 address), an IPv6 literal URL, a scheme other than http and
+  https, a port outside `http_allowed_safe_ports`, and such a destination on
+  any redirect hop. A site reaches an internal service by allowing its host
+  through `http_request_host_is_external`; the link-local ranges and the
+  known cloud metadata addresses of [Outgoing HTTP](#outgoing-http-s11),
+  `168.63.129.16` included, stay refused for every host. The client reads its proxy from
+  `WP_PROXY_*`, never from the environment variables, and refuses, in
+  `request()` and in `withOptions()`, a `proxy`, `no_proxy` or `bindto`
+  option and the `extra.curl` options that send the request to another
+  address, proxy, socket, resolver or URL (`CURLOPT_CONNECT_TO`,
+  `CURLOPT_PRE_PROXY`, `CURLOPT_PROXYTYPE`, `CURLOPT_PROXYPORT`,
+  `CURLOPT_ABSTRACT_UNIX_SOCKET`, `CURLOPT_DOH_URL`, `CURLOPT_DNS_SERVERS`,
+  `CURLOPT_DNS_INTERFACE`, `CURLOPT_DNS_LOCAL_IP4`, `CURLOPT_DNS_LOCAL_IP6`,
+  `CURLOPT_ALTSVC`, `CURLOPT_ALTSVC_CTRL`, `CURLOPT_HSTS`,
+  `CURLOPT_HSTS_CTRL`, `CURLOPT_REQUEST_TARGET`, matched by curl's option
+  number), with Symfony's `InvalidArgumentException` (a
+  `TransportExceptionInterface`);
+- replace `Support\CacheSupportPsr16`, removed with no alias, with Symfony's
+  `Psr16Cache` over the `cache.app` pool the container binds over
+  `WpProductOptions::$cacheGroup`. The transient backend of
+  `WpObjectCacheAdapter` stores its values in a new form, so the entries it
+  wrote before read as misses once;
+- replace `Filesystem\WpUploadsFilesystem`, removed with no alias, with the
+  `FilesystemInterface` the container binds, the protected store
+  `Filesystem\WpPrivateFilesystem`: the files move from
+  `<uploads basedir>/<component>` to
+  `<uploads basedir>/middaglib-private/<plugin-slug>-<segment>`, where the
+  segment is a random value the site draws once, or to the directory the
+  product passes as `WpProductOptions::$privateDirectory` (set it from a
+  constant, above the document root where one exists); a stored file is not
+  served by its URL, and a path with a dot segment, `web.config` or
+  `index.php` is refused. A name is stored only when it has an extension and
+  every extension of every segment is on the inert list
+  `txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin` (`report.txt` and `archive.tar.gz` are stored;
+  `page`, `notes.md`, `key.pem`, `v1.2.txt`, `a.php.txt` and
+  `report.xslt` are refused): rename what you store, for example a key to
+  `key.bin` or `key.txt`. The deny files also send
+  `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`
+  where the server reads them. The store encrypts nothing and adds no
+  MAC: encrypt a secret before you write it. Add the nginx rule of
+  [Protected store](#protected-store). Keep files that must be public in the
+  media library;
+- type-hint `TransactionManagerInterface` for the transaction boundaries:
+  the container binds `Database\WpTransactionManager` (`@experimental`) over
+  the connection adapter. Inside an open boundary a failure rethrows and
+  undoes only the inner work; the outer boundary decides. The transaction
+  belongs to the `$wpdb` connection: a boundary another product opens inside
+  yours is a savepoint and commits with yours. The copies of this package
+  that the products on a site bundle share that state through the
+  `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with
+  `version` (1), `depth`, `ended`, `session` and `rollbackOnTimeout`; this
+  shape is part of the promise, and a change of it raises `version`. An
+  adapter that finds a state of another version there, or another value,
+  leaves it as it is and opens no boundary (it throws
+  `WordPressDatabaseException`), since the copy that left it may hold an
+  open transaction. `executeGraceful()` refuses
+  an operation that returns a `Throwable` with a `LogicException`. When the
+  server ends the transaction (a deadlock, MariaDB's record changed since
+  last read (1020), DDL, a lock wait timeout when
+  `innodb_rollback_on_timeout` is ON, or a session it dropped and wpdb
+  replaced), the adapter throws `WordPressDatabaseException`, refuses every
+  further write in the boundary (`execute()`, `insert()`, `update()`,
+  `delete()`) and never reports a commit; work before and
+  after that point may be committed. This holds for a statement sent
+  straight through `$wpdb` too, such as a WordPress core write whose error
+  wpdb swallows: the outermost boundary holds a savepoint of its own, whose
+  release before the `COMMIT` fails once the server ended the transaction. A
+  failed nested boundary then throws that exception, with the original as
+  its previous. A failed boundary whose rollback cannot run on the session
+  that started the transaction (wpdb reconnected, or a read/write-splitting
+  drop-in such as HyperDB read from a replica) still sends a plain
+  `ROLLBACK`, which such a drop-in routes to the primary, before it throws,
+  so it never leaves the transaction open; a nested one rolls back the whole
+  transaction then. With InnoDB's default, a lock wait timeout rolls back
+  only its statement. `execute()` refuses inside a boundary DDL (`CREATE`,
+  `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, the `TEMPORARY` forms included,
+  although they do not commit) and every statement that ends the open
+  transaction or may end it, read by its first keyword, with and without
+  the text of each version-gated executable comment (`/*!NNNNN ... */`,
+  MariaDB's `/*M! ... */`), which a server may skip: transaction control
+  (`COMMIT`, `ROLLBACK`, `BEGIN`, `START`, `RELEASE`, `XA`, and a `SET` of
+  `autocommit` in any scope, quoted or not), the statements MySQL 8.4 and
+  MariaDB 11.4 commit the open transaction before (`LOCK`, `UNLOCK`,
+  `OPTIMIZE`, `ANALYZE`, `REPAIR`, `CHECK`, `FLUSH`, `GRANT`, `REVOKE`,
+  `RESET`, `INSTALL`, `UNINSTALL`, `IMPORT`, `LOAD INDEX`, `CACHE INDEX`,
+  `SET PASSWORD`, `STOP`, `CHANGE`, `BACKUP`, `SHUTDOWN`), and the
+  statements whose body it does not read (a compound statement outside a
+  routine: `IF`, `CASE`, `WHILE`, `LOOP`, `REPEAT`, `FOR`, `BEGIN NOT
+  ATOMIC` or a block that opens with a label, and under MariaDB's
+  `sql_mode=ORACLE` a block that opens with `DECLARE` or a `<<label>>`;
+  `CALL`; `EXECUTE`, MariaDB's
+  `EXECUTE IMMEDIATE` included). It also refuses a `SAVEPOINT` with a
+  name the adapter reserves (`wp_adapter_sp_<n>`, bare or quoted, in any
+  case), which would replace the savepoint a failed boundary rolls back
+  to. Not guarded: `fetch()` and `fetchAll()`, which are reads; a
+  statement sent straight through `$wpdb`; and a second statement a
+  drop-in that allows several per query runs after the first. The savepoint the
+  outermost boundary holds is the backstop for the statements that end the
+  transaction: its release fails, and the boundary rolls back and throws
+  instead of committing. A rollback does not undo a write to a table without
+  transactions (MyISAM).
+  `WpdbConnectionAdapter::transactionDepth()` and the nullable
+  `WpProductOptions::$privateDirectory` are new and additive;
+- expect the plugin schema SQL to quote every name and to carry the integer
+  display width MariaDB reports (`BIGINT(20)`), so on MariaDB an upgrade no
+  longer reports a type change for the integer columns, and a reserved word
+  is a usable key or column name; run
+  `Database\Schema\Conformance\PluginSchemaConformanceTestCase` in the
+  product's integration suite over its schema classes;
 
 ## Lifecycle
 
@@ -977,6 +1097,159 @@ inside an executable comment the server skips (`SET @a = 1 /*M!999999 ;*/,
 NAMES gbk`) does not end it. The tests are
 `WpdbSetStatementTest` and `WpdbCharsetChangeTest`.
 
+## Outgoing HTTP (S11)
+
+The container binds Symfony's `HttpClientInterface` (and the framework the
+PSR-18 `ClientInterface` over it) to the framework's `GuardedHttpClient`
+with the WordPress destination guard, built at run time by
+`Http\Client\WpHttpClientFactory`, so the dump holds the call and no option.
+The options come from `Http\Client\WpHttpOptions` (`@api`): the CA bundle
+WordPress ships, `https_ssl_verify`, WordPress's 5-second timeout and 5
+redirects, and the proxy of `WP_PROXY_HOST`, `WP_PROXY_PORT`,
+`WP_PROXY_USERNAME`, `WP_PROXY_PASSWORD` and `WP_PROXY_BYPASS_HOSTS`; without
+a WordPress proxy the environment's proxy variables are not read.
+
+Before the first request and before every redirect hop the guard asks
+`wp_http_validate_url()` (scheme http or https, no user info, a port of
+`http_allowed_safe_ports`, no local IPv4 address, no IPv6 literal), then
+`WP_Http::block_request()` (`WP_HTTP_BLOCK_EXTERNAL`, `WP_ACCESSIBLE_HOSTS`,
+`block_local_requests`), then checks every A and AAAA address of the host
+against the framework's public ranges, which refuse loopback, private,
+link-local and cloud-metadata addresses, CGNAT, multicast, reserved and
+documentation ranges, `::1`, `fc00::/7`, `fe80::/10` and every IPv6 form that
+embeds an IPv4 address. The address it checked is the one the connection
+uses (the `resolve` pin), so a DNS answer given after the check is never
+connected to, and the address the transport reports is checked again. With a
+proxy the destination is checked the same way and only the proxy's own
+addresses are accepted as the connected one; a client and a guard that
+disagree fail closed. The proxy is only the site's: a `proxy`, `no_proxy` or
+`bindto` option of the caller, or an `extra.curl` option that picks another
+address, proxy, socket, resolver or URL, in a request or in `withOptions()`,
+is refused before any connection, because the guarded client would accept the address of any
+proxy it is given. `http_request_host_is_external` is the one switch, as
+for any WordPress request; WordPress core uses it to allow the site's own
+host and the `allowed_redirect_hosts`. A host it allows skips the address
+check. The link-local ranges and the known cloud metadata and host-agent
+addresses stay refused for every host, allowed or not: `169.254.0.0/16` and `fe80::/10`; `fd00:ec2::254` and `fd00:ec2::23` (AWS over IPv6); `100.100.100.200` (Alibaba Cloud); `192.0.0.192` and `fd00:c1::a9fe:a9fe` (Oracle Cloud); `fd20:ce::254` (GCP over IPv6); `fd00:42::42` (Scaleway over IPv6); `168.63.129.16` (Azure's WireServer, outside every private range); each IPv4 one also in its IPv4-mapped, IPv4-compatible and NAT64 forms. An
+address with a zone id (`fe80::1%eth0`) is judged without it, and one that
+cannot be parsed is refused. A cloud whose metadata service has another
+address is not covered: block it at the proxy or the network. No option,
+constant or other filter turns the guard off.
+
+The proof runs on a real WordPress with real curl, with no WordPress
+function stubbed: `WpDestinationGuardRangesTest`, `WpDestinationGuardPinTest`
+(pin on every hop, rebinding, a redirect to a private address refused, and
+one to `file`, `gopher`, `ftp` or `dict` returned unfollowed), `WpDestinationGuardAssertConnectedTest`,
+`WpDestinationGuardProxyTest`, `WpDestinationGuardBlockRequestTest`,
+`WpDestinationGuardValidateUrlTest`, `WpDestinationGuardSiteHostTest`,
+`WpDestinationGuardNoSwitchTest`, `WpHttpFailureRulesTest` and
+`WpHttpOptionsTest` under `tests/Integration/Http/Client`, and the framework's
+decorator kit (`WpHttpClientDecoratorConformanceTest`).
+
+Deviations from Symfony and from `WP_Http`: the client is Symfony's, so
+`pre_http_request`, `http_request_args`, `http_response` and
+`pre_http_send_through_proxy` do not fire (a test uses `MockHttpClient`);
+`https_ssl_verify` is applied once per client, with an empty URL; an IPv6
+literal URL is refused because `wp_http_validate_url()` refuses it.
+
+## Cache
+
+`cache.app` is a `Cache\WpObjectCacheAdapter` over the product's cache group.
+The backend is chosen once per pool and per installation: the object cache
+when a persistent drop-in is loaded, transients otherwise, never the
+per-request object cache. `clear()` bumps a namespace version and never
+flushes a group. PSR-16 is Symfony's `Psr16Cache` over the pool. The
+framework's cache kit runs on both backends and on the transient backend of
+a real WordPress (`WpObjectCacheAdapterConformanceTest`,
+`WpTransientCacheAdapterConformanceTest`,
+`WpTransientCacheAdapterOnWordPressTest`). `Support\CacheSupport` and
+`Support\TransientSupport` stay as host seams of the support layer.
+
+## Protected store
+
+The `FilesystemInterface` of a product is `Filesystem\WpPrivateFilesystem`,
+in `<uploads basedir>/middaglib-private/<plugin-slug>-<segment>` or in the
+directory the product passes as `WpProductOptions::$privateDirectory`. The
+segment is 128 random bits the site draws once and keeps in the option
+`middaglib_private_store_segment` (never autoloaded, never part of a URL),
+so the URL of a stored file cannot be derived from the public plugin slug;
+the `middaglib-private` directory holds the deny files too, so it lists no
+store. It has the controls
+of the container dump: the directory holds an `index.php`, an `.htaccess`
+and a `web.config` that deny every request; directories are `0750` and files
+`0640`; a symbolic link anywhere in the store, a directory the group can
+write or others can access, a file the group or others can write, and a
+directory or file another user owns are refused; the store is never in a
+plugins directory, the plugin's own directory or a system temporary
+directory, and never falls back to one. A path with a `..` segment, a NUL
+byte, a segment that starts with a dot, or a segment named `web.config` or
+`index.php` is refused, so no write lifts a deny file. A segment that ends
+with a space or a dot or holds a colon is refused too: Windows would trim it
+or read it as a stream into another name (`a.php ` or `a.php::$DATA` writes
+`a.php`). A name is stored only when it has an extension and every
+extension of every segment, in any position (`a.php.txt` and
+`page.html.gz`, which Apache's `mod_mime` also maps), is on the inert list
+`txt`, `csv`, `json`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `zip`, `tar`, `gz` and `bin`. The stock types of Apache (its `mime.types`, and
+`AddType application/x-gzip .gz` in its stock `httpd.conf`), of Debian and
+Ubuntu Apache (`/etc/mime.types` of `media-types`, and `mime.conf`), nginx and IIS
+map each of them to text, an image, a PDF, an archive or
+`application/octet-stream`, which a browser never renders as a page of the
+site, and to no handler. `log` is not on the list: the `/etc/mime.types` of
+Debian and Ubuntu has no entry for it, so their Apache sends a `.log` with
+no Content-Type. A name without an extension and every other
+extension are refused: Apache sends no Content-Type for a name it cannot
+map, which the browser sniffs as HTML; it sends `application/*+xml` for
+`xslt`, `rdf`, `atom`, `mathml`, `wsdl`, `kml` and the like, whose XHTML
+elements run script; and a site may map `php`, `phtml`, `phar`, `cgi`,
+`shtml`, `asp`, `pl`, `py`, `jsp` or any other extension to a handler. So a
+server that skips the deny rule has no script to run and no same-origin
+page to serve. Where the server reads them and has the module, the deny
+files also send `X-Content-Type-Options: nosniff` and
+`Content-Disposition: attachment` (the `.htaccess` under `IfModule
+mod_headers.c`, the `web.config` through `customHeaders`), so a file served
+anyway is a download of its declared type.
+
+The store gives no confidentiality or integrity beyond the web server's
+denial and the file modes: nothing is encrypted and nothing carries a MAC.
+Any local user or process that can read or write the directory, and a web
+server that ignores the deny rules, sees or changes the files as they are.
+Encrypt a secret (and authenticate it, for example with libsodium's
+`sodium_crypto_secretbox()`) before you write it. Apache reads the `.htaccess` only when the
+uploads directory allows `AllowOverride AuthConfig` (or `All`); with
+`AllowOverride None` it serves a stored file (the inert list above keeps it
+from being a script or a page), so add a server-level
+`<Directory>` with `Require all denied` for the store, or set
+`privateDirectory` outside the web root. The header lines need
+`AllowOverride FileInfo` too: with `AuthConfig` alone Apache answers 500
+instead of 403, and still serves no file. Nginx reads no deny file, so add
+this rule to the site's `server` block:
+
+```nginx
+location ~* /wp-content/uploads/middaglib-private/ {
+    deny all;
+    return 403;
+}
+```
+
+Uninstall keeps the store: the files are the product's data, so a product
+that keeps nothing after uninstall deletes them in `onUninstall()` through
+the store's own `delete()`, path by path. The segment option is shared by
+every product of the site and stays.
+
+The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
+(`WpFilesystemConformanceTest`).
+
+## Plugin schema test case
+
+`Database\Schema\Conformance\PluginSchemaConformanceTestCase` (`@api`)
+checks a product's schema classes against the columns its domain uses, on a
+real database: every table and column is declared, installing creates every
+table under the site and product prefixes with its columns and keys, a
+second `dbDelta()` reports no change, a new column is added by the upgrade,
+a type change is refused with the column named, and two prefixes never
+touch each other. A product extends it in its integration suite. It imports
+PHPUnit, which that suite installs.
+
 ## Shortcode output
 
 A shortcode registered by the adapter, through
@@ -1034,12 +1307,14 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Database
 
+- `Middag\WordPress\Database\Schema\Conformance\PluginSchemaConformanceTestCase`
 - `Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter`
 - `Middag\WordPress\Database\Schema\WpMigrationRunner`
 - `Middag\WordPress\Database\Schema\WpSchemaUpgrader`
 - `Middag\WordPress\Database\WpTableNames`
 - `Middag\WordPress\Database\WpdbConnectionAdapter`
 - `Middag\WordPress\Database\WpdbSqlDialect`
+- `Middag\WordPress\Database\WpTransactionManager` (`@experimental`)
 
 ### Definition
 
@@ -1086,13 +1361,12 @@ Every type tagged `@api` in `src/`, by namespace.
 
 ### Filesystem
 
-- `Middag\WordPress\Filesystem\WpUploadsFilesystem`
+- `Middag\WordPress\Filesystem\WpPrivateFilesystem`
 
 ### Http
 
 - `Middag\WordPress\Http\Auth\WpAuthenticator`
-- `Middag\WordPress\Http\Client\HttpClient`
-- `Middag\WordPress\Http\Client\HttpResponse`
+- `Middag\WordPress\Http\Client\WpHttpOptions`
 - `Middag\WordPress\Http\Contract\ResponseEmitterInterface`
 - `Middag\WordPress\Http\Contract\RestControllerInterface`
 - `Middag\WordPress\Http\Contract\RouterInterface`
@@ -1170,7 +1444,6 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Support\AdminSupport`
 - `Middag\WordPress\Support\CacheSupport`
-- `Middag\WordPress\Support\CacheSupportPsr16`
 - `Middag\WordPress\Support\MetaSupport`
 - `Middag\WordPress\Support\OptionSupport`
 - `Middag\WordPress\Support\PostTypeSupport`

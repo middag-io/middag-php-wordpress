@@ -77,13 +77,13 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
         $GLOBALS['__wp_test_dbdelta'] = [];
         $this->adapter->addColumn('widgets', ['name' => 'weight', 'type' => 'int', 'notnull' => false]);
         self::assertCount(2, $GLOBALS['__wp_test_dbdelta']);
-        self::assertStringContainsString("\n  weight INT,", $GLOBALS['__wp_test_dbdelta'][1]['sql']);
-        self::assertStringContainsString('title VARCHAR(100)', $GLOBALS['__wp_test_dbdelta'][1]['sql']);
+        self::assertStringContainsString("\n  `weight` INT(11),", $GLOBALS['__wp_test_dbdelta'][1]['sql']);
+        self::assertStringContainsString('`title` VARCHAR(100)', $GLOBALS['__wp_test_dbdelta'][1]['sql']);
 
         $GLOBALS['__wp_test_dbdelta'] = [];
         $this->adapter->addIndex('widgets', ['name' => 'extra_idx', 'fields' => ['quantity']]);
         self::assertCount(2, $GLOBALS['__wp_test_dbdelta']);
-        self::assertStringContainsString('KEY extra_idx (quantity)', $GLOBALS['__wp_test_dbdelta'][1]['sql']);
+        self::assertStringContainsString('KEY `extra_idx` (`quantity`)', $GLOBALS['__wp_test_dbdelta'][1]['sql']);
 
         // A type change is refused naming the column, and nothing runs.
         foreach (['Changed type of wp_acme_widgets.title from varchar(50) to varchar(100)', 'Changed default value of wp_acme_widgets.title from a to b'] as $message) {

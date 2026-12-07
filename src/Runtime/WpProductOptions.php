@@ -36,6 +36,9 @@ final readonly class WpProductOptions
 
     private const string IDENTIFIER_PATTERN = '/^[a-z0-9_]+$/D';
 
+    /** The cache group `WpObjectCacheAdapter` accepts. */
+    private const string CACHE_GROUP_PATTERN = '/^[a-z0-9_]{1,40}$/D';
+
     public string $cacheGroup;
 
     public string $textDomain;
@@ -45,13 +48,14 @@ final readonly class WpProductOptions
      * @param string       $componentName      ^[a-z][a-z0-9_-]{0,39}$
      * @param string       $tablePrefix        prefix of the product's tables after the site prefix: ^[a-z0-9_]+$, never empty
      * @param int          $schemaVersion      0 means the product has no tables
-     * @param null|string  $cacheGroup         the component name with '-' as '_' when null
+     * @param null|string  $cacheGroup         [a-z0-9_]{1,40}; the component name with '-' as '_' when null
      * @param null|string  $textDomain         the component name when null
      * @param null|string  $failureTable       the durable failure table; null when nothing is async
      * @param null|Closure $bearerTokenCheck   Closure(): bool, "a token plugin authenticated this request"
      * @param null|string  $vendorDirectory    the product's own vendor directory; <plugin directory>/vendor when null
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
+     * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug>-<segment> when null
      *
      * @throws InvalidArgumentException when a value does not match its pattern
      */
@@ -68,6 +72,7 @@ final readonly class WpProductOptions
         public ?string $vendorDirectory = null,
         public ?string $containerDirectory = null,
         public string $flashBag = FlashBag::class,
+        public ?string $privateDirectory = null,
     ) {
         if ($pluginFile === '' || !str_ends_with($pluginFile, '.php')) {
             throw new InvalidArgumentException('The plugin file must be the path of the plugin main PHP file.');
@@ -88,8 +93,8 @@ final readonly class WpProductOptions
         $this->cacheGroup = $cacheGroup ?? str_replace('-', '_', $componentName);
         $this->textDomain = $textDomain ?? $componentName;
 
-        if (preg_match(self::IDENTIFIER_PATTERN, $this->cacheGroup) !== 1) {
-            throw new InvalidArgumentException(sprintf('The cache group must match [a-z0-9_]+, "%s" given.', WpSqlIdentifier::excerpt($this->cacheGroup)));
+        if (preg_match(self::CACHE_GROUP_PATTERN, $this->cacheGroup) !== 1) {
+            throw new InvalidArgumentException(sprintf('The cache group must match [a-z0-9_]{1,40}, "%s" given.', WpSqlIdentifier::excerpt($this->cacheGroup)));
         }
 
         if (preg_match(self::COMPONENT_PATTERN, $this->textDomain) !== 1) {
@@ -104,7 +109,7 @@ final readonly class WpProductOptions
             throw new InvalidArgumentException(sprintf('The flash bag is %s or %s, "%s" given.', FlashBag::class, AutoExpireFlashBag::class, WpSqlIdentifier::excerpt($flashBag)));
         }
 
-        foreach (['vendorDirectory' => $vendorDirectory, 'containerDirectory' => $containerDirectory] as $name => $directory) {
+        foreach (['vendorDirectory' => $vendorDirectory, 'containerDirectory' => $containerDirectory, 'privateDirectory' => $privateDirectory] as $name => $directory) {
             if ($directory === '') {
                 throw new InvalidArgumentException(sprintf('The %s must be null or a path, an empty string given.', $name));
             }

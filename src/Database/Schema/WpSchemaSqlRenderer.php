@@ -62,7 +62,7 @@ final class WpSchemaSqlRenderer
         $primary = $sequenceColumn !== null ? [$sequenceColumn] : $this->primaryFields($descriptor);
 
         if ($primary !== []) {
-            $lines[] = 'PRIMARY KEY  (' . implode(',', $primary) . ')';
+            $lines[] = 'PRIMARY KEY  (' . $this->quotedList($primary) . ')';
         }
 
         foreach ($descriptor['keys'] ?? [] as $key) {
@@ -91,7 +91,7 @@ final class WpSchemaSqlRenderer
         $this->assertIdentifier($name);
 
         $type = $this->mapType($column);
-        $parts = [$name, $type];
+        $parts = ['`' . $name . '`', $type];
 
         if (!empty($column['notnull'])) {
             $parts[] = 'NOT NULL';
@@ -116,9 +116,12 @@ final class WpSchemaSqlRenderer
         $length = $column['length'] ?? null;
 
         return match ($type) {
-            'int', 'integer' => $length !== null ? sprintf('INT(%d)', $length) : 'INT',
-            'bigint' => 'BIGINT',
-            'smallint' => 'SMALLINT',
+            // The display widths MariaDB reports, as WordPress core's own schema
+            // writes them: dbDelta() compares the type text, and MySQL 8.0.17+
+            // ignores a width that is the only difference.
+            'int', 'integer' => sprintf('INT(%d)', $length ?? 11),
+            'bigint' => 'BIGINT(20)',
+            'smallint' => 'SMALLINT(6)',
             'char', 'varchar' => 'VARCHAR(' . (int) ($length ?? 255) . ')',
             'text', 'longtext' => 'TEXT',
             'float', 'number' => 'DOUBLE',
@@ -164,7 +167,19 @@ final class WpSchemaSqlRenderer
             throw new InvalidArgumentException(sprintf('Key "%s" must declare at least one column.', $name));
         }
 
-        return sprintf('%s %s (%s)', $keyword, $name, implode(',', $fields));
+        return sprintf('%s `%s` (%s)', $keyword, $name, $this->quotedList($fields));
+    }
+
+    /**
+     * Checked names, each in backticks: a reserved word (`order`, `key`) is a
+     * usable column or key name, and dbDelta() strips the backticks when it
+     * compares.
+     *
+     * @param list<string> $names
+     */
+    private function quotedList(array $names): string
+    {
+        return implode(',', array_map(static fn (string $name): string => '`' . $name . '`', $names));
     }
 
     /**
