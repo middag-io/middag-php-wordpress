@@ -339,16 +339,14 @@ abstract class WpKernel implements HostKernelInterface
     {
         $options = self::pluginOptions();
 
-        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
-        self::lifecycleCache($options)?->remove();
-
-        delete_option(self::rewriteFingerprintOption($options));
-
+        self::removeWithoutContainer($options);
         static::onUninstall();
-        self::runUninstallEntry($options);
-        // The boot of the entry may have written a dump again; nothing of the
-        // plugin's container outlives its uninstall.
-        self::lifecycleCache($options)?->remove();
+
+        if (self::runUninstallEntry($options)) {
+            // The boot of the entry runs the schema step and may write a dump:
+            // what the container-free cleanup removed is removed again.
+            self::removeWithoutContainer($options);
+        }
     }
 
     /**
@@ -549,25 +547,38 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
+     * The library's uninstall cleanup that needs no container: the messenger's
+     * tables, options and actions, the container dump and the rewrite
+     * fingerprint.
+     */
+    private static function removeWithoutContainer(WpPluginOptions $options): void
+    {
+        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
+        self::lifecycleCache($options)?->remove();
+        delete_option(self::rewriteFingerprintOption($options));
+    }
+
+    /**
      * Boot and run the plugin's `PluginUninstallInterface` entry when it has
      * one. A failed boot or a throwing entry is logged, never rethrown, so
      * WordPress still deletes the plugin's files (WP-011, lifecycle).
+     * Answers whether the plugin booted.
      */
-    private static function runUninstallEntry(WpPluginOptions $options): void
+    private static function runUninstallEntry(WpPluginOptions $options): bool
     {
         self::init();
 
         try {
             $entry = self::get(PluginUninstallInterface::class);
         } catch (ServiceNotFoundException) {
-            return;
+            return true;
         } catch (Throwable $throwable) {
             (new ErrorLogFallbackLogger())->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
                 'plugin' => $options->componentName,
                 'message' => $throwable->getMessage(),
             ]);
 
-            return;
+            return false;
         }
 
         try {
@@ -580,6 +591,8 @@ abstract class WpKernel implements HostKernelInterface
                 'exception' => $throwable,
             ]);
         }
+
+        return true;
     }
 
     /**
