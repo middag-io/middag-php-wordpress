@@ -16,6 +16,7 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\WordPress\Tests\Integration\Http\Fixture\ItemInput;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
@@ -83,6 +84,15 @@ final class ItemsController
         self::$ran[] = 'ping';
 
         return ['pong' => true];
+    }
+
+    #[Route('/explode', methods: ['GET'])]
+    #[Auth(login: false)]
+    public function explode(): never
+    {
+        self::$ran[] = 'explode';
+
+        throw new RuntimeException('The item store is down.');
     }
 
     /**

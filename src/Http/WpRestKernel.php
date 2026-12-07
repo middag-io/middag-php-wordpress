@@ -15,6 +15,7 @@ namespace Middag\WordPress\Http;
 use LogicException;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
@@ -493,11 +494,31 @@ final class WpRestKernel
         return new WP_Error($code, Response::$statusTexts[$status] ?? 'Error', ['status' => $status, 'error' => $code]);
     }
 
+    /**
+     * The decoded JSON body as `WP_REST_Response` data: objects become arrays,
+     * so `_fields`, `_embed` and `rest_post_dispatch` read them as WordPress's
+     * own data, except an empty object, which stays an object so WordPress
+     * encodes it back as `{}`, never `[]`.
+     */
+    private static function restData(mixed $value): mixed
+    {
+        if ($value instanceof stdClass) {
+            $properties = get_object_vars($value);
+
+            return $properties === [] ? $value : array_map(self::restData(...), $properties);
+        }
+
+        return \is_array($value) ? array_map(self::restData(...), $value) : $value;
+    }
+
     private function errorResponse(int $status): WP_REST_Response
     {
         $code = ErrorCode::resolve($status);
 
-        return new WP_REST_Response(['error' => $code, 'message' => Response::$statusTexts[$status] ?? 'Error'], $status);
+        // The client-safe text the renderer writes for a server error.
+        $message = $status === Response::HTTP_INTERNAL_SERVER_ERROR ? 'Server Error' : Response::$statusTexts[$status] ?? 'Server Error';
+
+        return new WP_REST_Response(ErrorEnvelope::body($code, $message), $status, ['Cache-Control' => 'no-store']);
     }
 
     private function hook(): void
@@ -553,7 +574,7 @@ final class WpRestKernel
 
             if (\is_string($content)) {
                 try {
-                    return new WP_REST_Response($content === '' ? null : json_decode($content, true, 512, JSON_THROW_ON_ERROR), $status, $headers);
+                    return new WP_REST_Response($content === '' ? null : self::restData(json_decode($content, false, 512, JSON_THROW_ON_ERROR)), $status, $headers);
                 } catch (Throwable) {
                     // Not JSON after all: send the body as it is.
                 }
