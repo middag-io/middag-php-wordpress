@@ -247,7 +247,23 @@ native WordPress actions, so a theme or a satellite plugin hears them with
   one request have two hook namespaces and never hear each other.
 
 `Bus\WpUserContext` returns `?int`: the narrowing the port allows, because a
-WordPress user id is always an integer.
+WordPress user id is always an integer. It returns `null`, whoever WordPress
+has authenticated, in the contexts it detects:
+
+- a WP-Cron run (`wp_doing_cron()`);
+- Action Scheduler's queue runner (`action_scheduler_run_queue`);
+- the whole loopback request of Action Scheduler's async runner
+  (`admin-ajax.php` with `action=as_async_request_queue_runner`), which
+  carries the cookies of whoever triggered it;
+- an Action Scheduler action being processed by a runner that extends
+  `ActionScheduler_Abstract_QueueRunner`, `wp action-scheduler run` and the
+  admin list table included.
+
+Work there runs with no user. Other contexts are not detected. In particular,
+another library's loopback that forwards `$_COOKIE`, such as a third-party
+`WP_Background_Process` or `WP_Async_Request`, resolves the user who triggered
+it: code that dispatches there passes an explicit `UserContextStamp`, `null`
+for work with no user.
 
 ### One copy of each library per site
 

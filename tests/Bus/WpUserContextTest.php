@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Bus;
 
+use ActionScheduler_QueueRunner;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\WordPress\Bus\WpUserContext;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -38,7 +39,7 @@ final class WpUserContextTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_user_id']);
+        unset($GLOBALS['__wp_test_user_id'], $GLOBALS['__wp_test_doing_cron'], $GLOBALS['__wp_test_current_action'], $GLOBALS['__wp_test_doing_ajax'], $_REQUEST['action']);
     }
 
     // -------------------------------------------------------------------------
@@ -96,6 +97,84 @@ final class WpUserContextTest extends TestCase
 
         $GLOBALS['__wp_test_user_id'] = 100000;
         self::assertSame(100000, $this->context->getCurrentUserId());
+    }
+
+    // -------------------------------------------------------------------------
+    // Work no user asked for: WP-Cron and Action Scheduler
+    // -------------------------------------------------------------------------
+
+    #[Test]
+    public function returnsNullInAWpCronRunWhateverUserIsAuthenticated(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_doing_cron'] = true;
+
+        self::assertNull($this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function returnsNullInTheActionSchedulerQueueRunner(): void
+    {
+        // The async runner is a loopback request with the cookies of whoever triggered it.
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_current_action'] = 'action_scheduler_run_queue';
+
+        self::assertNull($this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function returnsNullInTheWholeActionSchedulerLoopbackRequest(): void
+    {
+        // init, admin_init and shutdown of the loopback run outside action_scheduler_run_queue.
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_doing_ajax'] = true;
+        $_REQUEST['action'] = 'as_async_request_queue_runner';
+
+        self::assertNull($this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function anotherAjaxRequestStillResolvesTheUser(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_doing_ajax'] = true;
+        $_REQUEST['action'] = 'heartbeat';
+
+        self::assertSame(42, $this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function theLoopbackActionOutsideAjaxStillResolvesTheUser(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $_REQUEST['action'] = 'as_async_request_queue_runner';
+
+        self::assertSame(42, $this->context->getCurrentUserId());
+    }
+
+    #[Test]
+    public function returnsNullWhileAnActionSchedulerActionIsProcessed(): void
+    {
+        require_once __DIR__ . '/../stubs/action-scheduler-runner-stub.php';
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $seen = 'not run';
+
+        // Any runner: WP-CLI and the admin list table call process_action() with no hook around it.
+        (new ActionScheduler_QueueRunner())->process_action(function () use (&$seen): void {
+            $seen = $this->context->getCurrentUserId();
+        });
+
+        self::assertNull($seen);
+        self::assertSame(42, $this->context->getCurrentUserId(), 'outside the action, the request resolves its user');
+    }
+
+    #[Test]
+    public function anotherHookStillResolvesTheUser(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 42;
+        $GLOBALS['__wp_test_current_action'] = 'init';
+
+        self::assertSame(42, $this->context->getCurrentUserId());
     }
 
     // -------------------------------------------------------------------------
