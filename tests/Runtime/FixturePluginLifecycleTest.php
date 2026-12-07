@@ -49,6 +49,12 @@ final class FixturePluginLifecycleTest extends DumpTestCase
 {
     protected function setUp(): void
     {
+        // The scheduling stubs are process-wide: start from none, whatever an
+        // earlier test of the process left.
+        foreach (['__wp_test_cron', '__wp_test_scheduled_events', '__wp_test_recurring_events', '__wp_test_next_scheduled', '__wp_test_cleared_hooks'] as $stub) {
+            $GLOBALS[$stub] = [];
+        }
+
         parent::setUp();
         RecordingUninstall::$runs = 0;
         RecordingUninstall::$fail = false;
