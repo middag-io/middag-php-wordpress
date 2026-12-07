@@ -91,8 +91,9 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change. The one exception is a parameter its docblock marks as an
   internal test seam (the last three of `Http\Session\WpSessionStorage`'s
-  constructor): it may change in a MINOR, and a plugin leaves it at its
-  default.
+  constructor; `$sapi` of `Http\WpResponseEmitter` and `Http\WpRestKernel`;
+  `$end` of `Admin\AdminRouteRegistrar` and `Http\Routing\PublicRouteRegistrar`):
+  it may change in a MINOR, and a plugin leaves it at its default.
 
 ## The plugin kernel and process state
 
@@ -928,6 +929,10 @@ binds the framework interface to it.
   description and the fields inside the Settings API callbacks.
 - `WpRestKernel` takes an optional `WpResponseEmitter` in place of the old
   emitter: a REST response WordPress cannot serve as JSON goes out through it.
+- The constructors' new last positions are `@internal` test seams, not
+  contract: `$sapi` of `WpResponseEmitter` and `WpRestKernel`, `$end` of
+  `AdminRouteRegistrar` and `PublicRouteRegistrar`. A plugin leaves them at
+  their defaults.
 - `InertiaAdapter::isInertiaRequest()` takes the request, not the server
   array: `isInertiaRequest(array $server)` becomes
   `isInertiaRequest(Request $request)` and reads the `X-Inertia` header of the
