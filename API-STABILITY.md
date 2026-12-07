@@ -113,8 +113,8 @@ hooks reads the container.
 On multisite the lifecycle covers every site the plugin is on (WP-011,
 "Multisite"): `activate()` and `deactivate()` take the `$networkWide` that
 WordPress passes, and a network activation or deactivation runs on every site
-of the network; the uninstall runs its cleanup and `onUninstall()` on every
-site; a site created while the plugin is active on the network is activated,
+of the current network; the uninstall runs its cleanup and `onUninstall()`
+on every site of every network, whose files are shared; a site created while the plugin is active on the network is activated,
 and a deleted site loses the adapter's state and the plugin's schema tables.
 `Runtime\MultisiteLifecycleTest`, and on a real network
 `Integration\Multisite\NetworkLifecycleTest`.
@@ -316,6 +316,12 @@ deactivation and the uninstall act on every site. `onActivate()`,
 switched to: a plugin that looped over the network itself in them, or in a
 deactivation wrapper around `deactivate()`, drops the loop and moves its
 deactivation work to `onDeactivate()`.
+
+Reinstall: the uninstall drops the failure table and keeps the schema version
+with the plugin's data. The activation now creates the failure table when it is
+missing, whatever the version, with the new
+`WpSchemaUpgrader::ensureFailureTable()`; before, a reinstall that was not
+behind ran without it.
 
 Uninstall: when the plugin lists a
 `Runtime\Contract\PluginUninstallInterface` entry in `hostEntries()`,
