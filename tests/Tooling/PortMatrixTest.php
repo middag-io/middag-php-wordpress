@@ -141,6 +141,8 @@ final class PortMatrixTest extends TestCase
             foreach ($types as $type) {
                 $doc = $this->docblockOf($type[1]);
                 if (null === $doc) {
+                    $violations[] = \sprintf('row %s: Middag\WordPress\%s does not exist', $number, $type[1]);
+
                     continue;
                 }
 

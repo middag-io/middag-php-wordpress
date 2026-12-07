@@ -17,6 +17,7 @@ use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
+use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ContainerItemsController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ListedItemsController;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
@@ -99,6 +100,7 @@ final class RestFixtureKernel extends FixturePluginKernel
                 $attribute->addController(ItemsController::class);
                 $attribute->register();
                 $listed->addController(ListedItemsController::class);
+                $listed->addController(ContainerItemsController::class);
                 $listed->register();
             }
         });

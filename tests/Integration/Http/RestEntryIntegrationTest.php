@@ -17,6 +17,7 @@ use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
+use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_REST_Request;
@@ -71,6 +72,17 @@ final class RestEntryIntegrationTest extends RestFixtureTestCase
 
         self::assertStringContainsString('no-store', (string) ($response->get_headers()['Cache-Control'] ?? ''));
         self::assertSame(['explode'], ItemsController::$ran);
+    }
+
+    #[Test]
+    public function aRestControllerOnTheBaseHasItsContainer(): void
+    {
+        // WP-001 rule 5: the REST base takes the container role, and the
+        // plugin's container reaches it when the kernel builds it.
+        $response = $this->dispatch('GET', '/container');
+
+        self::assertSame(200, $response->get_status());
+        self::assertSame(['kernel' => RestFixtureKernel::class], $response->get_data());
     }
 
     #[Test]

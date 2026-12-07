@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Architecture;
 
-use Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase;
 use PhpToken;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -35,33 +34,17 @@ final class NoSkippedClauseTest extends TestCase
     /** @var list<string> */
     private const array SKIP_CALLS = ['marktestskipped', 'marktestincomplete'];
 
-    /**
-     * Rule 4's one known exception: the access kits skip the string and UUID
-     * ids of `theIdKeepsItsTypeForAnIntegerAndForAUuid`, because a WordPress
-     * user id is an integer, until the framework floor reaches the release
-     * whose kit lets a host declare its id type. From that floor the
-     * exception is closed and the skip is a violation.
-     */
-    private const string ID_TYPE_FLOOR = '2.0.0-rc.14';
-
-    private const string ID_TYPE_KIT = AccessConformanceTestCase::class;
-
-    private const string ID_TYPE_METHOD = 'actAsUser';
-
     #[Test]
     public function noKitSubclassSkipsAClause(): void
     {
         $subclasses = ConformanceKit::subclasses(ConformanceKit::pieces());
         self::assertGreaterThan(15, \count($subclasses), 'too few kit subclasses found under tests/: the scan is broken');
 
-        $idTypeExceptionOpen = version_compare($this->frameworkFloor(), self::ID_TYPE_FLOOR, '<');
         $violations = [];
 
         foreach ($subclasses as $subclass) {
-            $allowIdSkip = $idTypeExceptionOpen && $subclass->isSubclassOf(self::ID_TYPE_KIT);
-
             foreach ($this->sourcesOf($subclass) as $file) {
-                foreach ($this->skipsIn($file, $allowIdSkip) as $skip) {
+                foreach ($this->skipsIn($file) as $skip) {
                     $violations[] = $skip;
                 }
             }
@@ -108,7 +91,7 @@ final class NoSkippedClauseTest extends TestCase
     /**
      * @return list<string>
      */
-    private function skipsIn(string $file, bool $allowIdSkip): array
+    private function skipsIn(string $file): array
     {
         $tokens = PhpToken::tokenize((string) file_get_contents($file));
         $relative = substr((string) realpath($file), \strlen((string) realpath(\dirname(__DIR__, 2))) + 1);
@@ -142,10 +125,6 @@ final class NoSkippedClauseTest extends TestCase
             }
 
             if (!$token->is(T_STRING) || !\in_array(strtolower($token->text), self::SKIP_CALLS, true) || '(' !== SourceTokens::next($tokens, $i)?->text) {
-                continue;
-            }
-
-            if ($allowIdSkip && self::ID_TYPE_METHOD === $function && 'marktestskipped' === strtolower($token->text)) {
                 continue;
             }
 
@@ -220,17 +199,5 @@ final class NoSkippedClauseTest extends TestCase
         }
 
         return $found;
-    }
-
-    /**
-     * The lowest `middag-io/framework` version that composer.json accepts.
-     */
-    private function frameworkFloor(): string
-    {
-        $composer = json_decode((string) file_get_contents(\dirname(__DIR__, 2) . '/composer.json'), true);
-        $constraint = \is_array($composer) && \is_array($composer['require'] ?? null) ? (string) ($composer['require']['middag-io/framework'] ?? '') : '';
-        self::assertSame(1, preg_match('/^[\^~>=v]*(\d+\.\d+\.\d+(?:-[\w.]+)?)/', $constraint, $match), 'the framework constraint of composer.json was not read: ' . $constraint);
-
-        return $match[1];
     }
 }

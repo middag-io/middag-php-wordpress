@@ -879,7 +879,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 3 | `ConfigResolverInterface` | `Config\WpConfigResolver` | full | `WpConfigResolverConformanceTest` (`seed()` writes the option the resolver reads) | WP-006 |
 | 4 | `MaintenanceGateInterface` | `Runtime\WpMaintenanceGate` (`@internal`) | full (port) | `WpMaintenanceGateConformanceTest` (`enterMaintenance()` writes the drop-in file, `leaveMaintenance()` deletes it) | WP-006 |
 | 5 | `HookfileLoaderInterface` | `Runtime\Loader\WpHookfileLoader` | full | `WpHookfileLoaderConformanceTest` (the factory points the loader's path filter at `$directory`) | WP-006 |
-| 6 | `ConnectionAdapterInterface` with `SqlDialectInterface` | `Database\WpdbConnectionAdapter` with `Database\WpdbSqlDialect` | full | `WpConnectionDialectConformanceTest` | WP-012 |
+| 6 | `ConnectionAdapterInterface` with `SqlDialectInterface` | `Database\WpdbConnectionAdapter` with `Database\WpdbSqlDialect` | full | `WpdbConnectionDialectConformanceTest` | WP-012 |
 | 7 | `VersionTrackerInterface` | `Persistence\VersionTracker` | full | `WpVersionTrackerConformanceTest` | WP-012 |
 | 8 | `FilesystemInterface` | `Filesystem\WpPrivateFilesystem`, the protected store: `<uploads basedir>/middaglib-private/<plugin slug>-<segment>` (a random segment the site draws once) or `WpPluginOptions::$privateDirectory`, with the controls b and d of the container dump (WP-011); no encryption and no MAC | full | `WpFilesystemConformanceTest` and `WpPrivateFilesystemTest` | WP-006 |
 | 9 | `UserContextResolverInterface` | `Bus\WpUserContext` | full | `WpUserContextConformanceTest` (`actAsUser()` calls `wp_set_current_user()`) | WP-006 |
@@ -934,7 +934,7 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 | 40 | Privacy providers | `Privacy\PrivacyRegistrar` with `Privacy\Contract\PersonalDataProviderInterface` | host-specific | `PrivacyRegistrarTest::registeredExporterFilterDispatchesToTheProviderEndToEnd` (coded) | WP-006 |
 | 41 | The host's Inertia bootstrap | `Http\Inertia\InertiaAdapter` | host-specific | `InertiaAdapterWireTest::assetVersionSkewOnAGetVisitReturns409WithLocation` (coded) | WP-007 |
 | 42 | Library versions across plugins on one site | `Runtime\WpLibraryVersionNotice` (`@internal`), the WordPress implementation of `LibraryVersionNoticeInterface` (FW-016) | host-specific | `WpLibraryVersionNoticeTest::aNonAdministratorNeverSeesTheNotice` | WP-011 |
-| 43 | Host CSRF attributes | none: `Security\Attribute\Nonce` leaves; routes declare `#[Csrf]` (FW-021) | host-specific | `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-004 |
+| 43 | Host CSRF attributes | none: the former `Nonce` attribute of the package's security namespace left it; routes declare `#[Csrf]` (FW-021) | host-specific | `NoParallelAuthenticationTest::noRequestAuthenticatorNoWpHttpKernelNoNonceAttributeNoCsrfGuard` | WP-004 |
 
 **Class E: asymmetric between hosts**
 

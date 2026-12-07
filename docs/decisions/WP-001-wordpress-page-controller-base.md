@@ -89,7 +89,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 | `render()` throws a `LogicException` that names the adapter when the locator holds none | tests/Http/Controller/AbstractWpControllerTest::renderThrowsWhenNoInertiaAdapterIsSubscribed | coded |
 | `InertiaAdapter::render()` and `location()` return a `Response` and never emit, exit or redirect | tests/Http/Inertia/InertiaAdapterRenderTest::renderReturnsAResponseAndEmitsNothing, tests/Http/Inertia/InertiaAdapterRenderTest::locationReturnsA409ForAnInertiaRequestAndARedirectOtherwise | coded |
 | A page response passes the `kernel.response` listeners (`Vary: X-Inertia`) | tests/Http/Routing/PageResponseListenersTest::aPageResponseCarriesVaryXInertia | coded |
-| The REST base implements the container role only and shares no parent with the page base | tests/Http/Controller/AbstractWpRestControllerTest::implementsTheContainerRoleOnly, tests/Http/Controller/ControllerBasesTest::theTwoBasesShareNoParentBeyondTheFrameworkRoles | coded |
+| The REST base implements the container role only and shares no parent with the page base | tests/Http/Controller/AbstractWpRestControllerTest::implementsTheContainerRoleOnly, tests/Http/Controller/ControllerBasesTest::theTwoBasesShareNoParentBeyondTheFrameworkRoles; the container reaches a REST controller built by the kernel, tests/Integration/Http/RestEntryIntegrationTest::aRestControllerOnTheBaseHasItsContainer | coded |
 | Every surface is namespaced by the component name, with no brand literal | tests/Architecture/RoutingBrandLiteralTest::routingSourceFileHasNoBrandStringLiteral | coded |
 | Two plugins in one request expose disjoint REST roots, menu slugs and query variables | tests/Runtime/TwoPluginsOneRequestTest::restNamespacesAreDisjoint, ::menuSlugsAndQueryVarsAreDisjoint (WP-011) | coded |
 | Reference page of the controller bases and why they do not share a parent | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/controller-bases.md` | coded |
@@ -97,7 +97,8 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 ## Consumer impact
 
 **WordPress plugins (consumer plugins)**
-- A page controller extends `AbstractWpController` and declares `#[Route]` and `#[Auth]`. It calls no login or capability member, and it returns `$this->render('Orders/Index', $props)`. A plugin that called `setRequireLogin()` or `setRequireCapabilities()` in a constructor or in an action declares the same requirement with `#[Auth]`.
+
+- `AbstractWpRestController` implements the framework's `ContainerAwareInterface` (FW-014). `WpBootstrap::configure()` autoconfigures every subclass with a `setContainer()` call that passes the plugin's container when the controller is built, and the base reads it through a final protected `container()`. A REST controller of a plugin that declares its own `setContainer()` or `container()` must rename it.- A page controller extends `AbstractWpController` and declares `#[Route]` and `#[Auth]`. It calls no login or capability member, and it returns `$this->render('Orders/Index', $props)`. A plugin that called `setRequireLogin()` or `setRequireCapabilities()` in a constructor or in an action declares the same requirement with `#[Auth]`.
 - A plugin that overrides `container()` removes the override and reads `$this->container()`.
 - A controller that needs another service lists it in `getSubscribedServices()` with `array_merge(parent::getSubscribedServices(), [...])`, or takes it as an action argument.
 
