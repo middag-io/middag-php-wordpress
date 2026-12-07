@@ -139,7 +139,17 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         }, new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(), 2);
         // The original ran and died twice: what is left is a lease at redelivery 2.
         wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
-        $argument = ['redelivery' => 2, 'lease' => 'abcd1234'] + $original['args'][0];
+        // With a cap of 2 the lease of the second redelivery still runs.
+        $last = ['redelivery' => 2, 'lease' => 'abcd1234'] + $original['args'][0];
+        $this->runCronEventThrough($lease, ['timestamp' => $original['timestamp'], 'args' => [$last]]);
+        self::assertTrue($built, 'the last redelivery runs, as on Action Scheduler');
+        self::assertSame([], $wiring->keptRows());
+        foreach (self::cronEvents($this->hook) as $event) {
+            wp_unschedule_event($event['timestamp'], $this->hook, $event['args']);
+        }
+
+        $built = false;
+        $argument = ['redelivery' => 3, 'lease' => 'abcd1235', 'id' => 'other-id'] + $original['args'][0];
 
         $this->runCronEventThrough($lease, ['timestamp' => $original['timestamp'], 'args' => [$argument]]);
 

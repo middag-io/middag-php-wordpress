@@ -29,6 +29,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use WP_User;
 
 /**
@@ -97,6 +98,26 @@ final class WpMessengerTaskTest extends TestCase
         self::assertCount(5, $wiring->logger->lines('error'));
         self::assertSame([], ConformanceCommandHandler::$handled);
         self::assertStringNotContainsString('{}', implode("\n", $wiring->logger->lines('error')), 'no payload is logged');
+    }
+
+    #[Test]
+    public function aDecodableDeliveryOfAnUnknownTransportIsKeptWithTheFailureStamps(): void
+    {
+        $wiring = new BusWiring();
+        $argument = $wiring->argument(new Envelope(new ConformanceCommand('orphan'), [new DelayStamp(86_400_000), new RedeliveryStamp(3)]));
+        $argument['transport'] = 'gone';
+
+        $wiring->task()($argument);
+
+        $rows = $wiring->keptRows();
+        self::assertCount(1, $rows);
+        self::assertSame('gone', $rows[0]['transport']);
+        self::assertLessThanOrEqual(time(), $rows[0]['available_at'], 'no delay carried into the table: show, retry and remove see it at once');
+
+        $envelope = $wiring->serializer->decode(['body' => $rows[0]['body'], 'headers' => json_decode((string) $rows[0]['headers'], true)]);
+        self::assertSame('gone', $envelope->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName());
+        self::assertStringContainsString('no host transport', (string) $envelope->last(ErrorDetailsStamp::class)?->getExceptionMessage());
+        self::assertSame(0, $envelope->last(RedeliveryStamp::class)?->getRetryCount(), 'no retry count inherited');
     }
 
     #[Test]

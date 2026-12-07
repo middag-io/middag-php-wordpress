@@ -79,7 +79,10 @@ final class WpCronLease
         $hook = WpMessengerHooks::hookFor($this->component);
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
 
-        if ($this->failures instanceof Closure && WpRedelivery::capped($redelivery, $this->maxRedeliveries)) {
+        // A WP-Cron argument carries the number of the attempt it is: the
+        // original is 0, its lease 1. It runs while it is at most the last
+        // redelivery, so both hosts run `$maxRedeliveries` redeliveries.
+        if ($this->failures instanceof Closure && WpRedelivery::capped($redelivery - 1, $this->maxRedeliveries)) {
             $this->giveUp($hook, $id, $argument, $redelivery);
 
             return;
@@ -197,7 +200,7 @@ final class WpCronLease
         $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
 
         try {
-            ($this->failures)()->giveUp($transport, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
+            ($this->failures)()->giveUp($transport, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery - 1));
         } catch (Throwable $throwable) {
             $lease = self::leaseOf(['redelivery' => $redelivery - 1] + $argument);
             wp_schedule_single_event(time() + WpRedelivery::leaseDelay($redelivery), $hook, [$lease], true);

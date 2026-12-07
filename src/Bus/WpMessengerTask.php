@@ -31,7 +31,8 @@ use Throwable;
  *
  * A delivery it cannot run, malformed, of a transport the plugin no longer
  * declares or undecodable, goes to the plugin's failure table through
- * {@see WpFailureRoute}, kept verbatim (rule 8.3): none is dropped.
+ * {@see WpFailureRoute} (rule 8.3): decoded with the failure stamps when its
+ * body decodes, verbatim otherwise. None is dropped.
  *
  * It never rethrows, except when the retry or the failure send fails: the
  * exception leaves the Worker before the original is settled, is logged at
@@ -75,13 +76,13 @@ final readonly class WpMessengerTask
         $name = \is_string($transport) ? substr($transport, 0, 100) : '?';
 
         if (!\is_string($transport) || !\in_array($transport, $this->transports, true)) {
-            $this->failures->keepUndecodable($name, $argument, 'the plugin declares no host transport of this name');
+            $this->failures->giveUp($name, $argument, 'the plugin declares no host transport of this name');
 
             return;
         }
 
         if (!$this->wellFormed($argument)) {
-            $this->failures->keepUndecodable($name, $argument, 'malformed action argument');
+            $this->failures->giveUp($name, $argument, 'malformed action argument');
 
             return;
         }
