@@ -14,6 +14,8 @@ namespace Middag\WordPress\Tests\Runtime\Fixture\Front;
 
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
+use Middag\WordPress\Exception\WordPressAdapterException;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 
@@ -62,6 +64,22 @@ final class OrdersController
         self::$ran[] = 'webhook';
 
         return new Response('', Response::HTTP_NO_CONTENT);
+    }
+
+    #[Auth(login: false)]
+    public function explode(): Response
+    {
+        self::$ran[] = 'explode';
+
+        throw new RuntimeException('The order store is down.');
+    }
+
+    #[Auth(login: false)]
+    public function explodeInTheAdapter(): Response
+    {
+        self::$ran[] = 'explodeInTheAdapter';
+
+        throw new WordPressAdapterException('A WordPress call failed.');
     }
 
     public function undeclared(): Response

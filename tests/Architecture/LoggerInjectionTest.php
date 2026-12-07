@@ -12,13 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Architecture;
 
-use ReflectionMethod;
 use PhpToken;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
+use ReflectionMethod;
 use ReflectionNamedType;
 
 /**

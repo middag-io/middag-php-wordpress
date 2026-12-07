@@ -240,6 +240,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(HostComponentContextInterface::class, WpComponentContext::class)
             ->setArguments([$this->options->componentName, $this->component->assetVersion(), \dirname($this->options->pluginFile)]);
 
+        // The one debug decision (WP-009, rules 13 and 14): ErrorListener and
+        // the kernel read kernel.debug; WP_DEBUG is part of the dump key.
+        $builder->setParameter('kernel.debug', WpDebug::fromConstants()->enabled);
+
         $this->registerLogging($builder);
 
         // The renderer of WordPress (WP-009, rule 1): its WpDebug is built in

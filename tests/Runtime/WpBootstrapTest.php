@@ -20,6 +20,7 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\HostSessionStorage;
@@ -65,6 +66,7 @@ use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpComponentNameResolver;
+use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Runtime\WpGlobals;
 use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
@@ -73,11 +75,13 @@ use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
@@ -337,6 +341,54 @@ final class WpBootstrapTest extends TestCase
 
         self::assertSame(WpComponentContext::class, $definition->getClass());
         self::assertSame(['acme', '1.0.0', '/var/www/wp-content/plugins/acme'], $definition->getArguments());
+    }
+
+    #[Test]
+    public function addsNoExceptionsMapping(): void
+    {
+        // WP-009 rule 11: the level of a failure is Symfony's order; the
+        // adapter's exceptions extend MiddagInfrastructureException.
+        self::assertFalse($this->builder->hasParameter('middag.exceptions_mapping'));
+    }
+
+    #[Test]
+    public function debugParametersFollowWpDebug(): void
+    {
+        // Without WP_DEBUG: debug off for the kernel and the logger.
+        self::assertFalse(\defined('WP_DEBUG') && \constant('WP_DEBUG') === true, 'the unit process defines no WP_DEBUG');
+        self::assertFalse($this->builder->getParameter('kernel.debug'));
+        self::assertFalse($this->builder->getDefinition(WpBootstrap::INNER_LOGGER_ID)->getArgument(3));
+        $this->assertTheRendererReadsDebugAtRunTime();
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    public function debugToTheLogLogsAtDebugAndShowsNoDetail(): void
+    {
+        // The usual "debug to the log" site: WP_DEBUG on, display off.
+        \define('WP_DEBUG', true);
+        \define('WP_DEBUG_DISPLAY', false);
+        $builder = new ContainerBuilder();
+        $this->bootstrap()->configure($builder);
+
+        self::assertTrue($builder->getParameter('kernel.debug'));
+        self::assertTrue($builder->getDefinition(WpBootstrap::INNER_LOGGER_ID)->getArgument(3), 'the logger threshold is debug');
+        self::assertTrue($this->bootstrap()->getOptions()['debug']);
+        self::assertFalse(WpDebug::fromConstants()->displayEnabled, 'no detail in a response');
+    }
+
+    #[Test]
+    public function getOptionsDebugIsWpDebugEnabled(): void
+    {
+        self::assertSame(WpDebug::fromConstants()->enabled, $this->bootstrap()->getOptions()['debug']);
+        self::assertSame($this->builder->getParameter('kernel.debug'), $this->bootstrap()->getOptions()['debug'], 'one decision for the kernel and the options');
+    }
+
+    private function assertTheRendererReadsDebugAtRunTime(): void
+    {
+        $debug = $this->builder->getDefinition(ExceptionRendererInterface::class)->getArgument(0);
+        self::assertInstanceOf(Definition::class, $debug);
+        self::assertSame([WpDebug::class, 'fromConstants'], $debug->getFactory(), 'the display is read in the request, never compiled');
     }
 
     private function bootstrap(): WpBootstrap
