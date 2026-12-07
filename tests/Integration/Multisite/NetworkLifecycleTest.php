@@ -18,6 +18,7 @@ use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use WP_Site;
 
 /**
@@ -46,6 +47,8 @@ final class NetworkLifecycleTest extends TestCase
 
     protected function tearDown(): void
     {
+        NetworkKernel::$throw = false;
+        NetworkKernel::$throwOnSite = 0;
         foreach ($this->created as $siteId) {
             if (get_site($siteId) instanceof WP_Site) {
                 wp_delete_site($siteId);
@@ -87,6 +90,50 @@ final class NetworkLifecycleTest extends TestCase
 
         self::assertTrue($this->tableExists(1, 'netk_notes'));
         self::assertFalse($this->tableExists($two, 'netk_notes'));
+    }
+
+    #[Test]
+    public function anActivationThatThrowsLeavesNoEventAndTheNextOneCompletes(): void
+    {
+        $sweep = WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT);
+        NetworkKernel::$throw = true;
+
+        try {
+            NetworkKernel::activate();
+            self::fail("The plugin's exception reaches WordPress, which leaves the plugin inactive.");
+        } catch (RuntimeException) {
+            $this->addToAssertionCount(1);
+        }
+
+        self::assertTrue($this->tableExists(1, 'netk_notes'), 'the schema step ran before the plugin step');
+        self::assertFalse(wp_next_scheduled($sweep), 'nothing is scheduled');
+
+        NetworkKernel::$throw = false;
+        NetworkKernel::activate();
+
+        self::assertNotFalse(wp_next_scheduled($sweep));
+        self::assertSame(['activate@1', 'activate@1'], NetworkKernel::$sites);
+    }
+
+    #[Test]
+    public function aNetworkActivationThatThrowsOnOneSiteSchedulesNothingAnywhere(): void
+    {
+        $two = $this->site('throws');
+        $sweep = WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT);
+        NetworkKernel::$throwOnSite = $two;
+
+        try {
+            NetworkKernel::activate(true);
+            self::fail('The exception of the second site reaches WordPress.');
+        } catch (RuntimeException) {
+            $this->addToAssertionCount(1);
+        }
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->onSite($siteId, static fn (): false|int => wp_next_scheduled($sweep)), 'no sweep on site ' . $siteId);
+        }
+
+        self::assertSame(1, get_current_blog_id());
     }
 
     #[Test]

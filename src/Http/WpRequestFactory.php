@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use Closure;
 use LogicException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Symfony\Component\HttpFoundation\Request;
@@ -155,7 +156,10 @@ final readonly class WpRequestFactory
     /**
      * Re-target a physical request at a synthetic route path, keeping its bags.
      * The routed request has no script path, so its base URL is empty and its
-     * path info is the path, whatever the path spells.
+     * path info is the path, whatever the path spells. Its request URI stays
+     * the one the browser requested, with its query (`/wp-admin/admin.php?page=acme&route=/tickets/new&step=2`):
+     * the framework writes it as the `url` of an Inertia page, which the
+     * client puts in the address bar and requests again (WP-007).
      * With `$method`, the request carries that method (the one the caller
      * dispatches), so the factory stays the one place that writes the server
      * bag of a request; a method override header of the physical request still
@@ -181,7 +185,16 @@ final readonly class WpRequestFactory
             $server['REQUEST_METHOD'] = strtoupper($method);
         }
 
-        return $physical->duplicate(null, null, null, null, null, $server);
+        $routed = $physical->duplicate(null, null, null, null, null, $server);
+
+        // Symfony reads the path info and the base URL from the route path,
+        // as before, and keeps them; only then does the request URI become
+        // the browser's.
+        $routed->getPathInfo();
+        $routed->getBaseUrl();
+        $this->keepRequestUri($routed, $physical->getRequestUri());
+
+        return $routed;
     }
 
     /**
@@ -269,6 +282,21 @@ final readonly class WpRequestFactory
             'host' => $parts['host'],
             'port' => $parts['port'] ?? ('https' === $scheme ? 443 : 80),
         ];
+    }
+
+    /**
+     * Set the routed request's request URI to the browser's. Symfony derives
+     * it from the server bag and has no setter, so it is written in the scope
+     * of the Request class, once, on the copy this factory just made, after
+     * the path info and the base URL were read from the route path.
+     */
+    private function keepRequestUri(Request $routed, string $requestUri): void
+    {
+        $write = Closure::bind(static function (Request $request) use ($requestUri): void {
+            $request->requestUri = $requestUri;
+        }, null, Request::class);
+
+        $write($routed);
     }
 
     private function assertInit(): void

@@ -147,14 +147,14 @@ final readonly class WpExceptionRenderer extends DefaultExceptionRenderer
     }
 
     /**
-     * The path and query of the request, from its own URI parts: never a
-     * forwarded header or a referer.
+     * The URL the browser requested, path and query, from the request's own
+     * URI: never a forwarded header or a referer. On a routed request it is
+     * the physical URL, not the route path (WpRequestFactory::forRoute()), so
+     * a site in a subdirectory, or the admin page, comes back to itself.
      */
     private function redirectTarget(Request $request): string
     {
-        $query = $request->getQueryString();
-
-        return $request->getBaseUrl() . $request->getPathInfo() . ($query === null ? '' : '?' . $query);
+        return $request->getRequestUri();
     }
 
     private function escape(string $text): string

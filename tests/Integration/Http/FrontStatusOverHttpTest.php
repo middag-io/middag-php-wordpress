@@ -145,6 +145,23 @@ final class FrontStatusOverHttpTest extends TestCase
     }
 
     #[Test]
+    public function anInertiaPageCarriesTheUrlTheBrowserIsOnWithItsQuery(): void
+    {
+        // The client puts the page's url in the address bar and requests it
+        // again on the next visit, so it is the browser's URL, query included,
+        // not the route path the kernel matched (WP-007).
+        $this->request('GET', '/front-it/welcome');
+
+        [$status, , $body] = $this->request('GET', '/front-it/wizard?step=2', ['X-Inertia: true', 'X-Requested-With: XMLHttpRequest']);
+
+        self::assertSame(200, $status, $body);
+        $page = json_decode($body, true);
+        self::assertIsArray($page, $body);
+        self::assertSame('Wizard/Step', $page['component'] ?? null);
+        self::assertSame('/front-it/wizard?step=2', $page['url'] ?? null);
+    }
+
+    #[Test]
     public function aPublicRouteAfterHandle404AnswersItsOwnStatus(): void
     {
         $this->request('GET', '/front-it/welcome');

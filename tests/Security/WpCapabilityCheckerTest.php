@@ -57,6 +57,31 @@ final class WpCapabilityCheckerTest extends TestCase
     }
 
     #[Test]
+    public function anUnmappedKeyIsDeniedWithAWarningThatNamesTheKey(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<array{string, string, array<string, mixed>}> */
+            public array $records = [];
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->records[] = [(string) $level, (string) $message, $context];
+            }
+        };
+        $checker = new WpCapabilityChecker($this->map(), $logger);
+
+        self::assertFalse($checker->isGranted($this->requirement('unknown.key')));
+        self::assertCount(1, $logger->records);
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame(['key' => 'unknown.key'], $logger->records[0][2]);
+        self::assertStringContainsString('{key}', $logger->records[0][1]);
+
+        // A mapped key logs nothing.
+        self::assertTrue($checker->isGranted($this->requirement('acme.manage')));
+        self::assertCount(1, $logger->records);
+    }
+
+    #[Test]
     public function aNonSystemScopeIsDeniedUnlessObjectScoped(): void
     {
         $scoped = $this->requirement('acme.manage')->withDeclarationScope(new DeclarationScope('course', 5));

@@ -16,6 +16,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
+use RuntimeException;
 
 /**
  * A plugin on a real network: a schema table, the messenger failure table,
@@ -29,6 +30,12 @@ final class NetworkKernel extends FixturePluginKernel
 
     /** @var list<string> each lifecycle callback with the site it ran on, as `activate@2` */
     public static array $sites = [];
+
+    /** Whether onActivate() throws, as a plugin whose activation aborts. */
+    public static bool $throw = false;
+
+    /** The site whose onActivate() throws; 0 for none. */
+    public static int $throwOnSite = 0;
 
     protected static function plugin(): WpPluginOptions
     {
@@ -60,6 +67,10 @@ final class NetworkKernel extends FixturePluginKernel
     protected static function onActivate(): void
     {
         self::$sites[] = 'activate@' . get_current_blog_id();
+
+        if (self::$throw || self::$throwOnSite === get_current_blog_id()) {
+            throw new RuntimeException('The activation of the plugin failed.');
+        }
     }
 
     protected static function onDeactivate(): void

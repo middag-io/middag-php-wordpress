@@ -28,7 +28,7 @@ use PHPUnit\Framework\TestCase;
 final class ActionSchedulerRequirementTest extends TestCase
 {
     #[Test]
-    public function assertNamesTheNeedAndThePackage(): void
+    public function assertNamesTheNeedAndBothWaysToGetIt(): void
     {
         self::assertFalse(ActionSchedulerRequirement::isLoaded(), 'the unit suite has no Action Scheduler');
 
@@ -38,6 +38,9 @@ final class ActionSchedulerRequirementTest extends TestCase
         } catch (WordPressConfigurationException $wordPressConfigurationException) {
             self::assertStringContainsString(PruneCommand::class, $wordPressConfigurationException->getMessage());
             self::assertStringContainsString('woocommerce/action-scheduler', $wordPressConfigurationException->getMessage());
+            // Both ways a site gets it: the plugin on the site, or the package in the plugin.
+            self::assertStringContainsString('install and activate the Action Scheduler plugin', $wordPressConfigurationException->getMessage());
+            self::assertStringContainsString('action-scheduler.php from the plugin main file', $wordPressConfigurationException->getMessage());
         }
     }
 }
