@@ -45,6 +45,7 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
+use Middag\WordPress\Diagnostics\PermalinkStructureCheck;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -417,8 +418,10 @@ abstract class WpKernel implements HostKernelInterface
     /**
      * The diagnostic checks the plugin's options imply, run by the boot
      * report and `doctor` after the kernel check (WP-010, rule 22): the
-     * failure table check when the plugin has a failure table. It reads no
-     * container, so a plugin whose boot failed still reports a missing table.
+     * failure table check when the plugin has a failure table, and the
+     * permalink check. It reads no container to build them, so a plugin whose
+     * boot failed still reports a missing table; the permalink check counts
+     * the front routes of the booted plugin when it runs.
      *
      * @return list<DiagnosticCheckInterface>
      */
@@ -427,7 +430,10 @@ abstract class WpKernel implements HostKernelInterface
         $table = self::pluginOptions()->failureTable;
         $wpdb = GlobalsSupport::wpdb();
 
-        return $table === null || !$wpdb instanceof wpdb ? [] : [new FailureTableCheck($wpdb, $table)];
+        $checks = $table === null || !$wpdb instanceof wpdb ? [] : [new FailureTableCheck($wpdb, $table)];
+        $checks[] = new PermalinkStructureCheck(static fn (): int => self::frontRouteCount());
+
+        return $checks;
     }
 
     /**
@@ -535,6 +541,20 @@ abstract class WpKernel implements HostKernelInterface
     final protected function shortcode(string $tag, Closure $callback): void
     {
         ShortcodeSupport::add($tag, $callback);
+    }
+
+    /**
+     * The front routes of the booted plugin, or none when it did not boot.
+     */
+    private static function frontRouteCount(): int
+    {
+        try {
+            $registrar = self::get(PublicRouteRegistrar::class);
+        } catch (Throwable) {
+            return 0;
+        }
+
+        return $registrar instanceof PublicRouteRegistrar ? $registrar->routeCount() : 0;
     }
 
     // ------------------------------------------------------------------
