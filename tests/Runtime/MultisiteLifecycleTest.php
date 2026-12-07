@@ -21,6 +21,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 
 /**
  * WP-011, "Multisite", on the multisite stubs (each site keeps its own
@@ -121,6 +122,34 @@ final class MultisiteLifecycleTest extends DumpTestCase
         }
 
         self::assertCount(3, array_keys($GLOBALS['__wp_test_cleared_hooks'], WpSessionGarbageCollector::hookFor('lifecycle'), true), 'the sweep is cleared on each site');
+    }
+
+    #[Test]
+    public function aNetworkDeactivationKeepsASiteThatActivatedThePluginByItself(): void
+    {
+        $GLOBALS['__wp_test_site_options'][2] = ['active_plugins' => [plugin_basename(FixturePluginKernel::PLUGIN_FILE)], 'lifecycle_rewrite_fingerprint' => 'abc'];
+
+        LifecycleKernel::deactivate(true);
+
+        self::assertSame(['deactivate@1', 'deactivate@3'], LifecycleKernel::$sites);
+        self::assertSame('abc', $this->siteOption(2, 'lifecycle_rewrite_fingerprint'), 'site 2 keeps its state');
+    }
+
+    #[Test]
+    public function aStepThatThrowsStillSwitchesBack(): void
+    {
+        LifecycleKernel::$throwOnSite = 2;
+
+        try {
+            LifecycleKernel::activate(true);
+            self::fail('The exception of the step reaches the caller.');
+        } catch (RuntimeException) {
+            $this->addToAssertionCount(1);
+        }
+
+        self::assertSame(['activate@1', 'activate@2'], LifecycleKernel::$sites, 'the sites before it are done, the rest not');
+        self::assertSame(1, get_current_blog_id(), 'switched back to the original site');
+        self::assertSame([], $GLOBALS['__wp_test_blog_stack'], 'no switch left open');
     }
 
     #[Test]

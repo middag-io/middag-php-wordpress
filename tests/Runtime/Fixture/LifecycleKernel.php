@@ -45,6 +45,9 @@ final class LifecycleKernel extends FixturePluginKernel
     /** Whether the plugin has the messenger failure table. */
     public static bool $withFailureTable = false;
 
+    /** The site whose onActivate() throws, as a step that fails part-way; 0 for none. */
+    public static int $throwOnSite = 0;
+
     public static function reset(): void
     {
         self::$calls = [];
@@ -54,6 +57,7 @@ final class LifecycleKernel extends FixturePluginKernel
         self::$withEntry = false;
         self::$failBuild = false;
         self::$withFailureTable = false;
+        self::$throwOnSite = 0;
     }
 
     protected static function plugin(): WpPluginOptions
@@ -76,6 +80,10 @@ final class LifecycleKernel extends FixturePluginKernel
     {
         self::$calls[] = 'activate';
         self::$sites[] = 'activate@' . get_current_blog_id();
+
+        if (self::$throwOnSite === get_current_blog_id()) {
+            throw new RuntimeException('The activation failed on this site.');
+        }
     }
 
     protected static function onDeactivate(): void

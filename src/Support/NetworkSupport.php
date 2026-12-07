@@ -79,6 +79,17 @@ final class NetworkSupport
     }
 
     /**
+     * Whether the plugin of `$pluginFile` is active on the current site by
+     * itself (`active_plugins`), apart from a network activation.
+     */
+    public static function activeOnSite(string $pluginFile): bool
+    {
+        $active = get_option('active_plugins', []);
+
+        return \is_array($active) && \in_array(plugin_basename($pluginFile), $active, true);
+    }
+
+    /**
      * Whether the plugin of `$pluginFile` is active on the whole network
      * (`active_sitewide_plugins`), without loading `wp-admin/includes/plugin.php`.
      */

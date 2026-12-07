@@ -130,6 +130,26 @@ final class NetworkLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function aNetworkDeactivationKeepsASiteThatActivatedThePluginByItself(): void
+    {
+        $own = $this->site('own');
+        $other = $this->site('other-off');
+        NetworkKernel::activate(true);
+        // WordPress keeps the plugin active on a site that activated it too.
+        $this->onSite($own, static fn (): bool => update_option('active_plugins', [plugin_basename(NetworkKernel::PLUGIN_FILE)]));
+
+        NetworkKernel::deactivate(true);
+
+        $sweep = WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT);
+        self::assertNotFalse($this->onSite($own, static fn (): false|int => wp_next_scheduled($sweep)), 'the site that activated it keeps its sweep');
+        self::assertFalse($this->onSite($other, static fn (): false|int => wp_next_scheduled($sweep)));
+        self::assertFalse(wp_next_scheduled($sweep));
+        self::assertNotContains('deactivate@' . $own, NetworkKernel::$sites);
+
+        $this->onSite($own, static fn (): bool => delete_option('active_plugins'));
+    }
+
+    #[Test]
     public function theUninstallCleansEverySite(): void
     {
         $two = $this->site('gone');

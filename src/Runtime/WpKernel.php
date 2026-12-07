@@ -310,11 +310,27 @@ abstract class WpKernel implements HostKernelInterface
      * plugin's on the next request, clears the session sweep's schedule
      * (WP-013), parks the pending WP-Cron messages and clears the recurring
      * schedule (WP-010), then runs the plugin's {@see onDeactivate()}. A
-     * network deactivation on multisite deactivates every site.
+     * network deactivation on multisite deactivates every site of the
+     * network except a site that also activated the plugin by itself, where
+     * WordPress keeps it active.
      */
     final public static function deactivate(bool $networkWide = false): void
     {
-        self::forEachSite($networkWide ? NetworkSupport::CURRENT_NETWORK : null, self::deactivateSite(...));
+        if (!$networkWide) {
+            self::forEachSite(null, self::deactivateSite(...));
+
+            return;
+        }
+
+        // A site that also activated the plugin by itself keeps it active
+        // after the network deactivation, so it keeps its queue and sweep.
+        $pluginFile = self::pluginOptions()->pluginFile;
+
+        self::forEachSite(NetworkSupport::CURRENT_NETWORK, static function () use ($pluginFile): void {
+            if (!NetworkSupport::activeOnSite($pluginFile)) {
+                self::deactivateSite();
+            }
+        });
     }
 
     /**
