@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Controller;
 
-use Symfony\Contracts\Service\Attribute\Required;
 use Psr\Container\ContainerInterface;
 use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use LogicException;
@@ -51,7 +50,6 @@ abstract class AbstractWpRestController implements ContainerAwareInterface
      * Store the container and return the previous one, as the framework's
      * `AbstractController::setContainer()` does.
      */
-    #[Required]
     public function setContainer(ContainerInterface $container): ?ContainerInterface
     {
         $previous = $this->container;
@@ -67,7 +65,7 @@ abstract class AbstractWpRestController implements ContainerAwareInterface
      */
     final protected function container(): ContainerInterface
     {
-        return $this->container ?? throw new LogicException(\sprintf('"%s" has no container set; call setContainer() or let the container autowire it.', static::class));
+        return $this->container ?? throw new LogicException(\sprintf('"%s" has no container set; call setContainer() first.', static::class));
     }
 
     /**
