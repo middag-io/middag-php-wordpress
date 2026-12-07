@@ -52,6 +52,27 @@ env:
     webmozart/assert
   PURITY_ALLOWED_NAMESPACES: |
     PHPUnit\Framework
+  # The packages whose namespaces src/ may import: the direct require of
+  # composer.json, which tests/Tooling/PurityAllowedImportsTest keeps in step.
+  # A transitive runtime package stays allowed at run time without being
+  # importable.
+  PURITY_ALLOWED_IMPORTS: |
+    middag-io/framework
+    psr/container
+    psr/log
+    symfony/cache
+    symfony/config
+    symfony/dependency-injection
+    symfony/event-dispatcher
+    symfony/http-client
+    symfony/http-client-contracts
+    symfony/http-foundation
+    symfony/http-kernel
+    symfony/mailer
+    symfony/messenger
+    symfony/mime
+    symfony/routing
+    symfony/translation-contracts
 
 jobs:
   # The reusable CI of the library family (php-library-ci of
@@ -72,7 +93,7 @@ jobs:
     name: ci
     permissions:
       contents: read
-    uses: middag-io/actions/.github/workflows/php-library-ci.yml@0e29fec97046d8df82922b99a9d0e45a2d7f0f28 # php-library-check-v1.7.0
+    uses: middag-io/actions/.github/workflows/php-library-ci.yml@d9df06fafd83273977e3a1d6bda37c69a958022b # php-library-check-v1.10.0
     with:
       audit-blocking-severities: critical,high
       php-versions: '["8.3","8.4","8.5","8.6"]'
@@ -105,9 +126,10 @@ jobs:
         with:
           php-version: '8.3'
 
-      - uses: middag-io/actions/php-oss-purity-check@78f8c08a49a9afeb014fe1e3f9e2596f3c5fda1f # php-oss-purity-check-v1.0.0
+      - uses: middag-io/actions/php-oss-purity-check@d9df06fafd83273977e3a1d6bda37c69a958022b # php-oss-purity-check-v1.1.0
         with:
           allowed-packages: ${{ env.PURITY_ALLOWED_PACKAGES }}
+          allowed-imports: ${{ env.PURITY_ALLOWED_IMPORTS }}
           allowed-namespaces: ${{ env.PURITY_ALLOWED_NAMESPACES }}
           source-directories: src
 
@@ -118,8 +140,9 @@ jobs:
   # Proves that the purity gate fails: the scanner of the php-oss-purity-check
   # action, at the same commit as the purity job, runs with the same allowlist
   # on tests/fixtures/purity-outside-allowlist, a package that requires and
-  # imports the Moodle adapter. The job passes only when the gate exits 1 and
-  # reports both hits.
+  # imports the Moodle adapter and imports Monolog, which it does not require
+  # directly. The job passes only when the gate exits 1 and reports the three
+  # hits.
   purity-red-fixture:
     name: OSS purity gate fails outside the allowlist
     runs-on: ubuntu-24.04
@@ -135,7 +158,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: middag-io/actions
-          ref: 78f8c08a49a9afeb014fe1e3f9e2596f3c5fda1f # php-oss-purity-check-v1.0.0
+          ref: d9df06fafd83273977e3a1d6bda37c69a958022b # php-oss-purity-check-v1.1.0
           path: .purity-gate
           persist-credentials: false
 
@@ -146,6 +169,7 @@ jobs:
             --workspace="$GITHUB_WORKSPACE" \
             --path=tests/fixtures/purity-outside-allowlist \
             --allowed-packages="$PURITY_ALLOWED_PACKAGES" \
+            --allowed-imports="$PURITY_ALLOWED_IMPORTS" \
             --allowed-namespaces="$PURITY_ALLOWED_NAMESPACES" \
             --source-directories=src \
             --github-output=/dev/null \
@@ -161,6 +185,8 @@ jobs:
             || { echo "::error::the gate did not report the Moodle adapter require"; exit 1; }
           grep -F 'src/LateralCoupling.php:' gate.log | grep -F 'Middag\Moodle\Runtime\Kernel' > /dev/null \
             || { echo "::error::the gate did not report the Moodle adapter import"; exit 1; }
+          grep -F 'src/LateralCoupling.php:' gate.log | grep -F 'Monolog\Logger' > /dev/null \
+            || { echo "::error::the gate did not report the import of a package the fixture does not require directly"; exit 1; }
           if grep -F 'Psr\Log' gate.log > /dev/null; then
             echo "::error::the gate reported the allowed PSR import"
             exit 1

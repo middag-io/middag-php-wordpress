@@ -208,7 +208,7 @@ abstract class AdminEntryTestCase extends TestCase
      */
     protected function nonce(): string
     {
-        return wp_create_nonce('admin-fixture:middag');
+        return wp_create_nonce('admin-fixture:admin_fixture');
     }
 
     /**

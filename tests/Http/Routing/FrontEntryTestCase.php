@@ -221,6 +221,6 @@ abstract class FrontEntryTestCase extends TestCase
      */
     protected function nonce(): string
     {
-        return wp_create_nonce(FrontKernel::COMPONENT . ':middag');
+        return wp_create_nonce(FrontKernel::COMPONENT . ':front_fixture');
     }
 }

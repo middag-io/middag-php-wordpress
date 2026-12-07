@@ -42,6 +42,8 @@ final class WpHttpClientDecoratorConformanceTest extends HttpClientDecoratorConf
 
     protected function createProxiedClient(HttpClientInterface $inner, Closure $resolve, string $proxyIp): HttpClientInterface
     {
-        return (new GuardedHttpClient($inner, new WpDestinationGuard($resolve)))->withOptions(['proxy' => 'http://' . $proxyIp . ':3128']);
+        $proxy = 'http://' . $proxyIp . ':3128';
+
+        return (new GuardedHttpClient($inner, new WpDestinationGuard($resolve, $proxy)))->withOptions(['proxy' => $proxy]);
     }
 }

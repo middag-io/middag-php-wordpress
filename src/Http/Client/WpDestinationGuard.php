@@ -68,7 +68,9 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  * from {@see self::resolveProxy()} as the connected address; any other
  * connected address goes through {@see self::assertConnected()}, so a client
  * and a guard that disagree about the proxy fail closed. It resolves only
- * the host of `WP_PROXY_HOST` and refuses any other proxy host itself. The proxy is only
+ * the host of `WP_PROXY_HOST`, a name or an IP literal, and refuses any other
+ * proxy host itself, and a proxy address that is link-local or one of the
+ * metadata and host-agent addresses above. The proxy is only
  * the site's: {@see WpSiteProxyHttpClient} refuses a `proxy` or `no_proxy`
  * of the caller, which the guarded client would otherwise trust.
  *
@@ -171,7 +173,10 @@ final readonly class WpDestinationGuard implements ProxyResolvingDestinationGuar
             throw new TransportException(\sprintf('The proxy host "%s" is not the site proxy (WP_PROXY_HOST); a WordPress request connects only through that one.', $bare));
         }
 
-        return $this->addresses->resolveProxy($bare);
+        // The framework refuses link-local, multicast and unspecified proxy
+        // addresses; the metadata and host-agent addresses outside those
+        // ranges are refused here, as for a destination.
+        return array_map(fn (string $ip): string => $this->refuseMetadata($ip, 'proxy ' . $bare), $this->addresses->resolveProxy($bare));
     }
 
     /**

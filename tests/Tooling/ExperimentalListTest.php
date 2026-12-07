@@ -22,8 +22,8 @@ use SplFileInfo;
 /**
  * The package has no experimental tier (WP-006, amendment of 2026-12-07):
  * every type is `@api` or `@internal`. This guard fails when an
- * `@experimental` tag appears in src/, or when API-STABILITY.md lists an
- * experimental level or an experimental entry.
+ * `@experimental` tag appears anywhere in a file of src/, or when
+ * API-STABILITY.md lists an experimental level or an experimental entry.
  *
  * @internal
  */
@@ -36,6 +36,26 @@ final class ExperimentalListTest extends TestCase
     public function noTypeInSrcIsTaggedExperimental(): void
     {
         self::assertSame([], $this->experimentalTypesIn($this->root() . '/src'), 'the experimental tier is retired: tag these types @api or @internal');
+    }
+
+    #[Test]
+    public function noFileInSrcCarriesTheExperimentalTag(): void
+    {
+        // Every docblock, not only the class one: a method or a property
+        // tagged @experimental fails too.
+        $files = [];
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root() . '/src'));
+
+        /** @var SplFileInfo $file */
+        foreach ($iterator as $file) {
+            if ('php' === $file->getExtension() && 1 === preg_match('/@experimental\b/', (string) file_get_contents($file->getPathname()))) {
+                $files[] = substr($file->getPathname(), \strlen($this->root()) + 1);
+            }
+        }
+
+        sort($files);
+
+        self::assertSame([], $files, 'the experimental tier is retired: no @experimental tag in src/');
     }
 
     #[Test]
