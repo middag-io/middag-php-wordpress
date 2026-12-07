@@ -30,6 +30,9 @@ use Middag\WordPress\Support\CapabilitySupport;
  * ]);
  * $registrar->register();   // activation
  * $registrar->unregister(); // deactivation
+ *
+ * // The plugin's map takes what the registrar declares as its own capabilities.
+ * $map = new WpCapabilityMap(['quotes.manage' => 'acme_manage_quotes', 'reports.view' => 'acme_view_reports'], $registrar->declared());
  * ```
  *
  * @api
@@ -48,6 +51,27 @@ final readonly class CapabilityRegistrar
     public function __construct(
         private array $capabilitiesByRole,
     ) {}
+
+    /**
+     * The distinct normalized capability names this registrar grants, in the
+     * order they are first declared: the `$own` of the plugin's
+     * {@see WpCapabilityMap}, so the map and the registrar cannot drift
+     * (WP-008, rule 8).
+     *
+     * @return list<string>
+     */
+    public function declared(): array
+    {
+        $names = [];
+
+        foreach ($this->capabilitiesByRole as $capabilities) {
+            foreach ($capabilities as $capability) {
+                $names[self::capabilityString($capability)] = true;
+            }
+        }
+
+        return array_keys($names);
+    }
 
     /**
      * Grant every declared capability. Missing roles are skipped (reported in
