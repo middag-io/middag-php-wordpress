@@ -41,6 +41,8 @@ final class WpStaticSurfaceListTest extends TestCase
 
     private const array CLOSED_LIST = [
         WpKernel::class . '::$kernels',
+        WpKernel::class . '::$serving',
+        WpKernel::class . '::$mainHandled',
     ];
 
     #[Test]
@@ -78,6 +80,7 @@ final class WpStaticSurfaceListTest extends TestCase
         }
 
         AcmeKernel::init();
+        WpKernel::claimMainRequest('acme');
 
         foreach ($initial as $name => $default) {
             self::assertNotSame($default, $kernel->getStaticPropertyValue($name), $name . ' must be set before the reset.');

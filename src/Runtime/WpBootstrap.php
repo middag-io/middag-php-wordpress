@@ -385,6 +385,8 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(WpAuthenticator::class),
                 new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(WpResponseEmitter::class),
+                null,
+                new Reference(HostComponentContextInterface::class),
             ]);
         // An action that types WP_REST_Request gets WordPress's object, read
         // from the converted request by the framework's argument resolver

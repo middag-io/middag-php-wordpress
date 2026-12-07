@@ -19,11 +19,13 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessSource;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Emission\PhpSapi;
 use Middag\WordPress\Http\Emission\SapiInterface;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
 use ReflectionMethod;
@@ -102,9 +104,15 @@ final class WpRestKernel
 
     private bool $hooked = false;
 
-    private bool $mainHandled = false;
+    /**
+     * The outermost REST request: the first one the REST server dispatches
+     * in a request WordPress serves as REST. A batch item, a nested
+     * `rest_do_request()` and a dispatch from a page are never it.
+     */
+    private ?WP_REST_Request $outermost = null;
 
-    private int $depth = 0;
+    /** Whether the first dispatch of the process was seen. */
+    private bool $dispatchSeen = false;
 
     /**
      * @param null|SapiInterface $sapi @internal test seam: the header side of the SAPI for the CORS headers; PHP's own by default; a plugin leaves it at its default
@@ -119,6 +127,7 @@ final class WpRestKernel
         private readonly ?LoggerInterface $logger = null,
         ?WpResponseEmitter $emitter = null,
         ?SapiInterface $sapi = null,
+        private readonly ?HostComponentContextInterface $component = null,
     ) {
         $this->sapi = $sapi ?? new PhpSapi();
         $this->emitter = $emitter ?? new WpResponseEmitter($logger, false, $this->sapi);
@@ -238,19 +247,18 @@ final class WpRestKernel
      */
     public function handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response
     {
-        $type = !$this->mainHandled && $this->depth === 0 ? HttpKernelInterface::MAIN_REQUEST : HttpKernelInterface::SUB_REQUEST;
+        // Only the outermost route of the serving plugin is a main request;
+        // a batch item, a nested rest_do_request() and a second handling are
+        // sub-requests (WP-011, "Serving plugin").
+        $type = $request === $this->outermost && WpKernel::claimMainRequest($this->componentKey())
+            ? HttpKernelInterface::MAIN_REQUEST
+            : HttpKernelInterface::SUB_REQUEST;
 
         try {
             $converted = $this->convert($request);
             $converted->attributes->set('_controller', [$controllerClass, $action]);
 
-            ++$this->depth;
-
-            try {
-                $response = $this->kernel->handle($converted, $type);
-            } finally {
-                --$this->depth;
-            }
+            $response = $this->kernel->handle($converted, $type);
         } catch (Throwable $throwable) {
             $this->log('The REST route failed outside the kernel; the request answers 500.', $throwable, $controllerClass, $action);
 
@@ -258,11 +266,30 @@ final class WpRestKernel
         }
 
         if ($type === HttpKernelInterface::MAIN_REQUEST) {
-            $this->mainHandled = true;
             $this->terminateOnShutdown($converted, $response);
         }
 
         return $this->toRestResponse($response);
+    }
+
+    /**
+     * `rest_pre_dispatch`, first of all: the first dispatch of a request
+     * WordPress serves as REST is the outermost one. Any later dispatch (a
+     * batch item, a nested `rest_do_request()`) is not, and neither is a
+     * first dispatch outside a REST request (a page calling
+     * `rest_do_request()`).
+     *
+     * @internal hooked by the kernel
+     */
+    public function recordOutermost(mixed $result, mixed $server = null, mixed $request = null): mixed
+    {
+        if (!$this->dispatchSeen && $request instanceof WP_REST_Request && wp_is_serving_rest_request()) {
+            $this->outermost = $request;
+        }
+
+        $this->dispatchSeen = true;
+
+        return $result;
     }
 
     /**
@@ -474,6 +501,7 @@ final class WpRestKernel
             HookSupport::addFilter('rest_authentication_errors', $this->authenticator->recordAuthenticationResult(...), 100);
         }
 
+        HookSupport::addFilter('rest_pre_dispatch', $this->recordOutermost(...), PHP_INT_MIN, 3);
         HookSupport::addFilter('rest_pre_dispatch', $this->preflight(...), 9, 3);
         HookSupport::addFilter('rest_post_dispatch', $this->challenge(...), 10, 1);
         HookSupport::addFilter('rest_post_dispatch', $this->dispatched(...), PHP_INT_MAX, 3);
@@ -634,5 +662,14 @@ final class WpRestKernel
         } catch (Throwable) {
             // The request is already refused; a broken logger must not turn the refusal into a 500.
         }
+    }
+
+    /**
+     * The key the serving plugin is recorded under: the component, or this
+     * kernel when it was built without one.
+     */
+    private function componentKey(): string
+    {
+        return $this->component?->componentName() ?? 'rest-kernel-' . spl_object_id($this);
     }
 }

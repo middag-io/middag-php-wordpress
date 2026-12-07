@@ -97,6 +97,16 @@ abstract class WpKernel implements HostKernelInterface
     /** @var array<class-string<WpKernel>, KernelBootException|WpKernel> an instance or a remembered boot failure per plugin class */
     private static array $kernels = [];
 
+    /**
+     * The serving plugin of this request (WP-011, "Serving plugin"): the
+     * component whose registered handler WordPress dispatched, recorded when
+     * that handler is reached and never changed for the rest of the request.
+     */
+    private static ?string $serving = null;
+
+    /** Whether the main request of this process was handed out. */
+    private static bool $mainHandled = false;
+
     private ?ContainerInterface $container = null;
 
     private ?WpComponentContext $component = null;
@@ -345,6 +355,41 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         self::$kernels = [];
+        self::$serving = null;
+        self::$mainHandled = false;
+    }
+
+    /**
+     * Claim the main request for a component whose registered handler
+     * WordPress dispatched: the admin page entry on `admin_init`, the matched
+     * front route on `template_redirect`, the outermost REST route. The first
+     * claim of the process records the serving plugin and gets the main
+     * request; every later claim, by any plugin or by the same one again (a
+     * duplicated handling), gets a sub-request.
+     *
+     * @internal called by the entries
+     */
+    final public static function claimMainRequest(string $component): bool
+    {
+        if (self::$mainHandled) {
+            return false;
+        }
+
+        self::$mainHandled = true;
+        self::$serving = $component;
+
+        return true;
+    }
+
+    /**
+     * The component recorded as the serving plugin, or null before a
+     * registered handler was reached.
+     *
+     * @internal
+     */
+    final public static function servingComponent(): ?string
+    {
+        return self::$serving;
     }
 
     /**

@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Http;
 
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use PhpToken;
@@ -43,6 +44,7 @@ final class WpRestKernelHandleTest extends TestCase
 {
     protected function setUp(): void
     {
+        WpKernel::resetAll();
         $GLOBALS['__wp_test_filters'] = [];
         $GLOBALS['__wp_test_actions'] = [];
         $GLOBALS['__wp_test_rest_routes'] = [];
@@ -52,7 +54,8 @@ final class WpRestKernelHandleTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_filters'], $GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options']);
+        WpKernel::resetAll();
+        unset($GLOBALS['__wp_test_filters'], $GLOBALS['__wp_test_actions'], $GLOBALS['__wp_test_rest_routes'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_serving_rest']);
     }
 
     #[Test]
@@ -240,11 +243,15 @@ final class WpRestKernelHandleTest extends TestCase
             }
         };
         $kernel = RestKernelHarness::kernel(http: $http);
+        // A request WordPress serves as REST: its first dispatch is the outermost route.
+        $GLOBALS['__wp_test_serving_rest'] = true;
+        $outermost = new ConfigurableRestRequest();
+        $kernel->recordOutermost(null, null, $outermost);
 
-        $main = $kernel->handle(KitController::class, 'open', new ConfigurableRestRequest());
+        $main = $kernel->handle(KitController::class, 'open', $outermost);
         $next = $kernel->handle(KitController::class, 'open', new ConfigurableRestRequest());
         self::assertSame(['type' => HttpKernelInterface::MAIN_REQUEST], $main->get_data());
-        self::assertSame(['type' => HttpKernelInterface::SUB_REQUEST], $next->get_data(), 'one main request per process');
+        self::assertSame(['type' => HttpKernelInterface::SUB_REQUEST], $next->get_data(), 'one main request per process: the second handling is not the outermost dispatch');
         self::assertSame(0, $http->terminated, 'nothing terminates before the response is out');
 
         self::assertCount(1, $GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'one terminate armed, for the main request only');
