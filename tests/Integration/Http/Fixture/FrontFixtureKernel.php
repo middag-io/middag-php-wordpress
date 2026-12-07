@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Fixture;
 
-use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
@@ -20,7 +19,6 @@ use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Front\PagesController;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * A plugin booted on a real WordPress with front routes: its controller is
@@ -71,7 +69,6 @@ final class FrontFixtureKernel extends FixturePluginKernel
             return;
         }
 
-        $builder->register(self::EMITTER_ID, RecordingEmitter::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $builder->getDefinition(PublicRouteRegistrar::class)->replaceArgument(5, new Reference(self::EMITTER_ID));
+        RecordingEmitter::wire($builder, PublicRouteRegistrar::class, 5, 9, self::EMITTER_ID);
     }
 }

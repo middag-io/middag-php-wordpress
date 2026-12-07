@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Admin;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Exception\MiddagAuthenticationException;
@@ -28,13 +29,12 @@ use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\EntryResponder;
-use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\ApprovedRoute;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Support\AdminSupport;
@@ -92,8 +92,8 @@ use Throwable;
  *   the admin header, and {@see renderApp()}, the menu page callback, emits the
  *   body inside the shell and calls no kernel. Any other response (a redirect,
  *   a download, an error, a response to an unsafe method or to an Inertia XHR)
- *   is emitted on `admin_init`, the kernel terminates, and the request ends
- *   through the emitter.
+ *   is emitted on `admin_init`, the kernel terminates, and the entry ends
+ *   the request.
  *
  * The registrar holds no capability or nonce code of its own: the decision is
  * the gate's (`AccessGate::decide()`), and the kernel's access listener
@@ -130,13 +130,14 @@ final class AdminRouteRegistrar
         private readonly AccessRequirementReader $reader,
         private readonly WpCapabilityMap $capabilities,
         ExceptionRendererInterface $renderer,
-        ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
+        WpResponseEmitter $emitter = new WpResponseEmitter(),
         private readonly ?AdminPageFallbackInterface $fallback = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
         private readonly ?LoggerInterface $logger = null,
         private readonly ?WpAuthenticator $authenticator = null,
+        ?Closure $end = null,
     ) {
-        $this->responder = new EntryResponder($renderer, $emitter);
+        $this->responder = new EntryResponder($renderer, $emitter, $end);
     }
 
     /**

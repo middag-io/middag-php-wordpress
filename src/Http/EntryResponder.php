@@ -12,14 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http;
 
+use Closure;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Request\ExpectsJson;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
@@ -31,16 +29,29 @@ use Throwable;
  * the entry answers before the kernel runs is rendered by the framework
  * renderer the kernel renders its own errors with, with the `Vary: X-Inertia`
  * the kernel's Inertia listener adds to every kernel response, so a client
- * sees one vocabulary; a response leaves through the entry's emitter.
+ * sees one vocabulary; a response leaves through the entry's
+ * {@see WpResponseEmitter}, and the entry ends the request after the emit and
+ * the kernel's terminate (WP-007, rule 13).
  *
  * @internal
  */
 final readonly class EntryResponder
 {
+    /** @var Closure(): never */
+    private Closure $end;
+
+    /**
+     * @param null|Closure(): never $end ends the request; `exit` by default, a closure that throws in a test
+     */
     public function __construct(
         private ExceptionRendererInterface $renderer,
-        private ResponseEmitterInterface $emitter,
-    ) {}
+        private WpResponseEmitter $emitter,
+        ?Closure $end = null,
+    ) {
+        $this->end = $end ?? static function (): never {
+            exit;
+        };
+    }
 
     /**
      * An error rendered by the kernel's renderer, with its `Vary`.
@@ -95,43 +106,22 @@ final readonly class EntryResponder
      */
     public function head(Response $response): void
     {
-        $this->emitter->status($response->getStatusCode());
-
-        foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
-            foreach ($values as $value) {
-                $this->emitter->header((string) $name, (string) $value);
-            }
-        }
-
-        foreach ($response->headers->getCookies() as $cookie) {
-            $this->emitter->header('Set-Cookie', (string) $cookie);
-        }
+        $this->emitter->emitHeaders($response);
     }
 
     /**
-     * The body: a buffered body through the emitter, a streamed or file body
-     * through sendContent() so it streams.
+     * The body, through `sendContent()`, so a streamed or file body streams.
      */
     public function body(Response $response): void
     {
-        if ($response instanceof StreamedResponse || $response instanceof BinaryFileResponse) {
-            $response->sendContent();
-
-            return;
-        }
-
-        $body = $response->getContent();
-
-        if ($body !== false && $body !== '') {
-            $this->emitter->write($body);
-        }
+        $this->emitter->emitBody($response);
     }
 
     /**
-     * End the request through the emitter.
+     * End the request, after the emit and the kernel's terminate.
      */
     public function end(): never
     {
-        $this->emitter->terminate();
+        ($this->end)();
     }
 }

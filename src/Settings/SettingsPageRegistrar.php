@@ -13,8 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Settings;
 
 use LogicException;
-use Middag\WordPress\Http\Contract\ResponseEmitterInterface;
-use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpCapabilityMap;
@@ -188,7 +186,6 @@ final readonly class SettingsPageRegistrar
         private WpCallbackGate $gate,
         private SettingsRegistrar $settings = new SettingsRegistrar(),
         private FieldRenderer $renderer = new FieldRenderer(),
-        private ResponseEmitterInterface $emitter = new PhpSapiEmitter(),
     ) {}
 
     /**
@@ -227,13 +224,12 @@ final readonly class SettingsPageRegistrar
             $tabPage = $this->tabPage($page, $tab);
 
             foreach ($tab->sections as $section) {
-                $emitter = $this->emitter;
                 SettingsSupport::addSection(
                     $section->id,
                     $section->title,
-                    static function () use ($section, $emitter): void {
+                    static function () use ($section): void {
                         if ($section->description !== '') {
-                            $emitter->write('<p>' . EscapeSupport::html($section->description) . '</p>');
+                            echo '<p>' . EscapeSupport::html($section->description) . '</p>';
                         }
                     },
                     $tabPage,
@@ -345,7 +341,7 @@ final readonly class SettingsPageRegistrar
     private function echoField(Field $field): string
     {
         $html = $this->renderer->render($field);
-        $this->emitter->write($html);
+        echo $html;
 
         return $html;
     }

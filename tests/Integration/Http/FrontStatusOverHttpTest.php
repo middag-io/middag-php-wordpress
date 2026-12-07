@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\PhpSapiEmitter;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
+use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\FrontFixtureKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -32,7 +32,7 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(PhpSapiEmitter::class)]
+#[CoversClass(WpResponseEmitter::class)]
 #[CoversClass(PublicRouteRegistrar::class)]
 final class FrontStatusOverHttpTest extends TestCase
 {
@@ -142,6 +142,21 @@ final class FrontStatusOverHttpTest extends TestCase
         [$status, , $body] = $this->request('GET', '/front-it/orders/42?paged=50', $this->as('viewer'));
         self::assertSame(200, $status);
         self::assertSame('order 42', $body);
+    }
+
+    #[Test]
+    public function aPublicRouteAfterHandle404AnswersItsOwnStatus(): void
+    {
+        $this->request('GET', '/front-it/welcome');
+
+        // `?paged=50` makes WP::handle_404() send a 404 status line with
+        // header() before template_redirect; http_response_code() alone
+        // would not change it.
+        [$status, $headers, $body] = $this->request('GET', '/front-it/welcome?paged=50');
+
+        self::assertSame('404', $headers['x-front-it-status-before'] ?? null, 'WordPress sent its 404 first');
+        self::assertSame(200, $status);
+        self::assertSame('welcome', $body);
     }
 
     #[Test]

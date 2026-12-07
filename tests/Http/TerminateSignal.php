@@ -15,7 +15,7 @@ namespace Middag\WordPress\Tests\Http;
 use RuntimeException;
 
 /**
- * Thrown by {@see RecordingEmitter::terminate()} to stand in for the production
+ * Thrown by {@see RecordingEmitter::end()} to stand in for the production
  * `exit`, so tests can assert a pipeline reached its termination point (and
  * inspect the recorded status/headers/body) without ending the PHP process.
  *

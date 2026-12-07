@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Session\Fixture;
 
-use Middag\WordPress\Http\PhpSapiEmitter;
+use Middag\WordPress\Http\WpResponseEmitter;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -61,36 +61,41 @@ final class SessionPageEntry
      */
     private static function emit(array $responses): void
     {
-        $emitter = new PhpSapiEmitter();
         $first = reset($responses);
 
         if (!$first instanceof Response) {
             return;
         }
 
-        $emitter->status($first->getStatusCode());
+        // One response with the first plugin's status, every plugin's
+        // headers and cookies, and the bodies (one, or a JSON list).
+        $body = \count($responses) === 1
+            ? (string) $first->getContent()
+            : (string) json_encode(array_map(
+                static fn (Response $response): mixed => json_decode((string) $response->getContent(), true),
+                $responses,
+            ));
+        $combined = new Response($body, $first->getStatusCode());
+        $seen = [];
 
         foreach ($responses as $response) {
             foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
-                foreach ($values as $value) {
-                    $emitter->header((string) $name, (string) $value);
+                if (strtolower((string) $name) === 'date') {
+                    continue;
                 }
+
+                // The first plugin's value replaces the bag's default, a later
+                // plugin's appends.
+                $key = strtolower((string) $name);
+                $combined->headers->set((string) $name, array_values($values), !isset($seen[$key]));
+                $seen[$key] = true;
             }
 
             foreach ($response->headers->getCookies() as $cookie) {
-                $emitter->header('Set-Cookie', (string) $cookie);
+                $combined->headers->setCookie($cookie);
             }
         }
 
-        if (\count($responses) === 1) {
-            $emitter->write((string) $first->getContent());
-
-            return;
-        }
-
-        $emitter->write((string) json_encode(array_map(
-            static fn (Response $response): mixed => json_decode((string) $response->getContent(), true),
-            $responses,
-        )));
+        (new WpResponseEmitter())->emit($combined);
     }
 }

@@ -225,9 +225,9 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
         // A streamed 200 with no Content-Type (the kernel then gives it
         // text/html) would pass as an HTML render; a streamed body is never
         // kept for the shell.
-        $this->expectOutputString('<p>streamed</p>');
         $this->adminInit();
 
+        self::assertSame('<p>streamed</p>', $this->emitter()->body);
         self::assertTrue($this->ended);
         self::assertSame(['stream'], ThingsController::$ran);
         self::assertSame(200, $this->emitter()->status);
@@ -246,26 +246,18 @@ final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
             // A file with text/html, or with no Content-Type (the kernel then
             // guesses text/html from the file), would pass as an HTML
             // render; a file body is never kept for the shell.
-            $output = '';
-
             foreach (['text/html; charset=UTF-8', null] as $type) {
                 ThingsController::$fileType = $type;
                 $this->grant('things.view');
                 $this->reboot();
                 $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/file']);
 
-                ob_start();
-
-                try {
-                    $this->adminInit();
-                } finally {
-                    $output = (string) ob_get_clean();
-                }
+                $this->adminInit();
 
                 self::assertTrue($this->ended, sprintf('Content-Type %s', $type ?? 'none'));
                 self::assertSame(['file'], ThingsController::$ran);
                 self::assertSame(200, $this->emitter()->status);
-                self::assertSame($html, $output);
+                self::assertSame($html, $this->emitter()->body);
                 self::assertEmpty($GLOBALS['__wp_test_actions']['shutdown'] ?? [], 'Nothing is kept for the shell.');
             }
         } finally {
