@@ -14,6 +14,7 @@ namespace Middag\WordPress\Bus;
 
 use Closure;
 use Middag\WordPress\Support\HookSupport;
+use Psr\Log\LoggerInterface;
 
 /**
  * The messenger hooks of a plugin, registered by the base kernel at boot
@@ -26,7 +27,7 @@ use Middag\WordPress\Support\HookSupport;
  * argument, never the path of the current request: a WP-Cron message goes
  * through its {@see WpCronLease}, any other to the task.
  *
- * @api
+ * @internal built by the bootstrap and registered by the base kernel
  */
 final class WpMessengerHooks
 {
@@ -38,13 +39,17 @@ final class WpMessengerHooks
     private ?WpCronLease $lease = null;
 
     /**
-     * @param Closure(): WpMessengerTask $task
-     * @param Closure(): WpRedelivery    $redelivery
+     * @param Closure(): WpMessengerTask     $task
+     * @param Closure(): WpRedelivery        $redelivery
+     * @param null|Closure(): WpFailureRoute $failures
      */
     public function __construct(
         private readonly string $component,
         private readonly Closure $task,
         private readonly Closure $redelivery,
+        private readonly ?Closure $failures = null,
+        private readonly int $maxRedeliveries = WpRedelivery::DEFAULT_MAX_REDELIVERIES,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     public static function hookFor(string $component): string
@@ -89,7 +94,7 @@ final class WpMessengerHooks
         $argument = \is_array($argument) ? $argument : [];
 
         if (($argument['origin'] ?? null) === WpActionSchedulerTransport::ORIGIN_WP_CRON) {
-            $this->lease ??= new WpCronLease($this->component, $this->task);
+            $this->lease ??= new WpCronLease($this->component, $this->task, $this->logger, $this->failures, $this->maxRedeliveries);
             ($this->lease)($argument);
 
             return;

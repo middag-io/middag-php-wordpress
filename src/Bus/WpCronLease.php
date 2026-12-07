@@ -15,6 +15,7 @@ namespace Middag\WordPress\Bus;
 use Closure;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * The lease of a message sent on the WP-Cron fallback (WP-010, rules 6 and 12).
@@ -28,6 +29,12 @@ use Psr\Log\LoggerInterface;
  * per process: a lease that was due in the same cron run as its original is
  * skipped.
  *
+ * A task that throws never leaves this callback: `wp-cron.php` does not catch,
+ * and an exception would stop every due event of the site until the next
+ * run. It is logged at `critical` and the lease stays, so the message runs
+ * again. A lease past the redelivery cap (rule 13) goes to the failure table
+ * through {@see WpFailureRoute} instead of running.
+ *
  * @internal
  */
 final class WpCronLease
@@ -38,12 +45,15 @@ final class WpCronLease
     private readonly LoggerInterface $logger;
 
     /**
-     * @param Closure(): WpMessengerTask $task the service closure of the task
+     * @param Closure(): WpMessengerTask     $task     the service closure of the task
+     * @param null|Closure(): WpFailureRoute $failures the way to the failure table; null keeps redelivering past the cap
      */
     public function __construct(
         private readonly string $component,
         private readonly Closure $task,
         ?LoggerInterface $logger = null,
+        private readonly ?Closure $failures = null,
+        private readonly int $maxRedeliveries = WpRedelivery::DEFAULT_MAX_REDELIVERIES,
     ) {
         $this->logger = $logger ?? new ErrorLogFallbackLogger();
     }
@@ -56,7 +66,7 @@ final class WpCronLease
         $id = $argument['id'] ?? null;
 
         if (!\is_string($id)) {
-            ($this->task)()($argument);
+            $this->run($argument);
 
             return;
         }
@@ -68,6 +78,12 @@ final class WpCronLease
         $this->ran[$id] = true;
         $hook = WpMessengerHooks::hookFor($this->component);
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
+
+        if ($this->failures instanceof Closure && WpRedelivery::capped($redelivery, $this->maxRedeliveries)) {
+            $this->giveUp($hook, $id, $argument, $redelivery);
+
+            return;
+        }
         $lease = self::leaseOf($argument);
         $at = time() + WpRedelivery::leaseDelay($redelivery);
         $scheduled = wp_schedule_single_event($at, $hook, [$lease], true);
@@ -83,9 +99,9 @@ final class WpCronLease
 
         $this->unscheduleLeases($hook, $id, $lease);
 
-        ($this->task)()($argument);
-
-        wp_unschedule_event($at, $hook, [$lease]);
+        if ($this->run($argument)) {
+            wp_unschedule_event($at, $hook, [$lease]);
+        }
     }
 
     /**
@@ -143,6 +159,58 @@ final class WpCronLease
         $copy = ['redelivery' => $redelivery + 1] + $argument;
 
         wp_schedule_single_event(time() + WpRedelivery::leaseDelay($redelivery), $hook, [$copy], true);
+    }
+
+    /**
+     * Runs the task and keeps its exception inside this callback.
+     *
+     * @param array<string, mixed> $argument
+     *
+     * @return bool whether the task returned
+     */
+    private function run(array $argument): bool
+    {
+        try {
+            ($this->task)()($argument);
+        } catch (Throwable $throwable) {
+            $this->logger->critical('A messenger task of transport {transport} on WP-Cron threw; its lease runs it again.', [
+                'transport' => \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?',
+                'id' => \is_string($argument['id'] ?? null) ? $argument['id'] : '?',
+                'exception' => $throwable,
+            ]);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Sends a lease past the cap to the failure table and removes its other
+     * leases; when the table refuses it, a new lease keeps the message.
+     *
+     * @param array<string, mixed> $argument
+     */
+    private function giveUp(string $hook, string $id, array $argument, int $redelivery): void
+    {
+        \assert($this->failures instanceof Closure);
+        $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
+
+        try {
+            ($this->failures)()->giveUp($transport, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
+        } catch (Throwable $throwable) {
+            $lease = self::leaseOf(['redelivery' => $redelivery - 1] + $argument);
+            wp_schedule_single_event(time() + WpRedelivery::leaseDelay($redelivery), $hook, [$lease], true);
+            $this->logger->critical('A WP-Cron message of transport {transport} past the redelivery cap could not reach the failure table; a new lease keeps it.', [
+                'transport' => $transport,
+                'id' => $id,
+                'exception' => $throwable,
+            ]);
+
+            return;
+        }
+
+        $this->unscheduleLeases($hook, $id, []);
     }
 
     /**

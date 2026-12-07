@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus;
 
+use Closure;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * The host's redelivery of a delivery that never completed (WP-010, rule 12):
@@ -34,6 +36,15 @@ use Psr\Log\LoggerInterface;
  * the redelivery; {@see park()} and {@see unpark()} keep the pending events of
  * an inactive plugin out of WP-Cron's reach.
  *
+ * **Cap.** A delivery redelivered `$maxRedeliveries` times (rule 13; a
+ * message that kills the process every time) is not copied again: it goes to
+ * the plugin's failure table with an `ErrorDetailsStamp`, through
+ * {@see WpFailureRoute}, and the failed action is deleted. When the table
+ * refuses it, the claim is released and the next reconcile tries again.
+ *
+ * Only Action Scheduler's database store is supported: the claim and the
+ * stale-claim scan are SQL over its `actionscheduler_actions` table.
+ *
  * @internal
  */
 final readonly class WpRedelivery
@@ -43,15 +54,32 @@ final readonly class WpRedelivery
 
     public const int MAX_DELAY = 86400;
 
+    public const int DEFAULT_MAX_REDELIVERIES = 5;
+
     public const string PARKED_OPTION_SUFFIX = '_messenger_parked';
 
     private LoggerInterface $logger;
 
+    /**
+     * @param null|Closure(): WpFailureRoute $failures        the way to the failure table; null keeps redelivering past the cap
+     * @param int                            $maxRedeliveries the redeliveries before a delivery goes to the failure table
+     */
     public function __construct(
         private string $component,
         ?LoggerInterface $logger = null,
+        private ?Closure $failures = null,
+        private int $maxRedeliveries = self::DEFAULT_MAX_REDELIVERIES,
     ) {
         $this->logger = $logger ?? new ErrorLogFallbackLogger();
+    }
+
+    /**
+     * Whether a delivery that was redelivered `$redelivery` times goes to the
+     * failure table instead of being copied again.
+     */
+    public static function capped(int $redelivery, int $maxRedeliveries): bool
+    {
+        return $redelivery >= $maxRedeliveries;
     }
 
     /**
@@ -207,6 +235,11 @@ final readonly class WpRedelivery
         }
 
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
+
+        if ($this->failures instanceof Closure && self::capped($redelivery, $this->maxRedeliveries)) {
+            return $this->giveUp($actionId, $argument, $redelivery);
+        }
+
         $copy = ['origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'redelivery' => $redelivery + 1] + $argument;
         unset($copy['lease']);
 
@@ -217,6 +250,32 @@ final readonly class WpRedelivery
                 'component' => $this->component,
                 'action_id' => $actionId,
                 'exception' => $wpTransportException,
+            ]);
+            ActionSchedulerSupport::releaseFailed($actionId);
+
+            return false;
+        }
+
+        ActionSchedulerSupport::delete($actionId);
+
+        return true;
+    }
+
+    /**
+     * @param array<array-key, mixed> $argument
+     */
+    private function giveUp(int $actionId, array $argument, int $redelivery): bool
+    {
+        \assert($this->failures instanceof Closure);
+        $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
+
+        try {
+            ($this->failures)()->giveUp($transport, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
+        } catch (Throwable $throwable) {
+            $this->logger->critical('A failed messenger action of {component} past the redelivery cap could not reach the failure table; the next reconcile tries again.', [
+                'component' => $this->component,
+                'action_id' => $actionId,
+                'exception' => $throwable,
             ]);
             ActionSchedulerSupport::releaseFailed($actionId);
 

@@ -18,15 +18,18 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
+use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 use WP_Error;
 
 /**
@@ -89,6 +92,63 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertCount(1, $events);
         self::assertSame($original['args'][0]['id'], $events[0]['args'][0]['id']);
         self::assertEqualsWithDelta(time() + WpRedelivery::leaseDelay(0), $events[0]['timestamp'], 2);
+    }
+
+    #[Test]
+    public function aTaskThatThrowsNeverStopsTheCronRun(): void
+    {
+        // The failure table refuses the insert: the failure send throws and the
+        // task rethrows, which wp-cron.php would not catch.
+        $refusing = new class implements TransportInterface {
+            public function send(Envelope $envelope): Envelope
+            {
+                throw new WpTransportException('The failure table refused the message.');
+            }
+
+            public function get(): iterable
+            {
+                return [];
+            }
+
+            public function ack(Envelope $envelope): void {}
+
+            public function reject(Envelope $envelope): void {}
+        };
+        $wiring = new BusWiring(failure: $refusing);
+        $logger = new RecordingLogger();
+        (new WpActionSchedulerTransport('async', $this->hook, self::GROUP, new CommandSerializer(), false))->send(new Envelope(new ConformanceCommand('doomed', ConformanceCommand::UNRECOVERABLE)));
+        $events = self::cronEvents($this->hook);
+        usort($events, static fn (array $a, array $b): int => $a['timestamp'] <=> $b['timestamp']);
+
+        $this->runCronEventThrough(new WpCronLease(self::GROUP, static fn (): WpMessengerTask => $wiring->task(), $logger), $events[0]);
+
+        self::assertCount(1, $logger->lines('critical'), 'logged, not thrown: the other due events of the site still run');
+        self::assertTrue(WpCronLease::hasPendingLease($this->hook, $events[0]['args'][0]['id']), 'the lease runs the message again');
+    }
+
+    #[Test]
+    public function aLeasePastTheRedeliveryCapGoesToTheFailureTable(): void
+    {
+        [$original] = $this->send('dying');
+        $wiring = new BusWiring();
+        $built = false;
+        $lease = new WpCronLease(self::GROUP, static function () use (&$built, $wiring): WpMessengerTask {
+            $built = true;
+
+            return $wiring->task();
+        }, new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(), 2);
+        // The original ran and died twice: what is left is a lease at redelivery 2.
+        wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
+        $argument = ['redelivery' => 2, 'lease' => 'abcd1234'] + $original['args'][0];
+
+        $this->runCronEventThrough($lease, ['timestamp' => $original['timestamp'], 'args' => [$argument]]);
+
+        self::assertFalse($built, 'a lease past the cap does not run the task');
+        self::assertSame([], self::cronEvents($this->hook), 'no lease keeps it any more');
+        $rows = $wiring->keptRows();
+        self::assertCount(1, $rows, 'it reached the failure table');
+        self::assertSame('async', $rows[0]['transport']);
+        self::assertStringContainsString('after 2 redeliveries', (string) $rows[0]['headers']);
     }
 
     #[Test]

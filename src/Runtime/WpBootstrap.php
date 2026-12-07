@@ -51,6 +51,7 @@ use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
+use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpMessengerHooks;
@@ -102,6 +103,7 @@ use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Translation\WpTranslator;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -504,15 +506,22 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new ServiceClosureArgument(new Reference(self::WPDB_ID)), $logger])
             ->setAutoconfigured(true);
 
+        // The pass replaces the empty locator with the failure transport of
+        // each host transport, and the null transport list with their names.
+        $builder->register(WpFailureRoute::class, WpFailureRoute::class)
+            ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger]);
         $builder->register(WpMessengerTask::class, WpMessengerTask::class)
-            ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, []]);
+            ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
-            ->setArguments([$component, $logger]);
+            ->setArguments([$component, $logger, new ServiceClosureArgument(new Reference(WpFailureRoute::class)), $this->options->maxRedeliveries]);
         $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
             ->setArguments([
                 $component,
                 new ServiceClosureArgument(new Reference(WpMessengerTask::class)),
                 new ServiceClosureArgument(new Reference(WpRedelivery::class)),
+                new ServiceClosureArgument(new Reference(WpFailureRoute::class)),
+                $this->options->maxRedeliveries,
+                $logger,
             ]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
