@@ -636,9 +636,12 @@ What a plugin built on this adapter does when it moves to the kernel:
   framework asks the stateless hook before the same-origin check, since a
   browser never attaches a bearer token by itself. A request that carries
   HTTP Basic (an application password) or a credential the server fills in
-  (`PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE`, `REMOTE_USER`) still
-  passes the origin check first, so an application password behaves as
-  before;
+  (`PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE`, `REMOTE_USER`, their
+  `REDIRECT_` copies, or a verified TLS client certificate,
+  `SSL_CLIENT_VERIFY=SUCCESS`, read from the request, `$_SERVER` and
+  `$_ENV`) still passes the origin check first, so an application password
+  behaves as before. An identity a proxy injects as a request header
+  (`X-Forwarded-User` and the like) is not detected;
 - rename the uses of the names that said "product" to "plugin", with no
   alias: `Runtime\WpProductOptions` is `Runtime\WpPluginOptions`, the kernel's
   `product()` is `plugin()`, `WpSchemaUpgrader::forProduct()` is
