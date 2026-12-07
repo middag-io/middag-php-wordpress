@@ -129,6 +129,18 @@ final readonly class WpSchemaUpgrader
     }
 
     /**
+     * Create the messenger's failure table when it is missing, whatever the
+     * stored version: the uninstall drops it and may keep the version (the
+     * plugin's data stays unless the plugin purges it), so a reinstall that
+     * is not behind still gets it. `dbDelta()` is idempotent. The activation
+     * calls it; the boot does not.
+     */
+    public function ensureFailureTable(): void
+    {
+        $this->createFailureTable();
+    }
+
+    /**
      * The failure table of the messenger, with the schema: `dbDelta()` is
      * idempotent, so an upgrade runs it again.
      */

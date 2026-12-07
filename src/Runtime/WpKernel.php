@@ -300,7 +300,7 @@ abstract class WpKernel implements HostKernelInterface
      */
     final public static function activate(bool $networkWide = false): void
     {
-        self::forEachSite($networkWide, self::activateSite(...));
+        self::forEachSite($networkWide ? NetworkSupport::CURRENT_NETWORK : null, self::activateSite(...));
     }
 
     /**
@@ -314,7 +314,7 @@ abstract class WpKernel implements HostKernelInterface
      */
     final public static function deactivate(bool $networkWide = false): void
     {
-        self::forEachSite($networkWide, self::deactivateSite(...));
+        self::forEachSite($networkWide ? NetworkSupport::CURRENT_NETWORK : null, self::deactivateSite(...));
     }
 
     /**
@@ -337,7 +337,8 @@ abstract class WpKernel implements HostKernelInterface
             self::runUninstallEntry($options);
         }
 
-        self::forEachSite(true, static function () use ($options): void {
+        // The plugin's files are shared by every network of the install.
+        self::forEachSite(NetworkSupport::EVERY_NETWORK, static function () use ($options): void {
             self::removeWithoutContainer($options);
             static::onUninstall();
             CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
@@ -549,19 +550,17 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * The library's uninstall cleanup that needs no container: the messenger's
-     * tables, options and actions, the container dump and the rewrite
-     * fingerprint.
-     */
-    /**
-     * Run `$step` on every site of the network when `$everySite` is true on
-     * multisite, else on the current site only.
+     * Run `$step` on every site of the current network
+     * ({@see NetworkSupport::CURRENT_NETWORK}) or of every network
+     * ({@see NetworkSupport::EVERY_NETWORK}) on multisite; with null, or off
+     * multisite, on the current site only.
      *
-     * @param callable(): void $step
+     * @param null|NetworkSupport::* $scope
+     * @param callable(): void       $step
      */
-    private static function forEachSite(bool $everySite, callable $step): void
+    private static function forEachSite(?string $scope, callable $step): void
     {
-        $sites = $everySite ? NetworkSupport::sites() : [];
+        $sites = $scope === null ? [] : NetworkSupport::sites($scope === NetworkSupport::EVERY_NETWORK);
 
         if ($sites === []) {
             $step();
@@ -579,6 +578,12 @@ abstract class WpKernel implements HostKernelInterface
         $options = self::pluginOptions();
 
         self::upgradeSchema($options);
+
+        // A reinstall whose schema version survived the uninstall is not
+        // behind, and the uninstall dropped the failure table.
+        if ($options->failureTable !== null && $options->schemaVersion > 0) {
+            WpSchemaUpgrader::forPlugin($options, static::schemaClasses())->ensureFailureTable();
+        }
 
         delete_option(self::rewriteFingerprintOption($options));
         delete_option($options->componentName . WpRecurringScheduler::STATE_SUFFIX);
@@ -674,6 +679,11 @@ abstract class WpKernel implements HostKernelInterface
         );
     }
 
+    /**
+     * The library's uninstall cleanup that needs no container: the messenger's
+     * tables, options and actions, the container dump and the rewrite
+     * fingerprint.
+     */
     private static function removeWithoutContainer(WpPluginOptions $options): void
     {
         WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);

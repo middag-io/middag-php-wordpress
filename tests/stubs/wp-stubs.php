@@ -2335,7 +2335,23 @@ if (!function_exists('_wp_http_get_object')) {
 // arguments in $__wp_test_get_sites_args, switch_to_blog() records each switch
 // in $__wp_test_switches and swaps $__wp_test_options with the site's own
 // store in $__wp_test_site_options, and restore_current_blog() swaps back.
-// Network options are $__wp_test_network_options.
+// Network options are $__wp_test_network_options. A switch also sets the
+// global $wpdb's prefix to the site's (wp_ for site 1, wp_<id>_ otherwise).
+if (!function_exists('get_current_network_id')) {
+    function get_current_network_id(): int
+    {
+        return (int) ($GLOBALS['__wp_test_network_id'] ?? 1);
+    }
+}
+
+if (!function_exists('__wp_test_site_prefix')) {
+    function __wp_test_site_prefix(int $site_id): void
+    {
+        if (isset($GLOBALS['wpdb']) && is_object($GLOBALS['wpdb']) && property_exists($GLOBALS['wpdb'], 'prefix')) {
+            $GLOBALS['wpdb']->prefix = $site_id === 1 ? 'wp_' : 'wp_' . $site_id . '_';
+        }
+    }
+}
 if (!function_exists('get_sites')) {
     function get_sites(array $args = []): array
     {
@@ -2361,6 +2377,7 @@ if (!function_exists('switch_to_blog')) {
         $GLOBALS['__wp_test_blog_id'] = $new_blog_id;
         $GLOBALS['__wp_test_options'] = $GLOBALS['__wp_test_site_options'][$new_blog_id] ?? [];
         $GLOBALS['__wp_test_switches'][] = $new_blog_id;
+        __wp_test_site_prefix($new_blog_id);
 
         return true;
     }
@@ -2380,6 +2397,7 @@ if (!function_exists('restore_current_blog')) {
         $GLOBALS['__wp_test_site_options'][get_current_blog_id()] = $GLOBALS['__wp_test_options'] ?? [];
         $GLOBALS['__wp_test_blog_id'] = $previous;
         $GLOBALS['__wp_test_options'] = $GLOBALS['__wp_test_site_options'][$previous] ?? [];
+        __wp_test_site_prefix($previous);
 
         return true;
     }

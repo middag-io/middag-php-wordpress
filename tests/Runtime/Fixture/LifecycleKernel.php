@@ -42,6 +42,9 @@ final class LifecycleKernel extends FixturePluginKernel
     /** Whether the build throws, as a broken plugin's does. */
     public static bool $failBuild = false;
 
+    /** Whether the plugin has the messenger failure table. */
+    public static bool $withFailureTable = false;
+
     public static function reset(): void
     {
         self::$calls = [];
@@ -50,6 +53,7 @@ final class LifecycleKernel extends FixturePluginKernel
         self::$purge = false;
         self::$withEntry = false;
         self::$failBuild = false;
+        self::$withFailureTable = false;
     }
 
     protected static function plugin(): WpPluginOptions
@@ -59,6 +63,7 @@ final class LifecycleKernel extends FixturePluginKernel
             componentName: 'lifecycle',
             tablePrefix: 'lifecycle_',
             schemaVersion: self::$schemaVersion,
+            failureTable: self::$withFailureTable,
         );
     }
 

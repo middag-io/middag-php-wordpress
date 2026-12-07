@@ -297,7 +297,10 @@ final class ActionSchedulerSupport
 
         $table = $wpdb->prefix . 'actionscheduler_actions';
 
-        return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+
+        // lower_case_table_names may answer the name in another case.
+        return \is_string($found) && strtolower($found) === strtolower($table);
     }
 
     private static function wpdb(): wpdb

@@ -24,24 +24,37 @@ namespace Middag\WordPress\Support;
  */
 final class NetworkSupport
 {
+    /** The sites of the network the request runs on. */
+    public const string CURRENT_NETWORK = 'current';
+
+    /** The sites of every network of the install. */
+    public const string EVERY_NETWORK = 'every';
+
     public static function isMultisite(): bool
     {
         return \function_exists('is_multisite') && is_multisite();
     }
 
     /**
-     * The id of every site of the network, with no page limit
-     * (`get_sites()` returns 100 by default).
+     * The id of every site of the current network, or of every network of
+     * the install with `$everyNetwork`, with no page limit (`get_sites()`
+     * returns 100 by default, and every network without `network_id`).
      *
      * @return list<int>
      */
-    public static function sites(): array
+    public static function sites(bool $everyNetwork = false): array
     {
         if (!self::isMultisite()) {
             return [];
         }
 
-        return array_values(array_map(intval(...), get_sites(['fields' => 'ids', 'number' => 0])));
+        $query = ['fields' => 'ids', 'number' => 0];
+
+        if (!$everyNetwork) {
+            $query['network_id'] = get_current_network_id();
+        }
+
+        return array_values(array_map(intval(...), get_sites($query)));
     }
 
     /**

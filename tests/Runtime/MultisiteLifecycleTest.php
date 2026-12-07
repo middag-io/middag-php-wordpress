@@ -84,7 +84,7 @@ final class MultisiteLifecycleTest extends DumpTestCase
         LifecycleKernel::activate(true);
 
         self::assertSame(['activate@1', 'activate@2', 'activate@3'], LifecycleKernel::$sites);
-        self::assertSame([['fields' => 'ids', 'number' => 0]], $GLOBALS['__wp_test_get_sites_args'], 'every site, past the default page of 100');
+        self::assertSame([['fields' => 'ids', 'number' => 0, 'network_id' => 1]], $GLOBALS['__wp_test_get_sites_args'], 'every site of this network, past the default page of 100');
 
         foreach ([1, 2, 3] as $site) {
             self::assertSame(1, $this->siteOption($site, 'lifecycle_schema_version'), 'the schema is installed on site ' . $site);
@@ -114,6 +114,7 @@ final class MultisiteLifecycleTest extends DumpTestCase
         LifecycleKernel::deactivate(true);
 
         self::assertSame(['deactivate@1', 'deactivate@2', 'deactivate@3'], LifecycleKernel::$sites);
+        self::assertSame([['fields' => 'ids', 'number' => 0, 'network_id' => 1]], $GLOBALS['__wp_test_get_sites_args'], "another network's sites are not deactivated");
 
         foreach ([1, 2, 3] as $site) {
             self::assertNull($this->siteOption($site, 'lifecycle_rewrite_fingerprint'), 'site ' . $site . ' is deactivated');
@@ -144,7 +145,8 @@ final class MultisiteLifecycleTest extends DumpTestCase
         LifecycleKernel::uninstall();
 
         self::assertSame(1, RecordingUninstall::$runs, 'the entry runs once');
-        self::assertSame(['uninstall@1', 'uninstall@2', 'uninstall@3'], LifecycleKernel::$sites, 'onUninstall() runs on each site, after the entry');
+        self::assertSame(['entry@1', 'uninstall@1', 'uninstall@2', 'uninstall@3'], LifecycleKernel::$sites, 'the entry first, then onUninstall() on each site');
+        self::assertSame([['fields' => 'ids', 'number' => 0]], $GLOBALS['__wp_test_get_sites_args'], "every network: the plugin's files are shared");
 
         foreach ([1, 2, 3] as $site) {
             self::assertNull($this->siteOption($site, 'lifecycle_rewrite_fingerprint'), 'site ' . $site . ' is cleaned');
@@ -199,12 +201,30 @@ final class MultisiteLifecycleTest extends DumpTestCase
         self::assertSame(5, $this->priority('wp_uninitialize_site'), 'before WordPress drops the tables');
         self::assertSame(1, get_current_blog_id());
 
+        // The filter runs while WordPress is switched to the deleted site.
+        switch_to_blog(2);
         $tables = ['wp_2_posts'];
         foreach ($GLOBALS['__wp_test_filters']['wpmu_drop_tables'] ?? [] as $filter) {
             $tables = ($filter['callback'])($tables, 2);
         }
+        restore_current_blog();
 
-        self::assertSame(['wp_2_posts', 'wp_lifecycle_widgets'], $tables);
+        self::assertSame(['wp_2_posts', 'wp_2_lifecycle_widgets'], $tables);
+    }
+
+    #[Test]
+    public function aReinstallWhoseSchemaVersionSurvivedGetsTheFailureTableBack(): void
+    {
+        // The uninstall dropped the failure table and kept the version.
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$withFailureTable = true;
+        $GLOBALS['__wp_test_multisite'] = false;
+        $GLOBALS['__wp_test_options'] = ['lifecycle_schema_version' => 1];
+
+        LifecycleKernel::activate();
+
+        $statements = implode("\n", array_map(static fn (array $call): string => \is_array($call['sql']) ? implode("\n", $call['sql']) : (string) $call['sql'], $GLOBALS['__wp_test_dbdelta']));
+        self::assertStringContainsString('lifecycle_messenger_failures', $statements);
     }
 
     #[Test]

@@ -135,6 +135,10 @@ final class NetworkLifecycleTest extends TestCase
         $two = $this->site('gone');
         NetworkKernel::activate(true);
 
+        foreach ([1, $two] as $siteId) {
+            $this->onSite($siteId, static fn (): bool => update_option('netk_recurring_state', 'x') && update_option('netk_rewrite_fingerprint', 'x'));
+        }
+
         // Site $two never ran Action Scheduler, so it has none of its
         // tables: the uninstall cancels nothing there and queries nothing,
         // so wpdb logs no error.
@@ -145,9 +149,27 @@ final class NetworkLifecycleTest extends TestCase
         foreach ([1, $two] as $siteId) {
             self::assertFalse($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table is dropped on site ' . $siteId);
             self::assertFalse($this->onSite($siteId, static fn (): false|int => wp_next_scheduled(WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT))), 'no sweep on site ' . $siteId);
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_recurring_state')), 'no recurring state on site ' . $siteId);
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_rewrite_fingerprint')), 'no rewrite fingerprint on site ' . $siteId);
         }
 
         self::assertSame(['uninstall@1', 'uninstall@' . $two], array_values(array_filter(NetworkKernel::$sites, static fn (string $call): bool => str_starts_with($call, 'uninstall@'))));
+    }
+
+    #[Test]
+    public function aReinstallAfterTheUninstallGetsTheFailureTableBack(): void
+    {
+        $two = $this->site('again');
+        NetworkKernel::activate(true);
+        NetworkKernel::uninstall();
+
+        // The uninstall keeps the schema version (the data is the plugin's),
+        // so the reinstall is not behind: the failure table still comes back.
+        NetworkKernel::activate(true);
+
+        foreach ([1, $two] as $siteId) {
+            self::assertTrue($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table on site ' . $siteId);
+        }
     }
 
     #[Test]
