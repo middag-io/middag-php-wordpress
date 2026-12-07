@@ -24,13 +24,22 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * module loader's `middag.modules` and the adapter's
  * `middag.modules.discovered` hold class names, never a site value). Any
  * other parameter fails the compile and names itself, so no value of
- * `wp-config.php` or of an option reaches the file. A plugin reads its
+ * `wp-config.php` or of an option reaches the file.
+ *
+ * It runs last, in `TYPE_AFTER_REMOVING` at {@see PRIORITY}: after Symfony
+ * removed the scalar build parameters (a name that starts with a dot) and
+ * after the framework dropped `.middag.messenger.transports`. Symfony keeps
+ * an array build parameter for placeholder resolution and the dump then
+ * writes it, so one that is still there is checked like any other name. A plugin reads its
  * configuration at run time through `ConfigResolverInterface`.
  *
  * @internal
  */
 final readonly class WpDumpParametersPass implements CompilerPassInterface
 {
+    /** After the framework's `DropTransportsParameterPass` (-4096). */
+    public const int PRIORITY = -4200;
+
     /** The parameters a container of the adapter may hold. */
     public const array ALLOWED = [
         'kernel.debug',
@@ -38,9 +47,10 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.auth_challenge',
         'middag.controller_classes',
         'middag.event_dispatcher.registered',
+        'middag.facade_base',
         'middag.messenger.failure_transport',
         'middag.messenger.routing',
-        'middag.messenger.transports',
+        'middag.messenger.topology_recorded',
         'middag.modules',
         'middag.modules.discovered',
         'middag.session.attributes_key',

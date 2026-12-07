@@ -13,6 +13,9 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use LogicException;
+use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpDumpParametersPass;
 use Middag\WordPress\Runtime\WpKernel;
@@ -20,7 +23,9 @@ use Middag\WordPress\Tests\Runtime\Fixture\ParameterKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 
 /**
  * WP-011, "`WpBootstrap`": a container parameter outside the closed list
@@ -65,5 +70,47 @@ final class WpDumpParametersPassTest extends TestCase
         (new WpDumpParametersPass())->process($builder);
 
         self::assertSame(['kernel.debug'], array_keys($builder->getParameterBag()->all()));
+    }
+
+    #[Test]
+    public function anUnlistedBuildParameterFailsBecauseAnArrayOneReachesTheDump(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->setParameter('.acme.dsns', ['async' => 'doctrine://user:secret@db/queue']);
+        $builder->compile();
+        self::assertTrue($builder->hasParameter('.acme.dsns'), 'Symfony keeps an array build parameter, so the dump writes it');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('".acme.dsns"');
+
+        (new WpDumpParametersPass())->process($builder);
+    }
+
+    #[Test]
+    public function theFrameworksTransportsParameterIsDroppedBeforeTheCheck(): void
+    {
+        $builder = new ContainerBuilder();
+        KernelPasses::register($builder);
+        $builder->setParameter(MessengerConfigurator::TRANSPORTS_PARAMETER, ['async' => ['dsn' => 'doctrine://user:secret@db/queue']]);
+        $builder->setParameter(RecurringCommandPass::READY_PARAMETER, true);
+        $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING, WpDumpParametersPass::PRIORITY);
+
+        $builder->compile();
+
+        self::assertFalse($builder->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER), 'the framework drops the transports and their DSNs before the dump');
+        self::assertFalse($builder->hasParameter(RecurringCommandPass::READY_PARAMETER), 'Symfony removes a scalar build parameter');
+        self::assertStringNotContainsString('secret', (new PhpDumper($builder))->dump());
+    }
+
+    #[Test]
+    public function aSiteValueFails(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->setParameter('acme.api_key', 'secret');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"acme.api_key"');
+
+        (new WpDumpParametersPass())->process($builder);
     }
 }
