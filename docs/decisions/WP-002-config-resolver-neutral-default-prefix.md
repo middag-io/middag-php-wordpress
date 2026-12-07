@@ -46,8 +46,8 @@ This record uses no Symfony component of its own. The container that carries the
 
 | Clause | Test | State |
 |---|---|---|
-| The adapter's static points are the closed list of WP-011 | test `tests/Architecture/WpStaticSurfaceListTest.php` | planned |
-| The base kernel keeps one instance per plugin kernel class, and boot is per plugin | test `tests/Runtime/KernelSlotPerPluginTest.php` | planned |
+| The adapter's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList | coded |
+| The base kernel keeps one instance per plugin kernel class, and boot is per plugin | tests/Runtime/KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance, ::aStaticEntryNeverReadsAnotherPluginsKernel | coded |
 | Config prefixes default to the neutral marker and are injectable | test `tests/Config/WpConfigResolverTest.php` | coded |
 | Routing namespaces derive from the injected component name | test `tests/Architecture/RoutingBrandLiteralTest.php` | coded |
 | No plugin-named default anywhere in `src/`, comments and docblocks included | test `tests/Architecture/NoPluginNamedDefaultTest.php` | coded |
