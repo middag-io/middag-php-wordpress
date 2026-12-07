@@ -27,7 +27,7 @@ use Throwable;
  * {@see WpCapabilityMap} and asks `current_user_can()` for the current user.
  * It denies whatever it cannot evaluate and never throws:
  *
- * - a key that is not in the map;
+ * - a key that is not in the map, logged as a warning that names the key;
  * - a scope other than system/0 on a key that is not object-scoped;
  * - on an object-scoped key, an object id (requirement option, definition
  *   option, declaration scope: the order of WP-005) that is not a
@@ -51,7 +51,15 @@ final readonly class WpCapabilityChecker implements CapabilityCheckerInterface
             $key = RequirementResolver::capabilityOf($requirement, $definition);
             $capability = $key !== null ? $this->map->capabilityFor($key) : null;
 
-            if ($key === null || $capability === null) {
+            if ($key === null) {
+                return false;
+            }
+
+            if ($capability === null) {
+                // A key no entry of the map names: denied, and logged so a
+                // typo in an #[Auth] is found, not only felt as a 403.
+                $this->logger->warning("The capability key {key} is not in the plugin's capability map; access is denied.", ['key' => $key]);
+
                 return false;
             }
 

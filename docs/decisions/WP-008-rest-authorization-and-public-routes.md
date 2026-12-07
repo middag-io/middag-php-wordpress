@@ -141,7 +141,7 @@ Rejected alternatives:
    ```
 
    It denies whatever it cannot evaluate, and never throws. It reads the key of the requirement (or of the definition it built for a definition class), maps it, and calls `current_user_can()` (`wp-includes/capabilities.php:913`) for the current user. The current user on REST is the one WordPress resolved from the cookie, the application password or the token plugin, so the check never reads a user object the checker made up. It denies when:
-   - the key is not in the map;
+   - the key is not in the map, with a `warning` through the plugin's logger that names the key, so a key an `#[Auth]` misspells is found in the log;
    - the scope is `null`, or is not `system`/`0`, and the key is not object-scoped (`$requirement->scope($definition)`, `middag-php-framework:FW-018`);
    - the key is object-scoped and its object id, resolved by the order of `WP-005` (requirement option, definition option, declaration scope), is not a non-negative integer. An object id of 0 is a global check;
    - `current_user_can()` or the definition throws (logged, then denied).
@@ -391,7 +391,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 | The nonce stops validating after a new login, a change of user and 24 hours (proved in `WP-004`) | tests/Security/WpNonceVerifierTest::aNonceStopsValidatingAfterANewLogin, ::aNonceStopsValidatingForAnotherUser, ::aNonceStopsValidatingAfter24Hours | coded |
 | `WpCapabilityMap` is a bijection onto the plugin's own capabilities and refuses a core or WooCommerce capability | tests/Security/WpCapabilityMapTest::aMapIsABijectionOntoTheOwnCapabilities, ::aCoreCapabilityIsRefused, ::aWooCommerceCapabilityIsRefused, ::aDuplicateValueIsRefused | coded |
 | `CapabilityRegistrar::declared()` returns the distinct normalized names | tests/Security/CapabilityRegistrarTest::declaredReturnsTheDistinctNames | coded |
-| `WpCapabilityChecker` denies an unmapped key, a scope other than system/0 on a key that is not object-scoped, and an invalid object id | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied, ::aNonSystemScopeIsDeniedUnlessObjectScoped, ::anInvalidObjectIdIsDenied | coded |
+| `WpCapabilityChecker` denies an unmapped key (with a warning that names it), a scope other than system/0 on a key that is not object-scoped, and an invalid object id | tests/Security/WpCapabilityCheckerTest::anUnmappedKeyIsDenied, ::anUnmappedKeyIsDeniedWithAWarningThatNamesTheKey, ::aNonSystemScopeIsDeniedUnlessObjectScoped, ::anInvalidObjectIdIsDenied | coded |
 | An object-scoped key resolves the object id by the order of `WP-005`; 0 is a global check | tests/Security/WpCapabilityCheckerTest::objectIdFollowsTheOrderOfWp005, ::zeroIsAGlobalCheck | coded |
 | The checker never throws; a throwing definition is logged and denied | tests/Security/WpCapabilityCheckerTest::neverThrowsAndLogsTheFailure | coded |
 | A multisite super admin passes an existing capability and `do_not_allow` grants nothing | tests/Security/WpCapabilityCheckerTest::superAdminPassesExistingCapabilitiesOnly | coded |
