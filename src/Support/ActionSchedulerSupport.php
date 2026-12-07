@@ -133,7 +133,7 @@ final class ActionSchedulerSupport
      * Claims a failed action for redelivery with one conditional UPDATE: of
      * the runners that see the same failed id, only the one that changes the
      * row gets true. With `$staleBefore`, it takes over instead a claim whose
-     * runner stamped it before that time and died before deleting the action.
+     * runner stamped it before that time and died before retiring the action.
      */
     public static function claimFailed(int $actionId, ?int $staleBefore = null): bool
     {
@@ -186,9 +186,31 @@ final class ActionSchedulerSupport
         return array_values(array_map(intval(...), $ids));
     }
 
-    public static function delete(int $actionId): void
+    /**
+     * Retires an action claimed for redelivery: it becomes `canceled`, so its
+     * logs stay for Action Scheduler's admin screen and its cleaner removes
+     * both with its retention, and `$note` joins its logs. An original that
+     * is still running completes normally, where a deleted one would fail at
+     * its `mark_complete()`.
+     */
+    public static function retire(int $actionId, string $note): void
     {
-        ActionScheduler::store()->delete_action((string) $actionId);
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'canceled', $actionId, self::STATUS_REDELIVERING));
+        ActionScheduler::logger()->log((string) $actionId, $note);
+    }
+
+    /**
+     * The status of an action, or null when it no longer exists.
+     */
+    public static function status(int $actionId): ?string
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+        $status = $wpdb->get_var($wpdb->prepare("SELECT status FROM {$table} WHERE action_id = %d", $actionId));
+
+        return \is_string($status) ? $status : null;
     }
 
     private static function wpdb(): wpdb

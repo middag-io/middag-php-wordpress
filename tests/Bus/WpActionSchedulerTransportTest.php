@@ -123,7 +123,7 @@ final class WpActionSchedulerTransportTest extends TestCase
     public function refusesOversizedArguments(): void
     {
         $this->expectException(WpTransportException::class);
-        $this->expectExceptionMessageMatches('/ConformanceCommand encodes to \d+ characters, above the 8000/');
+        $this->expectExceptionMessageMatches('/ConformanceCommand encodes to \d+ characters, above the 7936 a message may take/');
 
         $this->transport(false)->send(new Envelope(new ConformanceCommand(str_repeat('x', 8000))));
     }

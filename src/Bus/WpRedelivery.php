@@ -29,17 +29,31 @@ use Throwable;
  * first claim the failed action with one conditional UPDATE of its status,
  * so of the runners that see the same failed id only one goes on. That one
  * schedules one copy of the argument with `redelivery + 1`, after
- * `min(60 * 2 ** redelivery, 86400)` seconds, then deletes the failed action,
- * so it is redelivered once. A claim whose runner died before the delete is
- * taken over by a reconcile after the failure period: the copy may then
- * exist twice, which is at least once, never lost. On WP-Cron the lease of {@see WpCronLease} is
+ * `min(60 * 2 ** redelivery, 86400)` seconds, then retires the failed action:
+ * it becomes `canceled` with a log line naming the copy, so the logs that say
+ * why it failed stay on Action Scheduler's screen until its cleaner's
+ * retention, and it is redelivered once. A claim whose runner died before the
+ * retire is taken over by a reconcile after the failure period: the copy may
+ * then exist twice, which is at least once, never lost.
+ *
+ * **A timed-out action may still run.** Action Scheduler marks an action
+ * failed when it runs past its failure period, whatever the process is still
+ * doing. The original is retired, never deleted, so a run that goes on
+ * completes normally; the copy carries `supersedes`, the id of the action it
+ * replaces, and {@see WpMessengerTask} skips a copy whose original completed.
+ *
+ * **A copy that no longer fits.** A copy is the argument plus `redelivery` and
+ * `supersedes`. The transport keeps room for them under the 8000 characters
+ * Action Scheduler stores; a copy that still does not fit (an argument written
+ * before that room was kept) goes to the failure table, never back to a claim
+ * the next reconcile would fail on again. On WP-Cron the lease of {@see WpCronLease} is
  * the redelivery; {@see park()} and {@see unpark()} keep the pending events of
  * an inactive plugin out of WP-Cron's reach.
  *
  * **Cap.** A delivery redelivered `$maxRedeliveries` times (rule 13; a
  * message that kills the process every time) is not copied again: it goes to
  * the plugin's failure table with an `ErrorDetailsStamp`, through
- * {@see WpFailureRoute}, and the failed action is deleted. When the table
+ * {@see WpFailureRoute}, and the failed action is retired. When the table
  * refuses it, the claim is released and the next reconcile tries again.
  *
  * Only Action Scheduler's database store is supported: the claim and the
@@ -57,6 +71,12 @@ final readonly class WpRedelivery
     public const int DEFAULT_MAX_REDELIVERIES = 5;
 
     public const string PARKED_OPTION_SUFFIX = '_messenger_parked';
+
+    /** The argument key of a copy that names the action it replaces. */
+    public const string SUPERSEDES = 'supersedes';
+
+    /** The characters a copy adds to the argument the transport wrote: `redelivery` and `supersedes`. */
+    public const int COPY_RESERVE = 64;
 
     private LoggerInterface $logger;
 
@@ -228,8 +248,8 @@ final readonly class WpRedelivery
         $argument = array_values($action['args'])[0] ?? null;
 
         if (!\is_array($argument) || !\is_string($argument['id'] ?? null)) {
-            $this->logger->error('A failed messenger action of {component} carries no message argument; it is deleted.', ['component' => $this->component, 'action_id' => $actionId]);
-            ActionSchedulerSupport::delete($actionId);
+            $this->logger->error('A failed messenger action of {component} carries no message argument; it is retired.', ['component' => $this->component, 'action_id' => $actionId]);
+            ActionSchedulerSupport::retire($actionId, 'Retired: the action carries no message argument to redeliver.');
 
             return false;
         }
@@ -237,14 +257,18 @@ final readonly class WpRedelivery
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
 
         if ($this->failures instanceof Closure && self::capped($redelivery, $this->maxRedeliveries)) {
-            return $this->giveUp($actionId, $argument, $redelivery);
+            return $this->giveUp($actionId, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
         }
 
-        $copy = ['origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'redelivery' => $redelivery + 1] + $argument;
+        $copy = ['origin' => WpActionSchedulerTransport::ORIGIN_ACTION_SCHEDULER, 'redelivery' => $redelivery + 1, self::SUPERSEDES => $actionId] + $argument;
         unset($copy['lease']);
 
+        if ($this->failures instanceof Closure && \strlen((string) wp_json_encode([$copy])) > WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH) {
+            return $this->giveUp($actionId, $argument, sprintf('the redelivery copy is above the %d characters Action Scheduler stores', WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH));
+        }
+
         try {
-            ActionSchedulerSupport::scheduleSingle(time() + self::delay($redelivery), $hook, [$copy], $this->component);
+            $copyId = ActionSchedulerSupport::scheduleSingle(time() + self::delay($redelivery), $hook, [$copy], $this->component);
         } catch (WpTransportException $wpTransportException) {
             $this->logger->critical('The redelivery of a failed messenger action of {component} was not scheduled; the next reconcile tries again.', [
                 'component' => $this->component,
@@ -256,7 +280,7 @@ final readonly class WpRedelivery
             return false;
         }
 
-        ActionSchedulerSupport::delete($actionId);
+        ActionSchedulerSupport::retire($actionId, sprintf('Redelivered as action %d (redelivery %d).', $copyId, $redelivery + 1));
 
         return true;
     }
@@ -264,13 +288,13 @@ final readonly class WpRedelivery
     /**
      * @param array<array-key, mixed> $argument
      */
-    private function giveUp(int $actionId, array $argument, int $redelivery): bool
+    private function giveUp(int $actionId, array $argument, string $reason): bool
     {
         \assert($this->failures instanceof Closure);
         $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
 
         try {
-            ($this->failures)()->giveUp($transport, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
+            ($this->failures)()->giveUp($transport, $argument, $reason);
         } catch (Throwable $throwable) {
             $this->logger->critical('A failed messenger action of {component} past the redelivery cap could not reach the failure table; the next reconcile tries again.', [
                 'component' => $this->component,
@@ -282,7 +306,7 @@ final readonly class WpRedelivery
             return false;
         }
 
-        ActionSchedulerSupport::delete($actionId);
+        ActionSchedulerSupport::retire($actionId, sprintf('Sent to the failure table: %s.', $reason));
 
         return true;
     }
