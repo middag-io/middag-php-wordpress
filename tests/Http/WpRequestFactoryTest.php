@@ -396,6 +396,48 @@ final class WpRequestFactoryTest extends TestCase
     }
 
     #[Test]
+    public function anAdminRouteKeepsTheSlugAndATablesNamespacedQuery(): void
+    {
+        // A table names its query under its own key (tickets[page], tickets[sort]),
+        // so WordPress's `page` stays the plugin's menu slug.
+        $_GET = ['page' => 'acme', 'route' => '/tickets', 'tickets' => ['page' => '2', 'sort' => 'title', 'direction' => 'desc', 'filter' => ['status' => 'open']]];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=acme&route=%2Ftickets&tickets%5Bpage%5D=2&tickets%5Bsort%5D=title&tickets%5Bdirection%5D=desc&tickets%5Bfilter%5D%5Bstatus%5D=open';
+        $_SERVER['SCRIPT_NAME'] = '/wp-admin/admin.php';
+        $_SERVER['PHP_SELF'] = '/wp-admin/admin.php';
+        $factory = new WpRequestFactory();
+        $physical = $factory->fromGlobals(WpSurface::Admin);
+
+        $routed = $factory->forRoute($physical, '/tickets');
+
+        self::assertSame('acme', $routed->query->get('page'), 'the slug is not a table parameter');
+        self::assertSame(['page' => '2', 'sort' => 'title', 'direction' => 'desc', 'filter' => ['status' => 'open']], $routed->query->all('tickets'));
+        self::assertSame($_SERVER['REQUEST_URI'], $routed->getRequestUri(), "the Inertia url is the browser's, nested query included");
+        self::assertSame('/tickets', $routed->getPathInfo());
+    }
+
+    #[Test]
+    public function aFrontRouteKeepsATablesNamespacedQueryBesideWordPresssOwnVariables(): void
+    {
+        // On the front, WordPress reads paged, s and page itself; the table's keys stay under its own name.
+        $_GET = ['paged' => '3', 's' => 'term', 'tickets' => ['page' => '2', 'search' => 'printer']];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/support/tickets?paged=3&s=term&tickets%5Bpage%5D=2&tickets%5Bsearch%5D=printer';
+        $_SERVER['SCRIPT_NAME'] = '/index.php';
+        $_SERVER['PHP_SELF'] = '/index.php';
+        $factory = new WpRequestFactory();
+        $physical = $factory->fromGlobals(WpSurface::Front);
+
+        $routed = $factory->forRoute($physical, '/tickets');
+
+        self::assertSame(['page' => '2', 'search' => 'printer'], $routed->query->all('tickets'));
+        self::assertSame('3', $routed->query->get('paged'));
+        self::assertSame('term', $routed->query->get('s'));
+        self::assertSame($_SERVER['REQUEST_URI'], $routed->getRequestUri());
+        self::assertSame('/tickets', $routed->getPathInfo());
+    }
+
+    #[Test]
     public function forRouteAppliesTheDispatchedMethodWithoutTouchingThePhysicalRequest(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
