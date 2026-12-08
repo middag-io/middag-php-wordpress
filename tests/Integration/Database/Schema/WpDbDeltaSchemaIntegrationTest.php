@@ -217,6 +217,81 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
         self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
     }
 
+    #[Test]
+    public function anOldTextColumnIsWidenedToLongtextWithoutLosingData(): void
+    {
+        // The table as the renderer wrote it before: longtext and longblob as TEXT and BLOB.
+        $physical = $this->tables->physical('documents');
+        $this->wpdb->query(sprintf('CREATE TABLE `%s` (`id` BIGINT(20) NOT NULL AUTO_INCREMENT, `body` TEXT, `payload` BLOB, PRIMARY KEY (`id`)) %s', $physical, $this->wpdb->get_charset_collate()));
+        $this->wpdb->insert($physical, ['body' => 'kept text', 'payload' => 'kept bytes']);
+
+        $id = $this->wpdb->insert_id;
+        update_option('middaglib_it_schema_version', 1);
+
+        $documents = [
+            'name' => 'documents',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'body', 'type' => 'longtext', 'notnull' => false],
+                ['name' => 'payload', 'type' => 'longblob', 'notnull' => false],
+            ],
+            'keys' => [['name' => 'primary', 'type' => 'primary', 'fields' => ['id']]],
+            'indexes' => [],
+        ];
+        $builder = (new SchemaBuilder())->register($documents);
+        $upgrader = new WpSchemaUpgrader(WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version')), 2);
+
+        $upgrader->run();
+
+        self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
+        self::assertSame('longtext', $this->typeOf($physical, 'body'));
+        self::assertSame('longblob', $this->typeOf($physical, 'payload'));
+        self::assertSame(['body' => 'kept text', 'payload' => 'kept bytes'], $this->wpdb->get_row($this->wpdb->prepare(sprintf('SELECT body, payload FROM `%s` WHERE id = %%d', $physical), $id), ARRAY_A));
+
+        // Past the 64 KB of TEXT.
+        $long = str_repeat('x', 70000);
+        // A plain statement: wpdb->update() checks lengths against the column metadata it cached before the widening.
+        $this->wpdb->query($this->wpdb->prepare(sprintf('UPDATE `%s` SET body = %%s WHERE id = %%d', $physical), $long, $id));
+        self::assertSame(70000, (int) $this->wpdb->get_var($this->wpdb->prepare(sprintf('SELECT LENGTH(body) FROM `%s` WHERE id = %%d', $physical), $id)));
+    }
+
+    #[Test]
+    public function aLongtextColumnDeclaredAsTextIsNotShrunk(): void
+    {
+        $physical = $this->tables->physical('documents');
+        $this->wpdb->query(sprintf('CREATE TABLE `%s` (`id` BIGINT(20) NOT NULL AUTO_INCREMENT, `body` LONGTEXT, PRIMARY KEY (`id`)) %s', $physical, $this->wpdb->get_charset_collate()));
+        update_option('middaglib_it_schema_version', 1);
+
+        $documents = [
+            'name' => 'documents',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'body', 'type' => 'text', 'notnull' => false],
+            ],
+            'keys' => [['name' => 'primary', 'type' => 'primary', 'fields' => ['id']]],
+            'indexes' => [],
+        ];
+        $builder = (new SchemaBuilder())->register($documents);
+        $upgrader = new WpSchemaUpgrader(WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version')), 2);
+
+        try {
+            $upgrader->run();
+            self::fail('Shrinking LONGTEXT to TEXT must be refused.');
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            self::assertStringContainsString('body', $middagPersistenceException->getMessage());
+        }
+
+        self::assertSame('longtext', $this->typeOf($physical, 'body'));
+        self::assertSame(1, (int) get_option('middaglib_it_schema_version'));
+    }
+
+    private function typeOf(string $physical, string $column): string
+    {
+        $row = $this->wpdb->get_row($this->wpdb->prepare(sprintf('SHOW COLUMNS FROM `%s` LIKE %%s', $physical), $column), ARRAY_A);
+
+        return strtolower((string) ($row['Type'] ?? ''));
+    }
+
     private function builder(): SchemaBuilder
     {
         return (new SchemaBuilder())->register($this->descriptor('widgets'))->register($this->descriptor('owners'));
@@ -266,7 +341,7 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
 
     private function dropTables(): void
     {
-        foreach (['widgets', 'owners', 'measures'] as $name) {
+        foreach (['widgets', 'owners', 'measures', 'documents'] as $name) {
             $this->wpdb->query(sprintf('DROP TABLE IF EXISTS `%s`', $this->tables->physical($name)));
         }
     }

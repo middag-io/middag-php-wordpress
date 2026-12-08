@@ -99,7 +99,7 @@ final class WpSchemaSqlRenderer
 
         if (!empty($column['sequence'])) {
             $parts[] = 'AUTO_INCREMENT';
-        } elseif (isset($column['default']) && !in_array($type, ['TEXT', 'BLOB'], true)) {
+        } elseif (isset($column['default']) && !in_array($type, ['TEXT', 'MEDIUMTEXT', 'LONGTEXT', 'BLOB', 'MEDIUMBLOB', 'LONGBLOB'], true)) {
             $parts[] = "DEFAULT '" . $this->defaultText($column) . "'";
         }
 
@@ -153,13 +153,18 @@ final class WpSchemaSqlRenderer
             'bigint' => 'BIGINT(20)',
             'smallint' => 'SMALLINT(6)',
             'char', 'varchar' => 'VARCHAR(' . (int) ($length ?? 255) . ')',
-            'text', 'longtext' => 'TEXT',
+            // The size a column is declared with: TEXT stops at 64 KB.
+            'text' => 'TEXT',
+            'mediumtext' => 'MEDIUMTEXT',
+            'longtext' => 'LONGTEXT',
             'float', 'number' => 'DOUBLE',
             'decimal', 'numeric' => sprintf('DECIMAL(%d,%d)', $length ?? 10, $column['decimals'] ?? 2),
             'datetime' => 'DATETIME',
             'date' => 'DATE',
             'boolean', 'bool' => 'TINYINT(1)',
             'blob', 'binary' => 'BLOB',
+            'mediumblob' => 'MEDIUMBLOB',
+            'longblob' => 'LONGBLOB',
             default => 'TEXT',
         };
     }

@@ -42,6 +42,11 @@ use wpdb;
  */
 final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapterInterface
 {
+    private const array SIZES = [
+        'tinytext' => ['text', 0], 'text' => ['text', 1], 'mediumtext' => ['text', 2], 'longtext' => ['text', 3],
+        'tinyblob' => ['blob', 0], 'blob' => ['blob', 1], 'mediumblob' => ['blob', 2], 'longblob' => ['blob', 3],
+    ];
+
     private WpSchemaSqlRenderer $renderer;
 
     public function __construct(
@@ -183,7 +188,36 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $this->loadUpgradeFile();
 
         $physical = $this->tables->physical((string) $descriptor['name']);
+        $this->refuseShrink($physical, $descriptor);
         $this->refuseAlteration($physical, $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate()));
+    }
+
+    /**
+     * Runs the table's statement when `dbDelta()` reports a column that the
+     * declaration makes larger in its own family (`TEXT` to `LONGTEXT`,
+     * `BLOB` to `LONGBLOB`), so the widening is applied even when nothing is
+     * added beside it. The server keeps the data. Nothing runs otherwise.
+     *
+     * @internal its one caller is the runner
+     *
+     * @throws MiddagPersistenceException when `dbDelta()` would alter a column type or default
+     */
+    public function widen(string $tableName): void
+    {
+        $descriptor = $this->descriptorFor($tableName);
+        $this->loadUpgradeFile();
+
+        $physical = $this->tables->physical((string) $descriptor['name']);
+        $sql = $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate());
+
+        foreach (dbDelta($sql, false) as $message) {
+            if (preg_match('/^Changed type of \S+ from (.+) to (.+)$/s', (string) $message, $matches) === 1
+                && $this->widens($this->normaliseType($matches[1]), $this->normaliseType($matches[2]))) {
+                $this->apply($descriptor);
+
+                return;
+            }
+        }
     }
 
     /**
@@ -242,7 +276,10 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
     private function isAlteration(string $message, array $types = []): bool
     {
         if (preg_match('/^Changed type of \S+ from (.+) to (.+)$/s', $message, $matches) === 1) {
-            return $this->normaliseType($matches[1]) !== $this->normaliseType($matches[2]);
+            $live = $this->normaliseType($matches[1]);
+            $declared = $this->normaliseType($matches[2]);
+
+            return $live !== $declared && !$this->widens($live, $declared);
         }
 
         if (preg_match('/^Changed default value of [^.\s]+\.(\S+) from (.*) to (.*)$/s', $message, $matches) === 1) {
@@ -250,6 +287,55 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         }
 
         return preg_match('/^Changed default value of /', $message) === 1;
+    }
+
+    /**
+     * Whether `$declared` is a larger type of the same family as `$live`
+     * (`text` to `longtext`, `blob` to `mediumblob`): a widening keeps every
+     * value, so it is applied, not refused.
+     */
+    private function widens(string $live, string $declared): bool
+    {
+        $from = self::SIZES[$live] ?? null;
+        $to = self::SIZES[$declared] ?? null;
+
+        return $from !== null && $to !== null && $from[0] === $to[0] && $to[1] > $from[1];
+    }
+
+    /**
+     * `dbDelta()` never makes a text or blob column smaller and reports
+     * nothing when the declaration does: the column keeps its size while the
+     * version would advance. The live types are read here, and a declared
+     * type smaller than the live one of its family is refused.
+     *
+     * @param array<string, mixed> $descriptor
+     *
+     * @throws MiddagPersistenceException when the declaration shrinks a text or blob column
+     */
+    private function refuseShrink(string $physical, array $descriptor): void
+    {
+        $declared = $this->columnTypes($this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate()));
+        $rows = $this->wpdb->get_results(sprintf('SHOW COLUMNS FROM `%s`', $physical), ARRAY_A);
+
+        foreach (\is_array($rows) ? $rows : [] as $row) {
+            if (!\is_array($row) || !\is_string($row['Field'] ?? null) || !\is_string($row['Type'] ?? null)) {
+                continue;
+            }
+
+            $name = strtolower($row['Field']);
+            $live = $this->normaliseType($row['Type']);
+
+            if (isset($declared[$name]) && $this->widens($declared[$name], $live)) {
+                throw new MiddagPersistenceException(sprintf(
+                    "Refusing to shrink the column %s.%s from %s to %s: dbDelta() keeps the larger type, and a smaller one may cut stored values. Declare %s, or shrink it in the kernel's beforeSchemaUpgrade().",
+                    $physical,
+                    $row['Field'],
+                    $live,
+                    $declared[$name],
+                    $live,
+                ));
+            }
+        }
     }
 
     /**

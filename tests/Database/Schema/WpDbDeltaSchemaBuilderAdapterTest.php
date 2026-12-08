@@ -177,6 +177,61 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
     }
 
     #[Test]
+    public function aWiderTextOrBlobIsAppliedNotRefused(): void
+    {
+        $this->stubs();
+
+        foreach ([
+            'Changed type of wp_acme_widgets.notes from text to LONGTEXT',
+            'Changed type of wp_acme_widgets.notes from mediumtext to LONGTEXT',
+            'Changed type of wp_acme_widgets.notes from tinytext to TEXT',
+            'Changed type of wp_acme_widgets.data from blob to LONGBLOB',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
+
+            $this->adapter->widen('widgets');
+
+            self::assertCount(3, $GLOBALS['__wp_test_dbdelta'], 'the probe, the check and the run: ' . $message);
+            self::assertTrue($GLOBALS['__wp_test_dbdelta'][2]['execute']);
+        }
+    }
+
+    #[Test]
+    public function aNarrowerOrCrossFamilyTypeIsStillRefused(): void
+    {
+        $this->stubs();
+
+        foreach ([
+            'Changed type of wp_acme_widgets.notes from longtext to TEXT',
+            'Changed type of wp_acme_widgets.notes from text to LONGBLOB',
+            'Changed type of wp_acme_widgets.notes from varchar(255) to TEXT',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
+
+            try {
+                $this->adapter->createTable($this->builder->table('widgets') ?? []);
+                self::fail('Refused: ' . $message);
+            } catch (MiddagPersistenceException) {
+                self::assertCount(1, $GLOBALS['__wp_test_dbdelta']);
+            }
+        }
+    }
+
+    #[Test]
+    public function nothingRunsWhenNoColumnWidens(): void
+    {
+        $this->stubs();
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => 'Changed type of wp_acme_widgets.id from bigint(20) to BIGINT'];
+
+        $this->adapter->widen('widgets');
+
+        self::assertCount(1, $GLOBALS['__wp_test_dbdelta'], 'the probe only');
+    }
+
+    #[Test]
     public function aRealTypeChangeIsStillRefused(): void
     {
         $this->stubs();

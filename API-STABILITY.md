@@ -305,6 +305,14 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Text and blob sizes: a column declared `longtext` was created as `TEXT`, which
+stops at 64 KB; it is now `LONGTEXT`, and `mediumtext`, `mediumblob` and
+`longblob` keep their size too (`longblob` was `TEXT`). An existing table widens
+on the plugin's next schema version, with its rows kept; a plugin with such a
+column raises `schemaVersion` to get it. On a large table the server copies the
+table for that `ALTER`. A declaration smaller than the live column (a `LONGTEXT`
+column declared `text`) now fails the upgrade instead of being skipped.
+
 Schema upgrades fail closed: a type or default change of an existing column
 throws `MiddagPersistenceException`, naming the column, on every install and
 upgrade, before anything is applied, and the schema version stays where it
