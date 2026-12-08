@@ -12,10 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Privacy;
 
+use Closure;
+use InvalidArgumentException;
+use LogicException;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Support\PrivacySupport;
+use Psr\Log\LoggerInterface;
+use Throwable;
 use WP_Error;
 
 /**
@@ -46,12 +51,17 @@ use WP_Error;
 final class PrivacyRegistrar
 {
     /**
-     * @var array<string, PersonalDataProviderInterface> indexed by provider key
+     * By key, in the order the keys were first registered: a provider, a
+     * factory not built yet, or the failure of a factory that could not
+     * build one. A factory is replaced by what it built, once.
+     *
+     * @var array<string, Closure|PersonalDataProviderInterface|Throwable>
      */
-    private array $providers = [];
+    private array $entries = [];
 
     public function __construct(
         private readonly WpCallbackGate $gate,
+        private readonly LoggerInterface $logger,
     ) {}
 
     /**
@@ -60,7 +70,36 @@ final class PrivacyRegistrar
      */
     public function addProvider(PersonalDataProviderInterface $provider): void
     {
-        $this->providers[$provider->key()] = $provider;
+        $this->entries[$provider->key()] = $provider;
+    }
+
+    /**
+     * Register a provider that is built only when WordPress asks for the
+     * privacy exporters or erasers, so a request that never opens the privacy
+     * tools never builds it: `$registrar->addProviderFactory('acme-orders',
+     * static fn () => Kernel::get(OrderPrivacy::class))`.
+     *
+     * The factory runs at most once per request, the first time a privacy
+     * filter asks for `$key`; registering another key later builds nothing
+     * else again. When it throws, returns something that is not a provider,
+     * or a provider whose `key()` is not `$key`, the failure is logged as
+     * `critical` and `$key` gets an exporter and an eraser that return a
+     * `WP_Error`: the request fails visibly for this key only, and the
+     * factory is not run again in the request. The gate applies to a built
+     * provider as to any other. A later registration under the same key
+     * wins, whichever method added it.
+     *
+     * @param Closure(): PersonalDataProviderInterface $factory
+     *
+     * @throws InvalidArgumentException when the key is empty
+     */
+    public function addProviderFactory(string $key, Closure $factory): void
+    {
+        if ($key === '') {
+            throw new InvalidArgumentException('A privacy provider factory needs the key of its exporter and eraser.');
+        }
+
+        $this->entries[$key] = $factory;
     }
 
     /**
@@ -86,13 +125,13 @@ final class PrivacyRegistrar
     }
 
     /**
-     * The keys of all registered providers.
+     * The keys of all registered providers and factories; no factory is run.
      *
      * @return array<int, string>
      */
     public function getRegisteredKeys(): array
     {
-        return array_keys($this->providers);
+        return array_keys($this->entries);
     }
 
     /**
@@ -101,7 +140,8 @@ final class PrivacyRegistrar
      *
      * The entry's callback runs the provider's export only on a grant of its
      * `export` action and returns a `WP_Error` otherwise, so the export fails
-     * visibly instead of completing without the provider's data.
+     * visibly instead of completing without the provider's data. A key whose
+     * factory failed answers a `WP_Error` too.
      *
      * @param array<string, array{exporter_friendly_name: string, callback: callable}> $exporters
      *
@@ -109,7 +149,18 @@ final class PrivacyRegistrar
      */
     public function collectExporters(array $exporters): array
     {
-        foreach ($this->providers as $key => $provider) {
+        foreach (array_keys($this->entries) as $key) {
+            $provider = $this->resolve($key);
+
+            if ($provider instanceof Throwable) {
+                $exporters[$key] = [
+                    'exporter_friendly_name' => $key,
+                    'callback' => static fn (): WP_Error => new WP_Error('provider_unavailable', 'This personal data could not be exported: its provider failed to load.', ['status' => 500]),
+                ];
+
+                continue;
+            }
+
             $exporters[$key] = [
                 'exporter_friendly_name' => $provider->label(),
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'export', WpSurface::Admin)
@@ -127,7 +178,8 @@ final class PrivacyRegistrar
      *
      * The entry's callback runs the provider's erase only on a grant of its
      * `erase` action and returns a `WP_Error` otherwise, so the erasure fails
-     * closed instead of reporting a page done.
+     * closed instead of reporting a page done. A key whose factory failed
+     * answers a `WP_Error` too.
      *
      * @param array<string, array{eraser_friendly_name: string, callback: callable}> $erasers
      *
@@ -135,7 +187,18 @@ final class PrivacyRegistrar
      */
     public function collectErasers(array $erasers): array
     {
-        foreach ($this->providers as $key => $provider) {
+        foreach (array_keys($this->entries) as $key) {
+            $provider = $this->resolve($key);
+
+            if ($provider instanceof Throwable) {
+                $erasers[$key] = [
+                    'eraser_friendly_name' => $key,
+                    'callback' => static fn (): WP_Error => new WP_Error('provider_unavailable', 'This personal data could not be erased: its provider failed to load.', ['status' => 500]),
+                ];
+
+                continue;
+            }
+
             $erasers[$key] = [
                 'eraser_friendly_name' => $provider->label(),
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'erase', WpSurface::Admin)
@@ -145,5 +208,41 @@ final class PrivacyRegistrar
         }
 
         return $erasers;
+    }
+
+    /**
+     * The provider of `$key`, built from its factory the first time, or the
+     * failure that kept it from being built.
+     */
+    private function resolve(string $key): PersonalDataProviderInterface|Throwable
+    {
+        $entry = $this->entries[$key];
+
+        if (!$entry instanceof Closure) {
+            return $entry;
+        }
+
+        try {
+            $provider = $entry();
+
+            if (!$provider instanceof PersonalDataProviderInterface) {
+                throw new LogicException(sprintf('The privacy provider factory of "%s" returned %s, not a %s.', $key, get_debug_type($provider), PersonalDataProviderInterface::class));
+            }
+
+            if ($provider->key() !== $key) {
+                throw new LogicException(sprintf('The privacy provider factory of "%s" built the provider of "%s".', $key, $provider->key()));
+            }
+
+            $resolved = $provider;
+        } catch (Throwable $throwable) {
+            $this->logger->critical('The privacy provider "{key}" could not be built; its exporter and eraser answer an error: {exception}: {message}', [
+                'key' => $key,
+                'exception' => $throwable::class,
+                'message' => $throwable->getMessage(),
+            ]);
+            $resolved = $throwable;
+        }
+
+        return $this->entries[$key] = $resolved;
     }
 }

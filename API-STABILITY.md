@@ -305,6 +305,21 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Privacy providers: `PrivacyRegistrar::addProviderFactory(string $key, Closure
+$factory)` is new. The factory runs at most once per request, the first time a
+`wp_privacy_personal_data_exporters` or `wp_privacy_personal_data_erasers`
+filter asks for `$key`, so `register()` can run on every request without
+building the provider; the gate applies to it as to any other. When the factory
+throws, returns no provider, or a provider whose `key()` is not `$key`, the
+failure is logged as `critical` and `$key` gets an exporter and an eraser that
+return a `WP_Error`; the other keys and WordPress's own exporters keep working.
+A later registration under the same key wins, whichever method added it.
+`getRegisteredKeys()` answers without running any factory. Constructor change:
+`PrivacyRegistrar::__construct(WpCallbackGate $gate, LoggerInterface $logger)`
+takes a new, required `LoggerInterface`. A plugin that reads the registrar from
+the container (`Kernel::get(PrivacyRegistrar::class)`) is not affected; a
+plugin that builds it with `new` passes a logger.
+
 Text and blob sizes: a column declared `longtext` was created as `TEXT`, which
 stops at 64 KB; it is now `LONGTEXT`, and `mediumtext`, `mediumblob` and
 `longblob` keep their size too (`longblob` was `TEXT`). An existing table widens
