@@ -95,6 +95,20 @@ final class MultisiteLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function anActivationBehindRunsThePluginsUpgradeStepWithTheVersionsAndAConnection(): void
+    {
+        $GLOBALS['__wp_test_multisite'] = false;
+        LifecycleKernel::$schemaVersion = 2;
+        $GLOBALS['__wp_test_options'] = ['lifecycle_schema_version' => 1];
+
+        LifecycleKernel::activate();
+
+        self::assertContains('beforeSchemaUpgrade 1>2 wp_lifecycle_notes', LifecycleKernel::$calls);
+        self::assertLessThan(array_search('activate', LifecycleKernel::$calls, true), array_search('beforeSchemaUpgrade 1>2 wp_lifecycle_notes', LifecycleKernel::$calls, true));
+        self::assertSame(2, $GLOBALS['__wp_test_options']['lifecycle_schema_version']);
+    }
+
+    #[Test]
     public function aSiteActivationOnANetworkActivatesTheCurrentSiteOnly(): void
     {
         LifecycleKernel::activate(false);

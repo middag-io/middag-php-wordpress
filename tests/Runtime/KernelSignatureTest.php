@@ -57,6 +57,7 @@ final class KernelSignatureTest extends TestCase
         'hostEntries' => 'protected static hostEntries(): array',
         'services' => 'protected static services(Symfony\Component\DependencyInjection\ContainerBuilder $builder): void',
         'onActivate' => 'protected static onActivate(): void',
+        'beforeSchemaUpgrade' => 'protected static beforeSchemaUpgrade(int $fromVersion, int $toVersion, Middag\WordPress\Database\WpdbConnectionAdapter $connection): void',
         'onDeactivate' => 'protected static onDeactivate(): void',
         'onUninstall' => 'protected static onUninstall(): void',
         'on' => 'final protected on(string $hook, Closure $callback, int $priority = 10, int $acceptedArgs = 1): void',

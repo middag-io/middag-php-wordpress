@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
@@ -74,6 +75,11 @@ final class LifecycleKernel extends FixturePluginKernel
     protected static function schemaClasses(): array
     {
         return [WidgetsSchema::class];
+    }
+
+    protected static function beforeSchemaUpgrade(int $fromVersion, int $toVersion, WpdbConnectionAdapter $connection): void
+    {
+        self::$calls[] = sprintf('beforeSchemaUpgrade %d>%d %s', $fromVersion, $toVersion, $connection->dialect()->table('notes'));
     }
 
     protected static function onActivate(): void
