@@ -16,6 +16,8 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
+use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
+use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\CallbackPass;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -103,6 +105,22 @@ final class AdminRouteMatchTest extends AdminEntryTestCase
 
         // The kernel's RouterListener never matched again.
         self::assertSame(0, LateMatchTrap::$calls);
+    }
+
+    #[Test]
+    public function aTablesNamespacedQueryLeavesThePageSlugToWordPress(): void
+    {
+        // A table names its query under its own key, so `page` stays the menu
+        // slug the registrar finds the plugin's page by.
+        $this->grant('things.view');
+        $this->reboot();
+        $this->request('admin.php', ['page' => self::THINGS, 'route' => '/things', 'things' => ['page' => '2', 'sort' => 'title']]);
+
+        $this->adminInit();
+        $this->renderPage();
+
+        self::assertSame(['index'], ThingsController::$ran, 'the page was found and its route ran');
+        self::assertSame([], PageFallback::$calls);
     }
 
     #[Test]
