@@ -639,7 +639,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->wpdb->insert_id = 42;
 
-        $id = $this->adapter->insert('wp_t', ['title' => 'x']);
+        $id = $this->adapter->insert('t', ['title' => 'x']);
 
         self::assertSame(42, $id);
         self::assertSame(['wp_t', ['title' => 'x'], null], $this->wpdb->calls[0]['args']);
@@ -684,7 +684,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('duplicate entry');
 
-        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->insert('wp_t', ['title' => 'x']);
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->insert('t', ['title' => 'x']);
     }
 
     #[Test]
@@ -693,7 +693,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('"id"');
 
-        $this->adapter->update('wp_t', ['title' => 'x']);
+        $this->adapter->update('t', ['title' => 'x']);
     }
 
     #[Test]
@@ -711,13 +711,13 @@ final class WpdbConnectionAdapterTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('lock timeout');
 
-        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->update('wp_t', ['id' => 7, 'title' => 'x']);
+        (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->update('t', ['id' => 7, 'title' => 'x']);
     }
 
     #[Test]
     public function updateSplitsTheIdIntoTheWhereClause(): void
     {
-        $this->adapter->update('wp_t', ['id' => 7, 'title' => 'x']);
+        $this->adapter->update('t', ['id' => 7, 'title' => 'x']);
 
         self::assertSame(
             ['wp_t', ['title' => 'x'], ['id' => 7], null, null],
@@ -748,7 +748,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->wpdb->mock_row = ['id' => '1'];
 
-        $row = $this->adapter->find('wp_t', ['status' => 'publish', 'author' => 3]);
+        $row = $this->adapter->find('t', ['status' => 'publish', 'author' => 3]);
 
         self::assertSame(['id' => '1'], $row);
         self::assertSame(['get_row'], array_column($this->wpdb->calls, 'method'));
@@ -762,8 +762,8 @@ final class WpdbConnectionAdapterTest extends TestCase
     #[Test]
     public function findWritesANullConditionAsIsNull(): void
     {
-        $this->adapter->find('wp_t', ['parent' => null, 'status' => 'publish']);
-        $this->adapter->findAll('wp_t', ['parent' => null]);
+        $this->adapter->find('t', ['parent' => null, 'status' => 'publish']);
+        $this->adapter->findAll('t', ['parent' => null]);
 
         self::assertSame([
             "SELECT * FROM `wp_t` WHERE `parent` IS NULL AND `status` = 'publish' LIMIT 1",
@@ -776,7 +776,7 @@ final class WpdbConnectionAdapterTest extends TestCase
     {
         $this->wpdb->mock_results = [['id' => '1'], ['id' => '2']];
 
-        $rows = $this->adapter->findAll('wp_t');
+        $rows = $this->adapter->findAll('t');
 
         self::assertCount(2, $rows);
         $getResults = $this->wpdb->calls[0];

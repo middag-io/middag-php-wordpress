@@ -46,8 +46,11 @@ final readonly class WpTableNames
     }
 
     /**
-     * Physical name of a logical table. A name that already starts with the
-     * prefix and the plugin prefix is returned unchanged.
+     * Physical name of a logical table: always `$wpdb->prefix`, the plugin
+     * prefix and the name. Only a logical name is accepted; a physical name
+     * is prefixed again, because whether a name already carries the prefix
+     * cannot be told apart from a logical name that begins with the same
+     * letters (`acme_events` on a site whose prefix is `a`).
      *
      * @throws InvalidArgumentException when the name is not a bare identifier, or the physical name exceeds 64 characters
      */
@@ -57,8 +60,7 @@ final readonly class WpTableNames
             throw new InvalidArgumentException(sprintf('Table name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt($logicalName)));
         }
 
-        $prefix = $this->wpdb->prefix . $this->pluginPrefix;
-        $physical = $prefix !== '' && str_starts_with($logicalName, $prefix) ? $logicalName : $prefix . $logicalName;
+        $physical = $this->wpdb->prefix . $this->pluginPrefix . $logicalName;
 
         if (strlen($physical) > WpSqlIdentifier::MAX_LENGTH) {
             throw new InvalidArgumentException(sprintf('Physical table name "%s" is longer than %d characters.', WpSqlIdentifier::excerpt($physical), WpSqlIdentifier::MAX_LENGTH));

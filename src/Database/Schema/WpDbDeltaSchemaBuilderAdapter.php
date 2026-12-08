@@ -35,8 +35,8 @@ use wpdb;
  * with `$wpdb->prepare()` and `$wpdb->esc_like()`. `dropTable()` and its
  * siblings exist for a plugin's `uninstall.php`; no upgrade path calls them.
  *
- * Table names given to this adapter are logical or physical: {@see WpTableNames}
- * makes both the same physical name.
+ * Table names given to this adapter are logical only: {@see WpTableNames} makes
+ * the physical name, and a name that already carries the prefix is prefixed again.
  *
  * @api
  */

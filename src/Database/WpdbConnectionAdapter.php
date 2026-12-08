@@ -39,8 +39,8 @@ use wpdb;
  * repositories.
  *
  * The record helpers (`insert()`, `update()`, `delete()`, `find()`, `findAll()`)
- * accept a logical or an already-prefixed table name: {@see WpTableNames} builds
- * the physical name. The table and every record or condition key are untrusted
+ * take a logical table name only: {@see WpTableNames} builds the physical name,
+ * and a name that already carries the prefix is prefixed again. The table and every record or condition key are untrusted
  * (the framework's `RecordConnectionInterface` says so) and are written into
  * SQL text, so each must be a bare identifier (`[A-Za-z_][A-Za-z0-9_]*`):
  * anything else throws an {@see InvalidArgumentException} before `$wpdb` is

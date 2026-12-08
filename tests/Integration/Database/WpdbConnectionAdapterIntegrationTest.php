@@ -32,6 +32,9 @@ use wpdb;
 #[CoversClass(WpdbSqlDialect::class)]
 final class WpdbConnectionAdapterIntegrationTest extends TestCase
 {
+    /** The logical name of the test table; `$this->table` is its physical name, for raw SQL. */
+    private const string LOGICAL = 'middaglib_it_items';
+
     private WpdbConnectionAdapter $adapter;
 
     private string $table;
@@ -44,7 +47,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         self::assertInstanceOf(wpdb::class, $wpdb);
 
         $this->adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
-        $this->table = $this->adapter->dialect()->table('middaglib_it_items');
+        $this->table = $this->adapter->dialect()->table(self::LOGICAL);
         $this->adapter->execute(sprintf(
             'CREATE TABLE %s (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -82,25 +85,25 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     public function dialectPrefixesTheTableWithTheSitePrefix(): void
     {
         self::assertSame($GLOBALS['wpdb']->prefix . 'middaglib_it_items', $this->table);
-        self::assertSame($this->table, $this->adapter->dialect()->table($this->table));
+        self::assertSame($GLOBALS['wpdb']->prefix . $this->table, $this->adapter->dialect()->table($this->table), 'logical names only: a physical name is prefixed again');
     }
 
     #[Test]
     public function crudRoundTripsThroughTheDatabase(): void
     {
-        $id = $this->adapter->insert($this->table, ['code' => 'a', 'label' => "O'Reilly", 'quantity' => 3]);
+        $id = $this->adapter->insert(self::LOGICAL, ['code' => 'a', 'label' => "O'Reilly", 'quantity' => 3]);
 
         self::assertGreaterThan(0, $id);
         self::assertSame(
             ['id' => (string) $id, 'code' => 'a', 'label' => "O'Reilly", 'quantity' => '3'],
-            $this->adapter->find($this->table, ['id' => $id]),
+            $this->adapter->find(self::LOGICAL, ['id' => $id]),
         );
 
-        $this->adapter->update($this->table, ['id' => $id, 'quantity' => 7]);
-        self::assertSame('7', $this->adapter->find($this->table, ['code' => 'a'])['quantity'] ?? null);
+        $this->adapter->update(self::LOGICAL, ['id' => $id, 'quantity' => 7]);
+        self::assertSame('7', $this->adapter->find(self::LOGICAL, ['code' => 'a'])['quantity'] ?? null);
 
-        $this->adapter->delete($this->table, ['id' => $id]);
-        self::assertNull($this->adapter->find($this->table, ['id' => $id]));
+        $this->adapter->delete(self::LOGICAL, ['id' => $id]);
+        self::assertNull($this->adapter->find(self::LOGICAL, ['id' => $id]));
     }
 
     #[Test]
@@ -347,17 +350,17 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         $value = '100% %s %1$s %% %d {x}';
 
         $this->adapter->execute(sprintf('INSERT INTO %s (code, label) VALUES (?, ?)', $this->table), ['p', $value]);
-        $this->adapter->insert($this->table, ['code' => 'q', 'label' => $value]);
+        $this->adapter->insert(self::LOGICAL, ['code' => 'q', 'label' => $value]);
 
         $id = $this->adapter->fetch(sprintf('SELECT id FROM %s WHERE code = ?', $this->table), ['q'])['id'] ?? null;
-        $this->adapter->update($this->table, ['id' => (int) $id, 'label' => $value . '!']);
+        $this->adapter->update(self::LOGICAL, ['id' => (int) $id, 'label' => $value . '!']);
 
         self::assertSame(
             [['code' => 'p', 'label' => $value, 's' => '%s', 'n' => '%1$s', 'd' => '%%']],
             $this->adapter->fetchAll(sprintf("SELECT code, label, '%%s' AS s, '%%1\$s' AS n, '%%%%' AS d FROM %s WHERE label = :l", $this->table), ['l' => $value]),
         );
-        self::assertSame('q', $this->adapter->find($this->table, ['label' => $value . '!'])['code'] ?? null);
-        self::assertSame($value, $this->adapter->findAll($this->table, ['code' => 'p'])[0]['label'] ?? null);
+        self::assertSame('q', $this->adapter->find(self::LOGICAL, ['label' => $value . '!'])['code'] ?? null);
+        self::assertSame($value, $this->adapter->findAll(self::LOGICAL, ['code' => 'p'])[0]['label'] ?? null);
         self::assertSame(
             ['v' => '%' . $value],
             $this->adapter->fetch('SELECT CONCAT(?, ?) AS v', [$GLOBALS['wpdb']->placeholder_escape(), $value]),
@@ -389,8 +392,8 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
 
             self::assertSame(['label' => $value], $this->adapter->fetch(sprintf('SELECT label FROM %s WHERE code = ?', $this->table), ['p']));
             self::assertSame([['code' => 'p']], $this->adapter->fetchAll(sprintf('SELECT code FROM %s WHERE label = :l', $this->table), ['l' => $value]));
-            self::assertSame('p', $this->adapter->find($this->table, ['label' => $value])['code'] ?? null);
-            self::assertSame($value, $this->adapter->findAll($this->table, ['code' => 'p'])[0]['label'] ?? null);
+            self::assertSame('p', $this->adapter->find(self::LOGICAL, ['label' => $value])['code'] ?? null);
+            self::assertSame($value, $this->adapter->findAll(self::LOGICAL, ['code' => 'p'])[0]['label'] ?? null);
             self::assertSame(['v' => $value], $this->adapter->fetch('SELECT ? AS v', [$value]));
         } finally {
             remove_filter('query', $detach, -1000);
@@ -413,7 +416,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         $value = '100% %s';
 
         remove_filter('query', [$wpdb, 'remove_placeholder_escape'], 0);
-        $id = $this->adapter->insert($this->table, ['code' => 'r', 'label' => $value]);
+        $id = $this->adapter->insert(self::LOGICAL, ['code' => 'r', 'label' => $value]);
         self::assertSame(['label' => $value], $this->adapter->fetch(sprintf('SELECT label FROM %s WHERE id = ?', $this->table), [$id]));
 
         $detach = static function (string $query) use ($wpdb): string {
@@ -424,7 +427,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         add_filter('query', $detach, -1000);
 
         try {
-            $this->adapter->update($this->table, ['id' => $id, 'label' => $value . '!']);
+            $this->adapter->update(self::LOGICAL, ['id' => $id, 'label' => $value . '!']);
         } finally {
             remove_filter('query', $detach, -1000);
         }
@@ -467,8 +470,8 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     #[Test]
     public function aLikePatternMatchesWithOrWithoutEscLike(): void
     {
-        $this->adapter->insert($this->table, ['code' => 'x', 'label' => '50%_off']);
-        $this->adapter->insert($this->table, ['code' => 'y', 'label' => '50xyoff']);
+        $this->adapter->insert(self::LOGICAL, ['code' => 'x', 'label' => '50%_off']);
+        $this->adapter->insert(self::LOGICAL, ['code' => 'y', 'label' => '50xyoff']);
 
         $wpdb = $GLOBALS['wpdb'];
 
@@ -657,14 +660,14 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         $this->adapter->execute(sprintf('CREATE TABLE %s (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, `order` INT NOT NULL, `group` VARCHAR(32) NOT NULL, `key` VARCHAR(32) NULL, PRIMARY KEY (id)) ENGINE=InnoDB', $reserved));
 
         try {
-            $id = $this->adapter->insert($reserved, ['order' => 1, 'group' => 'g', 'key' => 'k']);
-            $this->adapter->insert($reserved, ['order' => 2, 'group' => 'g', 'key' => null]);
-            $this->adapter->update($reserved, ['id' => $id, 'order' => 3]);
+            $id = $this->adapter->insert('middaglib_it_reserved', ['order' => 1, 'group' => 'g', 'key' => 'k']);
+            $this->adapter->insert('middaglib_it_reserved', ['order' => 2, 'group' => 'g', 'key' => null]);
+            $this->adapter->update('middaglib_it_reserved', ['id' => $id, 'order' => 3]);
 
-            self::assertSame((string) $id, $this->adapter->find($reserved, ['order' => 3, 'group' => 'g', 'key' => 'k'])['id'] ?? null);
-            self::assertCount(1, $this->adapter->findAll($reserved, ['group' => 'g', 'key' => null]));
+            self::assertSame((string) $id, $this->adapter->find('middaglib_it_reserved', ['order' => 3, 'group' => 'g', 'key' => 'k'])['id'] ?? null);
+            self::assertCount(1, $this->adapter->findAll('middaglib_it_reserved', ['group' => 'g', 'key' => null]));
 
-            $this->adapter->delete($reserved, ['order' => 3, 'key' => 'k']);
+            $this->adapter->delete('middaglib_it_reserved', ['order' => 3, 'key' => 'k']);
             self::assertSame([['order' => '2']], $this->adapter->fetchAll(sprintf('SELECT `order` FROM %s', $reserved)));
         } finally {
             $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $reserved));
@@ -746,7 +749,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
         $dialect = $this->adapter->dialect();
 
         $id = $this->adapter->transaction(function (WpdbConnectionAdapter $connection) use ($dialect): int {
-            $id = $connection->insert($this->table, ['code' => 'tx', 'label' => 'Committed']);
+            $id = $connection->insert(self::LOGICAL, ['code' => 'tx', 'label' => 'Committed']);
             $locked = $connection->fetch(
                 sprintf('SELECT label FROM %s WHERE id = :id%s', $this->table, $dialect->lockClause('update')),
                 ['id' => $id],
@@ -761,11 +764,11 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
 
             return $id;
         });
-        self::assertNotNull($this->adapter->find($this->table, ['id' => $id]));
+        self::assertNotNull($this->adapter->find(self::LOGICAL, ['id' => $id]));
 
         try {
             $this->adapter->transaction(function (WpdbConnectionAdapter $connection): never {
-                $connection->insert($this->table, ['code' => 'rolled', 'label' => 'Rolled back']);
+                $connection->insert(self::LOGICAL, ['code' => 'rolled', 'label' => 'Rolled back']);
 
                 throw new RuntimeException('abort');
             });
@@ -774,7 +777,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
             self::assertSame('abort', $runtimeException->getMessage());
         }
 
-        self::assertNull($this->adapter->find($this->table, ['code' => 'rolled']));
+        self::assertNull($this->adapter->find(self::LOGICAL, ['code' => 'rolled']));
     }
 
     #[Test]
@@ -834,11 +837,11 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     public function aFailingNestedTransactionRollsBackOnlyItsOwnWork(): void
     {
         $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
-            $connection->insert($this->table, ['code' => 'outer', 'label' => 'Outer']);
+            $connection->insert(self::LOGICAL, ['code' => 'outer', 'label' => 'Outer']);
 
             try {
                 $connection->transaction(function (WpdbConnectionAdapter $inner): never {
-                    $inner->insert($this->table, ['code' => 'inner', 'label' => 'Inner']);
+                    $inner->insert(self::LOGICAL, ['code' => 'inner', 'label' => 'Inner']);
 
                     throw new RuntimeException('abort inner');
                 });
@@ -846,8 +849,8 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
             }
         });
 
-        self::assertNotNull($this->adapter->find($this->table, ['code' => 'outer']));
-        self::assertNull($this->adapter->find($this->table, ['code' => 'inner']));
+        self::assertNotNull($this->adapter->find(self::LOGICAL, ['code' => 'outer']));
+        self::assertNull($this->adapter->find(self::LOGICAL, ['code' => 'inner']));
     }
 
     #[Test]
@@ -889,7 +892,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     private function seed(): void
     {
         foreach ([['a', 'Alpha', 1], ['b', 'Beta', 2], ['c', 'Gamma', 3]] as [$code, $label, $quantity]) {
-            $this->adapter->insert($this->table, ['code' => $code, 'label' => $label, 'quantity' => $quantity]);
+            $this->adapter->insert(self::LOGICAL, ['code' => $code, 'label' => $label, 'quantity' => $quantity]);
         }
     }
 }
