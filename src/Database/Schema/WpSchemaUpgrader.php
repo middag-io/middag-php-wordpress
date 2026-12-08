@@ -12,12 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Database\Schema;
 
+use Closure;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\WordPress\Bus\WpFailureTable;
+use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use wpdb;
 
@@ -39,9 +42,10 @@ final readonly class WpSchemaUpgrader
     private const int LOCK_TIMEOUT = 120;
 
     /**
-     * @param int         $targetVersion schema version to reach, 1 or more
-     * @param null|string $failureTable  the plugin's failure table, created with the schema (WP-010)
-     * @param null|wpdb   $wpdb          the connection that creates the failure table; required with `$failureTable`
+     * @param int                          $targetVersion schema version to reach, 1 or more
+     * @param null|string                  $failureTable  the plugin's failure table, created with the schema (WP-010)
+     * @param null|wpdb                    $wpdb          the connection that creates the failure table; required with `$failureTable`
+     * @param null|Closure(int, int): void $beforeUpgrade the plugin's own step of an upgrade, with the stored and the target version: it runs inside the lock, before the runner compares and applies anything, and never on an install
      *
      * @throws InvalidArgumentException when the target is lower than 1, or a failure table is given without `$wpdb`
      */
@@ -50,6 +54,7 @@ final readonly class WpSchemaUpgrader
         private int $targetVersion,
         private ?string $failureTable = null,
         private ?wpdb $wpdb = null,
+        private ?Closure $beforeUpgrade = null,
     ) {
         if ($targetVersion < 1) {
             throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
@@ -66,12 +71,13 @@ final readonly class WpSchemaUpgrader
      * `dbDelta()` adapter, the version tracker and the runner. It is what the
      * activation and the boot run, so neither needs the container.
      *
-     * @param list<class-string> $schemaClasses classes carrying the schema attributes
+     * @param list<class-string>                                  $schemaClasses classes carrying the schema attributes
+     * @param null|Closure(int, int, WpdbConnectionAdapter): void $beforeUpgrade the plugin's own step of an upgrade ({@see WpKernel::beforeSchemaUpgrade()}), with the stored and the target version and a connection over the plugin's tables
      *
      * @throws LogicException           when `$wpdb` is not loaded
      * @throws InvalidArgumentException when the plugin has no tables (`schemaVersion` 0)
      */
-    public static function forPlugin(WpPluginOptions $options, array $schemaClasses): self
+    public static function forPlugin(WpPluginOptions $options, array $schemaClasses, ?Closure $beforeUpgrade = null): self
     {
         $wpdb = $GLOBALS['wpdb'] ?? null;
 
@@ -87,7 +93,13 @@ final readonly class WpSchemaUpgrader
             new VersionTracker($options->versionOption()),
         );
 
-        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb);
+        $step = $beforeUpgrade instanceof Closure
+            ? static function (int $from, int $to) use ($beforeUpgrade, $wpdb, $tables): void {
+                $beforeUpgrade($from, $to, new WpdbConnectionAdapter($wpdb, $tables));
+            }
+        : null;
+
+        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb, $step);
     }
 
     /**
@@ -117,6 +129,12 @@ final readonly class WpSchemaUpgrader
             if ($stored === 0) {
                 $this->runner->install();
             } else {
+                // The plugin's own step first: a type or default change of an
+                // existing column, which the runner refuses, is applied here.
+                if ($this->beforeUpgrade instanceof Closure) {
+                    ($this->beforeUpgrade)($stored, $this->targetVersion);
+                }
+
                 $this->runner->upgrade($stored);
             }
 

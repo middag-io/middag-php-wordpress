@@ -29,8 +29,9 @@ use Middag\WordPress\Persistence\VersionTracker;
  * Both fail closed: before they apply anything, every existing table is
  * compared with its declaration, and a type or default change of an existing
  * column throws a `MiddagPersistenceException` naming the column. The change
- * is never skipped, so the caller does not store the new schema version; it
- * is a step the plugin writes in its own upgrade code.
+ * is never skipped, so the caller does not store the new schema version; the
+ * plugin applies it in `WpKernel::beforeSchemaUpgrade()`, which
+ * {@see WpSchemaUpgrader} runs before the runner.
  *
  * @api
  */

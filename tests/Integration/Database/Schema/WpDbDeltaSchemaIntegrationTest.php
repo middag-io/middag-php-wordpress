@@ -158,6 +158,65 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
         self::assertSame($before, $this->columnType('title'));
     }
 
+    #[Test]
+    public function thePluginsStepAppliesATypeChangeAndTheUpgradeFinishes(): void
+    {
+        $builder = $this->builder();
+        WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version'))->install();
+        update_option('middaglib_it_schema_version', 1);
+
+        $widened = $this->descriptor('widgets');
+        $widened['columns'][1]['length'] = 150;
+        $changing = (new SchemaBuilder())->register($widened)->register($this->descriptor('owners'));
+        $connection = new WpdbConnectionAdapter($this->wpdb, $this->tables);
+        $steps = [];
+
+        $upgrader = new WpSchemaUpgrader(
+            WpMigrationRunner::make($changing, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $changing), new VersionTracker('middaglib_it_schema_version')),
+            2,
+            beforeUpgrade: function (int $from, int $to) use ($connection, &$steps): void {
+                $steps[] = [$from, $to];
+                // What a plugin's beforeSchemaUpgrade() writes for version 2.
+                if ($from < 2) {
+                    $connection->execute(sprintf("ALTER TABLE `%s` MODIFY `title` VARCHAR(150) NOT NULL DEFAULT 'untitled'", $this->tables->physical('widgets')));
+                }
+            },
+        );
+        $upgrader->run();
+
+        self::assertSame([[1, 2]], $steps);
+        self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
+        self::assertSame('varchar(150)', $this->columnType('title'));
+    }
+
+    #[Test]
+    public function anUpgradeWithoutAChangeOverNumericAndDateDefaultsDoesNotThrow(): void
+    {
+        $measures = [
+            'name' => 'measures',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'amount', 'type' => 'decimal', 'length' => 10, 'decimals' => 2, 'notnull' => true, 'default' => '0'],
+                ['name' => 'ratio', 'type' => 'float', 'notnull' => true, 'default' => '1.50'],
+                ['name' => 'happened', 'type' => 'datetime', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'day', 'type' => 'date', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'tally', 'type' => 'int', 'length' => 10, 'notnull' => true, 'default' => '007'],
+                ['name' => 'negative', 'type' => 'decimal', 'length' => 10, 'decimals' => 3, 'notnull' => true, 'default' => '-0.50'],
+            ],
+            'keys' => [],
+            'indexes' => [],
+        ];
+        $builder = (new SchemaBuilder())->register($measures);
+        $runner = WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version'));
+        $runner->install();
+        update_option('middaglib_it_schema_version', 1);
+
+        $upgrader = new WpSchemaUpgrader($runner, 2);
+        $upgrader->run();
+
+        self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
+    }
+
     private function builder(): SchemaBuilder
     {
         return (new SchemaBuilder())->register($this->descriptor('widgets'))->register($this->descriptor('owners'));
@@ -207,7 +266,7 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
 
     private function dropTables(): void
     {
-        foreach (['widgets', 'owners'] as $name) {
+        foreach (['widgets', 'owners', 'measures'] as $name) {
             $this->wpdb->query(sprintf('DROP TABLE IF EXISTS `%s`', $this->tables->physical($name)));
         }
     }
