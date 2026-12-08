@@ -309,7 +309,9 @@ Update limit: `WpdbConnectionAdapter::supports(Capability::UpdateLimit)` is now
 `true`, as MySQL and MariaDB accept `UPDATE ... LIMIT n`. The framework's query
 builder then writes the limit of an `update()` (`->limit(1)->update([...])`),
 which it ignored before: such a call changed every matching row and now
-changes at most the limit.
+changes at most the limit. `updateOrInsert()` updates through `limit(1)`, so when
+several rows match it now changes one of them, and which one is not specified;
+before it changed all of them.
 
 Activation order: `onActivate()` now runs after the schema step and before the
 adapter schedules anything (the parked messages, the session sweep). When it
