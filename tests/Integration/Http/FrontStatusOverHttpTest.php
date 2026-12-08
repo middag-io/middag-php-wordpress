@@ -162,6 +162,23 @@ final class FrontStatusOverHttpTest extends TestCase
     }
 
     #[Test]
+    public function aTablesNamespacedQueryReachesTheRouteAndStaysInTheInertiaUrl(): void
+    {
+        // The table's query sits under its own key beside WordPress's `paged`:
+        // the route reads it, and the page's url is the browser's, nested query included.
+        $this->request('GET', '/front-it/welcome');
+        $uri = '/front-it/wizard?paged=3&tickets%5Bpage%5D=2&tickets%5Bsort%5D=title';
+
+        [$status, , $body] = $this->request('GET', $uri, ['X-Inertia: true', 'X-Requested-With: XMLHttpRequest']);
+
+        self::assertSame(200, $status, $body);
+        $page = json_decode($body, true);
+        self::assertIsArray($page, $body);
+        self::assertSame($uri, $page['url'] ?? null);
+        self::assertSame(['page' => '2', 'sort' => 'title'], $page['props']['tickets'] ?? null);
+    }
+
+    #[Test]
     public function aPublicRouteAfterHandle404AnswersItsOwnStatus(): void
     {
         $this->request('GET', '/front-it/welcome');
