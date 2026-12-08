@@ -305,6 +305,15 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Schema upgrades fail closed: a type or default change of an existing column
+throws `MiddagPersistenceException`, naming the column, on every install and
+upgrade, before anything is applied, and the schema version stays where it
+was. Before, the change threw only when the same upgrade also added a table, a
+column or an index; on its own it was skipped in silence and the version
+advanced. A plugin that raised `schemaVersion` over such a change now gets a
+boot failure until it writes the change as its own upgrade step, or reverts
+the declaration. `WpDbDeltaSchemaBuilderAdapter::assertUnaltered()` is new.
+
 Activation order: `onActivate()` now runs after the schema step and before the
 adapter schedules anything (the parked messages, the session sweep). When it
 throws, WordPress leaves the plugin inactive with its tables and schema version

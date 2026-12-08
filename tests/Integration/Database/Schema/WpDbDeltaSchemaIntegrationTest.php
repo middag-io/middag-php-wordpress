@@ -17,6 +17,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaSqlRenderer;
+use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -35,6 +36,7 @@ use wpdb;
 #[CoversClass(WpSchemaSqlRenderer::class)]
 #[CoversClass(WpDbDeltaSchemaBuilderAdapter::class)]
 #[CoversClass(WpMigrationRunner::class)]
+#[CoversClass(WpSchemaUpgrader::class)]
 final class WpDbDeltaSchemaIntegrationTest extends TestCase
 {
     private wpdb $wpdb;
@@ -112,6 +114,48 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
 
         self::assertSame($before, $this->columnType('title'));
         self::assertSame('kept', $connection->find('widgets', ['id' => $id])['title'] ?? null);
+    }
+
+    #[Test]
+    public function anUpgradeThatOnlyChangesAColumnFailsAndKeepsTheVersion(): void
+    {
+        $builder = $this->builder();
+        WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version'))->install();
+        update_option('middaglib_it_schema_version', 1);
+        $before = $this->columnType('title');
+
+        foreach (['type' => ['title', 'bigint'], 'default' => ['quantity', 5]] as $change => [$column, $value]) {
+            $changed = $this->descriptor('widgets');
+
+            foreach ($changed['columns'] as $i => $declared) {
+                if ($declared['name'] === $column) {
+                    if ($change === 'type') {
+                        $changed['columns'][$i]['type'] = $value;
+                        unset($changed['columns'][$i]['length']);
+                    } else {
+                        $changed['columns'][$i]['default'] = $value;
+                    }
+                }
+            }
+
+            $changing = (new SchemaBuilder())->register($changed)->register($this->descriptor('owners'));
+            $upgrader = new WpSchemaUpgrader(
+                WpMigrationRunner::make($changing, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $changing), new VersionTracker('middaglib_it_schema_version')),
+                2,
+            );
+
+            try {
+                $upgrader->run();
+                self::fail(sprintf('A %s change of an existing column alone was skipped.', $change));
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                self::assertStringContainsString($column, $middagPersistenceException->getMessage());
+            }
+
+            self::assertSame(1, (int) get_option('middaglib_it_schema_version'), $change);
+            self::assertTrue($upgrader->isBehind(), $change);
+        }
+
+        self::assertSame($before, $this->columnType('title'));
     }
 
     private function builder(): SchemaBuilder

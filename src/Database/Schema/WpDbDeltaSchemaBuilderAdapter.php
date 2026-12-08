@@ -166,6 +166,25 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
     }
 
     /**
+     * Throws when the declared table differs from the live one in the type or
+     * the default of an existing column. It runs `dbDelta()` without executing
+     * and changes nothing. {@see WpMigrationRunner} calls it on every existing
+     * table before an install or an upgrade applies anything, so a change of
+     * an existing column fails the run even when nothing is added beside it,
+     * and the schema version does not advance.
+     *
+     * @throws MiddagPersistenceException when `dbDelta()` would alter a column type or default
+     */
+    public function assertUnaltered(string $tableName): void
+    {
+        $descriptor = $this->descriptorFor($tableName);
+        $this->loadUpgradeFile();
+
+        $physical = $this->tables->physical((string) $descriptor['name']);
+        $this->refuseAlteration($physical, $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate()));
+    }
+
+    /**
      * @param array<string, mixed> $descriptor
      *
      * @throws MiddagPersistenceException when `dbDelta()` would alter a column type or default
@@ -177,6 +196,21 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $physical = $this->tables->physical((string) $descriptor['name']);
         $sql = $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate());
 
+        $this->refuseAlteration($physical, $sql);
+
+        $this->clearError();
+        dbDelta($sql);
+
+        if ($this->wpdb->last_error !== '') {
+            throw new MiddagPersistenceException(sprintf('dbDelta() failed for %s: %s', $physical, $this->wpdb->last_error));
+        }
+    }
+
+    /**
+     * @throws MiddagPersistenceException when `dbDelta()` would alter a column type or default
+     */
+    private function refuseAlteration(string $physical, string $sql): void
+    {
         foreach (dbDelta($sql, false) as $message) {
             if ($this->isAlteration((string) $message)) {
                 throw new MiddagPersistenceException(sprintf(
@@ -185,13 +219,6 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
                     $message,
                 ));
             }
-        }
-
-        $this->clearError();
-        dbDelta($sql);
-
-        if ($this->wpdb->last_error !== '') {
-            throw new MiddagPersistenceException(sprintf('dbDelta() failed for %s: %s', $physical, $this->wpdb->last_error));
         }
     }
 

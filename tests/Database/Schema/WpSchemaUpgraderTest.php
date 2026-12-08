@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Database\Schema;
 
 use InvalidArgumentException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
@@ -125,6 +126,30 @@ final class WpSchemaUpgraderTest extends TestCase
         unset($GLOBALS['__wp_test_dbdelta_throw']);
         $this->upgrader->run();
         self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
+    public function aChangedColumnAloneKeepsTheVersionAndTheNextRunFailsAgain(): void
+    {
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $this->wpdb->tables = [
+            'wp_acme_widgets' => ['columns' => ['id', 'title', 'quantity', 'notes'], 'indexes' => ['PRIMARY' => ['id'], 'owner' => ['owner_id'], 'title_idx' => ['title'], 'quantity_uniq' => ['quantity', 'title']]],
+            'wp_acme_owners' => ['columns' => ['id', 'name'], 'indexes' => ['PRIMARY' => ['id']]],
+        ];
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['Changed type of wp_acme_widgets.quantity from int to bigint'];
+
+        for ($run = 1; $run <= 2; ++$run) {
+            try {
+                $this->upgrader->run();
+                self::fail('A changed column type was skipped and the version advanced.');
+            } catch (MiddagPersistenceException $exception) {
+                self::assertStringContainsString('quantity', $exception->getMessage());
+            }
+
+            self::assertSame(1, $GLOBALS['__wp_test_options'][self::VERSION]);
+            self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+            self::assertTrue($this->upgrader->isBehind());
+        }
     }
 
     #[Test]
