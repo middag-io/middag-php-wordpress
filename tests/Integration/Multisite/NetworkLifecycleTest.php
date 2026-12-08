@@ -57,6 +57,7 @@ final class NetworkLifecycleTest extends TestCase
 
         NetworkKernel::uninstall();
         delete_site_option('active_sitewide_plugins');
+        delete_site_option(NetworkKernel::COMPONENT . '_site_activation_failures');
         $this->removeHooks();
         WpKernel::resetAll();
         NetworkKernel::$sites = [];
@@ -148,6 +149,31 @@ final class NetworkLifecycleTest extends TestCase
         self::assertTrue($this->tableExists($later, 'netk_notes'));
         self::assertTrue($this->tableExists($later, 'netk_messenger_failures'));
         self::assertContains('activate@' . $later, NetworkKernel::$sites);
+    }
+
+    #[Test]
+    public function aSiteWhoseActivationThrowsIsStillCreatedAndTheNetworkAdminIsTold(): void
+    {
+        NetworkKernel::activate(true);
+        update_site_option('active_sitewide_plugins', [plugin_basename(NetworkKernel::PLUGIN_FILE) => time()]);
+        NetworkKernel::init();
+        NetworkKernel::$throw = true;
+        $option = NetworkKernel::COMPONENT . '_site_activation_failures';
+
+        $broken = 0;
+        $log = $this->quietly(function () use (&$broken): void {
+            $broken = $this->site('broken');
+        });
+
+        self::assertInstanceOf(WP_Site::class, get_site($broken), 'WordPress created the site');
+        self::assertContains('activate@' . $broken, NetworkKernel::$sites);
+        self::assertTrue($this->tableExists($broken, 'netk_notes'), 'the schema step ran before the plugin step');
+        self::assertStringContainsString('could not activate the new site ' . $broken . ':', $log);
+        self::assertSame([$broken], get_site_option($option));
+
+        wp_delete_site($broken);
+
+        self::assertFalse(get_site_option($option, false), 'the deleted site takes its notice with it');
     }
 
     #[Test]
@@ -321,5 +347,7 @@ final class NetworkLifecycleTest extends TestCase
         foreach (['wp_initialize_site', 'wp_uninitialize_site', 'wpmu_drop_tables'] as $hook) {
             remove_all_filters($hook, $hook === 'wpmu_drop_tables' ? false : ($hook === 'wp_initialize_site' ? 100 : 5));
         }
+
+        remove_all_filters('network_admin_notices');
     }
 }

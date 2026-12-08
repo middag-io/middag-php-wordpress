@@ -95,6 +95,7 @@ final class NoSecondGateTest extends TestCase
         'Runtime/WpLibraryVersionNotice.php' => ['current_user_can'],
         'Runtime/WpBootFailureNotice.php' => ['current_user_can'],
         'Runtime/WpContainerCacheNotice.php' => ['current_user_can'],
+        'Runtime/WpSiteActivationNotice.php' => ['current_user_can'],
         // Rule 24, Screen: the `sanitize_callback` rechecks the setting's capability.
         'Settings/SettingsRegistrar.php' => ['UserSupport::currentUserCan'],
     ];

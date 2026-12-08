@@ -309,6 +309,12 @@ abstract class WpKernel implements HostKernelInterface
         $sites = self::sitesOf($scope);
         self::onEachSite($sites, self::prepareSite(...));
         self::onEachSite($sites, self::scheduleSite(...));
+
+        // A site whose activation failed when WordPress created it is
+        // activated now: its notice goes.
+        if (NetworkSupport::isMultisite()) {
+            (new WpSiteActivationNotice(self::pluginOptions()->componentName))->clear($sites === [] ? [get_current_blog_id()] : $sites);
+        }
     }
 
     /**
@@ -726,14 +732,38 @@ abstract class WpKernel implements HostKernelInterface
             return;
         }
 
-        HookSupport::addAction('wp_initialize_site', static function (object $site) use ($options): void {
-            if (NetworkSupport::networkActive($options->pluginFile)) {
-                NetworkSupport::onSite(self::siteId($site), self::activateSite(...));
+        $failures = new WpSiteActivationNotice($options->componentName);
+        $failures->register();
+
+        // WordPress created the site before this action and cannot refuse it
+        // here: an exception would end wp_insert_site() half way. What the
+        // activation throws on the new site is logged and shown to the network
+        // admin instead; the site's state is what an aborted activation leaves.
+        HookSupport::addAction('wp_initialize_site', static function (object $site) use ($options, $failures): void {
+            if (!NetworkSupport::networkActive($options->pluginFile)) {
+                return;
+            }
+
+            $siteId = self::siteId($site);
+
+            try {
+                NetworkSupport::onSite($siteId, self::activateSite(...));
+                $failures->clear([$siteId]);
+            } catch (Throwable $throwable) {
+                (new ErrorLogFallbackLogger())->critical('The plugin {plugin} could not activate the new site {site}: {exception}: {message}', [
+                    'plugin' => static::class,
+                    'site' => $siteId,
+                    'exception' => $throwable::class,
+                    'message' => $throwable->getMessage(),
+                ]);
+                $failures->record($siteId);
             }
         }, 100);
 
-        HookSupport::addAction('wp_uninitialize_site', static function (object $site) use ($options): void {
-            NetworkSupport::onSite(self::siteId($site), static fn () => self::removeWithoutContainer($options));
+        HookSupport::addAction('wp_uninitialize_site', static function (object $site) use ($options, $failures): void {
+            $siteId = self::siteId($site);
+            NetworkSupport::onSite($siteId, static fn () => self::removeWithoutContainer($options));
+            $failures->clear([$siteId]);
         }, 5);
 
         HookSupport::addFilter('wpmu_drop_tables', static fn (mixed $tables): mixed => \is_array($tables) ? [...$tables, ...self::schemaTables($options)] : $tables);

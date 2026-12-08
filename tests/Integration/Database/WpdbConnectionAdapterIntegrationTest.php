@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Database;
 
+use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
@@ -61,6 +62,20 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     {
         $this->adapter->execute(sprintf('DROP TABLE IF EXISTS %s', $this->table));
         parent::tearDown();
+    }
+
+    #[Test]
+    public function theQueryBuildersUpdateHonoursItsLimit(): void
+    {
+        foreach (['a', 'b', 'c'] as $code) {
+            $this->adapter->insert('middaglib_it_items', ['code' => $code, 'label' => 'same', 'quantity' => 0]);
+        }
+
+        // The adapter claims UpdateLimit, so the builder writes UPDATE ... LIMIT 1.
+        $changed = QueryBuilder::on($this->adapter, 'middaglib_it_items')->where('label', 'same')->limit(1)->update(['quantity' => 5]);
+
+        self::assertSame(1, $changed);
+        self::assertSame(1, (int) ($this->adapter->fetch(sprintf('SELECT COUNT(*) AS n FROM %s WHERE quantity = 5', $this->table))['n'] ?? 0), 'one row of the three changed');
     }
 
     #[Test]

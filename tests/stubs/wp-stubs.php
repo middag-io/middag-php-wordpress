@@ -2426,6 +2426,24 @@ if (!function_exists('get_site_option')) {
     }
 }
 
+if (!function_exists('update_site_option')) {
+    function update_site_option(string $option, mixed $value): bool
+    {
+        $GLOBALS['__wp_test_network_options'][$option] = $value;
+
+        return true;
+    }
+}
+
+if (!function_exists('delete_site_option')) {
+    function delete_site_option(string $option): bool
+    {
+        unset($GLOBALS['__wp_test_network_options'][$option]);
+
+        return true;
+    }
+}
+
 if (!function_exists('plugin_basename')) {
     function plugin_basename(string $file): string
     {
