@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.0.0-rc.13](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.12...v2.0.0-rc.13) (2026-12-08)
+
+
+### Features
+
+* **database:** compare defaults by type and let the plugin apply a column change in beforeSchemaUpgrade() ([6370eab](https://github.com/middag-io/middag-php-wordpress/commit/6370eab214c7a4f056edaefe7dff000b70e1bb64))
+* **privacy:** key provider factories, fail closed per key and build each at most once ([f992804](https://github.com/middag-io/middag-php-wordpress/commit/f9928046a2e4a5ed23527cc24fcd33701a742c11))
+* **privacy:** register a provider factory built only inside the privacy filters ([5bd182d](https://github.com/middag-io/middag-php-wordpress/commit/5bd182d618e68637fc06f868d8329fec2204f5af))
+
+
+### Bug Fixes
+
+* **database:** always prefix a table name, which is logical only ([86622bb](https://github.com/middag-io/middag-php-wordpress/commit/86622bb68d69c10242d7328ffed9b83a7bf3d5c0))
+* **database:** claim UpdateLimit so the query builder limits an update ([fcaef66](https://github.com/middag-io/middag-php-wordpress/commit/fcaef6620fcc9427d09ce59171c1a176e227dd10))
+* **database:** fail closed on a changed column even when nothing is added beside it ([7c100cf](https://github.com/middag-io/middag-php-wordpress/commit/7c100cf616460cfcfb97cc30eddc834a5ef8fae5))
+* **database:** keep the declared size of text and blob columns and widen old ones on upgrade ([7a8ea56](https://github.com/middag-io/middag-php-wordpress/commit/7a8ea5665e14e5909fa20dadf5f4edc80e63d8a4))
+* **database:** run the upgrade step over existing tables on install, guard the lock with a token and tighten default comparison ([c36ec01](https://github.com/middag-io/middag-php-wordpress/commit/c36ec017758dbeeee77f485a3613478c56661af2))
+* **runtime:** log a failed activation of a new network site and tell the network admin instead of breaking wp_insert_site() ([bb10a5e](https://github.com/middag-io/middag-php-wordpress/commit/bb10a5e83eae0548d954ac9ae4785adc09f702fa))
+
+
+### Documentation
+
+* declare the new required logger of the privacy registrar's constructor ([c6bef10](https://github.com/middag-io/middag-php-wordpress/commit/c6bef107a2513139a3c056f10b3a224b245d1bc6))
+* say updateOrInsert() now changes one of several matching rows ([db2a10a](https://github.com/middag-io/middag-php-wordpress/commit/db2a10a9c088d66858f4bdd0e9e0ccc992ac94a0))
+
 ## [2.0.0-rc.12](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.11...v2.0.0-rc.12) (2026-12-08)
 
 
