@@ -55,6 +55,7 @@ final class WpMigrationRunner extends MigrationRunner
     {
         $this->assertExistingTablesUnaltered();
         parent::upgrade($oldVersion);
+        $this->widenExistingTables();
     }
 
     /**
@@ -69,6 +70,25 @@ final class WpMigrationRunner extends MigrationRunner
         }
 
         return 'middaglib_schema_' . substr(md5(implode(',', $this->builder->tables())), 0, 12) . '_lock';
+    }
+
+    /**
+     * A text or blob column the declaration makes larger is widened, even
+     * when nothing else of its table changes.
+     */
+    private function widenExistingTables(): void
+    {
+        if (!$this->adapter instanceof WpDbDeltaSchemaBuilderAdapter) {
+            return;
+        }
+
+        foreach ($this->builder->all() as $descriptor) {
+            $table = (string) $descriptor['name'];
+
+            if ($this->adapter->tableExists($table)) {
+                $this->adapter->widen($table);
+            }
+        }
     }
 
     /**

@@ -92,10 +92,26 @@ final class WpSchemaSqlRendererTest extends TestCase
     {
         foreach ([
             ['int', 11], ['int', null], ['integer', null], ['bigint', null], ['smallint', null], ['char', 20], ['varchar', null],
-            ['text', null], ['longtext', null], ['float', null], ['number', null], ['decimal', 8], ['numeric', null],
+            ['text', null], ['float', null], ['number', null], ['decimal', 8], ['numeric', null],
             ['datetime', null], ['date', null], ['boolean', null], ['bool', null], ['blob', null], ['binary', null], ['unknown', null],
         ] as [$type, $length]) {
             yield $type . ($length === null ? '' : '(' . $length . ')') => [['type' => $type, 'length' => $length] + ($type === 'decimal' ? ['decimals' => 3] : [])];
+        }
+    }
+
+    /**
+     * The framework's MySQL adapter writes `longtext` as `TEXT`, which stops at
+     * 64 KB; the renderer keeps the size a column is declared with.
+     */
+    #[Test]
+    public function textAndBlobColumnsKeepTheirDeclaredSize(): void
+    {
+        foreach (['text' => 'TEXT', 'mediumtext' => 'MEDIUMTEXT', 'longtext' => 'LONGTEXT', 'blob' => 'BLOB', 'mediumblob' => 'MEDIUMBLOB', 'longblob' => 'LONGBLOB'] as $type => $sql) {
+            $descriptor = ['name' => 't', 'columns' => [['name' => 'c', 'type' => $type, 'notnull' => false, 'default' => 'ignored']]];
+            $rendered = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
+
+            self::assertMatchesRegularExpression('/^  `c` ' . $sql . '$/m', $rendered, $type);
+            self::assertStringNotContainsString('DEFAULT', $rendered, $type . ' takes no default');
         }
     }
 
