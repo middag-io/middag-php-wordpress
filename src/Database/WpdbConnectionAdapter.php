@@ -137,6 +137,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             Capability::Upsert => true,
             // InnoDB locks rows on MySQL and MariaDB (SELECT ... FOR UPDATE).
             Capability::RowLock => true,
+            // MySQL and MariaDB take UPDATE ... LIMIT n: the query builder's
+            // update() appends the dialect's limit clause when it is claimed.
+            Capability::UpdateLimit => true,
             // Not supported: Streaming (no native unbuffered cursor; fetchAll
             // buffers the whole result set), Returning (MySQL has no
             // RETURNING) and SchemaDiff (WordPress owns its schema lifecycle

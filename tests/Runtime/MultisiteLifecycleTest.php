@@ -208,6 +208,65 @@ final class MultisiteLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function aSiteCreatedWhoseActivationThrowsIsLoggedAndShownToTheNetworkAdminNotThrown(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$throwOnSite = 7;
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [plugin_basename(FixturePluginKernel::PLUGIN_FILE) => time()];
+        LifecycleKernel::init();
+
+        // WordPress has created the site: an exception here would end wp_insert_site().
+        do_action('wp_initialize_site', (object) ['blog_id' => 7]);
+
+        self::assertSame(1, get_current_blog_id(), 'switched back');
+        self::assertContains('activate@7', LifecycleKernel::$sites);
+        self::assertStringContainsString('site 7', $this->log());
+        self::assertStringContainsString(RuntimeException::class, $this->log());
+        self::assertSame([7], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] ?? null);
+
+        $GLOBALS['__wp_test_caps'] = ['manage_network_plugins' => true];
+        ob_start();
+        do_action('network_admin_notices');
+        $notice = (string) ob_get_clean();
+        unset($GLOBALS['__wp_test_caps']);
+
+        self::assertStringContainsString('lifecycle', $notice);
+        self::assertStringContainsString('7', $notice);
+        self::assertStringNotContainsString('RuntimeException', $notice, 'the exception stays in the log');
+    }
+
+    #[Test]
+    public function theNoticeOfAFailedSiteIsHiddenFromOtherUsersAndClearedByTheNextActivation(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$throwOnSite = 7;
+        $GLOBALS['__wp_test_sites'] = [1, 7];
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [plugin_basename(FixturePluginKernel::PLUGIN_FILE) => time()];
+        LifecycleKernel::init();
+        do_action('wp_initialize_site', (object) ['blog_id' => 7]);
+
+        ob_start();
+        do_action('network_admin_notices');
+        self::assertSame('', (string) ob_get_clean(), 'only a user who manages network plugins sees it');
+
+        LifecycleKernel::$throwOnSite = 0;
+        LifecycleKernel::activate(true);
+
+        self::assertSame([], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] ?? []);
+    }
+
+    #[Test]
+    public function aDeletedSiteDropsItsActivationFailure(): void
+    {
+        $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] = [7, 9];
+        LifecycleKernel::init();
+
+        do_action('wp_uninitialize_site', (object) ['blog_id' => 7]);
+
+        self::assertSame([9], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures']);
+    }
+
+    #[Test]
     public function aSiteCreatedOnTheNetworkIsLeftAloneWhenThePluginIsActivePerSite(): void
     {
         LifecycleKernel::init();

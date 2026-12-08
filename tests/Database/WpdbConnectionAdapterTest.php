@@ -48,6 +48,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertTrue($this->adapter->supports(Capability::JsonWhere));
         self::assertTrue($this->adapter->supports(Capability::Upsert));
         self::assertTrue($this->adapter->supports(Capability::RowLock));
+        self::assertTrue($this->adapter->supports(Capability::UpdateLimit));
         self::assertFalse($this->adapter->supports(Capability::Streaming));
         self::assertFalse($this->adapter->supports(Capability::Returning));
         self::assertFalse($this->adapter->supports(Capability::SchemaDiff));
