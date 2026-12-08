@@ -305,6 +305,12 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Update limit: `WpdbConnectionAdapter::supports(Capability::UpdateLimit)` is now
+`true`, as MySQL and MariaDB accept `UPDATE ... LIMIT n`. The framework's query
+builder then writes the limit of an `update()` (`->limit(1)->update([...])`),
+which it ignored before: such a call changed every matching row and now
+changes at most the limit.
+
 Activation order: `onActivate()` now runs after the schema step and before the
 adapter schedules anything (the parked messages, the session sweep). When it
 throws, WordPress leaves the plugin inactive with its tables and schema version
