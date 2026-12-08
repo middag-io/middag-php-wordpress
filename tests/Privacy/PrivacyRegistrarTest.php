@@ -404,7 +404,7 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
     public function aFactoryNeedsAKey(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new PrivacyRegistrar($this->gate(), new RecordingLogger())->addProviderFactory('', static fn (): PersonalDataProviderInterface => throw new LogicException('never'));
+        (new PrivacyRegistrar($this->gate(), new RecordingLogger()))->addProviderFactory('', static fn (): PersonalDataProviderInterface => throw new LogicException('never'));
     }
 
     #[Test]
