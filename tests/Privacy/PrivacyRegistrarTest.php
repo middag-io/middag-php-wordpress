@@ -20,6 +20,7 @@ use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use stdClass;
 use WP_Error;
 
 /**
@@ -252,6 +253,70 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
 
         $exporters = $registrar->collectExporters([]);
         self::assertSame('Second', $exporters['same']['exporter_friendly_name']);
+    }
+
+    #[Test]
+    public function aProviderFactoryRunsOnceAndOnlyInsideThePrivacyFilters(): void
+    {
+        $provider = $this->makeProvider('lazy-orders', 'Lazy Orders');
+        $built = 0;
+        $registrar = $this->privacy();
+        $registrar->addProviderFactory(static function () use ($provider, &$built): PersonalDataProviderInterface {
+            ++$built;
+
+            return $provider;
+        });
+        $registrar->register();
+
+        self::assertSame(0, $built, 'neither the registration nor register() builds the provider');
+
+        $exporters = $this->hookedFilter('wp_privacy_personal_data_exporters')([]);
+        $erasers = $this->hookedFilter('wp_privacy_personal_data_erasers')([]);
+
+        self::assertSame(1, $built, 'built once for both filters');
+        self::assertSame('Lazy Orders', $exporters['lazy-orders']['exporter_friendly_name']);
+        self::assertSame('Lazy Orders', $erasers['lazy-orders']['eraser_friendly_name']);
+
+        $result = ($exporters['lazy-orders']['callback'])('jane@example.com', 1);
+        self::assertSame(['export', 'jane@example.com', 1], $provider->lastCall);
+        self::assertSame([['group_id' => 'lazy-orders']], $result['data']);
+    }
+
+    #[Test]
+    public function theGateAppliesToAProviderFromAFactory(): void
+    {
+        $provider = $this->makeProvider('lazy-orders', 'Lazy Orders');
+        $registrar = $this->privacy();
+        $registrar->addProviderFactory(static fn (): PersonalDataProviderInterface => $provider);
+        $this->logOut();
+
+        $exporters = $registrar->collectExporters([]);
+        $result = ($exporters['lazy-orders']['callback'])('jane@example.com', 1);
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertNull($provider->lastCall);
+    }
+
+    #[Test]
+    public function aFactoryRegisteredLaterUnderTheSameKeyWins(): void
+    {
+        $registrar = $this->privacy();
+        $registrar->addProvider($this->makeProvider('same', 'Eager'));
+        $registrar->addProviderFactory(fn (): PersonalDataProviderInterface => $this->makeProvider('same', 'Lazy'));
+
+        self::assertSame('Lazy', $registrar->collectExporters([])['same']['exporter_friendly_name']);
+        self::assertSame(['same'], $registrar->getRegisteredKeys());
+    }
+
+    #[Test]
+    public function aFactoryThatReturnsNoProviderIsRefused(): void
+    {
+        $registrar = $this->privacy();
+        $registrar->addProviderFactory(static fn (): object => new stdClass());
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('stdClass');
+        $registrar->collectExporters([]);
     }
 
     #[Test]

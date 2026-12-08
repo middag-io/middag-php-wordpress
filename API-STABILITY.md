@@ -305,6 +305,14 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Privacy providers: `PrivacyRegistrar::addProviderFactory(Closure $factory)` is
+new. The factory returns a `PersonalDataProviderInterface` and runs once, inside
+the first of the `wp_privacy_personal_data_exporters` and
+`wp_privacy_personal_data_erasers` filters, so `register()` can run on every
+request without building the provider; the gate applies to it as to any other.
+A later registration under the same key wins, whichever method added it.
+`getRegisteredKeys()` builds the factories' providers to read their keys.
+
 Activation order: `onActivate()` now runs after the schema step and before the
 adapter schedules anything (the parked messages, the session sweep). When it
 throws, WordPress leaves the plugin inactive with its tables and schema version

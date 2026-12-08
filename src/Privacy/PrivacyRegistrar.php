@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Privacy;
 
+use Closure;
+use LogicException;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Security\WpCallbackGate;
@@ -46,9 +48,18 @@ use WP_Error;
 final class PrivacyRegistrar
 {
     /**
-     * @var array<string, PersonalDataProviderInterface> indexed by provider key
+     * The providers and the provider factories, in the order they were added.
+     *
+     * @var list<Closure(): PersonalDataProviderInterface|PersonalDataProviderInterface>
      */
-    private array $providers = [];
+    private array $entries = [];
+
+    /**
+     * The providers by key, resolved once when the first privacy filter runs.
+     *
+     * @var null|array<string, PersonalDataProviderInterface>
+     */
+    private ?array $providers = null;
 
     public function __construct(
         private readonly WpCallbackGate $gate,
@@ -60,7 +71,25 @@ final class PrivacyRegistrar
      */
     public function addProvider(PersonalDataProviderInterface $provider): void
     {
-        $this->providers[$provider->key()] = $provider;
+        $this->entries[] = $provider;
+        $this->providers = null;
+    }
+
+    /**
+     * Register a provider that is built only when WordPress asks for the
+     * privacy exporters or erasers, so a request that never opens the privacy
+     * tools never builds it: `$registrar->addProviderFactory(static fn () =>
+     * Kernel::get(OrderPrivacy::class))`. The factory runs once, inside the
+     * first of the two filters, and the gate applies to its provider as to
+     * any other. Keys follow the order of registration, as with
+     * {@see addProvider()}: a later registration under the same key wins.
+     *
+     * @param Closure(): PersonalDataProviderInterface $factory
+     */
+    public function addProviderFactory(Closure $factory): void
+    {
+        $this->entries[] = $factory;
+        $this->providers = null;
     }
 
     /**
@@ -92,7 +121,7 @@ final class PrivacyRegistrar
      */
     public function getRegisteredKeys(): array
     {
-        return array_keys($this->providers);
+        return array_keys($this->providers());
     }
 
     /**
@@ -109,7 +138,7 @@ final class PrivacyRegistrar
      */
     public function collectExporters(array $exporters): array
     {
-        foreach ($this->providers as $key => $provider) {
+        foreach ($this->providers() as $key => $provider) {
             $exporters[$key] = [
                 'exporter_friendly_name' => $provider->label(),
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'export', WpSurface::Admin)
@@ -135,7 +164,7 @@ final class PrivacyRegistrar
      */
     public function collectErasers(array $erasers): array
     {
-        foreach ($this->providers as $key => $provider) {
+        foreach ($this->providers() as $key => $provider) {
             $erasers[$key] = [
                 'eraser_friendly_name' => $provider->label(),
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'erase', WpSurface::Admin)
@@ -145,5 +174,31 @@ final class PrivacyRegistrar
         }
 
         return $erasers;
+    }
+
+    /**
+     * @return array<string, PersonalDataProviderInterface>
+     *
+     * @throws LogicException when a factory returns something that is not a provider
+     */
+    private function providers(): array
+    {
+        if ($this->providers !== null) {
+            return $this->providers;
+        }
+
+        $providers = [];
+
+        foreach ($this->entries as $entry) {
+            $provider = $entry instanceof Closure ? $entry() : $entry;
+
+            if (!$provider instanceof PersonalDataProviderInterface) {
+                throw new LogicException(sprintf('A privacy provider factory returned %s, not a %s.', get_debug_type($provider), PersonalDataProviderInterface::class));
+            }
+
+            $providers[$provider->key()] = $provider;
+        }
+
+        return $this->providers = $providers;
     }
 }
