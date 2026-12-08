@@ -305,6 +305,14 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+New site on a network: when the activation of a site created while the plugin
+is active on the network throws, the exception no longer reaches
+`wp_insert_site()`. It is logged as `critical` with the site id, and the network
+admin sees a notice naming the site until a later activation completes there
+or the site is deleted. A plugin that refuses an environment does so in
+`onActivate()`, which runs on this path too, not in a wrapper around
+`activate()`, which this path never calls.
+
 Activation order: `onActivate()` now runs after the schema step and before the
 adapter schedules anything (the parked messages, the session sweep). When it
 throws, WordPress leaves the plugin inactive with its tables and schema version
