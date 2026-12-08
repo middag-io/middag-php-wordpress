@@ -17,6 +17,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaSqlRenderer;
+use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
@@ -35,6 +36,7 @@ use wpdb;
 #[CoversClass(WpSchemaSqlRenderer::class)]
 #[CoversClass(WpDbDeltaSchemaBuilderAdapter::class)]
 #[CoversClass(WpMigrationRunner::class)]
+#[CoversClass(WpSchemaUpgrader::class)]
 final class WpDbDeltaSchemaIntegrationTest extends TestCase
 {
     private wpdb $wpdb;
@@ -114,6 +116,182 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
         self::assertSame('kept', $connection->find('widgets', ['id' => $id])['title'] ?? null);
     }
 
+    #[Test]
+    public function anUpgradeThatOnlyChangesAColumnFailsAndKeepsTheVersion(): void
+    {
+        $builder = $this->builder();
+        WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version'))->install();
+        update_option('middaglib_it_schema_version', 1);
+        $before = $this->columnType('title');
+
+        foreach (['type' => ['title', 'bigint'], 'default' => ['quantity', 5]] as $change => [$column, $value]) {
+            $changed = $this->descriptor('widgets');
+
+            foreach ($changed['columns'] as $i => $declared) {
+                if ($declared['name'] === $column) {
+                    if ($change === 'type') {
+                        $changed['columns'][$i]['type'] = $value;
+                        unset($changed['columns'][$i]['length']);
+                    } else {
+                        $changed['columns'][$i]['default'] = $value;
+                    }
+                }
+            }
+
+            $changing = (new SchemaBuilder())->register($changed)->register($this->descriptor('owners'));
+            $upgrader = new WpSchemaUpgrader(
+                WpMigrationRunner::make($changing, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $changing), new VersionTracker('middaglib_it_schema_version')),
+                2,
+            );
+
+            try {
+                $upgrader->run();
+                self::fail(sprintf('A %s change of an existing column alone was skipped.', $change));
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                self::assertStringContainsString($column, $middagPersistenceException->getMessage());
+            }
+
+            self::assertSame(1, (int) get_option('middaglib_it_schema_version'), $change);
+            self::assertTrue($upgrader->isBehind(), $change);
+        }
+
+        self::assertSame($before, $this->columnType('title'));
+    }
+
+    #[Test]
+    public function thePluginsStepAppliesATypeChangeAndTheUpgradeFinishes(): void
+    {
+        $builder = $this->builder();
+        WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version'))->install();
+        update_option('middaglib_it_schema_version', 1);
+
+        $widened = $this->descriptor('widgets');
+        $widened['columns'][1]['length'] = 150;
+        $changing = (new SchemaBuilder())->register($widened)->register($this->descriptor('owners'));
+        $connection = new WpdbConnectionAdapter($this->wpdb, $this->tables);
+        $steps = [];
+
+        $upgrader = new WpSchemaUpgrader(
+            WpMigrationRunner::make($changing, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $changing), new VersionTracker('middaglib_it_schema_version')),
+            2,
+            beforeUpgrade: function (int $from, int $to) use ($connection, &$steps): void {
+                $steps[] = [$from, $to];
+                // What a plugin's beforeSchemaUpgrade() writes for version 2.
+                if ($from < 2) {
+                    $connection->execute(sprintf("ALTER TABLE `%s` MODIFY `title` VARCHAR(150) NOT NULL DEFAULT 'untitled'", $this->tables->physical('widgets')));
+                }
+            },
+        );
+        $upgrader->run();
+
+        self::assertSame([[1, 2]], $steps);
+        self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
+        self::assertSame('varchar(150)', $this->columnType('title'));
+    }
+
+    #[Test]
+    public function anUpgradeWithoutAChangeOverNumericAndDateDefaultsDoesNotThrow(): void
+    {
+        $measures = [
+            'name' => 'measures',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'amount', 'type' => 'decimal', 'length' => 10, 'decimals' => 2, 'notnull' => true, 'default' => '0'],
+                ['name' => 'ratio', 'type' => 'float', 'notnull' => true, 'default' => '1.50'],
+                ['name' => 'happened', 'type' => 'datetime', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'day', 'type' => 'date', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'tally', 'type' => 'int', 'length' => 10, 'notnull' => true, 'default' => '007'],
+                ['name' => 'negative', 'type' => 'decimal', 'length' => 10, 'decimals' => 3, 'notnull' => true, 'default' => '-0.50'],
+            ],
+            'keys' => [],
+            'indexes' => [],
+        ];
+        $builder = (new SchemaBuilder())->register($measures);
+        $runner = WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version'));
+        $runner->install();
+        update_option('middaglib_it_schema_version', 1);
+
+        $upgrader = new WpSchemaUpgrader($runner, 2);
+        $upgrader->run();
+
+        self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
+    }
+
+    #[Test]
+    public function anOldTextColumnIsWidenedToLongtextWithoutLosingData(): void
+    {
+        // The table as the renderer wrote it before: longtext and longblob as TEXT and BLOB.
+        $physical = $this->tables->physical('documents');
+        $this->wpdb->query(sprintf('CREATE TABLE `%s` (`id` BIGINT(20) NOT NULL AUTO_INCREMENT, `body` TEXT, `payload` BLOB, PRIMARY KEY (`id`)) %s', $physical, $this->wpdb->get_charset_collate()));
+        $this->wpdb->insert($physical, ['body' => 'kept text', 'payload' => 'kept bytes']);
+
+        $id = $this->wpdb->insert_id;
+        update_option('middaglib_it_schema_version', 1);
+
+        $documents = [
+            'name' => 'documents',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'body', 'type' => 'longtext', 'notnull' => false],
+                ['name' => 'payload', 'type' => 'longblob', 'notnull' => false],
+            ],
+            'keys' => [['name' => 'primary', 'type' => 'primary', 'fields' => ['id']]],
+            'indexes' => [],
+        ];
+        $builder = (new SchemaBuilder())->register($documents);
+        $upgrader = new WpSchemaUpgrader(WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version')), 2);
+
+        $upgrader->run();
+
+        self::assertSame(2, (int) get_option('middaglib_it_schema_version'));
+        self::assertSame('longtext', $this->typeOf($physical, 'body'));
+        self::assertSame('longblob', $this->typeOf($physical, 'payload'));
+        self::assertSame(['body' => 'kept text', 'payload' => 'kept bytes'], $this->wpdb->get_row($this->wpdb->prepare(sprintf('SELECT body, payload FROM `%s` WHERE id = %%d', $physical), $id), ARRAY_A));
+
+        // Past the 64 KB of TEXT.
+        $long = str_repeat('x', 70000);
+        // A plain statement: wpdb->update() checks lengths against the column metadata it cached before the widening.
+        $this->wpdb->query($this->wpdb->prepare(sprintf('UPDATE `%s` SET body = %%s WHERE id = %%d', $physical), $long, $id));
+        self::assertSame(70000, (int) $this->wpdb->get_var($this->wpdb->prepare(sprintf('SELECT LENGTH(body) FROM `%s` WHERE id = %%d', $physical), $id)));
+    }
+
+    #[Test]
+    public function aLongtextColumnDeclaredAsTextIsNotShrunk(): void
+    {
+        $physical = $this->tables->physical('documents');
+        $this->wpdb->query(sprintf('CREATE TABLE `%s` (`id` BIGINT(20) NOT NULL AUTO_INCREMENT, `body` LONGTEXT, PRIMARY KEY (`id`)) %s', $physical, $this->wpdb->get_charset_collate()));
+        update_option('middaglib_it_schema_version', 1);
+
+        $documents = [
+            'name' => 'documents',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'body', 'type' => 'text', 'notnull' => false],
+            ],
+            'keys' => [['name' => 'primary', 'type' => 'primary', 'fields' => ['id']]],
+            'indexes' => [],
+        ];
+        $builder = (new SchemaBuilder())->register($documents);
+        $upgrader = new WpSchemaUpgrader(WpMigrationRunner::make($builder, new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder), new VersionTracker('middaglib_it_schema_version')), 2);
+
+        try {
+            $upgrader->run();
+            self::fail('Shrinking LONGTEXT to TEXT must be refused.');
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            self::assertStringContainsString('body', $middagPersistenceException->getMessage());
+        }
+
+        self::assertSame('longtext', $this->typeOf($physical, 'body'));
+        self::assertSame(1, (int) get_option('middaglib_it_schema_version'));
+    }
+
+    private function typeOf(string $physical, string $column): string
+    {
+        $row = $this->wpdb->get_row($this->wpdb->prepare(sprintf('SHOW COLUMNS FROM `%s` LIKE %%s', $physical), $column), ARRAY_A);
+
+        return strtolower((string) ($row['Type'] ?? ''));
+    }
+
     private function builder(): SchemaBuilder
     {
         return (new SchemaBuilder())->register($this->descriptor('widgets'))->register($this->descriptor('owners'));
@@ -163,7 +341,7 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
 
     private function dropTables(): void
     {
-        foreach (['widgets', 'owners'] as $name) {
+        foreach (['widgets', 'owners', 'measures', 'documents'] as $name) {
             $this->wpdb->query(sprintf('DROP TABLE IF EXISTS `%s`', $this->tables->physical($name)));
         }
     }

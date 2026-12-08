@@ -12,13 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Database\Schema;
 
+use Closure;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\WordPress\Bus\WpFailureTable;
+use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Support\CacheSupport;
 use wpdb;
 
 /**
@@ -39,9 +43,10 @@ final readonly class WpSchemaUpgrader
     private const int LOCK_TIMEOUT = 120;
 
     /**
-     * @param int         $targetVersion schema version to reach, 1 or more
-     * @param null|string $failureTable  the plugin's failure table, created with the schema (WP-010)
-     * @param null|wpdb   $wpdb          the connection that creates the failure table; required with `$failureTable`
+     * @param int                          $targetVersion schema version to reach, 1 or more
+     * @param null|string                  $failureTable  the plugin's failure table, created with the schema (WP-010)
+     * @param null|wpdb                    $wpdb          the connection that creates the failure table; required with `$failureTable`
+     * @param null|Closure(int, int): void $beforeUpgrade the plugin's own step of an upgrade, with the stored and the target version: it runs inside the lock, before the runner compares and applies anything, and never on an install
      *
      * @throws InvalidArgumentException when the target is lower than 1, or a failure table is given without `$wpdb`
      */
@@ -50,6 +55,7 @@ final readonly class WpSchemaUpgrader
         private int $targetVersion,
         private ?string $failureTable = null,
         private ?wpdb $wpdb = null,
+        private ?Closure $beforeUpgrade = null,
     ) {
         if ($targetVersion < 1) {
             throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
@@ -66,12 +72,13 @@ final readonly class WpSchemaUpgrader
      * `dbDelta()` adapter, the version tracker and the runner. It is what the
      * activation and the boot run, so neither needs the container.
      *
-     * @param list<class-string> $schemaClasses classes carrying the schema attributes
+     * @param list<class-string>                                  $schemaClasses classes carrying the schema attributes
+     * @param null|Closure(int, int, WpdbConnectionAdapter): void $beforeUpgrade the plugin's own step of an upgrade ({@see WpKernel::beforeSchemaUpgrade()}), with the stored and the target version and a connection over the plugin's tables
      *
      * @throws LogicException           when `$wpdb` is not loaded
      * @throws InvalidArgumentException when the plugin has no tables (`schemaVersion` 0)
      */
-    public static function forPlugin(WpPluginOptions $options, array $schemaClasses): self
+    public static function forPlugin(WpPluginOptions $options, array $schemaClasses, ?Closure $beforeUpgrade = null): self
     {
         $wpdb = $GLOBALS['wpdb'] ?? null;
 
@@ -87,7 +94,13 @@ final readonly class WpSchemaUpgrader
             new VersionTracker($options->versionOption()),
         );
 
-        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb);
+        $step = $beforeUpgrade instanceof Closure
+            ? static function (int $from, int $to) use ($beforeUpgrade, $wpdb, $tables): void {
+                $beforeUpgrade($from, $to, new WpdbConnectionAdapter($wpdb, $tables));
+            }
+        : null;
+
+        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb, $step);
     }
 
     /**
@@ -101,8 +114,9 @@ final readonly class WpSchemaUpgrader
     public function run(): void
     {
         $lock = $this->runner->lockOptionName();
+        $held = $this->acquire($lock);
 
-        if (!$this->acquire($lock)) {
+        if ($held === null) {
             return;
         }
 
@@ -112,6 +126,15 @@ final readonly class WpSchemaUpgrader
 
             if ($stored >= $this->targetVersion) {
                 return;
+            }
+
+            // The plugin's own step first: a type or default change of an
+            // existing column, which the runner refuses, is applied here. On
+            // an install it runs only over tables that already exist (a
+            // version option deleted by hand, tables of an older plugin),
+            // with 0 as the version they are from.
+            if ($this->beforeUpgrade instanceof Closure && ($stored > 0 || $this->runner->hasExistingTables())) {
+                ($this->beforeUpgrade)($stored, $this->targetVersion);
             }
 
             if ($stored === 0) {
@@ -124,7 +147,7 @@ final readonly class WpSchemaUpgrader
 
             $this->runner->setInstalledVersion($this->targetVersion);
         } finally {
-            delete_option($lock);
+            $this->release($lock, $held);
         }
     }
 
@@ -161,20 +184,53 @@ final readonly class WpSchemaUpgrader
         dbDelta(WpFailureTable::createSql($this->wpdb, $this->failureTable));
     }
 
-    private function acquire(string $lock): bool
+    /**
+     * The lock's value, `<time>|<token>`, when this request took it; null
+     * when another request holds a fresh one.
+     */
+    private function acquire(string $lock): ?string
     {
-        if (add_option($lock, time(), '', false)) {
-            return true;
+        $held = time() . '|' . bin2hex(random_bytes(8));
+
+        if (add_option($lock, $held, '', false)) {
+            return $held;
         }
 
         if (time() - (int) get_option($lock, 0) <= self::LOCK_TIMEOUT) {
-            return false;
+            return null;
         }
 
         // A stale lock: replace it. add_option() stays the arbiter, so two
         // requests that see the stale lock cannot both take it.
         delete_option($lock);
 
-        return add_option($lock, time(), '', false);
+        $retaken = time() . '|' . bin2hex(random_bytes(8));
+
+        return add_option($lock, $retaken, '', false) ? $retaken : null;
+    }
+
+    /**
+     * Release the lock only while it is still this request's. A run that
+     * outlived the timeout lost the lock to another request, whose lock
+     * stays. With `$wpdb` the delete matches the value in one statement.
+     */
+    private function release(string $lock, string $held): void
+    {
+        $wpdb = $this->wpdb ?? ($GLOBALS['wpdb'] ?? null);
+
+        if ($wpdb instanceof wpdb) {
+            $deleted = $wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $held]);
+            CacheSupport::delete($lock, 'options');
+
+            if ($deleted !== false) {
+                return;
+            }
+        }
+
+        CacheSupport::delete($lock, 'options');
+
+        if (get_option($lock) === $held) {
+            delete_option($lock);
+        }
     }
 }

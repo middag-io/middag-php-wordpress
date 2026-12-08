@@ -92,27 +92,62 @@ final class WpSchemaSqlRendererTest extends TestCase
     {
         foreach ([
             ['int', 11], ['int', null], ['integer', null], ['bigint', null], ['smallint', null], ['char', 20], ['varchar', null],
-            ['text', null], ['longtext', null], ['float', null], ['number', null], ['decimal', 8], ['numeric', null],
+            ['text', null], ['float', null], ['number', null], ['decimal', 8], ['numeric', null],
             ['datetime', null], ['date', null], ['boolean', null], ['bool', null], ['blob', null], ['binary', null], ['unknown', null],
         ] as [$type, $length]) {
             yield $type . ($length === null ? '' : '(' . $length . ')') => [['type' => $type, 'length' => $length] + ($type === 'decimal' ? ['decimals' => 3] : [])];
         }
     }
 
+    /**
+     * The framework's MySQL adapter writes `longtext` as `TEXT`, which stops at
+     * 64 KB; the renderer keeps the size a column is declared with.
+     */
     #[Test]
-    public function everyDefaultIsInSingleQuotesAndEscaped(): void
+    public function textAndBlobColumnsKeepTheirDeclaredSize(): void
+    {
+        foreach (['text' => 'TEXT', 'mediumtext' => 'MEDIUMTEXT', 'longtext' => 'LONGTEXT', 'blob' => 'BLOB', 'mediumblob' => 'MEDIUMBLOB', 'longblob' => 'LONGBLOB'] as $type => $sql) {
+            $descriptor = ['name' => 't', 'columns' => [['name' => 'c', 'type' => $type, 'notnull' => false, 'default' => 'ignored']]];
+            $rendered = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
+
+            self::assertMatchesRegularExpression('/^  `c` ' . $sql . '$/m', $rendered, $type);
+            self::assertStringNotContainsString('DEFAULT', $rendered, $type . ' takes no default');
+        }
+    }
+
+    #[Test]
+    public function everyDefaultIsInSingleQuotes(): void
     {
         $descriptor = ['name' => 't', 'columns' => [
             ['name' => 'a', 'type' => 'int', 'default' => 5],
-            ['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => "it's"],
+            ['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => 'open'],
             ['name' => 'c', 'type' => 'text', 'default' => 'ignored'],
+            ['name' => 'd', 'type' => 'boolean', 'default' => false],
+            ['name' => 'e', 'type' => 'boolean', 'default' => true],
         ]];
 
         $sql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
 
         self::assertStringContainsString("`a` INT(11) DEFAULT '5'", $sql);
-        self::assertStringContainsString("`b` VARCHAR(10) DEFAULT 'it\\'s'", $sql);
+        self::assertStringContainsString("`b` VARCHAR(10) DEFAULT 'open'", $sql);
         self::assertStringNotContainsString('ignored', $sql);
+        self::assertStringContainsString("`d` TINYINT(1) DEFAULT '0'", $sql, 'a false boolean is 0, not an empty string');
+        self::assertStringContainsString("`e` TINYINT(1) DEFAULT '1'", $sql);
+    }
+
+    #[Test]
+    public function aDefaultWithAQuoteOrABackslashIsRefused(): void
+    {
+        foreach (["it's", 'C:\temp'] as $default) {
+            $descriptor = ['name' => 't', 'columns' => [['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => $default]]];
+
+            try {
+                (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
+                self::fail('Refused: ' . $default);
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                self::assertStringContainsString('"b"', $invalidArgumentException->getMessage());
+            }
+        }
     }
 
     #[Test]
