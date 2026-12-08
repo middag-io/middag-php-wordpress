@@ -36,11 +36,12 @@ final class WpdbSqlDialectTest extends TestCase
     }
 
     #[Test]
-    public function tablePassesAlreadyPrefixedNamesThrough(): void
+    public function tableTakesLogicalNamesOnly(): void
     {
         $dialect = $this->dialect();
 
-        self::assertSame('wp_posts', $dialect->table('wp_posts'));
+        self::assertSame('wp_posts', $dialect->table('posts'));
+        self::assertSame('wp_wp_posts', $dialect->table('wp_posts'), 'a physical name is prefixed again');
     }
 
     #[Test]
@@ -49,7 +50,6 @@ final class WpdbSqlDialectTest extends TestCase
         $dialect = new WpdbSqlDialect(new WpTableNames(new wpdb(), 'acme_'));
 
         self::assertSame('wp_acme_items', $dialect->table('items'));
-        self::assertSame('wp_acme_items', $dialect->table('wp_acme_items'));
     }
 
     #[Test]

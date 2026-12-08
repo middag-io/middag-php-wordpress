@@ -202,7 +202,7 @@ final class WpdbAffectedRowsIntegrationTest extends TestCase
             self::assertSame(1, $this->adapter->execute($claim, ['now' => 1000, 'id' => 2]), 'The first claim affects the row.');
             self::assertSame(0, $this->adapter->execute($claim, ['now' => 2000, 'id' => 2]), 'The second claim affects no row.');
 
-            self::assertTrue(QueryBuilder::on($this->adapter, $this->table)->updateOrInsert(['id' => 3], ['name' => 'n3']));
+            self::assertTrue(QueryBuilder::on($this->adapter, 'middaglib_it_counts')->updateOrInsert(['id' => 3], ['name' => 'n3']));
             self::assertSame(['c' => '3'], $this->adapter->fetch(sprintf('SELECT COUNT(*) AS c FROM %s', $this->table)));
         } finally {
             $this->wpdb->dbh = $site;

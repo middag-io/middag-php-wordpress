@@ -305,6 +305,16 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Table names: logical names only; a physical name is now prefixed again.
+`WpTableNames::physical()`, the dialect's `table()`, the connection's record
+helpers and the schema adapter always write `$wpdb->prefix`, the plugin prefix
+and the name. Before, a name that already began with the site and plugin
+prefixes was returned unchanged, so on a site whose prefix is a leading part of
+a logical name (`m`, `mid` or `middag_` before `middag_event_delivery`) the table
+was the bare logical name. A plugin that passed `$wpdb->prefix . 'x'` passes
+`'x'`. A table created under the bare name on such a site has a new physical
+name now; the plugin renames it in its own upgrade.
+
 Update limit: `WpdbConnectionAdapter::supports(Capability::UpdateLimit)` is now
 `true`, as MySQL and MariaDB accept `UPDATE ... LIMIT n`. The framework's query
 builder then writes the limit of an `update()` (`->limit(1)->update([...])`),

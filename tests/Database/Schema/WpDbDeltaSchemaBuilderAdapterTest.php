@@ -217,7 +217,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
 
         // The checks answer by the physical name, whether the caller gives it logical or physical.
         self::assertTrue($adapter->tableExists('widgets'));
-        self::assertTrue($adapter->tableExists('wp_acme_widgets'));
+        self::assertFalse($adapter->tableExists('wp_acme_widgets'), 'a physical name is prefixed again: logical names only');
         self::assertFalse($adapter->tableExists('owners'));
         self::assertTrue($adapter->columnExists('widgets', 'title'));
         self::assertFalse($adapter->columnExists('widgets', 'weight'));

@@ -43,12 +43,37 @@ final class WpTableNamesTest extends TestCase
     }
 
     #[Test]
-    public function aPhysicalNameIsReturnedUnchanged(): void
+    public function aPhysicalNameIsPrefixedAgain(): void
     {
         $names = new WpTableNames(new wpdb(), 'acme_');
 
-        self::assertSame('wp_acme_orders', $names->physical('wp_acme_orders'));
-        self::assertSame($names->physical('orders'), $names->physical($names->physical('orders')));
+        self::assertSame('wp_acme_wp_acme_orders', $names->physical('wp_acme_orders'), 'logical names only');
+    }
+
+    /**
+     * A logical name that begins with the site prefix is still a logical
+     * name: `middag_event_delivery` on a site whose prefix is `m`, `mid` or
+     * `middag_` gets the prefix like any other.
+     */
+    #[Test]
+    #[DataProvider('sitePrefixes')]
+    public function aLogicalNameThatBeginsWithTheSitePrefixIsPrefixed(string $sitePrefix): void
+    {
+        $wpdb = new wpdb();
+        $wpdb->prefix = $sitePrefix;
+
+        self::assertSame($sitePrefix . 'middag_event_delivery', (new WpTableNames($wpdb, ''))->physical('middag_event_delivery'));
+        self::assertSame($sitePrefix . 'acme_middag_event_delivery', (new WpTableNames($wpdb, 'acme_'))->physical('middag_event_delivery'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sitePrefixes(): iterable
+    {
+        foreach (['wp_', 'm', 'mid', 'middag_'] as $prefix) {
+            yield $prefix => [$prefix];
+        }
     }
 
     #[Test]
