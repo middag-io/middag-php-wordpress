@@ -116,19 +116,38 @@ final class WpSchemaSqlRendererTest extends TestCase
     }
 
     #[Test]
-    public function everyDefaultIsInSingleQuotesAndEscaped(): void
+    public function everyDefaultIsInSingleQuotes(): void
     {
         $descriptor = ['name' => 't', 'columns' => [
             ['name' => 'a', 'type' => 'int', 'default' => 5],
-            ['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => "it's"],
+            ['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => 'open'],
             ['name' => 'c', 'type' => 'text', 'default' => 'ignored'],
+            ['name' => 'd', 'type' => 'boolean', 'default' => false],
+            ['name' => 'e', 'type' => 'boolean', 'default' => true],
         ]];
 
         $sql = (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
 
         self::assertStringContainsString("`a` INT(11) DEFAULT '5'", $sql);
-        self::assertStringContainsString("`b` VARCHAR(10) DEFAULT 'it\\'s'", $sql);
+        self::assertStringContainsString("`b` VARCHAR(10) DEFAULT 'open'", $sql);
         self::assertStringNotContainsString('ignored', $sql);
+        self::assertStringContainsString("`d` TINYINT(1) DEFAULT '0'", $sql, 'a false boolean is 0, not an empty string');
+        self::assertStringContainsString("`e` TINYINT(1) DEFAULT '1'", $sql);
+    }
+
+    #[Test]
+    public function aDefaultWithAQuoteOrABackslashIsRefused(): void
+    {
+        foreach (["it's", 'C:\temp'] as $default) {
+            $descriptor = ['name' => 't', 'columns' => [['name' => 'b', 'type' => 'char', 'length' => 10, 'default' => $default]]];
+
+            try {
+                (new WpSchemaSqlRenderer())->render($descriptor, 'wp_t', '');
+                self::fail('Refused: ' . $default);
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                self::assertStringContainsString('"b"', $invalidArgumentException->getMessage());
+            }
+        }
     }
 
     #[Test]

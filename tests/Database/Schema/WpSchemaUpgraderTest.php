@@ -174,6 +174,40 @@ final class WpSchemaUpgraderTest extends TestCase
     }
 
     #[Test]
+    public function anInstallOverTablesThatExistRunsTheStepFromVersionZero(): void
+    {
+        $this->wpdb->tables = [
+            'wp_acme_widgets' => ['columns' => ['id', 'title', 'quantity', 'notes'], 'indexes' => ['PRIMARY' => ['id'], 'owner' => ['owner_id'], 'title_idx' => ['title'], 'quantity_uniq' => ['quantity', 'title']]],
+        ];
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['Changed type of wp_acme_widgets.quantity from int to bigint'];
+        $calls = [];
+
+        // The version option is gone, the tables of an earlier version are not:
+        // the step brings them in line before the install compares them.
+        $this->upgraderWith(static function (int $from, int $to) use (&$calls): void {
+            $calls[] = [$from, $to];
+            $GLOBALS['__wp_test_dbdelta_messages'] = [];
+        })->run();
+
+        self::assertSame([[0, 3]], $calls);
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
+    public function aRunThatLostItsLockLeavesTheNewHoldersLock(): void
+    {
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+
+        // The step outlives the timeout and another request takes the lock.
+        $this->upgraderWith(static function (): void {
+            $GLOBALS['__wp_test_options'][self::LOCK] = (time() + 1) . '|other';
+        })->run();
+
+        self::assertSame((time() + 1) . '|other', $GLOBALS['__wp_test_options'][self::LOCK] ?? null, "the other request's lock stays");
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
     public function aStepThatAppliesTheColumnChangeLetsTheUpgradeFinish(): void
     {
         $GLOBALS['__wp_test_options'][self::VERSION] = 1;

@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Http\Fixture\Front;
 
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 
@@ -29,8 +30,10 @@ final readonly class WizardController
     public function __construct(private InertiaAdapter $inertia) {}
 
     #[Auth(login: false)]
-    public function wizard(): Response
+    public function wizard(Request $request): Response
     {
-        return $this->inertia->render('Wizard/Step', []);
+        // A table names its query under its own key, so it never meets
+        // WordPress's own `page`, `paged` or `s`.
+        return $this->inertia->render('Wizard/Step', ['tickets' => $request->query->all('tickets')]);
     }
 }

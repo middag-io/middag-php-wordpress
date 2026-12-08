@@ -239,6 +239,9 @@ if (!class_exists('wpdb')) {
     {
         public string $prefix = 'wp_';
 
+        /** The options table, as wpdb::set_prefix() names it. */
+        public string $options = 'wp_options';
+
         /** The connection charset, as wpdb::init_charset() sets it. */
         public string $charset = 'utf8mb4';
 
@@ -398,6 +401,19 @@ if (!class_exists('wpdb')) {
         public function delete(string $table, array $where, mixed $where_format = null): false|int
         {
             $this->calls[] = ['method' => 'delete', 'args' => [$table, $where, $where_format]];
+
+            // The options table reads and writes the stubbed options, so a
+            // conditional delete of an option behaves as on a database.
+            if ($table === $this->options && isset($where['option_name'])) {
+                $name = (string) $where['option_name'];
+
+                if (!\array_key_exists($name, $GLOBALS['__wp_test_options'] ?? [])
+                    || (\array_key_exists('option_value', $where) && (string) $GLOBALS['__wp_test_options'][$name] !== (string) $where['option_value'])) {
+                    return 0;
+                }
+
+                unset($GLOBALS['__wp_test_options'][$name]);
+            }
 
             return 1;
         }
@@ -2407,6 +2423,24 @@ if (!function_exists('get_site_option')) {
     function get_site_option(string $option, mixed $default_value = false, bool $deprecated = true): mixed
     {
         return $GLOBALS['__wp_test_network_options'][$option] ?? $default_value;
+    }
+}
+
+if (!function_exists('update_site_option')) {
+    function update_site_option(string $option, mixed $value): bool
+    {
+        $GLOBALS['__wp_test_network_options'][$option] = $value;
+
+        return true;
+    }
+}
+
+if (!function_exists('delete_site_option')) {
+    function delete_site_option(string $option): bool
+    {
+        unset($GLOBALS['__wp_test_network_options'][$option]);
+
+        return true;
     }
 }
 
