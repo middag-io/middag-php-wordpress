@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-rc.12](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.11...v2.0.0-rc.12) (2026-12-08)
+
+
+### Bug Fixes
+
+* **bus:** name both ways a site gets Action Scheduler when it is missing ([6f8ca70](https://github.com/middag-io/middag-php-wordpress/commit/6f8ca704653f06fd68c39c53c8882b35cbb7047e))
+* **deps:** require middag-io/framework ^2.0.0-rc.22 ([92e7790](https://github.com/middag-io/middag-php-wordpress/commit/92e7790db8c97fa3a572753b58c303a455316797))
+* **http:** keep the browser's URL as the request URI of a routed request ([5fe94ee](https://github.com/middag-io/middag-php-wordpress/commit/5fe94eefa39807d4fd1bd16af2e6b552cf1f7cea))
+* **http:** send a front 401 to the login with the URL the browser requested ([749665b](https://github.com/middag-io/middag-php-wordpress/commit/749665b873b8fa9bc5b793ecf31a6b56c2ba5e43))
+* **runtime:** run onActivate() before the activation schedules anything ([ee1dad8](https://github.com/middag-io/middag-php-wordpress/commit/ee1dad88f8ff0fcc5c0179def754ceaead98711c))
+* **runtime:** schedule nothing on any site before every site of a network ran its plugin step ([84f5eb2](https://github.com/middag-io/middag-php-wordpress/commit/84f5eb220da4f848ffa3acb7cf9e337475d7b81b))
+* **security:** log a warning that names a capability key the map does not hold ([29443eb](https://github.com/middag-io/middag-php-wordpress/commit/29443eb76c35ce9535980ff9d6cad4b6a29a829d))
+
+
+### Documentation
+
+* state the activation order, the Inertia url, the capability warning and the Action Scheduler message in API-STABILITY ([2051b37](https://github.com/middag-io/middag-php-wordpress/commit/2051b37a0010b5dc8e9852108f62ea8959d9a7e5))
+
 ## [2.0.0-rc.11](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.10...v2.0.0-rc.11) (2026-12-07)
 
 
