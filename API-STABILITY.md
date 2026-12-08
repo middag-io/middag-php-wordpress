@@ -314,9 +314,11 @@ throws, returns no provider, or a provider whose `key()` is not `$key`, the
 failure is logged as `critical` and `$key` gets an exporter and an eraser that
 return a `WP_Error`; the other keys and WordPress's own exporters keep working.
 A later registration under the same key wins, whichever method added it.
-`getRegisteredKeys()` answers without running any factory. The registrar's
-constructor takes a `LoggerInterface` after the gate, which the container
-autowires; a plugin that builds the registrar itself passes one.
+`getRegisteredKeys()` answers without running any factory. Constructor change:
+`PrivacyRegistrar::__construct(WpCallbackGate $gate, LoggerInterface $logger)`
+takes a new, required `LoggerInterface`. A plugin that reads the registrar from
+the container (`Kernel::get(PrivacyRegistrar::class)`) is not affected; a
+plugin that builds it with `new` passes a logger.
 
 Update limit: `WpdbConnectionAdapter::supports(Capability::UpdateLimit)` is now
 `true`, as MySQL and MariaDB accept `UPDATE ... LIMIT n`. The framework's query
