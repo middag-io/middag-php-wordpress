@@ -12,14 +12,19 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Privacy;
 
+use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
+use Middag\WordPress\Security\WpCallbackGate;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
+use stdClass;
 use WP_Error;
 
 /**
@@ -255,6 +260,154 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
     }
 
     #[Test]
+    public function aProviderFactoryRunsOnceAndOnlyInsideThePrivacyFilters(): void
+    {
+        $provider = $this->makeProvider('lazy-orders', 'Lazy Orders');
+        $built = 0;
+        $registrar = new PrivacyRegistrar($this->gate(), new RecordingLogger());
+        $registrar->addProviderFactory('lazy-orders', static function () use ($provider, &$built): PersonalDataProviderInterface {
+            ++$built;
+
+            return $provider;
+        });
+        // This registrar's filters are hooked first: the other tests read the
+        // first callback of the hook, so the hooks are restored at the end.
+        $filters = $GLOBALS['__wp_test_filters'] ?? [];
+        unset($GLOBALS['__wp_test_filters']['wp_privacy_personal_data_exporters'], $GLOBALS['__wp_test_filters']['wp_privacy_personal_data_erasers']);
+        $registrar->register();
+
+        self::assertSame(['lazy-orders'], $registrar->getRegisteredKeys(), 'the keys are known without building');
+        self::assertSame(0, $built, 'neither the registration, register() nor the keys build the provider');
+
+        $exporters = $this->hookedFilter('wp_privacy_personal_data_exporters')([]);
+        $erasers = $this->hookedFilter('wp_privacy_personal_data_erasers')([]);
+
+        self::assertSame(1, $built, 'built once for both filters');
+        self::assertSame('Lazy Orders', $exporters['lazy-orders']['exporter_friendly_name']);
+        self::assertSame('Lazy Orders', $erasers['lazy-orders']['eraser_friendly_name']);
+
+        $result = ($exporters['lazy-orders']['callback'])('jane@example.com', 1);
+        $GLOBALS['__wp_test_filters'] = $filters;
+        self::assertSame(['export', 'jane@example.com', 1], $provider->lastCall);
+        self::assertSame([['group_id' => 'lazy-orders']], $result['data']);
+    }
+
+    #[Test]
+    public function theGateRefusesTheExporterAndTheEraserOfAProviderFromAFactory(): void
+    {
+        $provider = $this->makeProvider('lazy-orders', 'Lazy Orders');
+        $registrar = new PrivacyRegistrar($this->gate(), new RecordingLogger());
+        $registrar->addProviderFactory('lazy-orders', static fn (): PersonalDataProviderInterface => $provider);
+        $this->logOut();
+
+        $exported = ($registrar->collectExporters([])['lazy-orders']['callback'])('jane@example.com', 1);
+        $erased = ($registrar->collectErasers([])['lazy-orders']['callback'])('jane@example.com', 1);
+
+        self::assertInstanceOf(WP_Error::class, $exported);
+        self::assertInstanceOf(WP_Error::class, $erased);
+        self::assertSame(403, $erased->get_error_data()['status'] ?? null);
+        self::assertNull($provider->lastCall, 'neither export() nor erase() ran');
+    }
+
+    #[Test]
+    public function aLaterRegistrationUnderTheSameKeyWinsEitherWay(): void
+    {
+        $registrar = new PrivacyRegistrar($this->gate(), new RecordingLogger());
+        $registrar->addProvider($this->makeProvider('same', 'Eager'));
+        $registrar->addProviderFactory('same', fn (): PersonalDataProviderInterface => $this->makeProvider('same', 'Lazy'));
+
+        self::assertSame('Lazy', $registrar->collectExporters([])['same']['exporter_friendly_name']);
+
+        $built = 0;
+        $inverse = new PrivacyRegistrar($this->gate(), new RecordingLogger());
+        $inverse->addProviderFactory('other', function () use (&$built): PersonalDataProviderInterface {
+            ++$built;
+
+            return $this->makeProvider('other', 'Lazy');
+        });
+        $inverse->addProvider($this->makeProvider('other', 'Eager'));
+
+        self::assertSame('Eager', $inverse->collectExporters([])['other']['exporter_friendly_name']);
+        self::assertSame(0, $built, 'the replaced factory never runs');
+        self::assertSame(['other'], $inverse->getRegisteredKeys());
+    }
+
+    #[Test]
+    public function aFactoryThatFailsClosesItsKeyOnlyLogsAndDoesNotRunAgain(): void
+    {
+        $logger = new RecordingLogger();
+        $registrar = new PrivacyRegistrar($this->gate(), $logger);
+        $calls = 0;
+        $registrar->addProviderFactory('broken', static function () use (&$calls): PersonalDataProviderInterface {
+            ++$calls;
+
+            throw new RuntimeException('database is gone');
+        });
+        $registrar->addProvider($this->makeProvider('working', 'Working'));
+
+        $exporters = $registrar->collectExporters([]);
+        $erasers = $registrar->collectErasers([]);
+
+        self::assertSame(1, $calls, 'a failed factory does not run again in the request');
+        self::assertInstanceOf(WP_Error::class, ($exporters['broken']['callback'])('jane@example.com', 1));
+        self::assertInstanceOf(WP_Error::class, ($erasers['broken']['callback'])('jane@example.com', 1));
+        self::assertSame('provider_unavailable', ($erasers['broken']['callback'])('jane@example.com', 1)->get_error_code());
+        self::assertSame([['group_id' => 'working']], ($exporters['working']['callback'])('jane@example.com', 1)['data'], 'the other key still works');
+        self::assertCount(1, $logger->records);
+        self::assertSame('critical', $logger->records[0]['level']);
+        self::assertSame(RuntimeException::class, $logger->records[0]['context']['exception']);
+    }
+
+    #[Test]
+    public function aFactoryThatBuildsNoProviderOrAnotherKeysFailsClosed(): void
+    {
+        $logger = new RecordingLogger();
+        $registrar = new PrivacyRegistrar($this->gate(), $logger);
+        $registrar->addProviderFactory('not-a-provider', static fn (): object => new stdClass());
+        $registrar->addProviderFactory('wrong-key', fn (): PersonalDataProviderInterface => $this->makeProvider('another', 'Another'));
+
+        $exporters = $registrar->collectExporters([]);
+
+        self::assertSame('provider_unavailable', ($exporters['not-a-provider']['callback'])('a@example.com', 1)->get_error_code());
+        self::assertSame('provider_unavailable', ($exporters['wrong-key']['callback'])('a@example.com', 1)->get_error_code());
+        self::assertArrayNotHasKey('another', $exporters);
+        self::assertSame([LogicException::class, LogicException::class], array_map(static fn (array $r): string => $r['context']['exception'], $logger->records));
+        self::assertStringContainsString('stdClass', $logger->records[0]['context']['message']);
+        self::assertStringContainsString('"another"', $logger->records[1]['context']['message']);
+    }
+
+    #[Test]
+    public function aFactoryAddedLaterBuildsOnlyItself(): void
+    {
+        $registrar = new PrivacyRegistrar($this->gate(), new RecordingLogger());
+        $first = 0;
+        $registrar->addProviderFactory('first', function () use (&$first): PersonalDataProviderInterface {
+            ++$first;
+
+            return $this->makeProvider('first', 'First');
+        });
+        $registrar->collectExporters([]);
+
+        $second = 0;
+        $registrar->addProviderFactory('second', function () use (&$second): PersonalDataProviderInterface {
+            ++$second;
+
+            return $this->makeProvider('second', 'Second');
+        });
+        $exporters = $registrar->collectExporters([]);
+
+        self::assertSame([1, 1], [$first, $second]);
+        self::assertSame(['first', 'second'], array_keys($exporters));
+    }
+
+    #[Test]
+    public function aFactoryNeedsAKey(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new PrivacyRegistrar($this->gate(), new RecordingLogger()))->addProviderFactory('', static fn (): PersonalDataProviderInterface => throw new LogicException('never'));
+    }
+
+    #[Test]
     public function addPrivacyPolicyContentDelegatesThroughTheSeam(): void
     {
         $registrar = $this->privacy();
@@ -271,6 +424,14 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
         self::assertInstanceOf(PrivacyRegistrar::class, $registrar);
 
         return $registrar;
+    }
+
+    private function gate(): WpCallbackGate
+    {
+        $gate = FrontKernel::get(WpCallbackGate::class);
+        self::assertInstanceOf(WpCallbackGate::class, $gate);
+
+        return $gate;
     }
 
     private function logOut(): void

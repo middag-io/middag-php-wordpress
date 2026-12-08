@@ -476,7 +476,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // (WP-008, rule 24): privacy exporters and erasers, Settings screens.
         // Both ask the callback gate; the plugin reads them by id.
         $builder->register(PrivacyRegistrar::class, PrivacyRegistrar::class)
-            ->setArguments([new Reference(WpCallbackGate::class)]);
+            ->setArguments([new Reference(WpCallbackGate::class), new Reference(LoggerInterface::class)]);
         $builder->register(SettingsPageRegistrar::class, SettingsPageRegistrar::class)
             ->setArguments([new Reference(WpCapabilityMap::class), new Reference(WpCallbackGate::class)]);
 

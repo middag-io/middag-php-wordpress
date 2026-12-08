@@ -315,6 +315,62 @@ was the bare logical name. A plugin that passed `$wpdb->prefix . 'x'` passes
 `'x'`. A table created under the bare name on such a site has a new physical
 name now; the plugin renames it in its own upgrade.
 
+Privacy providers: `PrivacyRegistrar::addProviderFactory(string $key, Closure
+$factory)` is new. The factory runs at most once per request, the first time a
+`wp_privacy_personal_data_exporters` or `wp_privacy_personal_data_erasers`
+filter asks for `$key`, so `register()` can run on every request without
+building the provider; the gate applies to it as to any other. When the factory
+throws, returns no provider, or a provider whose `key()` is not `$key`, the
+failure is logged as `critical` and `$key` gets an exporter and an eraser that
+return a `WP_Error`; the other keys and WordPress's own exporters keep working.
+A later registration under the same key wins, whichever method added it.
+`getRegisteredKeys()` answers without running any factory. Constructor change:
+`PrivacyRegistrar::__construct(WpCallbackGate $gate, LoggerInterface $logger)`
+takes a new, required `LoggerInterface`. A plugin that reads the registrar from
+the container (`Kernel::get(PrivacyRegistrar::class)`) is not affected; a
+plugin that builds it with `new` passes a logger.
+
+Text and blob sizes: a column declared `longtext` was created as `TEXT`, which
+stops at 64 KB; it is now `LONGTEXT`, and `mediumtext`, `mediumblob` and
+`longblob` keep their size too (`longblob` was `TEXT`). An existing table widens
+on the plugin's next schema version, with its rows kept; a plugin with such a
+column raises `schemaVersion` to get it. On a large table the server copies the
+table for that `ALTER`. A declaration smaller than the live column (a `LONGTEXT`
+column declared `text`) now fails the upgrade instead of being skipped.
+
+Schema upgrades fail closed: a type or default change of an existing column
+throws `MiddagPersistenceException`, naming the column, on every install and
+upgrade, before anything is applied, and the schema version stays where it
+was. Before, the change threw only when the same upgrade also added a table, a
+column or an index; on its own it was skipped in silence and the version
+advanced. A default is compared by value for the column's type, so `0` and
+`0.00` on a `DECIMAL`, or `2020-01-01` and `2020-01-01 00:00:00` on a
+`DATETIME`, are the same. A change of `NULL`/`NOT NULL` is still neither
+refused nor applied. A plugin that raised `schemaVersion` over a type or
+default change now gets a boot failure until it applies the change in the new
+`WpKernel::beforeSchemaUpgrade()` (`@api`), which runs inside the upgrade's
+lock before the adapter compares the tables, or reverts the declaration:
+
+```php
+protected static function beforeSchemaUpgrade(int $fromVersion, int $toVersion, WpdbConnectionAdapter $connection): void
+{
+    if ($fromVersion < 3) {
+        // Version 3 declares `amount` as DECIMAL(12,2).
+        $connection->execute(sprintf("ALTER TABLE `%s` MODIFY `amount` DECIMAL(12,2) NOT NULL DEFAULT '0'", $connection->dialect()->table('orders')));
+    }
+}
+```
+
+The step runs on an upgrade, and on an install only over tables that already
+exist (a version option deleted by hand), with `0` as `$fromVersion`; when it
+throws, the version stays and the next request runs it again, so it is
+idempotent. It runs inside the upgrade's lock, which another request takes
+after 120 seconds: keep the step within that window. A default with a quote or
+a backslash is now refused when the schema is rendered, because `dbDelta()`
+cannot compare it, and a boolean default is written `1` or `0`.
+`WpSchemaUpgrader::forPlugin()` and its constructor take the step as a new
+optional last parameter.
+
 Update limit: `WpdbConnectionAdapter::supports(Capability::UpdateLimit)` is now
 `true`, as MySQL and MariaDB accept `UPDATE ... LIMIT n`. The framework's query
 builder then writes the limit of an `update()` (`->limit(1)->update([...])`),

@@ -44,6 +44,7 @@ use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
@@ -544,6 +545,23 @@ abstract class WpKernel implements HostKernelInterface
      * request.
      */
     protected static function onActivate(): void {}
+
+    /**
+     * The plugin's own step of a schema upgrade, on the site switched to: it
+     * runs inside the upgrade's lock when the stored schema version is lower
+     * than `schemaVersion`, before the adapter compares the declared tables
+     * with the live ones and applies anything. On an install (stored version
+     * 0) it runs only when a declared table already exists, with
+     * `$fromVersion` 0. The lock passes to another request after 120 seconds:
+     * the step must fit in that window. A type or default change of an existing column, which
+     * the adapter refuses, is applied here (`ALTER TABLE ... MODIFY ...`)
+     * through `$connection`, whose dialect gives the physical table name.
+     * When it throws, the version stays and the next request runs it again
+     * with the same `$fromVersion`, so it must be idempotent. It reads no
+     * container: the boot runs it at step 3, the activation before
+     * `onActivate()`.
+     */
+    protected static function beforeSchemaUpgrade(int $fromVersion, int $toVersion, WpdbConnectionAdapter $connection): void {}
 
     /**
      * The plugin's own deactivation work, run on each site the plugin is
@@ -1178,7 +1196,7 @@ abstract class WpKernel implements HostKernelInterface
             return;
         }
 
-        $upgrader = WpSchemaUpgrader::forPlugin($options, static::schemaClasses());
+        $upgrader = WpSchemaUpgrader::forPlugin($options, static::schemaClasses(), static::beforeSchemaUpgrade(...));
 
         if ($upgrader->isBehind()) {
             $upgrader->run();

@@ -190,7 +190,11 @@ way. `PrivacyRegistrar` (`Kernel::get(PrivacyRegistrar::class)`) runs a
 provider's `export()` or `erase()` only when the gate grants that method,
 which carries its own `#[Auth(capabilities: [...])]`: a refused exporter or
 eraser returns a `WP_Error`, so the export fails visibly instead of looking
-complete, and the erasure fails and reports nothing done. `SettingsPageRegistrar`
+complete, and the erasure fails and reports nothing done. A provider that is
+costly to build goes in with `addProviderFactory('acme-orders', static fn () => ...)`:
+it is built once, inside the privacy filters, so a request that never opens
+the privacy tools never builds it; a factory that fails answers an error for
+its key only. `SettingsPageRegistrar`
 (`Kernel::get(SettingsPageRegistrar::class)`) takes a capability key of the
 map, with no default, for `register()` and `addPage()`: the `options.php`
 save checks the mapped capability (`option_page_capability_<group>`), the
