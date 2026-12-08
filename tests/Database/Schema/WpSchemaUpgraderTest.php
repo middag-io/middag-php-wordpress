@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Database\Schema;
 
+use Closure;
 use InvalidArgumentException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
@@ -128,6 +130,86 @@ final class WpSchemaUpgraderTest extends TestCase
     }
 
     #[Test]
+    public function aChangedColumnAloneKeepsTheVersionAndTheNextRunFailsAgain(): void
+    {
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $this->wpdb->tables = [
+            'wp_acme_widgets' => ['columns' => ['id', 'title', 'quantity', 'notes'], 'indexes' => ['PRIMARY' => ['id'], 'owner' => ['owner_id'], 'title_idx' => ['title'], 'quantity_uniq' => ['quantity', 'title']]],
+            'wp_acme_owners' => ['columns' => ['id', 'name'], 'indexes' => ['PRIMARY' => ['id']]],
+        ];
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['Changed type of wp_acme_widgets.quantity from int to bigint'];
+
+        for ($run = 1; $run <= 2; ++$run) {
+            try {
+                $this->upgrader->run();
+                self::fail('A changed column type was skipped and the version advanced.');
+            } catch (MiddagPersistenceException $exception) {
+                self::assertStringContainsString('quantity', $exception->getMessage());
+            }
+
+            self::assertSame(1, $GLOBALS['__wp_test_options'][self::VERSION]);
+            self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+            self::assertTrue($this->upgrader->isBehind());
+        }
+    }
+
+    #[Test]
+    public function thePluginsStepRunsInsideTheLockBeforeAnUpgradeAndNeverOnAnInstall(): void
+    {
+        $calls = [];
+        $upgrader = $this->upgraderWith(function (int $from, int $to) use (&$calls): void {
+            $calls[] = [$from, $to, \array_key_exists(self::LOCK, $GLOBALS['__wp_test_options']), $GLOBALS['__wp_test_dbdelta']];
+        });
+
+        $upgrader->run();
+        self::assertSame([], $calls, 'an install has nothing to migrate');
+
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $upgrader->run();
+
+        self::assertCount(1, $calls);
+        self::assertSame([1, 3, true, []], $calls[0], 'from the stored version, inside the lock, before any dbDelta()');
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
+    public function aStepThatAppliesTheColumnChangeLetsTheUpgradeFinish(): void
+    {
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $this->wpdb->tables = [
+            'wp_acme_widgets' => ['columns' => ['id', 'title', 'quantity', 'notes'], 'indexes' => ['PRIMARY' => ['id'], 'owner' => ['owner_id'], 'title_idx' => ['title'], 'quantity_uniq' => ['quantity', 'title']]],
+            'wp_acme_owners' => ['columns' => ['id', 'name'], 'indexes' => ['PRIMARY' => ['id']]],
+        ];
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['Changed type of wp_acme_widgets.quantity from int to bigint'];
+
+        // The plugin's ALTER brings the column in line with its declaration.
+        $this->upgraderWith(static function (): void {
+            $GLOBALS['__wp_test_dbdelta_messages'] = [];
+        })->run();
+
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
+    public function aStepThatThrowsKeepsTheVersionAndReleasesTheLock(): void
+    {
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+
+        try {
+            $this->upgraderWith(static function (): never {
+                throw new RuntimeException('alter failed');
+            })->run();
+            self::fail('The step must propagate.');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame('alter failed', $runtimeException->getMessage());
+        }
+
+        self::assertSame(1, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+    }
+
+    #[Test]
     public function aLockIsNotTakenOverWhileItIsFresh(): void
     {
         $GLOBALS['__wp_test_options'][self::LOCK] = time() - 119;
@@ -184,5 +266,16 @@ final class WpSchemaUpgraderTest extends TestCase
         } finally {
             unset($GLOBALS['wpdb']);
         }
+    }
+
+    /**
+     * @param Closure(int, int): void $step
+     */
+    private function upgraderWith(Closure $step): WpSchemaUpgrader
+    {
+        $builder = (new SchemaBuilder())->loadFromClasses([WidgetsSchema::class, OwnersSchema::class]);
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'acme_'), $builder);
+
+        return new WpSchemaUpgrader(WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION)), 3, beforeUpgrade: $step);
     }
 }

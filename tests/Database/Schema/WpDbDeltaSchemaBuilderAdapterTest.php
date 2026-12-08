@@ -125,6 +125,57 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
     }
 
     #[Test]
+    public function aDefaultTheServerWritesInAnotherFormIsNotAChange(): void
+    {
+        $this->stubs();
+
+        foreach ([
+            'Changed default value of wp_acme_measures.amount from 0.00 to 0',
+            'Changed default value of wp_acme_measures.amount from -0.50 to -0.5',
+            'Changed default value of wp_acme_measures.amount from 0.00 to -0',
+            'Changed default value of wp_acme_measures.ratio from 1.5 to 1.50',
+            'Changed default value of wp_acme_measures.tally from 7 to 007',
+            "Changed default value of wp_acme_measures.tally from '7' to 7",
+            'Changed default value of wp_acme_measures.happened from 2020-01-01 00:00:00 to 2020-01-01',
+            'Changed default value of wp_acme_measures.happened from 2020-01-01 10:00:00.000000 to 2020-01-01 10:00:00',
+            'Changed default value of wp_acme_measures.stamp from current_timestamp() to CURRENT_TIMESTAMP',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
+
+            $this->adapter->createTable($this->measures());
+
+            self::assertCount(2, $GLOBALS['__wp_test_dbdelta'], $message);
+        }
+    }
+
+    #[Test]
+    public function aDifferentDefaultValueIsStillRefused(): void
+    {
+        $this->stubs();
+
+        foreach ([
+            'Changed default value of wp_acme_measures.amount from 0.00 to 1',
+            'Changed default value of wp_acme_measures.amount from 0.50 to -0.5',
+            'Changed default value of wp_acme_measures.ratio from 1.5 to 1.25',
+            'Changed default value of wp_acme_measures.tally from 7 to 8',
+            'Changed default value of wp_acme_measures.happened from 2020-01-01 00:00:00 to 2020-01-02',
+            'Changed default value of wp_acme_measures.day from 2020-01-01 to 2020-01-02',
+            'Changed default value of wp_acme_measures.label from 0 to 00',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
+
+            try {
+                $this->adapter->createTable($this->measures());
+                self::fail('The default change must be refused: ' . $message);
+            } catch (MiddagPersistenceException) {
+                self::assertCount(1, $GLOBALS['__wp_test_dbdelta']);
+            }
+        }
+    }
+
+    #[Test]
     public function aRealTypeChangeIsStillRefused(): void
     {
         $this->stubs();
@@ -247,5 +298,27 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
     private function stubs(): void
     {
         require_once dirname(__DIR__, 2) . '/stubs/wp-schema-stubs.php';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function measures(): array
+    {
+        return [
+            'name' => 'measures',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'amount', 'type' => 'decimal', 'length' => 10, 'decimals' => 2, 'notnull' => true, 'default' => '0'],
+                ['name' => 'ratio', 'type' => 'float', 'notnull' => true, 'default' => '1.50'],
+                ['name' => 'tally', 'type' => 'int', 'length' => 10, 'notnull' => true, 'default' => '007'],
+                ['name' => 'happened', 'type' => 'datetime', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'stamp', 'type' => 'datetime', 'notnull' => false],
+                ['name' => 'day', 'type' => 'date', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'label', 'type' => 'char', 'length' => 10, 'notnull' => true, 'default' => '00'],
+            ],
+            'keys' => [],
+            'indexes' => [],
+        ];
     }
 }

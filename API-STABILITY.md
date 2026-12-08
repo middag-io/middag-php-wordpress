@@ -305,6 +305,34 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Schema upgrades fail closed: a type or default change of an existing column
+throws `MiddagPersistenceException`, naming the column, on every install and
+upgrade, before anything is applied, and the schema version stays where it
+was. Before, the change threw only when the same upgrade also added a table, a
+column or an index; on its own it was skipped in silence and the version
+advanced. A default is compared by value for the column's type, so `0` and
+`0.00` on a `DECIMAL`, or `2020-01-01` and `2020-01-01 00:00:00` on a
+`DATETIME`, are the same. A change of `NULL`/`NOT NULL` is still neither
+refused nor applied. A plugin that raised `schemaVersion` over a type or
+default change now gets a boot failure until it applies the change in the new
+`WpKernel::beforeSchemaUpgrade()` (`@api`), which runs inside the upgrade's
+lock before the adapter compares the tables, or reverts the declaration:
+
+```php
+protected static function beforeSchemaUpgrade(int $fromVersion, int $toVersion, WpdbConnectionAdapter $connection): void
+{
+    if ($fromVersion < 3) {
+        // Version 3 declares `amount` as DECIMAL(12,2).
+        $connection->execute(sprintf("ALTER TABLE `%s` MODIFY `amount` DECIMAL(12,2) NOT NULL DEFAULT '0'", $connection->dialect()->table('orders')));
+    }
+}
+```
+
+The step runs on an upgrade only, never on the first install; when it throws,
+the version stays and the next request runs it again, so it is idempotent.
+`WpSchemaUpgrader::forPlugin()` and its constructor take the step as a new
+optional last parameter.
+
 Activation order: `onActivate()` now runs after the schema step and before the
 adapter schedules anything (the parked messages, the session sweep). When it
 throws, WordPress leaves the plugin inactive with its tables and schema version

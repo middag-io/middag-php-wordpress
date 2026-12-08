@@ -168,6 +168,7 @@ abstract class WpKernel implements HostKernelInterface
     protected static function schemaClasses(): array { return []; }  // list<class-string>, FW-017 attributes
     protected static function hostEntries(): array { return []; }    // list<string>, the plugin's ids read by id
     protected static function services(ContainerBuilder $builder): void {}   // explicit definitions, after discovery
+    protected static function beforeSchemaUpgrade(int $fromVersion, int $toVersion, WpdbConnectionAdapter $connection): void {}  // container-free, inside the schema upgrade's lock, before the adapter compares the tables; never on an install (WP-012, item 44)
     protected static function onActivate(): void {}    // container-free, after the schema upgrade on activation, on each site activated
     protected static function onDeactivate(): void {}  // container-free, after the library's deactivation, on each site deactivated
     protected static function onUninstall(): void {}   // container-free, after the library's uninstall cleanup, on each site

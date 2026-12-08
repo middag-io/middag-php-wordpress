@@ -15,6 +15,7 @@ namespace Middag\WordPress\Database\Schema;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Database\Schema\MigrationRunner;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Persistence\VersionTracker;
 
 /**
@@ -24,6 +25,13 @@ use Middag\WordPress\Persistence\VersionTracker;
  * `install()` creates the tables that are missing and is idempotent;
  * `upgrade()` adds the columns and indexes that the descriptors hold and the
  * database lacks, and never alters an existing column.
+ *
+ * Both fail closed: before they apply anything, every existing table is
+ * compared with its declaration, and a type or default change of an existing
+ * column throws a `MiddagPersistenceException` naming the column. The change
+ * is never skipped, so the caller does not store the new schema version; the
+ * plugin applies it in `WpKernel::beforeSchemaUpgrade()`, which
+ * {@see WpSchemaUpgrader} runs before the runner.
  *
  * @api
  */
@@ -35,6 +43,18 @@ final class WpMigrationRunner extends MigrationRunner
         VersionTrackerInterface $tracker,
     ): self {
         return new self($builder, $adapter, $tracker);
+    }
+
+    public function install(): void
+    {
+        $this->assertExistingTablesUnaltered();
+        parent::install();
+    }
+
+    public function upgrade(int $oldVersion): void
+    {
+        $this->assertExistingTablesUnaltered();
+        parent::upgrade($oldVersion);
     }
 
     /**
@@ -49,5 +69,23 @@ final class WpMigrationRunner extends MigrationRunner
         }
 
         return 'middaglib_schema_' . substr(md5(implode(',', $this->builder->tables())), 0, 12) . '_lock';
+    }
+
+    /**
+     * @throws MiddagPersistenceException when an existing column differs from its declaration
+     */
+    private function assertExistingTablesUnaltered(): void
+    {
+        if (!$this->adapter instanceof WpDbDeltaSchemaBuilderAdapter) {
+            return;
+        }
+
+        foreach ($this->builder->all() as $descriptor) {
+            $table = (string) $descriptor['name'];
+
+            if ($this->adapter->tableExists($table)) {
+                $this->adapter->assertUnaltered($table);
+            }
+        }
     }
 }
