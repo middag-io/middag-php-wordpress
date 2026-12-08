@@ -305,6 +305,14 @@ process shares: the library classes themselves, and the `wp_rest` nonce.
 
 ### Consumer impact
 
+Update limit: `WpdbConnectionAdapter::supports(Capability::UpdateLimit)` is now
+`true`, as MySQL and MariaDB accept `UPDATE ... LIMIT n`. The framework's query
+builder then writes the limit of an `update()` (`->limit(1)->update([...])`),
+which it ignored before: such a call changed every matching row and now
+changes at most the limit. `updateOrInsert()` updates through `limit(1)`, so when
+several rows match it now changes one of them, and which one is not specified;
+before it changed all of them.
+
 New site on a network: when the activation of a site created while the plugin
 is active on the network throws, the exception no longer reaches
 `wp_insert_site()`. It is logged as `critical` with the site id, and the network
