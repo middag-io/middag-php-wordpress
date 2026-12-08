@@ -100,11 +100,41 @@ final class WpSchemaSqlRenderer
         if (!empty($column['sequence'])) {
             $parts[] = 'AUTO_INCREMENT';
         } elseif (isset($column['default']) && !in_array($type, ['TEXT', 'BLOB'], true)) {
-            // dbDelta() compares only quoted defaults, numbers included.
-            $parts[] = "DEFAULT '" . str_replace(['\\', "'"], ['\\\\', "\\'"], (string) $column['default']) . "'";
+            $parts[] = "DEFAULT '" . $this->defaultText($column) . "'";
         }
 
         return implode(' ', $parts);
+    }
+
+    /**
+     * The text of a default, which dbDelta() compares only in single quotes,
+     * numbers included. A boolean is `1` or `0`. A quote or a backslash is
+     * refused: dbDelta() reads a default up to the first quote and does not
+     * undo an escape, so every later comparison of the column would differ.
+     *
+     * @param array<string, mixed> $column
+     *
+     * @throws InvalidArgumentException when the default holds a quote or a backslash, or is not a scalar
+     */
+    private function defaultText(array $column): string
+    {
+        $default = $column['default'];
+
+        if (\is_bool($default)) {
+            return $default ? '1' : '0';
+        }
+
+        if (!\is_scalar($default)) {
+            throw new InvalidArgumentException(sprintf('The default of column "%s" must be a scalar.', (string) ($column['name'] ?? '')));
+        }
+
+        $text = (string) $default;
+
+        if (strpbrk($text, "'\\") !== false) {
+            throw new InvalidArgumentException(sprintf('The default of column "%s" holds a quote or a backslash, which dbDelta() cannot compare; use a default without them.', (string) ($column['name'] ?? '')));
+        }
+
+        return $text;
     }
 
     /**

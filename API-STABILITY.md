@@ -328,8 +328,13 @@ protected static function beforeSchemaUpgrade(int $fromVersion, int $toVersion, 
 }
 ```
 
-The step runs on an upgrade only, never on the first install; when it throws,
-the version stays and the next request runs it again, so it is idempotent.
+The step runs on an upgrade, and on an install only over tables that already
+exist (a version option deleted by hand), with `0` as `$fromVersion`; when it
+throws, the version stays and the next request runs it again, so it is
+idempotent. It runs inside the upgrade's lock, which another request takes
+after 120 seconds: keep the step within that window. A default with a quote or
+a backslash is now refused when the schema is rendered, because `dbDelta()`
+cannot compare it, and a boolean default is written `1` or `0`.
 `WpSchemaUpgrader::forPlugin()` and its constructor take the step as a new
 optional last parameter.
 

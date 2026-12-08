@@ -138,7 +138,6 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
             "Changed default value of wp_acme_measures.tally from '7' to 7",
             'Changed default value of wp_acme_measures.happened from 2020-01-01 00:00:00 to 2020-01-01',
             'Changed default value of wp_acme_measures.happened from 2020-01-01 10:00:00.000000 to 2020-01-01 10:00:00',
-            'Changed default value of wp_acme_measures.stamp from current_timestamp() to CURRENT_TIMESTAMP',
         ] as $message) {
             $GLOBALS['__wp_test_dbdelta'] = [];
             $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
@@ -162,6 +161,8 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
             'Changed default value of wp_acme_measures.happened from 2020-01-01 00:00:00 to 2020-01-02',
             'Changed default value of wp_acme_measures.day from 2020-01-01 to 2020-01-02',
             'Changed default value of wp_acme_measures.label from 0 to 00',
+            // A column with no default (NULL) against a declared empty one.
+            'Changed default value of wp_acme_measures.label from  to ',
         ] as $message) {
             $GLOBALS['__wp_test_dbdelta'] = [];
             $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];

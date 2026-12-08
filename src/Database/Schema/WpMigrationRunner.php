@@ -58,6 +58,23 @@ final class WpMigrationRunner extends MigrationRunner
     }
 
     /**
+     * Whether a declared table already exists, as on an install over the
+     * tables of an earlier version whose version option is gone.
+     *
+     * @internal its one caller is {@see WpSchemaUpgrader}
+     */
+    public function hasExistingTables(): bool
+    {
+        foreach ($this->builder->all() as $descriptor) {
+            if ($this->adapter->tableExists((string) $descriptor['name'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Name of the option that serialises runs of this schema: the version
      * option plus `_lock`, or, for a tracker that is not option-backed, a name
      * derived from the table names.

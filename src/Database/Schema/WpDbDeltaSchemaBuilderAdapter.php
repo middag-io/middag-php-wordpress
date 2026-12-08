@@ -277,11 +277,17 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
      * `DECIMAL(10,2)` declared `'0'`, `1.5` for a `DOUBLE` declared `'1.50'`,
      * `7` for an `INT` declared `'007'` and `2020-01-01 00:00:00` for a
      * `DATETIME` declared `'2020-01-01'`. A number is compared by value, a
-     * date and time in its full form, and `CURRENT_TIMESTAMP` in either
-     * spelling.
+     * date and time in its full form. Two equal texts are a column with no
+     * default against an empty one: a change.
      */
     private function sameDefault(string $type, string $live, string $declared): bool
     {
+        // dbDelta() reports a difference whose two texts are equal only for
+        // a column with no default (NULL) declared with an empty one.
+        if ($live === $declared) {
+            return false;
+        }
+
         $live = $this->unquote($live);
         $declared = $this->unquote($declared);
 
@@ -333,11 +339,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
 
     private function canonicalMoment(string $value): string
     {
-        $value = strtolower(trim($value));
-
-        if (preg_match('/^current_timestamp(\(\))?$/', $value) === 1) {
-            return 'current_timestamp';
-        }
+        $value = trim($value);
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value) === 1) {
             return $value . ' 00:00:00';
