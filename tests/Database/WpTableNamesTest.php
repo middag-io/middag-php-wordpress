@@ -91,6 +91,27 @@ final class WpTableNamesTest extends TestCase
     }
 
     /**
+     * A name is checked once per site prefix: after switch_to_blog() the
+     * same name is checked against the new prefix.
+     */
+    #[Test]
+    public function aNameIsCheckedAgainAfterTheSitePrefixChanged(): void
+    {
+        unset($GLOBALS['__wp_test_doing_it_wrong']);
+        $wpdb = new wpdb();
+        $names = new WpTableNames($wpdb, 'acme_');
+
+        $names->physical('wp_2_acme_orders');
+        $names->physical('wp_2_acme_orders');
+        self::assertArrayNotHasKey('__wp_test_doing_it_wrong', $GLOBALS, 'a logical name on the main site');
+
+        $wpdb->prefix = 'wp_2_';
+        $names->physical('wp_2_acme_orders');
+        $names->physical('wp_2_acme_orders');
+        self::assertCount(1, $GLOBALS['__wp_test_doing_it_wrong'] ?? [], 'a doubled name on site 2, reported once');
+    }
+
+    /**
      * With an empty plugin prefix a logical name may begin with the site
      * prefix, so nothing is reported; nor is a name that is only the prefix
      * of a logical one or that merely begins with the plugin prefix.

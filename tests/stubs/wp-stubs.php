@@ -239,6 +239,9 @@ if (!class_exists('wpdb')) {
     {
         public string $prefix = 'wp_';
 
+        /** The network's base prefix, as wpdb::set_prefix() sets it: the prefix of the main site. */
+        public string $base_prefix = 'wp_';
+
         /** The options table, as wpdb::set_prefix() names it. */
         public string $options = 'wp_options';
 

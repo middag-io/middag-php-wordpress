@@ -39,8 +39,12 @@ use wpdb;
  */
 final readonly class WpTableNames
 {
-    /** The names already reported as doubled, as the keys of `$reported->names`, so each is reported once. */
-    private stdClass $reported;
+    /**
+     * The names already checked for a doubled prefix, keyed by the site
+     * prefix and the name, as the keys of `$checked->names`: each is checked
+     * once per site prefix, and a doubled one is reported once.
+     */
+    private stdClass $checked;
 
     /**
      * @param string $pluginPrefix prefix of the plugin's own tables, `[a-z0-9_]*`
@@ -55,8 +59,8 @@ final readonly class WpTableNames
             throw new InvalidArgumentException(sprintf('Plugin table prefix "%s" must match [a-z0-9_]*.', WpSqlIdentifier::excerpt($pluginPrefix)));
         }
 
-        $this->reported = new stdClass();
-        $this->reported->names = [];
+        $this->checked = new stdClass();
+        $this->checked->names = [];
     }
 
     /**
@@ -93,18 +97,26 @@ final readonly class WpTableNames
      */
     private function reportDoubledPrefix(string $name): void
     {
-        if ($this->pluginPrefix === '' || isset($this->reported->names[$name])) {
+        if ($this->pluginPrefix === '') {
             return;
         }
 
-        foreach (array_unique(array_filter([$this->wpdb->prefix, $this->basePrefix()], static fn (string $prefix): bool => $prefix !== '')) as $sitePrefix) {
+        // The answer depends on the site prefix, which switch_to_blog() changes.
+        $key = $this->wpdb->prefix . '|' . $name;
+
+        if (isset($this->checked->names[$key])) {
+            return;
+        }
+
+        $this->checked->names[$key] = true;
+        $basePrefix = $this->basePrefix();
+
+        foreach ($basePrefix === $this->wpdb->prefix ? [$basePrefix] : [$this->wpdb->prefix, $basePrefix] as $sitePrefix) {
             $fullPrefix = $sitePrefix . $this->pluginPrefix;
 
-            if (\strlen($name) <= \strlen($fullPrefix) || !str_starts_with($name, $fullPrefix)) {
+            if ($sitePrefix === '' || \strlen($name) <= \strlen($fullPrefix) || !str_starts_with($name, $fullPrefix)) {
                 continue;
             }
-
-            $this->reported->names[$name] = true;
 
             if (\function_exists('_doing_it_wrong')) {
                 _doing_it_wrong(
@@ -130,8 +142,9 @@ final readonly class WpTableNames
      */
     private function basePrefix(): string
     {
-        $vars = get_object_vars($this->wpdb);
+        // Untyped on wpdb, and null until wpdb::set_prefix() ran.
+        $basePrefix = $this->wpdb->base_prefix;
 
-        return \is_string($vars['base_prefix'] ?? null) ? $vars['base_prefix'] : '';
+        return \is_string($basePrefix) ? $basePrefix : '';
     }
 }
