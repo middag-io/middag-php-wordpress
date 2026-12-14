@@ -16,9 +16,51 @@
          failOnPhpunitDeprecation="true"
          failOnRisky="true"
          failOnWarning="true">
+    <!-- The suites run in the order the WordPress consumers (the demo's
+         WordPress shell, the WordPress boilerplate) use the @api types:
+         first the types they name that nothing else here reaches, then the
+         kernel and boot, the HTTP entries and routing, the Settings API, the
+         messenger, the database, then the rest. tests/Integration/README.md
+         lists the order. -->
     <testsuites>
+        <testsuite name="Consumer surface">
+            <directory>tests/Integration/Consumer</directory>
+        </testsuite>
+        <testsuite name="Kernel and boot">
+            <directory>tests/Integration/Runtime</directory>
+            <file>tests/Integration/WordPressRuntimeTest.php</file>
+            <file>tests/Integration/TwoPluginsOneSiteTest.php</file>
+        </testsuite>
+        <testsuite name="HTTP entries and routing">
+            <directory>tests/Integration/Http</directory>
+            <directory>tests/Integration/Security</directory>
+            <directory>tests/Integration/Conformance</directory>
+        </testsuite>
+        <testsuite name="Settings">
+            <directory>tests/Integration/Settings</directory>
+        </testsuite>
+        <testsuite name="Messenger">
+            <directory>tests/Integration/Bus</directory>
+        </testsuite>
+        <testsuite name="Database">
+            <directory>tests/Integration/Database</directory>
+            <directory>tests/Integration/Persistence</directory>
+            <directory>tests/Integration/Filesystem</directory>
+        </testsuite>
         <testsuite name="Integration">
             <directory>tests/Integration</directory>
+            <exclude>tests/Integration/Consumer</exclude>
+            <exclude>tests/Integration/Runtime</exclude>
+            <exclude>tests/Integration/WordPressRuntimeTest.php</exclude>
+            <exclude>tests/Integration/TwoPluginsOneSiteTest.php</exclude>
+            <exclude>tests/Integration/Http</exclude>
+            <exclude>tests/Integration/Security</exclude>
+            <exclude>tests/Integration/Conformance</exclude>
+            <exclude>tests/Integration/Settings</exclude>
+            <exclude>tests/Integration/Bus</exclude>
+            <exclude>tests/Integration/Database</exclude>
+            <exclude>tests/Integration/Persistence</exclude>
+            <exclude>tests/Integration/Filesystem</exclude>
             <!-- A network, under its own bootstrap: phpunit.multisite.xml. -->
             <exclude>tests/Integration/Multisite</exclude>
         </testsuite>
