@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Error;
+use WP_Hook;
 use WP_Role;
 use WP_User;
 
@@ -58,13 +59,35 @@ use WP_User;
 #[CoversClass(ActionSchedulerRequirement::class)]
 final class ConsumerSurfaceOnWordPressTest extends TestCase
 {
+    /**
+     * The admin menu globals the menu test writes to.
+     */
+    private const array MENU_GLOBALS = ['menu', 'submenu', '_registered_pages', 'admin_page_hooks', '_parent_pages'];
+
     private static int $admin = 0;
 
     private static int $editor = 0;
 
+    /**
+     * The hooks and admin menu globals as they were before the class ran:
+     * the suite runs first, so the suites after it must see WordPress as it
+     * was, not the kernel's, the registrars' and the menu's additions.
+     *
+     * @var array{hooks: array<string, WP_Hook>, menu: array<string, mixed>}
+     */
+    private static array $before = ['hooks' => [], 'menu' => []];
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
+        self::$before = ['hooks' => self::hooks(), 'menu' => []];
+
+        foreach (self::MENU_GLOBALS as $name) {
+            if (\array_key_exists($name, $GLOBALS)) {
+                self::$before['menu'][$name] = $GLOBALS[$name];
+            }
+        }
+
         WpKernel::resetAll();
 
         // The activation grants the plugin's capabilities to the roles.
@@ -96,6 +119,17 @@ final class ConsumerSurfaceOnWordPressTest extends TestCase
         ConsumerKernel::capabilities()->unregister();
         unregister_post_type('consumer_it_note');
         WpKernel::resetAll();
+
+        $GLOBALS['wp_filter'] = self::$before['hooks'];
+
+        foreach (self::MENU_GLOBALS as $name) {
+            if (\array_key_exists($name, self::$before['menu'])) {
+                $GLOBALS[$name] = self::$before['menu'][$name];
+            } else {
+                unset($GLOBALS[$name]);
+            }
+        }
+
         parent::tearDownAfterClass();
     }
 
@@ -236,6 +270,55 @@ final class ConsumerSurfaceOnWordPressTest extends TestCase
     #[Test]
     public function thePrivacyRegistrarBuildsTheProviderFromItsFactoryAndGatesIt(): void
     {
+        // WordPress registers its own exporters and erasers on these hooks:
+        // only the registrar's additions go, even when an assertion fails.
+        $hooks = self::hooks();
+
+        try {
+            $this->assertPrivacyRegistrar();
+        } finally {
+            foreach (['wp_privacy_personal_data_exporters', 'wp_privacy_personal_data_erasers'] as $hook) {
+                if (isset($hooks[$hook])) {
+                    $GLOBALS['wp_filter'][$hook] = $hooks[$hook];
+                } else {
+                    unset($GLOBALS['wp_filter'][$hook]);
+                }
+            }
+        }
+    }
+
+    /**
+     * Action Scheduler is loaded by the time the plugin boots, as the
+     * messenger needs it.
+     */
+    #[Test]
+    public function actionSchedulerIsLoaded(): void
+    {
+        self::assertTrue(ActionSchedulerRequirement::isLoaded());
+        ActionSchedulerRequirement::assert(ConsumerKernel::class);
+    }
+
+    /**
+     * A copy of every hook, each WP_Hook cloned, so a later change to the
+     * live hooks leaves the copy as it was.
+     *
+     * @return array<string, WP_Hook>
+     */
+    private static function hooks(): array
+    {
+        $hooks = [];
+
+        foreach ($GLOBALS['wp_filter'] ?? [] as $name => $hook) {
+            if ($hook instanceof WP_Hook) {
+                $hooks[(string) $name] = clone $hook;
+            }
+        }
+
+        return $hooks;
+    }
+
+    private function assertPrivacyRegistrar(): void
+    {
         $privacy = $this->service(PrivacyRegistrar::class);
         $built = 0;
         $privacy->addProviderFactory(NotesPrivacyProvider::KEY, static function () use (&$built): PersonalDataProviderInterface {
@@ -268,20 +351,6 @@ final class ConsumerSurfaceOnWordPressTest extends TestCase
         self::assertIsArray($result);
         self::assertTrue($result['done']);
         self::assertSame('jane@example.org', $result['data'][0]['data'][0]['value'] ?? null);
-
-        remove_all_filters('wp_privacy_personal_data_exporters');
-        remove_all_filters('wp_privacy_personal_data_erasers');
-    }
-
-    /**
-     * Action Scheduler is loaded by the time the plugin boots, as the
-     * messenger needs it.
-     */
-    #[Test]
-    public function actionSchedulerIsLoaded(): void
-    {
-        self::assertTrue(ActionSchedulerRequirement::isLoaded());
-        ActionSchedulerRequirement::assert(ConsumerKernel::class);
     }
 
     /**
