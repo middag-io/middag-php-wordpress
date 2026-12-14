@@ -83,6 +83,22 @@ final class HookSupportTest extends TestCase
     }
 
     #[Test]
+    public function doActionPassesNamedArgumentsInOrderAsPositionalOnes(): void
+    {
+        HookSupport::doAction('middag_event', first: 1, second: 2);
+
+        self::assertSame([1, 2], $GLOBALS['__wp_test_dispatched'][0]['args'] ?? null);
+    }
+
+    #[Test]
+    public function applyFiltersPassesNamedArgumentsInOrderAsPositionalOnes(): void
+    {
+        $GLOBALS['__middag_test_wp_filters']['middag_value'] = static fn (int $v, int $a, int $b): int => $v * 100 + $a * 10 + $b;
+
+        self::assertSame(412, HookSupport::applyFilters('middag_value', 4, first: 1, second: 2));
+    }
+
+    #[Test]
     public function removeActionDropsARegisteredCallback(): void
     {
         $callback = static fn (): null => null;
