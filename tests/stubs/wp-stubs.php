@@ -1712,6 +1712,15 @@ if (!function_exists('wp_doing_cron')) {
     }
 }
 
+// Stubbed _doing_it_wrong(): records each call in $__wp_test_doing_it_wrong
+// as [function, message, version].
+if (!function_exists('_doing_it_wrong')) {
+    function _doing_it_wrong(string $function_name, string $message, string $version): void
+    {
+        $GLOBALS['__wp_test_doing_it_wrong'][] = [$function_name, $message, $version];
+    }
+}
+
 // Stubbed is_admin(): $__wp_test_is_admin, false by default.
 if (!function_exists('is_admin')) {
     function is_admin(): bool

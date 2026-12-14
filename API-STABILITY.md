@@ -315,6 +315,13 @@ was the bare logical name. A plugin that passed `$wpdb->prefix . 'x'` passes
 `'x'`. A table created under the bare name on such a site has a new physical
 name now; the plugin renames it in its own upgrade.
 
+A name that already starts with the full prefix (`$wpdb->prefix` or the
+network's `$wpdb->base_prefix`, then a plugin prefix that is not empty) is
+still prefixed again, and from 2.0.0 it is reported through
+`_doing_it_wrong()`, once per name, with the table it names and the logical
+name expected: a defect fix, where the doubled `wp_acme_wp_acme_` table was
+silent before. With `WP_DEBUG` on, WordPress shows it as a notice.
+
 Privacy providers: `PrivacyRegistrar::addProviderFactory(string $key, Closure
 $factory)` is new. The factory runs at most once per request, the first time a
 `wp_privacy_personal_data_exporters` or `wp_privacy_personal_data_erasers`
