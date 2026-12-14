@@ -45,6 +45,10 @@ class FakeSchemaWpdb extends wpdb
             return in_array($column, $this->tables[$m[1]]['columns'] ?? [], true) ? $column : null;
         }
 
+        if ($this->optionStatement((string) $query, $value)) {
+            return $value;
+        }
+
         return null;
     }
 

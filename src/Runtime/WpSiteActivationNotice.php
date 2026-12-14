@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
+use Middag\WordPress\Support\CacheSupport;
+use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
-use Middag\WordPress\Support\TransientSupport;
+use wpdb;
 
 /**
  * The network admin notice of the sites a plugin could not activate when
@@ -70,19 +72,42 @@ final readonly class WpSiteActivationNotice
 
     /**
      * Whether the current site may run its repair now: true at most once per
-     * {@see self::RETRY_INTERVAL}, held in a transient of the current site.
+     * {@see self::RETRY_INTERVAL}, for one request only.
+     *
+     * The claim is a row of the current site's options table,
+     * `<component>_site_activation_retry`, whose value is the time it was
+     * taken. The row is written with `INSERT IGNORE`, as
+     * `WP_Upgrader::create_lock()` does, so of two requests that claim at the
+     * same time the database lets one through. `add_option()` would not: it
+     * writes with `ON DUPLICATE KEY UPDATE`, which succeeds for both. A claim
+     * older than the interval is taken over by the one request whose delete
+     * removes that exact row. Without a `$wpdb` no claim is given.
      */
     public function claimRetry(): bool
     {
-        $key = $this->componentName . '_site_activation_retry';
+        $wpdb = GlobalsSupport::wpdb();
 
-        if (TransientSupport::get($key) !== false) {
+        if (!$wpdb instanceof wpdb) {
             return false;
         }
 
-        TransientSupport::set($key, time(), self::RETRY_INTERVAL);
+        $lock = $this->retryOption();
 
-        return true;
+        if ($this->insertClaim($wpdb, $lock)) {
+            return true;
+        }
+
+        $taken = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM `{$wpdb->options}` WHERE option_name = %s", $lock));
+
+        if (!is_numeric($taken) || time() - (int) $taken < self::RETRY_INTERVAL) {
+            return false;
+        }
+
+        if ($wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $taken]) !== 1) {
+            return false;
+        }
+
+        return $this->insertClaim($wpdb, $lock);
     }
 
     /**
@@ -90,7 +115,15 @@ final readonly class WpSiteActivationNotice
      */
     public function releaseRetry(): void
     {
-        TransientSupport::delete($this->componentName . '_site_activation_retry');
+        $wpdb = GlobalsSupport::wpdb();
+
+        if (!$wpdb instanceof wpdb) {
+            return;
+        }
+
+        $lock = $this->retryOption();
+        $wpdb->delete($wpdb->options, ['option_name' => $lock]);
+        CacheSupport::delete($lock, 'options');
     }
 
     /**
@@ -149,6 +182,22 @@ final readonly class WpSiteActivationNotice
         }
 
         return array_values(array_filter($stored, static fn (mixed $id): bool => \is_int($id) && $id > 0));
+    }
+
+    private function insertClaim(wpdb $wpdb, string $lock): bool
+    {
+        $inserted = $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO `{$wpdb->options}` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s, 'no')",
+            $lock,
+            (string) time(),
+        ));
+
+        return $inserted === 1;
+    }
+
+    private function retryOption(): string
+    {
+        return $this->componentName . '_site_activation_retry';
     }
 
     private function optionName(): string

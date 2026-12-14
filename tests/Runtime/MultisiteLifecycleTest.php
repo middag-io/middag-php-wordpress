@@ -279,7 +279,7 @@ final class MultisiteLifecycleTest extends DumpTestCase
 
         self::assertSame(['activate@7'], LifecycleKernel::$sites);
         self::assertSame([], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] ?? [], 'the repaired site leaves the list');
-        self::assertArrayNotHasKey('lifecycle_site_activation_retry', $GLOBALS['__wp_test_transients'], 'a completed repair forgets its last try');
+        self::assertArrayNotHasKey('lifecycle_site_activation_retry', $GLOBALS['__wp_test_options'], 'a completed repair forgets its last try');
 
         // Nothing is listed any more: the next admin request runs nothing.
         WpKernel::resetAll();
@@ -306,7 +306,7 @@ final class MultisiteLifecycleTest extends DumpTestCase
         self::assertSame(['activate@7'], LifecycleKernel::$sites);
         self::assertStringContainsString('could not repair the activation of the site 7', $this->log());
         self::assertSame([7], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures']);
-        self::assertSame(WpSiteActivationNotice::RETRY_INTERVAL, $GLOBALS['__wp_test_transient_expiry']['lifecycle_site_activation_retry'] ?? null);
+        self::assertEqualsWithDelta(time(), (int) ($GLOBALS['__wp_test_options']['lifecycle_site_activation_retry'] ?? 0), 2, 'the claim holds the time of the try');
 
         WpKernel::resetAll();
         LifecycleKernel::$sites = [];
@@ -314,7 +314,7 @@ final class MultisiteLifecycleTest extends DumpTestCase
         self::assertSame([], LifecycleKernel::$sites, 'within the interval nothing runs');
 
         // Once the interval has passed, the next admin request tries again.
-        $GLOBALS['__wp_test_transient_deadline']['lifecycle_site_activation_retry'] = microtime(true) - 1;
+        $GLOBALS['__wp_test_options']['lifecycle_site_activation_retry'] = (string) (time() - WpSiteActivationNotice::RETRY_INTERVAL);
         LifecycleKernel::$throwOnSite = 0;
         WpKernel::resetAll();
         LifecycleKernel::init();

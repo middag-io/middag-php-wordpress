@@ -843,14 +843,15 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The library's uninstall cleanup that needs no container: the messenger's
-     * tables, options and actions, the container dump and the rewrite
-     * fingerprint.
+     * tables, options and actions, the container dump, the rewrite
+     * fingerprint and the site's claim of an activation repair.
      */
     private static function removeWithoutContainer(WpPluginOptions $options): void
     {
         WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
+        (new WpSiteActivationNotice($options->componentName))->releaseRetry();
     }
 
     /**
