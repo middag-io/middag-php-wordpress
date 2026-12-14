@@ -55,7 +55,8 @@ WordPress belongs to that major.
 
 `tests/Integration/Multisite` runs the WP-011 multisite rules on a real
 WordPress network: network activation and deactivation, a site created or
-deleted on the network, and the uninstall of every site. It has its own
+deleted on the network, the repair of a site whose activation failed when
+the network created it, and the uninstall of every site. It has its own
 configuration (`phpunit.multisite.xml`) and bootstrap, on the same tree and
 database variables:
 

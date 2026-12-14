@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Runtime;
 
 use Middag\WordPress\Support\HookSupport;
+use Middag\WordPress\Support\TransientSupport;
 
 /**
  * The network admin notice of the sites a plugin could not activate when
@@ -26,6 +27,11 @@ use Middag\WordPress\Support\HookSupport;
  * activation that completes on the site, or the deletion of the site, takes
  * it off the list.
  *
+ * The repair: the kernel runs the activation of a listed site again on the
+ * next admin request to that site ({@see WpKernel::init()}), at most once per
+ * {@see self::RETRY_INTERVAL} seconds while it keeps failing
+ * ({@see claimRetry()}). A network activation repairs every listed site too.
+ *
  * The notice prints on `network_admin_notices` for a user who can manage
  * network plugins, with fixed, escaped text that names the plugin and the
  * site ids. It never shows the exception message or a file path: those are
@@ -35,6 +41,9 @@ use Middag\WordPress\Support\HookSupport;
  */
 final readonly class WpSiteActivationNotice
 {
+    /** The seconds between two repairs of one site while its activation keeps failing. */
+    public const int RETRY_INTERVAL = 300;
+
     public function __construct(
         private string $componentName,
     ) {}
@@ -52,6 +61,36 @@ final readonly class WpSiteActivationNotice
             $sites[] = $siteId;
             update_site_option($this->optionName(), $sites);
         }
+    }
+
+    public function lists(int $siteId): bool
+    {
+        return \in_array($siteId, $this->sites(), true);
+    }
+
+    /**
+     * Whether the current site may run its repair now: true at most once per
+     * {@see self::RETRY_INTERVAL}, held in a transient of the current site.
+     */
+    public function claimRetry(): bool
+    {
+        $key = $this->componentName . '_site_activation_retry';
+
+        if (TransientSupport::get($key) !== false) {
+            return false;
+        }
+
+        TransientSupport::set($key, time(), self::RETRY_INTERVAL);
+
+        return true;
+    }
+
+    /**
+     * Forgets the last repair of the current site, after it completed.
+     */
+    public function releaseRetry(): void
+    {
+        TransientSupport::delete($this->componentName . '_site_activation_retry');
     }
 
     /**
@@ -91,7 +130,7 @@ final readonly class WpSiteActivationNotice
         printf(
             '<div class="notice notice-error"><p>%s</p></div>',
             esc_html(sprintf(
-                'The plugin "%s" could not finish its activation on the site(s) %s, created while it was active on the network. The error is in the PHP error log; once it is resolved, deactivate and activate the plugin on the network again.',
+                'The plugin "%s" could not finish its activation on the site(s) %s, created while it was active on the network. The error is in the PHP error log; once it is resolved, the activation runs again on the next admin request to that site (at most every five minutes), or deactivate and activate the plugin on the network again.',
                 $this->componentName,
                 implode(', ', $sites),
             )),
