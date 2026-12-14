@@ -18,6 +18,7 @@ use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Support\HookSupport;
 use wpdb;
 
 /**
@@ -30,6 +31,22 @@ use wpdb;
  * upgrade stays additive and never alters an existing column; a type or default
  * change is the plugin's own step in `WpKernel::beforeSchemaUpgrade()`.
  * Otherwise it runs `dbDelta($sql)`.
+ *
+ * `dbDelta()` runs its statements one after the other and checks none of
+ * them, and each query clears the error of the one before. While it runs, the
+ * adapter watches the `query` filter, which WordPress applies before each
+ * query clears the previous error, and throws a
+ * {@see MiddagPersistenceException} with the first statement that failed and
+ * its error. A failed read of `dbDelta()` itself (`DESCRIBE` or `SHOW` of a
+ * table it is about to create) is not a failure.
+ *
+ * `dbDelta()` compares a column default as text and sets it again when the
+ * texts differ, so a `DOUBLE` declared `'1.50'` that the server reports as
+ * `1.5` would be set on every run. A default the adapter finds equal by value
+ * (the same check that refuses a real default change) is not sent: the
+ * adapter drops that `ALTER COLUMN ... SET DEFAULT` statement through the same
+ * filter. The messages `dbDelta()` returns still list it, because they are
+ * built before any statement runs.
  *
  * The existence checks use `SHOW TABLES LIKE`, `SHOW COLUMNS` and `SHOW INDEX`
  * with `$wpdb->prepare()` and `$wpdb->esc_like()`. `dropTable()` and its
@@ -209,10 +226,13 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
 
         $physical = $this->tables->physical((string) $descriptor['name']);
         $sql = $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate());
+        $columns = $this->declaredColumns($sql);
 
         foreach (dbDelta($sql, false) as $message) {
-            if (preg_match('/^Changed type of \S+ from (.+) to (.+)$/s', (string) $message, $matches) === 1
-                && $this->widens($this->normaliseType($matches[1]), $this->normaliseType($matches[2]))) {
+            $change = $this->change((string) $message, $columns);
+
+            if ($change !== null && $change[0] === 'type'
+                && $this->widens($this->normaliseType($change[2]), $this->normaliseType($change[3]))) {
                 $this->apply($descriptor);
 
                 return;
@@ -232,32 +252,112 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $physical = $this->tables->physical((string) $descriptor['name']);
         $sql = $this->renderer->render($descriptor, $physical, $this->wpdb->get_charset_collate());
 
-        $this->refuseAlteration($physical, $sql);
+        $sameDefaults = $this->refuseAlteration($physical, $sql);
 
         $this->clearError();
-        dbDelta($sql);
+        $this->runDbDelta($sql, $physical, $sameDefaults);
+    }
 
-        if ($this->wpdb->last_error !== '') {
-            throw new MiddagPersistenceException(sprintf('dbDelta() failed for %s: %s', $physical, $this->wpdb->last_error));
+    /**
+     * Runs `dbDelta($sql)` and throws with the first statement that failed.
+     * WordPress applies the `query` filter before each query clears the error
+     * of the previous one, so the filter reads that error first; the error of
+     * the last statement is read after the run. The `SET DEFAULT` of a
+     * column in `$sameDefaults` is dropped: its default is already the
+     * declared one.
+     *
+     * @param list<string> $sameDefaults lowercase names of the columns whose default only reads differently
+     *
+     * @throws MiddagPersistenceException when a statement of the run failed
+     */
+    private function runDbDelta(string $sql, string $physical, array $sameDefaults): void
+    {
+        $failure = null;
+        $watch = function (mixed $query) use (&$failure, $physical, $sameDefaults): mixed {
+            $failure ??= $this->failedStatement();
+
+            return \is_string($query) && $this->isSameDefault($query, $physical, $sameDefaults) ? '' : $query;
+        };
+
+        HookSupport::addFilter('query', $watch, PHP_INT_MAX);
+
+        try {
+            dbDelta($sql);
+        } finally {
+            HookSupport::removeFilter('query', $watch, PHP_INT_MAX);
+        }
+
+        $failure ??= $this->failedStatement();
+
+        if ($failure !== null) {
+            throw new MiddagPersistenceException(sprintf('dbDelta() failed for %s: %s (statement: %s)', $physical, $failure[1], $failure[0]));
         }
     }
 
     /**
+     * The last query and its error, when it failed and is not a read of
+     * `dbDelta()` itself; null otherwise.
+     *
+     * @return null|array{0: string, 1: string}
+     */
+    private function failedStatement(): ?array
+    {
+        $error = $this->wpdb->last_error;
+        $query = $this->wpdb->last_query;
+
+        if ($error === '' || preg_match('/^\s*(DESCRIBE|SHOW)\b/i', $query) === 1) {
+            return null;
+        }
+
+        return [$query, $error];
+    }
+
+    /**
+     * Whether `$query` is the `SET DEFAULT` that `dbDelta()` writes for a
+     * column of `$sameDefaults` on this table.
+     *
+     * @param list<string> $sameDefaults
+     */
+    private function isSameDefault(string $query, string $physical, array $sameDefaults): bool
+    {
+        return preg_match('/^ALTER TABLE (\S+) ALTER COLUMN `([^`]+)` SET DEFAULT /', $query, $matches) === 1
+            && $matches[1] === $physical
+            && \in_array(strtolower($matches[2]), $sameDefaults, true);
+    }
+
+    /**
+     * Throws on a real type or default change, and returns the columns whose
+     * default `dbDelta()` reports as changed only because the server writes
+     * the same value another way.
+     *
+     * @return list<string> lowercase column names
+     *
      * @throws MiddagPersistenceException when `dbDelta()` would alter a column type or default
      */
-    private function refuseAlteration(string $physical, string $sql): void
+    private function refuseAlteration(string $physical, string $sql): array
     {
-        $types = $this->columnTypes($sql);
+        $columns = $this->declaredColumns($sql);
+        $sameDefaults = [];
 
         foreach (dbDelta($sql, false) as $message) {
-            if ($this->isAlteration((string) $message, $types)) {
+            $message = (string) $message;
+
+            if ($this->isAlteration($message, $columns)) {
                 throw new MiddagPersistenceException(sprintf(
                     "Refusing to alter an existing column of %s: %s. Apply a type or default change in the kernel's beforeSchemaUpgrade(), or revert the declaration.",
                     $physical,
                     $message,
                 ));
             }
+
+            $change = $this->change($message, $columns);
+
+            if ($change !== null && $change[0] === 'default') {
+                $sameDefaults[] = $change[1];
+            }
         }
+
+        return $sameDefaults;
     }
 
     /**
@@ -271,22 +371,63 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
      * A default change is one only when the values differ for the column's
      * type ({@see sameDefault()}).
      *
-     * @param array<string, string> $types the column types by lowercase name
+     * @param array<string, array{type: string, base: string, default: ?string}> $columns the declared columns by lowercase name
      */
-    private function isAlteration(string $message, array $types = []): bool
+    private function isAlteration(string $message, array $columns): bool
     {
-        if (preg_match('/^Changed type of \S+ from (.+) to (.+)$/s', $message, $matches) === 1) {
-            $live = $this->normaliseType($matches[1]);
-            $declared = $this->normaliseType($matches[2]);
+        $change = $this->change($message, $columns);
+
+        if ($change === null) {
+            return preg_match('/^Changed default value of /', $message) === 1;
+        }
+
+        [$kind, $column, $live, $declared] = $change;
+
+        if ($kind === 'type') {
+            $live = $this->normaliseType($live);
+            $declared = $this->normaliseType($declared);
 
             return $live !== $declared && !$this->widens($live, $declared);
         }
 
-        if (preg_match('/^Changed default value of [^.\s]+\.(\S+) from (.*) to (.*)$/s', $message, $matches) === 1) {
-            return !$this->sameDefault($types[strtolower($matches[1])] ?? '', $matches[2], $matches[3]);
+        return !$this->sameDefault($columns[$column]['base'] ?? '', $live, $declared);
+    }
+
+    /**
+     * Reads a "Changed type" or "Changed default value" message of
+     * `dbDelta()` as the kind, the lowercase column, the live value and the
+     * declared one. The message is `... from <live> to <declared>`, and
+     * either value may hold " to " (an `ENUM` member, a text default): the
+     * declared value is the one of the statement, so the message is split
+     * where it ends with it. A message that does not end with it is split at
+     * its last " to ".
+     *
+     * @param array<string, array{type: string, base: string, default: ?string}> $columns
+     *
+     * @return null|array{0: 'default'|'type', 1: string, 2: string, 3: string}
+     */
+    private function change(string $message, array $columns): ?array
+    {
+        if (preg_match('/^Changed (type|default value) of [^.\s]+\.(\S+) from (.*)$/s', $message, $matches) !== 1) {
+            return null;
         }
 
-        return preg_match('/^Changed default value of /', $message) === 1;
+        $kind = $matches[1] === 'type' ? 'type' : 'default';
+        $column = strtolower($matches[2]);
+        $rest = $matches[3];
+        $declared = $kind === 'type' ? ($columns[$column]['type'] ?? null) : ($columns[$column]['default'] ?? null);
+
+        if ($declared !== null && str_ends_with($rest, ' to ' . $declared)) {
+            return [$kind, $column, substr($rest, 0, -\strlen(' to ' . $declared)), $declared];
+        }
+
+        $at = strrpos($rest, ' to ');
+
+        if ($at === false) {
+            return null;
+        }
+
+        return [$kind, $column, substr($rest, 0, $at), substr($rest, $at + 4)];
     }
 
     /**
@@ -346,15 +487,36 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
      */
     private function columnTypes(string $sql): array
     {
-        $types = [];
+        return array_map(static fn (array $column): string => $column['base'], $this->declaredColumns($sql));
+    }
 
-        if (preg_match_all('/^\s*`?([A-Za-z_][A-Za-z0-9_]*)`?\s+([A-Za-z]+)/m', $sql, $matches, PREG_SET_ORDER) > 0) {
-            foreach ($matches as [, $name, $type]) {
-                $types[strtolower($name)] = strtolower($type);
+    /**
+     * Each column of a rendered `CREATE TABLE`, by lowercase name, read as
+     * `dbDelta()` reads it: the type text up to the first space (with
+     * ` unsigned`), its lowercase base type, and the text of the first
+     * quoted `DEFAULT`, null when there is none. Only the lines the renderer
+     * starts with a backtick are columns; the key lines start with a keyword.
+     *
+     * @return array<string, array{type: string, base: string, default: ?string}>
+     */
+    private function declaredColumns(string $sql): array
+    {
+        $columns = [];
+
+        foreach (explode("\n", $sql) as $line) {
+            $line = trim($line, " \t\n\r\0\x0B,");
+
+            if (preg_match('/^`([A-Za-z_][A-Za-z0-9_]*)` ([^ ]*(?: unsigned)?)/i', $line, $matches) !== 1) {
+                continue;
             }
+
+            $default = preg_match("/ DEFAULT '(.*?)'/i", $line, $quoted) === 1 ? $quoted[1] : null;
+            $base = preg_match('/^[A-Za-z]+/', $matches[2], $word) === 1 ? strtolower($word[0]) : '';
+
+            $columns[strtolower($matches[1])] = ['type' => $matches[2], 'base' => $base, 'default' => $default];
         }
 
-        return $types;
+        return $columns;
     }
 
     /**
@@ -408,16 +570,29 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
 
     /**
      * A decimal number with no sign for zero, no leading zeros in the integer
-     * part and no trailing zeros in the fraction; null for anything else.
+     * part and no trailing zeros in the fraction; null for anything else. An
+     * exponent is applied first, so `1e3`, `1.0E+3` and `1000` are one
+     * number: PHP writes a large or small float with one (`1.0E+25`), and a
+     * `DOUBLE` may be declared so.
      */
     private function canonicalNumber(string $value): ?string
     {
-        if (preg_match('/^([+-]?)(\d*)(?:\.(\d*))?$/D', trim($value), $parts) !== 1 || ($parts[2] === '' && ($parts[3] ?? '') === '')) {
+        if (preg_match('/^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d{1,3}))?$/D', trim($value), $parts, PREG_UNMATCHED_AS_NULL) !== 1
+            || ($parts[2] === '' && ($parts[3] ?? '') === '')) {
             return null;
         }
 
-        $integer = ltrim($parts[2], '0');
-        $fraction = rtrim($parts[3] ?? '', '0');
+        $digits = $parts[2] . ($parts[3] ?? '');
+        $point = \strlen($parts[2]) + (int) ($parts[4] ?? 0);
+
+        if ($point < 0) {
+            $digits = str_repeat('0', -$point) . $digits;
+            $point = 0;
+        }
+
+        $digits = str_pad($digits, $point, '0');
+        $integer = ltrim(substr($digits, 0, $point), '0');
+        $fraction = rtrim(substr($digits, $point), '0');
         $number = ($integer === '' ? '0' : $integer) . ($fraction === '' ? '' : '.' . $fraction);
 
         return $number === '0' || $parts[1] !== '-' ? $number : '-' . $number;

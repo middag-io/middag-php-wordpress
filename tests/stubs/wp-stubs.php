@@ -249,6 +249,9 @@ if (!class_exists('wpdb')) {
 
         public string $last_error = '';
 
+        /** The last query wpdb::query() ran, as WordPress keeps it. */
+        public string $last_query = '';
+
         /** @var null|array<int, array<string, mixed>> Mock results for get_results() */
         public ?array $mock_results = null;
 

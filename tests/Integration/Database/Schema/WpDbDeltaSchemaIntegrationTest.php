@@ -285,6 +285,120 @@ final class WpDbDeltaSchemaIntegrationTest extends TestCase
         self::assertSame(1, (int) get_option('middaglib_it_schema_version'));
     }
 
+    /**
+     * `dbDelta()` checks none of its statements, and each query clears the
+     * error of the one before: a column that fails early in the batch fails
+     * the run, while the statements after it still ran.
+     */
+    #[Test]
+    public function aStatementThatFailsEarlyInTheBatchFailsTheRun(): void
+    {
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $this->builder());
+        $adapter->createTable($this->descriptor('widgets'));
+
+        $extended = $this->descriptor('widgets');
+        $extended['columns'][] = ['name' => 'weight', 'type' => 'int', 'notnull' => false];
+        $extended['columns'][] = ['name' => 'height', 'type' => 'int', 'notnull' => false];
+
+        // The ADD COLUMN of `weight` comes before the one of `height` in the
+        // batch; the server refuses it.
+        $break = static fn (string $query): string => str_contains($query, 'ADD COLUMN `weight`') ? str_replace('INT(11)', 'NO_SUCH_TYPE', $query) : $query;
+        add_filter('query', $break);
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $adapter->createTable($extended);
+            self::fail('The failed statement must fail the run.');
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            self::assertStringContainsString('dbDelta() failed for ' . $this->tables->physical('widgets'), $middagPersistenceException->getMessage());
+            self::assertStringContainsString('(statement: ALTER TABLE ' . $this->tables->physical('widgets') . ' ADD COLUMN `weight` NO_SUCH_TYPE)', $middagPersistenceException->getMessage());
+        } finally {
+            remove_filter('query', $break);
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        self::assertFalse($adapter->columnExists('widgets', 'weight'));
+        self::assertTrue($adapter->columnExists('widgets', 'height'), 'the statement after it ran');
+    }
+
+    /**
+     * A default the server writes another way (`1.5` for `1.50`, `0.00` for
+     * `0`) is not set again: a second run of the same statement sends no
+     * `ALTER TABLE`.
+     */
+    #[Test]
+    public function aSecondRunSendsNoAlterForDefaultsTheServerWritesAnotherWay(): void
+    {
+        $measures = $this->measures();
+        $builder = (new SchemaBuilder())->register($measures);
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder);
+        $adapter->createTable($measures);
+
+        $before = $this->alterTableCount();
+        $adapter->createTable($measures);
+
+        self::assertSame(0, $this->alterTableCount() - $before);
+        self::assertSame('1.5', $this->defaultOf($this->tables->physical('measures'), 'ratio'), 'the default is the declared one');
+    }
+
+    /**
+     * A `DOUBLE` default declared with an exponent (`1e3`, or PHP's
+     * `1.0E+25` for a large float) is the same value the server reports
+     * written out: the next run neither refuses nor alters it.
+     */
+    #[Test]
+    public function aDoubleDefaultWithAnExponentIsNotAChange(): void
+    {
+        $measures = $this->measures();
+        $measures['columns'][] = ['name' => 'scaled', 'type' => 'float', 'notnull' => true, 'default' => '1e3'];
+        $measures['columns'][] = ['name' => 'huge', 'type' => 'float', 'notnull' => true, 'default' => 1.0E+25];
+        $builder = (new SchemaBuilder())->register($measures);
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, $this->tables, $builder);
+        $adapter->createTable($measures);
+
+        $before = $this->alterTableCount();
+        $adapter->createTable($measures);
+        $adapter->assertUnaltered('measures');
+
+        self::assertSame(0, $this->alterTableCount() - $before);
+        self::assertEqualsWithDelta(1000.0, (float) $this->defaultOf($this->tables->physical('measures'), 'scaled'), 0.0);
+        self::assertEqualsWithDelta(1.0E+25, (float) $this->defaultOf($this->tables->physical('measures'), 'huge'), 0.0);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function measures(): array
+    {
+        return [
+            'name' => 'measures',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                ['name' => 'amount', 'type' => 'decimal', 'length' => 10, 'decimals' => 2, 'notnull' => true, 'default' => '0'],
+                ['name' => 'ratio', 'type' => 'float', 'notnull' => true, 'default' => '1.50'],
+                ['name' => 'happened', 'type' => 'datetime', 'notnull' => true, 'default' => '2020-01-01'],
+                ['name' => 'tally', 'type' => 'int', 'length' => 10, 'notnull' => true, 'default' => '007'],
+            ],
+            'keys' => [],
+            'indexes' => [],
+        ];
+    }
+
+    /** The `ALTER TABLE` statements this connection has run. */
+    private function alterTableCount(): int
+    {
+        $row = $this->wpdb->get_row("SHOW SESSION STATUS LIKE 'Com_alter_table'", ARRAY_A);
+
+        return (int) ($row['Value'] ?? -1);
+    }
+
+    private function defaultOf(string $physical, string $column): ?string
+    {
+        $row = $this->wpdb->get_row($this->wpdb->prepare(sprintf('SHOW COLUMNS FROM `%s` LIKE %%s', $physical), $column), ARRAY_A);
+
+        return \is_array($row) && \is_string($row['Default'] ?? null) ? $row['Default'] : null;
+    }
+
     private function typeOf(string $physical, string $column): string
     {
         $row = $this->wpdb->get_row($this->wpdb->prepare(sprintf('SHOW COLUMNS FROM `%s` LIKE %%s', $physical), $column), ARRAY_A);

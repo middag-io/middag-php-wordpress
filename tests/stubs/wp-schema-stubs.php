@@ -41,13 +41,38 @@ if (!function_exists('delete_option')) {
 
 if (!function_exists('dbDelta')) {
     // Records every call in $__wp_test_dbdelta and answers $__wp_test_dbdelta_messages;
-    // a real run throws when $__wp_test_dbdelta_throw is set.
+    // a real run throws when $__wp_test_dbdelta_throw is set. A real run plays
+    // $__wp_test_dbdelta_statements ([statement, error] pairs) on the global
+    // $wpdb as wpdb::query() does: the `query` filters first, by priority, and
+    // a falsy result skips the statement; then last_query and last_error. Each
+    // statement that ran is added to $__wp_test_dbdelta_ran.
     function dbDelta(array|string $queries = '', bool $execute = true): array
     {
         $GLOBALS['__wp_test_dbdelta'][] = ['sql' => $queries, 'execute' => $execute];
 
         if ($execute && isset($GLOBALS['__wp_test_dbdelta_throw'])) {
             throw new RuntimeException((string) $GLOBALS['__wp_test_dbdelta_throw']);
+        }
+
+        if ($execute && isset($GLOBALS['__wp_test_dbdelta_statements'])) {
+            $wpdb = $GLOBALS['wpdb'];
+
+            foreach ($GLOBALS['__wp_test_dbdelta_statements'] as [$statement, $error]) {
+                $filters = array_values($GLOBALS['__wp_test_filters']['query'] ?? []);
+                usort($filters, static fn (array $a, array $b): int => $a['priority'] <=> $b['priority']);
+
+                foreach ($filters as $filter) {
+                    $statement = ($filter['callback'])($statement);
+                }
+
+                if (!is_string($statement) || $statement === '') {
+                    continue;
+                }
+
+                $wpdb->last_query = $statement;
+                $wpdb->last_error = $error;
+                $GLOBALS['__wp_test_dbdelta_ran'][] = $statement;
+            }
         }
 
         return $GLOBALS['__wp_test_dbdelta_messages'] ?? [];

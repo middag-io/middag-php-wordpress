@@ -49,7 +49,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages']);
+        unset($GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages'], $GLOBALS['__wp_test_dbdelta_statements'], $GLOBALS['__wp_test_dbdelta_ran'], $GLOBALS['__wp_test_filters']['query'], $GLOBALS['wpdb']);
     }
 
     #[Test]
@@ -283,6 +283,185 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
         $this->expectExceptionMessage('boom');
 
         $adapter->dropTable('widgets');
+    }
+
+    /**
+     * `dbDelta()` checks no statement, and each query clears the error of the
+     * one before: an earlier failure in the batch is the one reported.
+     */
+    #[Test]
+    public function anEarlierStatementThatFailsInTheBatchIsReported(): void
+    {
+        $this->stubs();
+        $GLOBALS['wpdb'] = $this->wpdb;
+        $GLOBALS['__wp_test_dbdelta_statements'] = [
+            ['ALTER TABLE wp_acme_widgets ADD COLUMN `weight` INT(11)', "Duplicate column name 'weight'"],
+            ['ALTER TABLE wp_acme_widgets ADD KEY `extra_idx` (`quantity`)', ''],
+        ];
+
+        try {
+            $this->adapter->createTable($this->builder->table('widgets') ?? []);
+            self::fail('The failed statement must be reported.');
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            self::assertSame("dbDelta() failed for wp_acme_widgets: Duplicate column name 'weight' (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `weight` INT(11))", $middagPersistenceException->getMessage());
+        }
+
+        self::assertCount(2, $GLOBALS['__wp_test_dbdelta_ran'], 'dbDelta() ran the rest of its batch');
+        self::assertSame([], $GLOBALS['__wp_test_filters']['query'] ?? [], 'the filter is removed after the run');
+    }
+
+    #[Test]
+    public function theFirstOfSeveralFailuresAndTheLastStatementAreReported(): void
+    {
+        $this->stubs();
+        $GLOBALS['wpdb'] = $this->wpdb;
+
+        $GLOBALS['__wp_test_dbdelta_statements'] = [
+            ['ALTER TABLE wp_acme_widgets ADD COLUMN `a` INT(11)', 'first'],
+            ['ALTER TABLE wp_acme_widgets ADD COLUMN `b` INT(11)', 'second'],
+        ];
+
+        try {
+            $this->adapter->createTable($this->builder->table('widgets') ?? []);
+            self::fail('The first failure must be reported.');
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            self::assertStringContainsString(': first (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `a` INT(11))', $middagPersistenceException->getMessage());
+        }
+
+        $GLOBALS['__wp_test_dbdelta_statements'] = [
+            ['ALTER TABLE wp_acme_widgets ADD COLUMN `a` INT(11)', ''],
+            ['ALTER TABLE wp_acme_widgets ADD COLUMN `b` INT(11)', 'last'],
+        ];
+
+        $this->expectException(MiddagPersistenceException::class);
+        $this->expectExceptionMessage(': last (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `b` INT(11))');
+
+        $this->adapter->createTable($this->builder->table('widgets') ?? []);
+    }
+
+    /**
+     * `dbDelta()` describes a table before it creates it; the error of that
+     * read is not a failure of the run.
+     */
+    #[Test]
+    public function aFailedReadOfDbDeltaIsNotAFailure(): void
+    {
+        $this->stubs();
+        $GLOBALS['wpdb'] = $this->wpdb;
+        $GLOBALS['__wp_test_dbdelta_statements'] = [
+            ['DESCRIBE wp_acme_widgets;', "Table 'wordpress.wp_acme_widgets' doesn't exist"],
+            ['CREATE TABLE wp_acme_widgets (`id` BIGINT(20))', ''],
+        ];
+
+        $this->adapter->createTable($this->builder->table('widgets') ?? []);
+
+        $GLOBALS['__wp_test_dbdelta_statements'] = [['SHOW INDEX FROM wp_acme_widgets;', 'gone']];
+
+        $this->adapter->createTable($this->builder->table('widgets') ?? []);
+
+        self::assertCount(3, $GLOBALS['__wp_test_dbdelta_ran']);
+    }
+
+    /**
+     * A default the server writes another way (`1.5` for `1.50`) is the
+     * declared one: its `SET DEFAULT` is not sent, while a statement on
+     * another column or table still runs.
+     */
+    #[Test]
+    public function theSetDefaultOfAnUnchangedDefaultIsNotSent(): void
+    {
+        $this->stubs();
+        $GLOBALS['wpdb'] = $this->wpdb;
+        $GLOBALS['__wp_test_dbdelta_messages'] = [
+            'wp_acme_measures.ratio' => 'Changed default value of wp_acme_measures.ratio from 1.5 to 1.50',
+            'wp_acme_measures.amount' => 'Changed default value of wp_acme_measures.amount from 0.00 to 0',
+        ];
+        $GLOBALS['__wp_test_dbdelta_statements'] = [
+            ["ALTER TABLE wp_acme_measures ALTER COLUMN `ratio` SET DEFAULT '1.50'", ''],
+            ["ALTER TABLE wp_acme_measures ALTER COLUMN `amount` SET DEFAULT '0'", ''],
+            ["ALTER TABLE wp_acme_measures ALTER COLUMN `tally` SET DEFAULT '007'", ''],
+            ["ALTER TABLE wp_acme_other ALTER COLUMN `ratio` SET DEFAULT '1.50'", ''],
+            ['ALTER TABLE wp_acme_measures ADD COLUMN `extra` INT(11)', ''],
+        ];
+
+        $this->adapter->createTable($this->measures());
+
+        self::assertSame([
+            "ALTER TABLE wp_acme_measures ALTER COLUMN `tally` SET DEFAULT '007'",
+            "ALTER TABLE wp_acme_other ALTER COLUMN `ratio` SET DEFAULT '1.50'",
+            'ALTER TABLE wp_acme_measures ADD COLUMN `extra` INT(11)',
+        ], $GLOBALS['__wp_test_dbdelta_ran']);
+    }
+
+    /**
+     * A number with an exponent is the same default as the same number
+     * written out: PHP writes a large float so (`1.0E+25`), and a `DOUBLE`
+     * may be declared `1e3`.
+     */
+    #[Test]
+    public function aDefaultWrittenWithAnExponentIsComparedByValue(): void
+    {
+        $this->stubs();
+        $measures = $this->measures();
+        $measures['columns'][2]['default'] = '1e3';
+
+        foreach ([
+            'Changed default value of wp_acme_measures.ratio from 1000 to 1e3',
+            'Changed default value of wp_acme_measures.ratio from 1000.0 to 1E+3',
+            'Changed default value of wp_acme_measures.ratio from 1e25 to 1.0E+25',
+            'Changed default value of wp_acme_measures.ratio from 0.00125 to 1.25e-3',
+            'Changed default value of wp_acme_measures.ratio from -1500 to -1.5e3',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
+
+            $this->adapter->createTable($measures);
+
+            self::assertCount(2, $GLOBALS['__wp_test_dbdelta'], $message);
+        }
+
+        foreach ([
+            'Changed default value of wp_acme_measures.ratio from 1000 to 1e4',
+            'Changed default value of wp_acme_measures.ratio from 0.0125 to 1.25e-3',
+            'Changed default value of wp_acme_measures.ratio from 1000 to 1e',
+        ] as $message) {
+            $GLOBALS['__wp_test_dbdelta'] = [];
+            $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => $message];
+
+            try {
+                $this->adapter->createTable($measures);
+                self::fail('The default change must be refused: ' . $message);
+            } catch (MiddagPersistenceException) {
+                self::assertCount(1, $GLOBALS['__wp_test_dbdelta']);
+            }
+        }
+    }
+
+    /**
+     * The message is `from <live> to <declared>`, and a text value may hold
+     * " to ": the message is split where it ends with the declared value,
+     * not at its last " to ".
+     */
+    #[Test]
+    public function aValueThatHoldsToIsSplitAtTheDeclaredValue(): void
+    {
+        $this->stubs();
+        $measures = $this->measures();
+        $measures['columns'][7]['default'] = 'up to 5';
+
+        // The live default, quoted, is the declared one.
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => "Changed default value of wp_acme_measures.label from 'up to 5' to up to 5"];
+        $this->adapter->createTable($measures);
+        self::assertCount(2, $GLOBALS['__wp_test_dbdelta']);
+
+        // Another live default is a change, and the message names both whole.
+        $GLOBALS['__wp_test_dbdelta'] = [];
+        $GLOBALS['__wp_test_dbdelta_messages'] = ['m' => 'Changed default value of wp_acme_measures.label from up to 4 to up to 5'];
+
+        $this->expectException(MiddagPersistenceException::class);
+        $this->expectExceptionMessage('from up to 4 to up to 5');
+
+        $this->adapter->createTable($measures);
     }
 
     #[Test]
