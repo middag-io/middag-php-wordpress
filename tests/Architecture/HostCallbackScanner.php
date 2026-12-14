@@ -152,6 +152,9 @@ final class HostCallbackScanner
         'wp_mail_failed' => self::SYSTEM,
         'phpmailer_init' => self::SYSTEM,
         'http_api_curl' => self::SYSTEM,
+        // WP-012: the schema adapter's watch over the statements of its own
+        // dbDelta() run, added before the run and removed after it.
+        'query' => self::SYSTEM,
         'option_page_capability_*' => self::SYSTEM,
         'own hook' => self::SYSTEM,
         'admin_notices' => self::SCREEN,

@@ -239,6 +239,9 @@ if (!class_exists('wpdb')) {
     {
         public string $prefix = 'wp_';
 
+        /** The network's base prefix, as wpdb::set_prefix() sets it: the prefix of the main site. */
+        public string $base_prefix = 'wp_';
+
         /** The options table, as wpdb::set_prefix() names it. */
         public string $options = 'wp_options';
 
@@ -248,6 +251,9 @@ if (!class_exists('wpdb')) {
         public int $insert_id = 0;
 
         public string $last_error = '';
+
+        /** The last query wpdb::query() ran, as WordPress keeps it. */
+        public string $last_query = '';
 
         /** @var null|array<int, array<string, mixed>> Mock results for get_results() */
         public ?array $mock_results = null;
@@ -439,6 +445,10 @@ if (!class_exists('wpdb')) {
             $this->calls[] = ['method' => 'get_var', 'args' => [$query, $x, $y]];
             $this->send($query);
 
+            if ($this->optionStatement((string) $query, $value)) {
+                return $value;
+            }
+
             return $this->mock_var;
         }
 
@@ -458,7 +468,46 @@ if (!class_exists('wpdb')) {
             $this->calls[] = ['method' => 'query', 'args' => [$query]];
             $this->send($query);
 
+            if ($this->optionStatement($query, $rows)) {
+                return $rows;
+            }
+
             return 1;
+        }
+
+        /**
+         * The options table reads and writes the stubbed options for the two
+         * statements of a claim: `INSERT IGNORE` of a row (1 row, or 0 when
+         * the option exists, as on a database) and the `SELECT option_value`
+         * of one option (null when it does not exist).
+         */
+        protected function optionStatement(string $query, mixed &$result): bool
+        {
+            $table = preg_quote($this->options, '/');
+
+            if (preg_match("/^INSERT IGNORE INTO `{$table}` \\(`option_name`, `option_value`, `autoload`\\) VALUES \\('((?:[^'\\\\]|\\\\.)*)', '((?:[^'\\\\]|\\\\.)*)', '[a-z]+'\\)$/", $query, $m) === 1) {
+                $name = stripslashes($m[1]);
+
+                if (array_key_exists($name, $GLOBALS['__wp_test_options'] ?? [])) {
+                    $result = 0;
+
+                    return true;
+                }
+
+                $GLOBALS['__wp_test_options'][$name] = stripslashes($m[2]);
+                $result = 1;
+
+                return true;
+            }
+
+            if (preg_match("/^SELECT option_value FROM `{$table}` WHERE option_name = '((?:[^'\\\\]|\\\\.)*)'$/", $query, $m) === 1) {
+                $value = $GLOBALS['__wp_test_options'][stripslashes($m[1])] ?? null;
+                $result = $value === null ? null : (string) $value;
+
+                return true;
+            }
+
+            return false;
         }
 
         /**
@@ -1709,6 +1758,15 @@ if (!function_exists('wp_doing_cron')) {
     function wp_doing_cron(): bool
     {
         return (bool) ($GLOBALS['__wp_test_doing_cron'] ?? false);
+    }
+}
+
+// Stubbed _doing_it_wrong(): records each call in $__wp_test_doing_it_wrong
+// as [function, message, version].
+if (!function_exists('_doing_it_wrong')) {
+    function _doing_it_wrong(string $function_name, string $message, string $version): void
+    {
+        $GLOBALS['__wp_test_doing_it_wrong'][] = [$function_name, $message, $version];
     }
 }
 

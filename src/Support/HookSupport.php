@@ -50,7 +50,8 @@ final class HookSupport
             // @codeCoverageIgnoreEnd
         }
 
-        do_action($hook, ...$args);
+        // A caller may pass named arguments; WordPress takes positional ones only.
+        do_action($hook, ...array_values($args));
     }
 
     /**
@@ -124,6 +125,7 @@ final class HookSupport
             // @codeCoverageIgnoreEnd
         }
 
-        return apply_filters($hook, $value, ...$args);
+        // A caller may pass named arguments; WordPress takes positional ones only.
+        return apply_filters($hook, $value, ...array_values($args));
     }
 }

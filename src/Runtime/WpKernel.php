@@ -152,6 +152,7 @@ abstract class WpKernel implements HostKernelInterface
         try {
             // Before the boot's hook snapshot: a failed boot keeps them.
             self::registerNetworkHooks(self::pluginOptions());
+            self::repairSiteActivation(self::pluginOptions());
             $kernel->boot();
             self::$kernels[$class] = $kernel;
         } catch (Throwable $throwable) {
@@ -769,6 +770,45 @@ abstract class WpKernel implements HostKernelInterface
         HookSupport::addFilter('wpmu_drop_tables', static fn (mixed $tables): mixed => \is_array($tables) ? [...$tables, ...self::schemaTables($options)] : $tables);
     }
 
+    /**
+     * The repair of a site whose activation failed when WordPress created it
+     * (WP-011, "Multisite"): on an admin request to that site, while the
+     * plugin is active on the network, the whole activation of the site runs
+     * again, before the boot, as the activation does. It reads no request
+     * input and no current user: WordPress runs its own network database
+     * upgrade on any admin request to a site the same way
+     * (`wp-admin/admin.php`). A completed repair takes the site off the list;
+     * one that throws is logged and the site stays listed, and the next try
+     * waits {@see WpSiteActivationNotice::RETRY_INTERVAL} seconds, so a
+     * plugin that keeps failing does not run its activation on every request.
+     */
+    private static function repairSiteActivation(WpPluginOptions $options): void
+    {
+        if (!NetworkSupport::isMultisite() || !\function_exists('is_admin') || !is_admin() || !NetworkSupport::networkActive($options->pluginFile)) {
+            return;
+        }
+
+        $failures = new WpSiteActivationNotice($options->componentName);
+        $siteId = get_current_blog_id();
+
+        if (!$failures->lists($siteId) || !$failures->claimRetry()) {
+            return;
+        }
+
+        try {
+            self::activateSite();
+            $failures->clear([$siteId]);
+            $failures->releaseRetry();
+        } catch (Throwable $throwable) {
+            (new ErrorLogFallbackLogger())->critical('The plugin {plugin} could not repair the activation of the site {site}: {exception}: {message}', [
+                'plugin' => static::class,
+                'site' => $siteId,
+                'exception' => $throwable::class,
+                'message' => $throwable->getMessage(),
+            ]);
+        }
+    }
+
     private static function siteId(object $site): int
     {
         $id = $site->blog_id ?? $site->id ?? 0;
@@ -803,14 +843,15 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The library's uninstall cleanup that needs no container: the messenger's
-     * tables, options and actions, the container dump and the rewrite
-     * fingerprint.
+     * tables, options and actions, the container dump, the rewrite
+     * fingerprint and the site's claim of an activation repair.
      */
     private static function removeWithoutContainer(WpPluginOptions $options): void
     {
         WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
+        (new WpSiteActivationNotice($options->componentName))->releaseRetry();
     }
 
     /**

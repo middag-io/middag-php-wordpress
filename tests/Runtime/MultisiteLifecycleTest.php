@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Runtime\WpSiteActivationNotice;
 use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Tests\Database\Schema\FakeSchemaWpdb;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
@@ -37,12 +38,14 @@ use RuntimeException;
  */
 #[CoversClass(WpKernel::class)]
 #[CoversClass(NetworkSupport::class)]
+#[CoversClass(WpSiteActivationNotice::class)]
 final class MultisiteLifecycleTest extends DumpTestCase
 {
     private const array STUBS = [
         '__wp_test_cron', '__wp_test_scheduled_events', '__wp_test_recurring_events', '__wp_test_next_scheduled',
         '__wp_test_cleared_hooks', '__wp_test_actions', '__wp_test_filters', '__wp_test_switches',
         '__wp_test_get_sites_args', '__wp_test_site_options', '__wp_test_blog_stack', '__wp_test_dbdelta',
+        '__wp_test_transients', '__wp_test_transient_expiry', '__wp_test_transient_deadline',
     ];
 
     protected function setUp(): void
@@ -70,7 +73,7 @@ final class MultisiteLifecycleTest extends DumpTestCase
         LifecycleKernel::reset();
         RecordingUninstall::$runs = 0;
 
-        foreach ([...self::STUBS, '__wp_test_multisite', '__wp_test_sites', '__wp_test_blog_id', '__wp_test_network_options', '__wp_test_options', '__wp_test_did_action', 'wpdb'] as $stub) {
+        foreach ([...self::STUBS, '__wp_test_is_admin', '__wp_test_multisite', '__wp_test_sites', '__wp_test_blog_id', '__wp_test_network_options', '__wp_test_options', '__wp_test_did_action', 'wpdb'] as $stub) {
             unset($GLOBALS[$stub]);
         }
 
@@ -247,6 +250,107 @@ final class MultisiteLifecycleTest extends DumpTestCase
         self::assertStringContainsString('lifecycle', $notice);
         self::assertStringContainsString('7', $notice);
         self::assertStringNotContainsString('RuntimeException', $notice, 'the exception stays in the log');
+    }
+
+    /**
+     * The repair path: the next admin request to a site whose activation
+     * failed runs the activation of that site again, before the boot, and a
+     * completed one takes the site off the list.
+     */
+    #[Test]
+    public function theNextAdminRequestToAFailedSiteRunsItsActivationAgain(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$throwOnSite = 7;
+        $GLOBALS['__wp_test_sites'] = [1, 7];
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [plugin_basename(FixturePluginKernel::PLUGIN_FILE) => time()];
+        LifecycleKernel::init();
+        do_action('wp_initialize_site', (object) ['blog_id' => 7]);
+        self::assertSame([7], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] ?? null);
+
+        // The cause is fixed; a request to the site's admin follows.
+        LifecycleKernel::$throwOnSite = 0;
+        LifecycleKernel::$sites = [];
+        WpKernel::resetAll();
+        $GLOBALS['__wp_test_blog_id'] = 7;
+        $GLOBALS['__wp_test_is_admin'] = true;
+
+        LifecycleKernel::init();
+
+        self::assertSame(['activate@7'], LifecycleKernel::$sites);
+        self::assertSame([], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] ?? [], 'the repaired site leaves the list');
+        self::assertArrayNotHasKey('lifecycle_site_activation_retry', $GLOBALS['__wp_test_options'], 'a completed repair forgets its last try');
+
+        // Nothing is listed any more: the next admin request runs nothing.
+        WpKernel::resetAll();
+        LifecycleKernel::$sites = [];
+        LifecycleKernel::init();
+        self::assertSame([], LifecycleKernel::$sites);
+    }
+
+    /**
+     * A repair that throws again is logged, keeps the site listed, and waits
+     * the retry interval before the next try.
+     */
+    #[Test]
+    public function aRepairThatFailsAgainWaitsBeforeTheNextTry(): void
+    {
+        LifecycleKernel::$throwOnSite = 7;
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [plugin_basename(FixturePluginKernel::PLUGIN_FILE) => time()];
+        $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] = [7];
+        $GLOBALS['__wp_test_blog_id'] = 7;
+        $GLOBALS['__wp_test_is_admin'] = true;
+
+        LifecycleKernel::init();
+
+        self::assertSame(['activate@7'], LifecycleKernel::$sites);
+        self::assertStringContainsString('could not repair the activation of the site 7', $this->log());
+        self::assertSame([7], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures']);
+        self::assertEqualsWithDelta(time(), (int) ($GLOBALS['__wp_test_options']['lifecycle_site_activation_retry'] ?? 0), 2, 'the claim holds the time of the try');
+
+        WpKernel::resetAll();
+        LifecycleKernel::$sites = [];
+        LifecycleKernel::init();
+        self::assertSame([], LifecycleKernel::$sites, 'within the interval nothing runs');
+
+        // Once the interval has passed, the next admin request tries again.
+        $GLOBALS['__wp_test_options']['lifecycle_site_activation_retry'] = (string) (time() - WpSiteActivationNotice::RETRY_INTERVAL);
+        LifecycleKernel::$throwOnSite = 0;
+        WpKernel::resetAll();
+        LifecycleKernel::init();
+        self::assertSame(['activate@7'], LifecycleKernel::$sites);
+        self::assertSame([], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] ?? []);
+    }
+
+    /**
+     * No repair runs on a front request, on another site, or when the plugin
+     * is not active on the network.
+     */
+    #[Test]
+    public function aRepairRunsOnlyOnAnAdminRequestToTheListedSiteOfANetworkActivePlugin(): void
+    {
+        $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures'] = [7];
+        $GLOBALS['__wp_test_blog_id'] = 7;
+
+        // The front of the site.
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [plugin_basename(FixturePluginKernel::PLUGIN_FILE) => time()];
+        LifecycleKernel::init();
+        self::assertSame([], LifecycleKernel::$sites, 'a front request');
+
+        // The admin of another site.
+        WpKernel::resetAll();
+        $GLOBALS['__wp_test_is_admin'] = true;
+        $GLOBALS['__wp_test_blog_id'] = 2;
+        LifecycleKernel::init();
+        self::assertSame([], LifecycleKernel::$sites, 'another site');
+
+        // The plugin is no longer active on the network.
+        WpKernel::resetAll();
+        $GLOBALS['__wp_test_blog_id'] = 7;
+        $GLOBALS['__wp_test_network_options']['active_sitewide_plugins'] = [];
+        LifecycleKernel::init();
+        self::assertSame([], LifecycleKernel::$sites, 'not network-active');
+        self::assertSame([7], $GLOBALS['__wp_test_network_options']['lifecycle_site_activation_failures']);
     }
 
     #[Test]

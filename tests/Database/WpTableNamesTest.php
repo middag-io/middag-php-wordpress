@@ -26,6 +26,12 @@ use wpdb;
 #[CoversClass(WpTableNames::class)]
 final class WpTableNamesTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        unset($GLOBALS['__wp_test_doing_it_wrong']);
+        parent::tearDown();
+    }
+
     #[Test]
     public function buildsPhysicalNamesAndFollowsSwitchToBlog(): void
     {
@@ -48,6 +54,79 @@ final class WpTableNamesTest extends TestCase
         $names = new WpTableNames(new wpdb(), 'acme_');
 
         self::assertSame('wp_acme_wp_acme_orders', $names->physical('wp_acme_orders'), 'logical names only');
+    }
+
+    #[Test]
+    public function aNameThatStartsWithTheFullPrefixIsReportedOncePerName(): void
+    {
+        unset($GLOBALS['__wp_test_doing_it_wrong']);
+        $names = new WpTableNames(new wpdb(), 'acme_');
+
+        $names->physical('wp_acme_orders');
+        $names->physical('wp_acme_orders');
+        $names->physical('orders');
+
+        $reports = $GLOBALS['__wp_test_doing_it_wrong'] ?? [];
+        self::assertCount(1, $reports, 'once per name, and never for a logical name');
+        self::assertSame(WpTableNames::class . '::physical', $reports[0][0]);
+        self::assertStringContainsString('"wp_acme_orders" already starts with the table prefix "wp_acme_"', $reports[0][1]);
+        self::assertStringContainsString('names the table "wp_acme_wp_acme_orders"', $reports[0][1]);
+        self::assertStringContainsString('Pass the logical name "orders"', $reports[0][1]);
+
+        $names->physical('wp_acme_items');
+        self::assertCount(2, $GLOBALS['__wp_test_doing_it_wrong'], 'another name is reported too');
+    }
+
+    #[Test]
+    public function aNameThatStartsWithTheNetworksBasePrefixIsReportedOnAnotherSite(): void
+    {
+        unset($GLOBALS['__wp_test_doing_it_wrong']);
+        $wpdb = new wpdb();
+        $wpdb->prefix = 'wp_2_';
+        $wpdb->base_prefix = 'wp_';
+
+        self::assertSame('wp_2_acme_wp_acme_orders', (new WpTableNames($wpdb, 'acme_'))->physical('wp_acme_orders'));
+        self::assertCount(1, $GLOBALS['__wp_test_doing_it_wrong'] ?? []);
+        self::assertStringContainsString('table prefix "wp_acme_"', $GLOBALS['__wp_test_doing_it_wrong'][0][1]);
+    }
+
+    /**
+     * A name is checked once per site prefix: after switch_to_blog() the
+     * same name is checked against the new prefix.
+     */
+    #[Test]
+    public function aNameIsCheckedAgainAfterTheSitePrefixChanged(): void
+    {
+        unset($GLOBALS['__wp_test_doing_it_wrong']);
+        $wpdb = new wpdb();
+        $names = new WpTableNames($wpdb, 'acme_');
+
+        $names->physical('wp_2_acme_orders');
+        $names->physical('wp_2_acme_orders');
+        self::assertArrayNotHasKey('__wp_test_doing_it_wrong', $GLOBALS, 'a logical name on the main site');
+
+        $wpdb->prefix = 'wp_2_';
+        $names->physical('wp_2_acme_orders');
+        $names->physical('wp_2_acme_orders');
+        self::assertCount(1, $GLOBALS['__wp_test_doing_it_wrong'] ?? [], 'a doubled name on site 2, reported once');
+    }
+
+    /**
+     * With an empty plugin prefix a logical name may begin with the site
+     * prefix, so nothing is reported; nor is a name that is only the prefix
+     * of a logical one or that merely begins with the plugin prefix.
+     */
+    #[Test]
+    public function aNameThatCannotBeToldApartFromALogicalOneIsNotReported(): void
+    {
+        unset($GLOBALS['__wp_test_doing_it_wrong']);
+        $wpdb = new wpdb();
+
+        (new WpTableNames($wpdb, ''))->physical('wp_orders');
+        (new WpTableNames($wpdb, 'acme_'))->physical('acme_orders');
+        (new WpTableNames($wpdb, 'acme_'))->physical('wp_acmeorders');
+
+        self::assertArrayNotHasKey('__wp_test_doing_it_wrong', $GLOBALS);
     }
 
     /**

@@ -14,11 +14,13 @@ namespace Middag\WordPress\Tests\Integration\Multisite;
 
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Runtime\WpSiteActivationNotice;
 use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use WP_Screen;
 use WP_Site;
 
 /**
@@ -176,6 +178,66 @@ final class NetworkLifecycleTest extends TestCase
         self::assertFalse(get_site_option($option, false), 'the deleted site takes its notice with it');
     }
 
+    /**
+     * The repair of WP-011, "Multisite": a site whose activation failed when
+     * the network created it is activated on the next admin request to that
+     * site, once the cause is gone; while it keeps failing, it stays listed
+     * and the next try waits the retry interval.
+     */
+    #[Test]
+    public function aFailedActivationOfANewSiteIsRepairedOnTheNextAdminRequestToIt(): void
+    {
+        NetworkKernel::activate(true);
+        update_site_option('active_sitewide_plugins', [plugin_basename(NetworkKernel::PLUGIN_FILE) => time()]);
+        NetworkKernel::init();
+        NetworkKernel::$throw = true;
+        $option = NetworkKernel::COMPONENT . '_site_activation_failures';
+        $sweep = WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT);
+
+        $broken = 0;
+        $this->quietly(function () use (&$broken): void {
+            $broken = $this->site('repaired');
+        });
+        self::assertSame([$broken], get_site_option($option));
+        self::assertFalse($this->onSite($broken, static fn (): false|int => wp_next_scheduled($sweep)), 'the aborted activation scheduled nothing');
+
+        // A front request to the site repairs nothing.
+        NetworkKernel::$sites = [];
+        $this->requestOnSite($broken, admin: false);
+        self::assertSame([], NetworkKernel::$sites);
+
+        // An admin request while the cause is still there: tried, logged, still listed.
+        $log = $this->requestOnSite($broken, admin: true);
+        self::assertSame(['activate@' . $broken], NetworkKernel::$sites);
+        self::assertStringContainsString('could not repair the activation of the site ' . $broken . ':', $log);
+        self::assertSame([$broken], get_site_option($option));
+
+        // The cause is gone, but the retry interval holds the next try back.
+        NetworkKernel::$throw = false;
+        NetworkKernel::$sites = [];
+        $this->requestOnSite($broken, admin: true);
+        self::assertSame([], NetworkKernel::$sites, 'within the retry interval');
+        self::assertFalse($this->onSite($broken, static fn (): bool => (new WpSiteActivationNotice(NetworkKernel::COMPONENT))->claimRetry()), 'the claim row refuses a second claim');
+
+        // After the interval, the next admin request to the site takes the
+        // stale claim over and completes its activation.
+        $this->onSite($broken, static fn (): false|int => $GLOBALS['wpdb']->update(
+            $GLOBALS['wpdb']->options,
+            ['option_value' => (string) (time() - WpSiteActivationNotice::RETRY_INTERVAL)],
+            ['option_name' => NetworkKernel::COMPONENT . '_site_activation_retry'],
+        ));
+        $this->requestOnSite($broken, admin: true);
+
+        self::assertSame(['activate@' . $broken], NetworkKernel::$sites);
+        self::assertFalse(get_site_option($option, false), 'the repaired site leaves the list');
+        self::assertNotFalse($this->onSite($broken, static fn (): false|int => wp_next_scheduled($sweep)), 'the session sweep is scheduled on the repaired site');
+        self::assertTrue($this->tableExists($broken, 'netk_messenger_failures'));
+        self::assertNull($this->onSite($broken, static fn (): ?string => $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare(
+            "SELECT option_value FROM `{$GLOBALS['wpdb']->options}` WHERE option_name = %s",
+            NetworkKernel::COMPONENT . '_site_activation_retry',
+        ))), 'a completed repair drops its claim');
+    }
+
     #[Test]
     public function aSiteCreatedOnTheNetworkIsLeftAloneWhenThePluginIsNotActiveThere(): void
     {
@@ -300,6 +362,32 @@ final class NetworkLifecycleTest extends TestCase
         unlink($log);
 
         return $output;
+    }
+
+    /**
+     * A new request of the plugin on `$siteId`: the kernel is initialised
+     * again, as `plugins_loaded` does, on the site's admin or its front. The
+     * admin is the screen WordPress sets in `wp-admin`, which `is_admin()`
+     * reads. Returns what the request wrote to the PHP error log.
+     */
+    private function requestOnSite(int $siteId, bool $admin): string
+    {
+        WpKernel::resetAll();
+        $this->removeHooks();
+
+        require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+
+        require_once ABSPATH . 'wp-admin/includes/screen.php';
+
+        return $this->quietly(fn (): mixed => $this->onSite($siteId, static function () use ($admin): void {
+            $GLOBALS['current_screen'] = $admin ? WP_Screen::get('dashboard') : null;
+
+            try {
+                NetworkKernel::init();
+            } finally {
+                unset($GLOBALS['current_screen']);
+            }
+        }));
     }
 
     private function site(string $path): int

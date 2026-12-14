@@ -315,6 +315,24 @@ was the bare logical name. A plugin that passed `$wpdb->prefix . 'x'` passes
 `'x'`. A table created under the bare name on such a site has a new physical
 name now; the plugin renames it in its own upgrade.
 
+A name that already starts with the full prefix (`$wpdb->prefix` or the
+network's `$wpdb->base_prefix`, then a plugin prefix that is not empty) is
+still prefixed again, and from 2.0.0 it is reported through
+`_doing_it_wrong()`, once per name, with the table it names and the logical
+name expected: a defect fix, where the doubled `wp_acme_wp_acme_` table was
+silent before. With `WP_DEBUG` on, WordPress shows it as a notice.
+
+Schema runs: `WpDbDeltaSchemaBuilderAdapter` checks every statement of its
+`dbDelta()` run. A statement that failed before the last one used to pass
+unnoticed, because each query clears the error of the one before; from 2.0.0
+the run throws `MiddagPersistenceException` with the first failed statement
+and its error, and the schema version does not advance. This is a defect fix:
+a schema that failed silently before now fails the install or the upgrade.
+A run over an unchanged table no longer sends `ALTER COLUMN ... SET DEFAULT`
+for a default the server writes another way (`1.5` for `1.50`), and a
+`DOUBLE` default written with an exponent (`1e3`, `1.0E+25`) is no longer
+refused as a changed default.
+
 Privacy providers: `PrivacyRegistrar::addProviderFactory(string $key, Closure
 $factory)` is new. The factory runs at most once per request, the first time a
 `wp_privacy_personal_data_exporters` or `wp_privacy_personal_data_erasers`

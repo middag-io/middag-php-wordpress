@@ -14,6 +14,24 @@ CI runs it once per supported WordPress major (the latest major and the
 previous one), on the newest patch release of each, against each LTS series
 of MySQL (8.0, 8.4) and MariaDB (10.11, 11.4).
 
+## Order and coverage
+
+`phpunit.integration.xml` runs the suite in the order the WordPress
+consumers (the demo's WordPress shell and the WordPress boilerplate) use the
+`@api` types, so a break in what they name shows first:
+
+1. **Consumer surface** (`tests/Integration/Consumer`): the types the
+   consumers name that no other test here reaches, wired as they wire them
+   (`Consumer/Fixture/ConsumerKernel`): the admin menu with its fallback
+   (`AdminRouteRegistrar`, `MenuPage`, `AdminPageFallbackInterface`), the
+   capability registrar, the messenger's WP-CLI commands, the settings field
+   types, the post type definitions, the privacy registrar with a provider
+   factory, and the Action Scheduler check.
+2. **Kernel and boot**: `WpKernel`, `WpBootstrap`, `WpPluginOptions`.
+3. **HTTP entries and routing**: the router, the REST and front registrars,
+   the controllers, the request factory, the session, the gate.
+4. **Settings**, 5. **Messenger**, 6. **Database**, then the rest.
+
 ## Run it locally
 
 1. Start a MySQL or MariaDB database, for example MySQL 8.4 (`mariadb:11.4`
@@ -55,7 +73,8 @@ WordPress belongs to that major.
 
 `tests/Integration/Multisite` runs the WP-011 multisite rules on a real
 WordPress network: network activation and deactivation, a site created or
-deleted on the network, and the uninstall of every site. It has its own
+deleted on the network, the repair of a site whose activation failed when
+the network created it, and the uninstall of every site. It has its own
 configuration (`phpunit.multisite.xml`) and bootstrap, on the same tree and
 database variables:
 
