@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Multisite;
 
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Runtime\WpSiteActivationNotice;
 use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -216,16 +217,25 @@ final class NetworkLifecycleTest extends TestCase
         NetworkKernel::$sites = [];
         $this->requestOnSite($broken, admin: true);
         self::assertSame([], NetworkKernel::$sites, 'within the retry interval');
+        self::assertFalse($this->onSite($broken, static fn (): bool => (new WpSiteActivationNotice(NetworkKernel::COMPONENT))->claimRetry()), 'the claim row refuses a second claim');
 
-        // After the interval, the next admin request to the site completes its activation.
-        $this->onSite($broken, static fn (): bool => delete_transient(NetworkKernel::COMPONENT . '_site_activation_retry'));
+        // After the interval, the next admin request to the site takes the
+        // stale claim over and completes its activation.
+        $this->onSite($broken, static fn (): false|int => $GLOBALS['wpdb']->update(
+            $GLOBALS['wpdb']->options,
+            ['option_value' => (string) (time() - WpSiteActivationNotice::RETRY_INTERVAL)],
+            ['option_name' => NetworkKernel::COMPONENT . '_site_activation_retry'],
+        ));
         $this->requestOnSite($broken, admin: true);
 
         self::assertSame(['activate@' . $broken], NetworkKernel::$sites);
         self::assertFalse(get_site_option($option, false), 'the repaired site leaves the list');
         self::assertNotFalse($this->onSite($broken, static fn (): false|int => wp_next_scheduled($sweep)), 'the session sweep is scheduled on the repaired site');
         self::assertTrue($this->tableExists($broken, 'netk_messenger_failures'));
-        self::assertFalse($this->onSite($broken, static fn (): mixed => get_transient(NetworkKernel::COMPONENT . '_site_activation_retry')));
+        self::assertNull($this->onSite($broken, static fn (): ?string => $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare(
+            "SELECT option_value FROM `{$GLOBALS['wpdb']->options}` WHERE option_name = %s",
+            NetworkKernel::COMPONENT . '_site_activation_retry',
+        ))), 'a completed repair drops its claim');
     }
 
     #[Test]
