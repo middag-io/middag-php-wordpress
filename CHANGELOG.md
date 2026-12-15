@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-rc.14](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.13...v2.0.0-rc.14) (2026-12-15)
+
+
+### Features
+
+* **http:** read the date input time zone from the WordPress site time zone ([f955fd9](https://github.com/middag-io/middag-php-wordpress/commit/f955fd9e66d94bf9d9e3b9469b5e91034a9440b7))
+
+
+### Bug Fixes
+
+* **database:** check a table name for a doubled prefix once per site prefix ([deda009](https://github.com/middag-io/middag-php-wordpress/commit/deda009a88a663fd7e88d602b3a03587a176b0e6))
+* **database:** check every dbDelta() statement and send no SET DEFAULT for an unchanged default ([46dac31](https://github.com/middag-io/middag-php-wordpress/commit/46dac310a5eaf661aba07e3985326d592ef0ee1a))
+* **database:** report a table name that already carries the full prefix ([9be663a](https://github.com/middag-io/middag-php-wordpress/commit/9be663aa1994482b788dc2efbaea0c2fb4169c82))
+* **deps:** require middag-io/framework ^2.0.0-rc.25 for the input time zone port ([ebf7139](https://github.com/middag-io/middag-php-wordpress/commit/ebf713936a2fbb7715d9f3a8d34bc212b68984b2))
+* **runtime:** claim a site's activation repair with one atomic insert ([63d82be](https://github.com/middag-io/middag-php-wordpress/commit/63d82beaac1780f839d815fb50360af93422e21d))
+* **runtime:** repair a site whose activation failed when the network created it ([4301d6d](https://github.com/middag-io/middag-php-wordpress/commit/4301d6dd1d7ddfd237ea6078120a0f498d547795))
+* **support:** pass the arguments of a hook to WordPress as positional ones ([1e937d9](https://github.com/middag-io/middag-php-wordpress/commit/1e937d94c8d63586641d936308f85ddc14a6e04d))
+
 ## [2.0.0-rc.13](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.12...v2.0.0-rc.13) (2026-12-08)
 
 
