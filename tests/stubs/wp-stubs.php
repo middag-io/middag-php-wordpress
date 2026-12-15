@@ -2508,3 +2508,30 @@ if (!function_exists('plugin_basename')) {
         return basename(dirname($file)) . '/' . basename($file);
     }
 }
+
+// Stubbed wp_timezone_string() and wp_timezone(), as WordPress writes them
+// (functions.php): the `timezone_string` option, or the `gmt_offset` option as
+// a `±HH:MM` offset when the site picked an offset instead of a city.
+if (!function_exists('wp_timezone_string')) {
+    function wp_timezone_string(): string
+    {
+        $timezoneString = get_option('timezone_string');
+
+        if (\is_string($timezoneString) && '' !== $timezoneString) {
+            return $timezoneString;
+        }
+
+        $offset = (float) get_option('gmt_offset');
+        $hours = (int) $offset;
+        $minutes = $offset - $hours;
+
+        return \sprintf('%s%02d:%02d', $offset < 0 ? '-' : '+', abs($hours), abs($minutes * 60));
+    }
+}
+
+if (!function_exists('wp_timezone')) {
+    function wp_timezone(): DateTimeZone
+    {
+        return new DateTimeZone(wp_timezone_string());
+    }
+}

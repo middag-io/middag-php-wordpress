@@ -260,6 +260,19 @@ What the host must still do at boot:
 
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
+- **Choose the input time zone.** A date-time a person types without an
+  offset (`2026-12-11T10:00`), and a calendar date, are read in the
+  framework's input time zone, UTC by default; the adapter does not change it.
+  To read them in the site time zone (`wp_timezone()`, Settings > General),
+  bind `WpInputTimeZoneProvider` in your container, before or after the
+  framework defaults (WP-006, row 48):
+
+  ```php
+  $builder->register(
+      \Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface::class,
+      \Middag\WordPress\Http\WpInputTimeZoneProvider::class,
+  );
+  ```
 - **Keep the protected store and the container dump out of the web.** Both
   live under the uploads directory by default
   (`middaglib-private/<plugin-slug>-<segment>`, with a random segment per

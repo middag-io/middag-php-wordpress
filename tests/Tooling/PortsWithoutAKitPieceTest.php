@@ -44,6 +44,7 @@ final class PortsWithoutAKitPieceTest extends TestCase
         'ComponentNameResolverInterface',
         'FacadeLoaderInterface',
         'ExceptionRendererInterface',
+        'InputTimeZoneProviderInterface',
         'ActorResolverInterface',
         'OriginResolverInterface',
         'LoggerInterface',
