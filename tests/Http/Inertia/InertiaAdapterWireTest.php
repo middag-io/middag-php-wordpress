@@ -69,8 +69,10 @@ final class InertiaAdapterWireTest extends TestCase
     #[Test]
     public function eachComponentCarriesItsOwnAssetVersion(): void
     {
-        self::assertSame('1.0.0', self::page($this->serve(new WpComponentContext('plugin-a', '1.0.0'), ['X-Inertia' => 'true'])->render('A'))['version']);
-        self::assertSame('2.0.0', self::page($this->serve(new WpComponentContext('plugin-b', '2.0.0'), ['X-Inertia' => 'true'])->render('B'))['version']);
+        // The framework prefixes the build with the page contract version
+        // (`{contract}.{build}`); the build part is the component's own.
+        self::assertStringEndsWith('1.0.0', self::page($this->serve(new WpComponentContext('plugin-a', '1.0.0'), ['X-Inertia' => 'true'])->render('A'))['version']);
+        self::assertStringEndsWith('2.0.0', self::page($this->serve(new WpComponentContext('plugin-b', '2.0.0'), ['X-Inertia' => 'true'])->render('B'))['version']);
     }
 
     /**

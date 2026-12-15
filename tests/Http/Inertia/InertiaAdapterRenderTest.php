@@ -48,7 +48,7 @@ final class InertiaAdapterRenderTest extends TestCase
         $page = self::page($response);
         self::assertSame('Dashboard', $page['component']);
         self::assertSame('hello', $page['props']['greeting']);
-        self::assertSame('5.0.0', $page['version']);
+        self::assertStringEndsWith('5.0.0', $page['version']);
         self::assertSame('/wp-admin/admin.php?page=middag', $page['url']);
     }
 
