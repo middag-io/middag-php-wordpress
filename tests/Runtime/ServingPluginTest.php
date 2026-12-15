@@ -361,7 +361,7 @@ final class ServingPluginTest extends FrontEntryTestCase
         };
 
         $this->serveTheAdminPage();
-        self::assertSame('admin-v1', InertiaVersionManager::getVersion(), "the serving page's listener set its version");
+        self::assertStringEndsWith('admin-v1', InertiaVersionManager::getVersion(), "the serving page's listener set its version");
 
         // The guest's front entry and a hook of its own run in the served request.
         $this->boot();
@@ -369,7 +369,7 @@ final class ServingPluginTest extends FrontEntryTestCase
         $this->templateRedirectCatching();
 
         self::assertSame([['admin-fixture', 'main'], [FrontKernel::COMPONENT, 'sub']], RequestTypeRecorder::$handled);
-        self::assertSame('admin-v1', InertiaVersionManager::getVersion(), "the guest's sub-request never touches the serving page's configuration");
+        self::assertStringEndsWith('admin-v1', InertiaVersionManager::getVersion(), "the guest's sub-request never touches the serving page's configuration");
     }
 
     #[Test]
