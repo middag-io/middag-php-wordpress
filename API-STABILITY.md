@@ -1158,6 +1158,20 @@ framework's router contract and Symfony's `UrlGeneratorInterface`.
   The attributes are read through Symfony's `AttributeClassLoader`.
   `RestPathTranslator` keeps route defaults, optional placeholders, escaped
   literals and the separator when it builds a REST path.
+- **A route default reaches the action.** A default declared only on
+  `#[Route(defaults: [...])]` is carried with the route and written as a
+  request attribute, under the URL captures: a capture of the same name always
+  wins, as in Symfony. WordPress itself passes the captures and nothing else,
+  so the adapter carries the defaults in the route args and merges them when it
+  converts the request. Symfony's own keys (`_controller` and anything else
+  prefixed with `_`) are the framework's business and are left out; `locale:`
+  is refused outright at registration, because a WordPress REST route cannot
+  honour it.
+- **`#[Route(env: ...)]` is honoured.** Both route surfaces build their default
+  `RouteLoader` with the host's route environment, mapped from the framework's
+  environment by `RouteEnvironment::fromFrameworkEnvironment()`, so a route or
+  a class that declares `env` loads only in that environment. Passing a loader
+  of your own replaces that default, env included.
 
 WordPress owns matching on its own surfaces, so a few results differ from a
 plain Symfony router:
