@@ -41,6 +41,9 @@ final class ReadmeReferencesTest extends TestCase
         'LoggerFactory',
         'LogicException',
         'NOTICE',
+        // Symfony's URL generator contract, which WpRouter implements and the
+        // README names when it says a Symfony name keeps its behaviour here.
+        'UrlGeneratorInterface',
         'UserContextStamp',
     ];
 

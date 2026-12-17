@@ -26,6 +26,24 @@ store, transaction boundaries, and native post/user persistence.
 It binds the framework to a WordPress site. A WordPress plugin provides the
 composition root that wires it in.
 
+### Works like Symfony
+
+The framework under this adapter is Symfony, and a Symfony name keeps the
+Symfony behaviour here too: `#[Route]` and its arguments, `#[MapRequestPayload]`,
+the validator and its constraints, `UrlGeneratorInterface` and its exceptions.
+
+What changes is what WordPress takes over: it matches the REST and rewrite
+surfaces, decides the user, runs the queue on Action Scheduler and sends the
+response through its own output stack. Every consequence of that is written
+down, with the reason, in **[Works like Symfony](docs/works-like-symfony.md)** —
+a REST mismatch answering `404` and not `405`, login required by default on
+every surface, the nonce on cookie-authenticated REST calls, the response status
+winning over WordPress's, and the container dumped per plugin and per site. A
+difference that is not on that page is a bug.
+
+The framework's own page covers everything that is not WordPress's doing:
+[middag-io/framework, Works like Symfony](https://github.com/middag-io/middag-php-framework/blob/main/docs/works-like-symfony.md).
+
 ### What it does not include
 
 - No plugin features or governed domain capabilities (item storage, query
