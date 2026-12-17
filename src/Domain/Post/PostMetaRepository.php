@@ -57,6 +57,12 @@ final class PostMetaRepository
 
     public function setBatch(int $postId, array $data): void
     {
+        // WordPress counts meta rows from post 1; id 0 or below addresses no
+        // row, and delete_post_meta() would only answer false.
+        if ($postId < 1) {
+            return;
+        }
+
         foreach ($data as $key => $value) {
             if ($value === null) {
                 delete_post_meta($postId, $key);
@@ -68,11 +74,23 @@ final class PostMetaRepository
 
     public function delete(int $postId, string $key): void
     {
+        // WordPress counts meta rows from post 1; id 0 or below addresses no
+        // row, and delete_post_meta() would only answer false.
+        if ($postId < 1) {
+            return;
+        }
+
         delete_post_meta($postId, $key);
     }
 
     public function deleteBatch(int $postId, array $keys): void
     {
+        // WordPress counts meta rows from post 1; id 0 or below addresses no
+        // row, and delete_post_meta() would only answer false.
+        if ($postId < 1) {
+            return;
+        }
+
         foreach ($keys as $key) {
             delete_post_meta($postId, $key);
         }

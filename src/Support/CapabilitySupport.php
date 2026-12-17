@@ -160,13 +160,15 @@ final class CapabilitySupport
         $normalized = [];
 
         foreach ($capabilities as $key => $value) {
-            if (is_int($key)) {
+            // A positional entry is a capability; a keyed one is the
+            // `name => granted` map, whose value is the boolean.
+            if (is_int($key) && !is_bool($value)) {
                 $normalized[$key] = self::capabilityString($value);
 
                 continue;
             }
 
-            $normalized[$key] = $value;
+            $normalized[$key] = is_bool($value) ? $value : self::capabilityString($value);
         }
 
         return $normalized;

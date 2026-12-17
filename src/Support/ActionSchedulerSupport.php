@@ -163,7 +163,9 @@ final class ActionSchedulerSupport
             ? $wpdb->prepare("UPDATE {$table} SET status = %s, last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND status = %s", self::STATUS_REDELIVERING, current_time('mysql', true), current_time('mysql'), $actionId, 'failed')
             : $wpdb->prepare("UPDATE {$table} SET last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND status = %s AND last_attempt_gmt < %s", current_time('mysql', true), current_time('mysql'), $actionId, self::STATUS_REDELIVERING, gmdate('Y-m-d H:i:s', $staleBefore));
 
-        return $wpdb->query($sql) === 1;
+        // prepare() answers null when it refuses the query, and query() must
+        // never be handed that null: treat it as "nothing was updated".
+        return \is_string($sql) && $wpdb->query($sql) === 1;
     }
 
     /**
@@ -174,7 +176,11 @@ final class ActionSchedulerSupport
     {
         $wpdb = self::wpdb();
         $table = self::table($wpdb, 'actionscheduler_actions');
-        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'failed', $actionId, self::STATUS_REDELIVERING));
+        $sql = $wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'failed', $actionId, self::STATUS_REDELIVERING);
+
+        if (\is_string($sql)) {
+            $wpdb->query($sql);
+        }
     }
 
     /**
@@ -216,7 +222,11 @@ final class ActionSchedulerSupport
     {
         $wpdb = self::wpdb();
         $table = self::table($wpdb, 'actionscheduler_actions');
-        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'canceled', $actionId, self::STATUS_REDELIVERING));
+        $sql = $wpdb->prepare("UPDATE {$table} SET status = %s WHERE action_id = %d AND status = %s", 'canceled', $actionId, self::STATUS_REDELIVERING);
+
+        if (\is_string($sql)) {
+            $wpdb->query($sql);
+        }
         ActionScheduler::logger()->log((string) $actionId, $note);
     }
 

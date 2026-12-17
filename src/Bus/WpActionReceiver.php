@@ -53,7 +53,12 @@ final class WpActionReceiver implements ReceiverInterface
                 continue;
             }
 
-            unset($this->rows[$key]);
+            // Dropped by key and reindexed in one step, so the queue stays a list.
+            $this->rows = array_values(array_filter(
+                $this->rows,
+                static fn (int|string $index): bool => $index !== $key,
+                \ARRAY_FILTER_USE_KEY,
+            ));
 
             try {
                 $envelope = $this->serializer->decode(['body' => $row['args']['body'] ?? null, 'headers' => $row['args']['headers'] ?? null]);

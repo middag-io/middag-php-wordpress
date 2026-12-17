@@ -41,7 +41,9 @@ final class InertiaAdapterRenderEscapeTest extends TestCase
     {
         $html = $this->render('Dashboard', ['title' => '<script>alert(1)</script>']);
 
-        self::assertStringStartsWith('<div id="middag-app" data-page="', $html);
+        // The mount element carries the root contract of the client library
+        // before the payload: the class its CSS is scoped to and the scope.
+        self::assertStringStartsWith('<div id="middag-app" class="middag-root" data-middag-scope="middag" data-page="', $html);
         self::assertStringEndsWith('"></div>', $html);
         self::assertStringNotContainsString('<script>', $html);
     }

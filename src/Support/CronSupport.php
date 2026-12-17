@@ -28,7 +28,7 @@ final class CronSupport
      * Next scheduled UNIX timestamp for a hook, or false when not scheduled
      * (or the cron API is unavailable).
      *
-     * @param array<int, mixed> $args
+     * @param list<mixed> $args
      */
     public static function nextScheduled(string $hook, array $args = []): false|int
     {
@@ -45,7 +45,7 @@ final class CronSupport
      * Schedule a recurring event. Returns false when scheduling fails or the
      * cron API is unavailable.
      *
-     * @param array<int, mixed> $args
+     * @param list<mixed> $args
      */
     public static function scheduleEvent(int $timestamp, string $recurrence, string $hook, array $args = []): bool
     {
@@ -66,7 +66,7 @@ final class CronSupport
      * pair is already scheduled within the next ten minutes; callers that need
      * per-job identity must make $args distinct per job.
      *
-     * @param array<int, mixed> $args
+     * @param list<mixed> $args
      */
     public static function scheduleSingleEvent(int $timestamp, string $hook, array $args = []): bool
     {
@@ -83,7 +83,7 @@ final class CronSupport
      * Unschedule a single occurrence of an event. Returns false when the cron
      * API is unavailable.
      *
-     * @param array<int, mixed> $args
+     * @param list<mixed> $args
      */
     public static function unscheduleEvent(int $timestamp, string $hook, array $args = []): bool
     {

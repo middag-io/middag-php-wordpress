@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
+use Middag\Framework\Http\Routing\RouteEnvironment;
+use Middag\Framework\Shared\Util\Environment;
+
 /**
  * The WordPress end of the framework's environment hint.
  *
@@ -20,6 +23,9 @@ namespace Middag\WordPress\Runtime;
  * (`local`, `development`, `staging`, `production`) to its own names after
  * `PHPUNIT_TEST`, `MIDDAG_ENV` and `APP_ENV`. Boot step 1 hands the value to
  * `Environment::reportHostHint()`.
+ *
+ * {@see routeEnvironment()} is the other end of the same hint: the route
+ * environment the route loader matches `#[Route(env: ...)]` against.
  *
  * @internal
  */
@@ -34,5 +40,18 @@ final class WpEnvironment
     public static function hint(): ?string
     {
         return \function_exists('wp_get_environment_type') ? wp_get_environment_type() : null;
+    }
+
+    /**
+     * The route environment of this request, for `#[Route(env: ...)]`.
+     *
+     * The framework's `Environment` has already mapped the hint reported at
+     * boot step 1 onto its own name, and `RouteEnvironment` maps that onto the
+     * three route names (`dev`, `test`, `prod`), anything unknown being `prod`.
+     * The adapter keeps no table of its own.
+     */
+    public static function routeEnvironment(): string
+    {
+        return RouteEnvironment::fromFrameworkEnvironment(Environment::getEnvironment());
     }
 }

@@ -332,7 +332,7 @@ final class AdminRouteRegistrar
             // The path matches routes for other methods only. A 405 would
             // list their methods: when one of them is another page's, the
             // answer is the 404 of a path that matches nothing.
-            if (!$this->allowedRoutesBelongTo($page, $request, $methodNotAllowedException->getAllowedMethods())) {
+            if (!$this->allowedRoutesBelongTo($page, $request, array_values($methodNotAllowedException->getAllowedMethods()))) {
                 return $this->responder->notFound($request);
             }
 

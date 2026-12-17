@@ -19,6 +19,7 @@ use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
+use Middag\WordPress\Runtime\WpEnvironment;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -60,10 +61,19 @@ final class WpRouter implements RouterInterface, UrlGeneratorInterface
 
     private readonly UrlGenerator $generator;
 
+    private readonly RouteLoaderInterface $loader;
+
+    /**
+     * Without a loader, the default one carries the route environment of the
+     * host, so `#[Route(env: ...)]` is honoured on WordPress as it is on the
+     * standalone composition. A null default is the only way to build it: a
+     * promoted default cannot call a method.
+     */
     public function __construct(
-        private readonly RouteLoaderInterface $loader = new RouteLoader(),
+        ?RouteLoaderInterface $loader = null,
         private readonly WpRequestFactory $requests = new WpRequestFactory(),
     ) {
+        $this->loader = $loader ?? new RouteLoader(WpEnvironment::routeEnvironment());
         $this->routes = new RouteCollection();
         $this->context = $this->defaultContext();
         $this->generator = new UrlGenerator($this->routes, $this->context);
