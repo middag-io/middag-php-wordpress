@@ -53,12 +53,11 @@ composer test:cov # PHPUnit with line coverage
   The file's header lists the families and the reason for each. A new error is
   fixed in the code; it goes in the baseline only when it is shown to belong to
   one of those families, and the header is updated with it.
-- **Line coverage has a floor in CI**, measured once with PCOV on PHP 8.3: a
-  run under the floor fails the pull request, and a run exactly on it passes.
-  **TODO:** write the measured floor here, and in `coverage-floor` of
-  `.github/workflows/ci.yml`, as soon as the coverage job has published the
-  figure. Raise the floor when the real figure rises; never lower it to make a
-  red run green.
+- **Line coverage has a floor of 78.51%** in CI, measured once with PCOV on
+  PHP 8.3 — 5353 of 6818 lines when the job was turned on. A run under the
+  floor fails the pull request, and a run exactly on it passes. Raise the floor
+  when the real figure rises; never lower it to make a red run green. Measure
+  locally with `composer test:cov`.
 
 The container dump tests write real directories, never under a system
 temporary directory (the dump refuses one): under the repository's
