@@ -242,7 +242,7 @@ final readonly class SettingsPageRegistrar
                         default: $field->default,
                         capability: $capability,
                         sanitizer: $field->resolveSanitizer(),
-                        page: $tabPage,
+                        page: $tabPage === '' ? null : $tabPage,
                         section: $section->id,
                         title: $field->title,
                         render: fn (): string => $this->echoField($field),

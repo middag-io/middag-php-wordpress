@@ -178,9 +178,17 @@ final class PostQueryBuilder
     {
         $query = new WP_Query($this->args);
 
-        return $query->posts;
+        // WP_Query::$posts is the ids when `fields` asked for them, and null
+        // before the query runs; this query asks for objects.
+        return array_values(array_filter(
+            $query->posts ?? [],
+            static fn (mixed $post): bool => $post instanceof WP_Post,
+        ));
     }
 
+    /**
+     * @return array{data: list<WP_Post>, total: int, per_page: int, current_page: int, pages: int}
+     */
     public function paginate(): array
     {
         $args = $this->args;
@@ -189,7 +197,10 @@ final class PostQueryBuilder
         $query = new WP_Query($args);
 
         return [
-            'data' => $query->posts,
+            'data' => array_values(array_filter(
+                $query->posts ?? [],
+                static fn (mixed $post): bool => $post instanceof WP_Post,
+            )),
             'total' => $query->found_posts,
             'per_page' => (int) ($args['posts_per_page'] ?? 20),
             'current_page' => (int) ($args['paged'] ?? 1),
@@ -227,7 +238,8 @@ final class PostQueryBuilder
 
         $query = new WP_Query($args);
 
-        return $query->posts;
+        // `fields => ids` was asked for above, so every row is an id.
+        return array_values(array_filter($query->posts ?? [], \is_int(...)));
     }
 
     public function find(int $id): ?WP_Post

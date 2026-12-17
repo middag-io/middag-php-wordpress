@@ -64,6 +64,12 @@ final class UserMeta
      */
     public function setBatch(int $userId, array $data): void
     {
+        // WordPress counts users from 1; id 0 or below addresses no user, and
+        // delete_user_meta() would only answer false.
+        if ($userId < 1) {
+            return;
+        }
+
         foreach ($data as $key => $value) {
             if ($value === null) {
                 delete_user_meta($userId, $key);
@@ -78,6 +84,12 @@ final class UserMeta
      */
     public function delete(int $userId, string $key): void
     {
+        // WordPress counts users from 1; id 0 or below addresses no user, and
+        // delete_user_meta() would only answer false.
+        if ($userId < 1) {
+            return;
+        }
+
         delete_user_meta($userId, $key);
     }
 

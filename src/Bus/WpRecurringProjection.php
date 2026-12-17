@@ -172,7 +172,9 @@ final class WpRecurringProjection
         }
 
         return static function (string $expression) use ($parser): void {
-            \call_user_func([$parser, 'factory'], $expression);
+            // The class was checked with class_exists() above; the call is
+            // dynamic because the parser is an optional dependency.
+            $parser::factory($expression);
         };
     }
 

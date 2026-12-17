@@ -125,6 +125,10 @@ final class ShortcodeSupport
                 return (new ReflectionMethod($callback[0], $callback[1]))->getAttributes(TrustedOutput::class) !== [];
             }
 
+            if (!is_string($callback)) {
+                return false;
+            }
+
             $reflection = str_contains($callback, '::')
                 ? ReflectionMethod::createFromMethodName($callback)
                 : new ReflectionFunction($callback);
