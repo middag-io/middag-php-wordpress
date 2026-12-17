@@ -282,13 +282,16 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
         }
 
         $token = bin2hex(random_bytes(16));
-        $updated = $this->wpdb->query($this->wpdb->prepare(
+        $sql = $this->wpdb->prepare(
             'UPDATE ' . $this->tableName() . ' SET claim_token = %s, claimed_until = %d WHERE id = %d AND claimed_until < %d',
             $token,
             $now + self::CLAIM_SECONDS,
             $id,
             $now,
-        ));
+        );
+
+        // prepare() answers null when it refuses the query; query() never sees it.
+        $updated = \is_string($sql) ? $this->wpdb->query($sql) : false;
 
         if ($updated !== 1) {
             return false;
@@ -309,7 +312,18 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
 
         try {
             $headers = json_decode((string) $row['headers'], true, 32, JSON_THROW_ON_ERROR);
-            $envelope = $this->serializer->decode(['body' => $row['body'], 'headers' => \is_array($headers) ? $headers : null]);
+
+            // The row comes back from the database as strings keyed by column;
+            // the serializer takes a string body and string headers keyed by name.
+            $encoded = ['body' => (string) $row['body']];
+
+            if (\is_array($headers)) {
+                foreach ($headers as $name => $value) {
+                    $encoded['headers'][(string) $name] = (string) $value;
+                }
+            }
+
+            $envelope = $this->serializer->decode($encoded);
         } catch (Throwable $throwable) {
             $this->logger->error('The failed message {id} of table {table} cannot be decoded and is skipped.', ['id' => $id, 'table' => $this->table, 'exception_class' => $throwable::class]);
 

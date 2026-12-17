@@ -186,11 +186,14 @@ final readonly class WpSiteActivationNotice
 
     private function insertClaim(wpdb $wpdb, string $lock): bool
     {
-        $inserted = $wpdb->query($wpdb->prepare(
+        $sql = $wpdb->prepare(
             "INSERT IGNORE INTO `{$wpdb->options}` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s, 'no')",
             $lock,
             (string) time(),
-        ));
+        );
+
+        // prepare() answers null when it refuses the query; query() never sees it.
+        $inserted = \is_string($sql) ? $wpdb->query($sql) : false;
 
         return $inserted === 1;
     }

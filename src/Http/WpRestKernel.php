@@ -73,6 +73,14 @@ final class WpRestKernel
     /** The key of a registered endpoint that names this kernel's action. */
     public const string HANDLER_KEY = '_middaglib_rest_action';
 
+    /**
+     * The route args key that carries the `#[Route]` defaults of the route, so
+     * a default declared only on the attribute reaches the action as a request
+     * attribute. WordPress has no notion of a route default: it passes the URL
+     * captures and nothing else.
+     */
+    public const string DEFAULTS_KEY = '_middaglib_rest_defaults';
+
     /** The challenge of a 401, the one the kernel's access listener sends. */
     public const string CHALLENGE = 'Session';
 
@@ -152,10 +160,11 @@ final class WpRestKernel
      * rule whatever the compile pass read.
      *
      * @param list<string> $methods
+     * @param class-string $controllerClass
      *
      * @throws LogicException when the action does not exist or is not a public instance method, its access cannot be read, it requires login and declares no capability, or it declares login or a capability whose port is not bound; nothing is registered then
      */
-    public function registerRoute(string $apiNamespace, string $path, array $methods, string $controllerClass, string $action): void
+    public function registerRoute(string $apiNamespace, string $path, array $methods, string $controllerClass, string $action, array $defaults = []): void
     {
         $route = sprintf('"%s%s" (%s::%s())', $apiNamespace, $path, $controllerClass, $action);
 
@@ -192,6 +201,7 @@ final class WpRestKernel
             'callback' => fn (WP_REST_Request $request): WP_REST_Response => $this->handle($controllerClass, $action, $request),
             'permission_callback' => fn (WP_REST_Request $request): bool|WP_Error => $this->authorize($controllerClass, $action, $request),
             self::HANDLER_KEY => [$this->token, $controllerClass, $action],
+            self::DEFAULTS_KEY => $defaults,
         ]);
 
         $this->registered[] = ['namespace' => $apiNamespace, 'path' => $path, 'methods' => $methods, 'controller' => $controllerClass, 'action' => $action];
@@ -485,6 +495,30 @@ final class WpRestKernel
     }
 
     /**
+     * Write the `#[Route]` defaults of the matched route as request
+     * attributes, under the captures: an attribute already set, which is a URL
+     * capture or one of the adapter's own, always wins, as a capture wins over
+     * a default in Symfony.
+     *
+     * @internal the merge rule, exposed so it can be read and tested on its own
+     *
+     * @param array<array-key, mixed> $defaults
+     */
+    public static function applyRouteDefaults(Request $request, array $defaults): void
+    {
+        // Read once: the captures as they are, before any default is written,
+        // so one default can never shadow another's test. `array_key_exists`
+        // and not `->has()`: WP-011 keeps `has()` out of src/.
+        $captured = $request->attributes->all();
+
+        foreach ($defaults as $name => $value) {
+            if (!\array_key_exists((string) $name, $captured)) {
+                $request->attributes->set((string) $name, $value);
+            }
+        }
+    }
+
+    /**
      * The `WP_Error` of a refusal: the code is `ErrorCode::resolve()`'s, so it
      * equals the envelope the kernel renders (WP-007, rule 10).
      */
@@ -551,6 +585,12 @@ final class WpRestKernel
     {
         if (!isset($this->converted[$request])) {
             $converted = $this->requests->fromRestRequest($request);
+
+            // The `#[Route]` defaults of the matched route; WordPress itself
+            // carries only the captures.
+            $defaults = $request->get_attributes()[self::DEFAULTS_KEY] ?? [];
+            self::applyRouteDefaults($converted, \is_array($defaults) ? $defaults : []);
+
             // A REST client always gets the JSON answer, never a login redirect.
             $converted->attributes->set('_format', 'json');
             $this->converted[$request] = $converted;

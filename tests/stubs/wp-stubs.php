@@ -58,6 +58,19 @@ if (!class_exists('WP_REST_Request')) {
 
         private ?array $jsonParams = null;
 
+        /** The matched route's args, as WordPress hands them to the handler. */
+        private array $attributes = [];
+
+        public function get_attributes(): array
+        {
+            return $this->attributes;
+        }
+
+        public function set_attributes(array $attributes): void
+        {
+            $this->attributes = $attributes;
+        }
+
         public function get_route(): string
         {
             return $this->route;

@@ -835,10 +835,10 @@ abstract class WpKernel implements HostKernelInterface
 
         $names = new WpTableNames($wpdb, $options->tablePrefix);
 
-        return array_map(
+        return array_values(array_map(
             $names->physical(...),
             (new SchemaBuilder())->loadFromClasses(static::schemaClasses())->tables(),
-        );
+        ));
     }
 
     /**

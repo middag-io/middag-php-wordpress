@@ -54,6 +54,7 @@ final class MetaSupport
 
     /**
      * @param 'comment'|'post'|'term'|'user' $type
+     * @param int<0, max>                    $objectId
      */
     public static function delete(string $type, int $objectId, string $key, mixed $value = ''): bool
     {

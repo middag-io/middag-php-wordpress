@@ -380,6 +380,15 @@ final readonly class WpRequestFactory
         }
 
         parse_str($request->getContent(), $data);
-        $request->request->replace($data);
+
+        // parse_str() keys a numeric field name as an int; the input bag is
+        // keyed by string.
+        $parsed = [];
+
+        foreach ($data as $key => $value) {
+            $parsed[(string) $key] = $value;
+        }
+
+        $request->request->replace($parsed);
     }
 }

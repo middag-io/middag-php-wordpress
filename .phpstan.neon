@@ -1,5 +1,6 @@
 includes:
     - vendor/phpstan/phpstan-deprecation-rules/rules.neon
+    - phpstan-baseline.neon
 
 parameters:
     # Per-repo cache. PHPStan's default `tmpDir` is
@@ -12,7 +13,7 @@ parameters:
     # already gitignored here.
     tmpDir: %currentWorkingDirectory%/.cache/phpstan
     phpVersion: 80300
-    level: 6
+    level: 8
     paths:
         - src
     scanFiles:

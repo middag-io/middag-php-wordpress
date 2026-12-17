@@ -100,7 +100,7 @@ final class WpMailTransport extends AbstractHostTransport
             $failure = $error;
         };
         $altBody = static function (object $mailer) use ($html, $text): void {
-            if ($html !== null && $text !== null && property_exists($mailer, 'Body') && $mailer->Body === $html) {
+            if ($html !== null && $text !== null && property_exists($mailer, 'Body') && property_exists($mailer, 'AltBody') && $mailer->Body === $html) {
                 $mailer->AltBody = $text;
             }
         };

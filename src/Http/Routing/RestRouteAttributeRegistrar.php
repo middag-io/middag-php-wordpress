@@ -18,6 +18,7 @@ use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpBootstrap;
+use Middag\WordPress\Runtime\WpEnvironment;
 use ReflectionClass;
 use ReflectionMethod;
 use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
@@ -57,6 +58,8 @@ final class RestRouteAttributeRegistrar
 
     private readonly string $apiNamespace;
 
+    private readonly RouteLoaderInterface $loader;
+
     /**
      * @param ServiceLocator<mixed> $restControllers the services tagged `middag.rest_controller`
      */
@@ -65,9 +68,12 @@ final class RestRouteAttributeRegistrar
         HostComponentContextInterface $context,
         #[AutowireLocator(WpBootstrap::REST_CONTROLLER_TAG)]
         private readonly ServiceLocator $restControllers,
-        private readonly RouteLoaderInterface $loader = new RouteLoader(),
+        ?RouteLoaderInterface $loader = null,
         string $apiVersion = 'v1',
     ) {
+        // Without a loader, the default one carries the route environment of
+        // the host, so `#[Route(env: ...)]` is honoured on the REST surface.
+        $this->loader = $loader ?? new RouteLoader(WpEnvironment::routeEnvironment());
         $this->apiNamespace = $context->componentName() . '/' . $apiVersion;
     }
 
@@ -88,7 +94,7 @@ final class RestRouteAttributeRegistrar
      * Every registered controller's `#[Route]` attributes as WordPress route
      * specs; an empty `methods` list means every method.
      *
-     * @return list<array{path: string, methods: list<string>, controller: class-string, action: string}>
+     * @return list<array{path: string, methods: list<string>, controller: class-string, action: string, defaults: array<string, mixed>}>
      *
      * @throws LogicException when a controller is not a tagged service, or a route declares a field WordPress cannot honour
      */
@@ -116,6 +122,7 @@ final class RestRouteAttributeRegistrar
                     'methods' => array_values($route->getMethods()),
                     'controller' => $class,
                     'action' => $action,
+                    'defaults' => self::routeDefaults($route->getDefaults()),
                 ];
             }
         }
@@ -130,8 +137,28 @@ final class RestRouteAttributeRegistrar
     public function register(): void
     {
         foreach ($this->buildRoutes() as $spec) {
-            $this->kernel->registerRoute($this->apiNamespace, $spec['path'], $spec['methods'], $spec['controller'], $spec['action']);
+            $this->kernel->registerRoute($this->apiNamespace, $spec['path'], $spec['methods'], $spec['controller'], $spec['action'], $spec['defaults']);
         }
+    }
+
+    /**
+     * The defaults a `#[Route]` declares, as the action receives them.
+     *
+     * Symfony's own keys are left out: `_controller`, `_format`, `_locale` and
+     * anything else the router writes are the framework's business, never the
+     * action's. What stays is what the developer wrote on the attribute.
+     *
+     * @param array<string, mixed> $defaults
+     *
+     * @return array<string, mixed>
+     */
+    private static function routeDefaults(array $defaults): array
+    {
+        return array_filter(
+            $defaults,
+            static fn (string $name): bool => !str_starts_with($name, '_'),
+            \ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

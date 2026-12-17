@@ -51,10 +51,27 @@ final class NoPluginNamedDefaultTest extends TestCase
     /** @var list<int> */
     private const array SCANNED_TOKENS = [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_COMMENT, T_DOC_COMMENT];
 
+    /**
+     * The one literal of the brand that is not a plugin default: the root class
+     * of the client library's CSS, which {@see WpInertiaConfiguration} writes on
+     * the Inertia mount element. The library scopes every rule it ships to
+     * `.middag-root[data-middag-scope="<scope>"]`
+     * (middag-io/middag-react#252), so the class is the library's own name and
+     * is the same for every plugin; the `data-middag-scope` attribute beside it,
+     * which is the component name, is what keeps two plugins apart. Writing it
+     * is the contract, not a default a plugin could configure.
+     *
+     * @var array<string, list<string>>
+     */
+    private const array ALLOWED_BY_FILE = [
+        'WpInertiaConfiguration.php' => ['middag-root', 'middag-scope', 'middag-react'],
+    ];
+
     #[Test]
     #[DataProvider('sourceFileProvider')]
     public function sourceFileNamesNoPlugin(string $path): void
     {
+        $allowed = self::ALLOWED_BY_FILE[basename($path)] ?? [];
         $violations = [];
 
         foreach (token_get_all((string) file_get_contents($path)) as $token) {
@@ -66,7 +83,13 @@ final class NoPluginNamedDefaultTest extends TestCase
                 continue;
             }
 
-            if (preg_match(self::PLUGIN_NAME, $token[1]) === 1) {
+            $text = $token[1];
+
+            foreach ($allowed as $literal) {
+                $text = str_replace($literal, '', $text);
+            }
+
+            if (preg_match(self::PLUGIN_NAME, $text) === 1) {
                 $violations[] = sprintf('line %d: %s', $token[2], trim($token[1]));
             }
         }
@@ -103,6 +126,16 @@ final class NoPluginNamedDefaultTest extends TestCase
         ksort($files);
 
         return $files;
+    }
+
+    #[Test]
+    public function theOnlyAllowedLiteralIsStillRefusedEverywhereElse(): void
+    {
+        // The exception is per file: the same literal in any other file of
+        // src/ is a violation, so the allowance cannot spread by copy-paste.
+        self::assertSame(['WpInertiaConfiguration.php'], array_keys(self::ALLOWED_BY_FILE));
+        self::assertMatchesRegularExpression(self::PLUGIN_NAME, "'middag-root'");
+        self::assertMatchesRegularExpression(self::PLUGIN_NAME, "'data-middag-scope'");
     }
 
     #[Test]

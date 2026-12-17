@@ -252,7 +252,7 @@ final class WpRecurringScheduler
             }
         }
 
-        return $this->declarations;
+        return $this->declarations ?? [];
     }
 
     private function nextRun(string $every): int
