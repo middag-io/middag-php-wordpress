@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-rc.15](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.14...v2.0.0-rc.15) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inertia:** write the root class and the scope on the mount element ([fc2cb27](https://github.com/middag-io/middag-php-wordpress/commit/fc2cb274d319ebf11162460683b0cd7d4484b105))
+* route env, REST route defaults, the mount root contract, PHPStan level 8 and the coverage gate ([58dd660](https://github.com/middag-io/middag-php-wordpress/commit/58dd66076464c641616174bf4987d5aee0672ed0))
+* **routing:** honour route env and carry REST route defaults to the action ([ddc807b](https://github.com/middag-io/middag-php-wordpress/commit/ddc807bdf4b854db8f1a59b64a395739f2efec0c))
+* **stan:** make the baseline cover every supported wordpress-stubs series ([e4e146c](https://github.com/middag-io/middag-php-wordpress/commit/e4e146cb9c05be7a95da27df0e0c513597257a6e))
+* **types:** resolve the PHPStan level 8 findings of the adapter ([8a98934](https://github.com/middag-io/middag-php-wordpress/commit/8a9893468dc85e8c49ac41b9e1ca10f6f9649d66))
+
+
+### Documentation
+
+* add the Works like Symfony page of the WordPress adapter ([aca1110](https://github.com/middag-io/middag-php-wordpress/commit/aca1110e67811864e27b8f0ecbc9a1589090692e))
+* **api-stability:** say that route defaults reach the action and env is honoured ([4cf98ce](https://github.com/middag-io/middag-php-wordpress/commit/4cf98ce98213b4fe238676be8466d47b103120fe))
+* **symfony:** add the Works like Symfony page of the adapter ([4f047fb](https://github.com/middag-io/middag-php-wordpress/commit/4f047fb2ba081fc9078b96c2007467ab10c8cab3))
+
 ## [2.0.0-rc.14](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.13...v2.0.0-rc.14) (2026-12-15)
 
 
