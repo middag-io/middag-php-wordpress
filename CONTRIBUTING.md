@@ -39,9 +39,26 @@ infrastructure is required.
 Every change must pass:
 
 ```bash
-composer check   # PHP-CS-Fixer (dry-run) + Rector (dry-run) + PHPStan
+composer check   # PHP-CS-Fixer (dry-run) + Rector (dry-run) + PHPStan (level 8)
 composer test    # PHPUnit (includes the boundary guard test)
+composer test:cov # PHPUnit with line coverage
 ```
+
+- **PHPStan runs at level 8**, and `composer check:stan:ceiling` runs the same
+  level against the top of the supported PHP range. The baseline
+  (`phpstan-baseline.neon`) holds one thing only: the places where
+  `php-stubs/wordpress-stubs` declares a parameter of a WordPress function
+  more narrowly than a value the adapter receives at run time can be proved to
+  be (`literal-string`, `non-falsy-string`, `lowercase-string`, `int<1, max>`).
+  The file's header lists the families and the reason for each. A new error is
+  fixed in the code; it goes in the baseline only when it is shown to belong to
+  one of those families, and the header is updated with it.
+- **Line coverage has a floor in CI**, measured once with PCOV on PHP 8.3: a
+  run under the floor fails the pull request, and a run exactly on it passes.
+  **TODO:** write the measured floor here, and in `coverage-floor` of
+  `.github/workflows/ci.yml`, as soon as the coverage job has published the
+  figure. Raise the floor when the real figure rises; never lower it to make a
+  red run green.
 
 The container dump tests write real directories, never under a system
 temporary directory (the dump refuses one): under the repository's
