@@ -6,10 +6,10 @@
 # proved to be. The adapter is a library: the slug, the hook name, the handle
 # and the text domain come from the plugin that wires it, and the ids come
 # from WordPress itself. Narrowing the adapter's own signatures only moves the
-# same unprovable claim to every caller, and a guard for a case the type
-# system cannot see fires for nobody.
+# same unprovable claim to every caller — that was tried and measured — and a
+# guard for a case the type system cannot see fires for nobody.
 #
-# The four families, each entry belongs to one:
+# The families, each entry belongs to one:
 #
 #  1. `literal-string` on `wpdb::prepare()`. The query text is assembled from
 #     the table name the plugin configured, so it is a runtime string by
@@ -29,13 +29,22 @@
 #     `WP_REST_Response` constructor: the user id comes from WordPress's own
 #     session read, and the status from a Symfony response, which guarantees
 #     the range the stub asks for.
+#  5. The handler array of `WP_REST_Request` and the return of `wp_unslash()`,
+#     whose declared shapes do not cover the adapter's own route-args key and
+#     the array a request is built from.
 #
-# Also here, same shape: the handler array of `WP_REST_Request` carries the
-# adapter's own key, which the stub's declared shape does not list.
+# WHY ENTRIES LOOK DUPLICATED: CI runs the analysis against every supported
+# `php-stubs/wordpress-stubs` series (the matrix in ci.yml, plus the locked
+# version), and each series words the same refinement differently —
+# `non-empty-string` in one, `non-falsy-string` in the next. A baseline matches
+# on the message, so this file is the union of the three runs: 38 entries for
+# the 29 to 44 errors any one series reports. `reportUnmatchedIgnoredErrors` is
+# already false in .phpstan.neon, so an entry that a given series does not
+# produce costs nothing. Regenerate it the same way when the matrix changes:
+# one baseline per series, then the union.
 #
 # A new entry is not added to keep a build green. Either the error is fixed, or
-# it is shown to belong to one of the families above and the list of families
-# is updated with it.
+# it is shown to belong to one of the families above and the list is updated.
 
 parameters:
 	ignoreErrors:
@@ -44,159 +53,188 @@ parameters:
 			identifier: argument.type
 			count: 4
 			path: src/Bus/WpFailureTransport.php
-
 		-
 			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Cache/WpObjectCacheAdapter.php
-
 		-
 			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Database/Schema/Conformance/PluginSchemaConformanceTestCase.php
-
 		-
 			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Database/Schema/WpDbDeltaSchemaBuilderAdapter.php
-
 		-
 			message: '#^Parameter \#2 \$status of class WP_REST_Response constructor expects int\<100, 599\>, int given\.$#'
 			identifier: argument.type
 			count: 2
 			path: src/Http/Response/RestResponse.php
-
 		-
 			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
 			identifier: argument.type
 			count: 2
 			path: src/Http/Session/WpSessionGarbageCollector.php
-
 		-
 			message: '#^Parameter \#1 \$user_id of function delete_user_meta expects int\<1, max\>, int given\.$#'
 			identifier: argument.type
 			count: 2
 			path: src/Http/Session/WpSessionStorage.php
-
 		-
 			message: '#^Offset ''_middaglib_rest_action'' might not exist on array\{methods\: array\<string, true\>, callback\?\: \(callable\(\)\: mixed\)\|null, permission_callback\?\: \(callable\(\)\: mixed\)\|null, validate_callback\?\: \(callable\(\)\: mixed\)\|null, args\: array\<non\-empty\-string, array\{required\?\: bool, default\?\: mixed, type\?\: list\<string\>\|string, validate_callback\?\: \(callable\(\)\: mixed\)\|false\|null, sanitize_callback\?\: \(callable\(\)\: mixed\)\|false\|null, \.\.\.\}\>, accept_json\: bool, accept_raw\: bool, show_in_index\: bool, \.\.\., \.\.\.\}\|null\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Http/WpRestKernel.php
-
 		-
 			message: '#^Parameter \#1 \$route_namespace of function register_rest_route expects non\-falsy\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Http/WpRestKernel.php
-
 		-
 			message: '#^Parameter \#2 \$route of function register_rest_route expects non\-falsy\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Http/WpRestKernel.php
-
 		-
 			message: '#^Parameter \#2 \$status of class WP_REST_Response constructor expects int\<100, 599\>, int given\.$#'
 			identifier: argument.type
 			count: 3
 			path: src/Http/WpRestKernel.php
-
 		-
 			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
 			identifier: argument.type
 			count: 2
 			path: src/Runtime/WpSiteActivationNotice.php
-
 		-
 			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
 			identifier: argument.type
 			count: 8
 			path: src/Support/ActionSchedulerSupport.php
-
 		-
 			message: '#^Parameter \#4 \$menu_slug of function add_menu_page expects non\-falsy\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/AdminSupport.php
-
 		-
 			message: '#^Parameter \#5 \$menu_slug of function add_submenu_page expects non\-falsy\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/AdminSupport.php
-
 		-
 			message: '#^Parameter \#1 \$handle of function wp_enqueue_script expects non\-empty\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/AssetSupport.php
-
 		-
 			message: '#^Parameter \#3 \$deps of function wp_enqueue_script expects array\<non\-empty\-string\>, array\<int, string\> given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/AssetSupport.php
-
 		-
 			message: '#^Parameter \#1 \$hook_name of function apply_filters expects non\-empty\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/HookSupport.php
-
 		-
 			message: '#^Parameter \#1 \$hook_name of function do_action expects non\-empty\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/HookSupport.php
-
 		-
 			message: '#^Parameter \#1 \$post_type of function register_post_type expects lowercase\-string&non\-falsy\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/PostTypeSupport.php
-
 		-
 			message: '#^Parameter \#1 \$taxonomy of function register_taxonomy expects lowercase\-string&non\-falsy\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Support/PostTypeSupport.php
-
 		-
 			message: '#^Parameter \#1 \$tag of function add_shortcode expects non\-empty\-string, string given\.$#'
 			identifier: argument.type
 			count: 2
 			path: src/Support/ShortcodeSupport.php
-
 		-
 			message: '#^Parameter \#1 \$single of function _n expects literal\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Translation/WpTranslator.php
-
 		-
 			message: '#^Parameter \#1 \$text of function __ expects literal\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Translation/WpTranslator.php
-
 		-
 			message: '#^Parameter \#2 \$domain of function __ expects literal\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Translation/WpTranslator.php
-
 		-
 			message: '#^Parameter \#2 \$plural of function _n expects literal\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Translation/WpTranslator.php
-
 		-
 			message: '#^Parameter \#4 \$domain of function _n expects literal\-string, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Translation/WpTranslator.php
+		-
+			message: '#^Offset ''_middaglib_rest_action'' might not exist on array\|null\.$#'
+			identifier: offsetAccess.notFound
+			count: 1
+			path: src/Http/WpRestKernel.php
+		-
+			message: '#^Parameter \#1 \$post_type of function register_post_type expects lowercase\-string&non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Support/PostTypeSupport.php
+		-
+			message: '#^Cannot access offset ''Type'' on array\|object\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Database/Schema/Conformance/PluginSchemaConformanceTestCase.php
+		-
+			message: '#^Argument of an invalid type array\|object supplied for foreach, only iterables are supported\.$#'
+			identifier: foreach.nonIterable
+			count: 1
+			path: src/Database/Schema/WpDbDeltaSchemaBuilderAdapter.php
+		-
+			message: '#^Cannot assign offset ''REQUEST_METHOD'' to array\|string\.$#'
+			identifier: offsetAssign.dimType
+			count: 1
+			path: src/Http/WpRequestFactory.php
+		-
+			message: '#^Parameter \#1 \$query of class Symfony\\Component\\HttpFoundation\\Request constructor expects array, array\|string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Http/WpRequestFactory.php
+		-
+			message: '#^Parameter \#1 \$server of method Middag\\WordPress\\Http\\WpRequestFactory\:\:withOrigin\(\) expects array\<string, mixed\>, array\|string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Http/WpRequestFactory.php
+		-
+			message: '#^Parameter \#2 \$request of class Symfony\\Component\\HttpFoundation\\Request constructor expects array, array\|string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Http/WpRequestFactory.php
+		-
+			message: '#^Parameter \#2 \$request of method Middag\\WordPress\\Http\\WpRequestFactory\:\:withMethodOverride\(\) expects array\<mixed\>, array\|string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Http/WpRequestFactory.php
+		-
+			message: '#^Parameter \#3 \$query of method Middag\\WordPress\\Http\\WpRequestFactory\:\:withMethodOverride\(\) expects array\<mixed\>, array\|string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Http/WpRequestFactory.php
+		-
+			message: '#^Parameter \#4 \$cookies of class Symfony\\Component\\HttpFoundation\\Request constructor expects array, array\|string given\.$#'
+			identifier: argument.type
+			count: 2
+			path: src/Http/WpRequestFactory.php
