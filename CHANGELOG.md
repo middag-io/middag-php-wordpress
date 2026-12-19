@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.0.0-rc.16](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.15...v2.0.0-rc.16) (2026-12-19)
+
+
+### Features
+
+* **bus:** accept any durable failure transport for a host transport ([eca7282](https://github.com/middag-io/middag-php-wordpress/commit/eca7282dcf72cb0cadffcd0522ccff19cdf042ac))
+
+
+### Bug Fixes
+
+* **bus:** count only the failed rows this transport can list ([adb01f3](https://github.com/middag-io/middag-php-wordpress/commit/adb01f337176b4570852551dd63b90e07b599ccf))
+* **deps:** require middag-io/framework ^2.0.0-rc.33 ([cc4ab52](https://github.com/middag-io/middag-php-wordpress/commit/cc4ab5235830922795e3d4c890e0df8b819460e9))
+* **test:** exempt the refused service loader port from kit coverage ([472b4b5](https://github.com/middag-io/middag-php-wordpress/commit/472b4b573f10ae9ca51737ec72e1c03f1a52942f))
+
 ## [2.0.0-rc.15](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.14...v2.0.0-rc.15) (2026-12-17)
 
 
