@@ -240,12 +240,22 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
     }
 
     /**
-     * The rows whose `available_at` has passed, claimed or not: the rows
-     * `all()` reads.
+     * The rows `all()` can read: available, and free or claimed by this
+     * instance. A row another runner holds is left out, as Symfony's
+     * Doctrine transport leaves out a message being delivered.
      */
     public function getMessageCount(): int
     {
-        return (int) $this->wpdb->get_var($this->wpdb->prepare('SELECT COUNT(id) FROM ' . $this->tableName() . ' WHERE available_at <= %d', ($this->clock)()));
+        $now = ($this->clock)();
+        $own = array_values($this->claims);
+        $mine = $own === [] ? '' : ' OR claim_token IN (' . implode(', ', array_fill(0, \count($own), '%s')) . ')';
+
+        return (int) $this->wpdb->get_var($this->wpdb->prepare(
+            'SELECT COUNT(id) FROM ' . $this->tableName() . ' WHERE available_at <= %d AND (claimed_until < %d' . $mine . ')',
+            $now,
+            $now,
+            ...$own,
+        ));
     }
 
     private function tableName(): string
