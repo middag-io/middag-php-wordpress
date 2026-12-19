@@ -30,7 +30,9 @@ use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Tests\Bus\Fixture\ExternalDurableFailureTransportFactory;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
+use Middag\WordPress\Tests\Bus\Fixture\VolatileFailureTransportFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -55,17 +57,29 @@ final class WpMessengerPassTest extends TestCase
     }
 
     #[Test]
-    public function failsForAnInMemoryFailureTransport(): void
+    public function failsForAFailureTransportThatIsNotDurable(): void
     {
-        foreach (['in-memory://', 'sync://'] as $dsn) {
+        foreach (['in-memory://', 'sync://', VolatileFailureTransportFactory::SCHEME . 'default'] as $dsn) {
             try {
-                $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions($dsn)], 'failed'));
+                $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions($dsn)], 'failed'), withPluginFactories: true);
                 self::fail($dsn . ' must not be the failure transport of a host transport.');
             } catch (WordPressConfigurationException $wordPressConfigurationException) {
-                self::assertStringContainsString('not a durable wp-failure:// transport', $wordPressConfigurationException->getMessage());
+                self::assertStringContainsString('of "async" is ' . substr($dsn, 0, (int) strpos($dsn, '://') + 3) . ', not a durable failure transport', $wordPressConfigurationException->getMessage());
+                self::assertStringContainsString('durable schemes here: example-failed://, wp-failure://', $wordPressConfigurationException->getMessage());
+                self::assertStringContainsString('DurableFailureTransportFactoryInterface', $wordPressConfigurationException->getMessage(), 'the message names the contract');
                 self::assertStringContainsString("dbDelta(WpFailureTable::createSql(\$wpdb, 'acme_messenger_failures'))", $wordPressConfigurationException->getMessage(), 'the message prints the fix');
             }
         }
+    }
+
+    #[Test]
+    public function passesWithAnExternalDurableFailureTransport(): void
+    {
+        $builder = $this->process(new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions(ExternalDurableFailureTransportFactory::SCHEME . 'default')], 'failed'), withPluginFactories: true);
+
+        $locator = $builder->getDefinition(WpFailureRoute::class)->getArgument(0);
+        self::assertInstanceOf(ServiceLocatorArgument::class, $locator);
+        self::assertSame('messenger.transport.failed', (string) $locator->getValues()['async'], 'the route sends a failure to the external transport');
     }
 
     #[Test]
@@ -156,7 +170,7 @@ final class WpMessengerPassTest extends TestCase
             (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
             self::fail('A redis failure transport is not a durable one.');
         } catch (WordPressConfigurationException $wordPressConfigurationException) {
-            self::assertStringContainsString('is redis://, not a durable wp-failure:// transport', $wordPressConfigurationException->getMessage());
+            self::assertStringContainsString('is redis://, not a durable failure transport', $wordPressConfigurationException->getMessage());
             self::assertStringNotContainsString('s3cr3t', $wordPressConfigurationException->getMessage());
             self::assertStringNotContainsString('user', $wordPressConfigurationException->getMessage());
         }
@@ -255,9 +269,16 @@ final class WpMessengerPassTest extends TestCase
         }
     }
 
-    private function process(MessengerOptions $options): ContainerBuilder
+    private function process(MessengerOptions $options, bool $withPluginFactories = false): ContainerBuilder
     {
         $builder = $this->builder($options);
+
+        if ($withPluginFactories) {
+            foreach ([ExternalDurableFailureTransportFactory::class, VolatileFailureTransportFactory::class] as $factory) {
+                $builder->register($factory, $factory)->addTag('messenger.transport_factory');
+            }
+        }
+
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
 
         return $builder;

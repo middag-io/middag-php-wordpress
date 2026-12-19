@@ -13,10 +13,10 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
+use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
-use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use wpdb;
 
@@ -24,13 +24,15 @@ use wpdb;
  * The factory of the DSN `wp-failure://default?table=<name>` (WP-010,
  * rule 15). `<name>` is the table after the site prefix. The transport it
  * creates is the one the failure transport locator holds, so every
- * `messenger:failed:*` command reads rows it claims (rule 16).
+ * `messenger:failed:*` command reads rows it claims (rule 16). It is a
+ * durable failure transport factory of the framework's contract, with the
+ * scheme `wp-failure://`.
  *
  * @api
  *
- * @implements TransportFactoryInterface<WpFailureTransport>
+ * @implements DurableFailureTransportFactoryInterface<WpFailureTransport>
  */
-final readonly class WpFailureTransportFactory implements TransportFactoryInterface
+final readonly class WpFailureTransportFactory implements DurableFailureTransportFactoryInterface
 {
     public const string SCHEME = 'wp-failure://';
 
@@ -41,6 +43,11 @@ final readonly class WpFailureTransportFactory implements TransportFactoryInterf
         private Closure $wpdb,
         private LoggerInterface $logger,
     ) {}
+
+    public static function durableScheme(): string
+    {
+        return self::SCHEME;
+    }
 
     public function supports(string $dsn, array $options): bool
     {

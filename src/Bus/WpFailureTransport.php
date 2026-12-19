@@ -20,6 +20,7 @@ use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use Throwable;
@@ -50,7 +51,7 @@ use wpdb;
  *
  * @api
  */
-final class WpFailureTransport implements TransportInterface, ListableReceiverInterface
+final class WpFailureTransport implements TransportInterface, ListableReceiverInterface, MessageCountAwareInterface
 {
     public const int CLAIM_SECONDS = 300;
 
@@ -236,6 +237,15 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
         }
 
         return $this->load((int) $id);
+    }
+
+    /**
+     * The rows whose `available_at` has passed, claimed or not: the rows
+     * `all()` reads.
+     */
+    public function getMessageCount(): int
+    {
+        return (int) $this->wpdb->get_var($this->wpdb->prepare('SELECT COUNT(id) FROM ' . $this->tableName() . ' WHERE available_at <= %d', ($this->clock)()));
     }
 
     private function tableName(): string

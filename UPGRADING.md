@@ -7,6 +7,26 @@ The [`CHANGELOG`](CHANGELOG.md) and the "Consumer impact" section of each
 [release](https://github.com/middag-io/middag-php-wordpress/releases) record what
 changed before `2.0.0`. They are history, not an upgrade guide.
 
+## Within the 2.0 release candidates
+
+The 2.0 line is not stable yet, and a release candidate may change the
+`@api` surface without a deprecation first. Each change is listed here.
+
+### The failure transport of a host transport (2.0.0-rc.16)
+
+- `WpMessengerPass` accepts as the failure transport of a
+  `wp-action-scheduler://` transport any transport whose factory implements
+  the framework's
+  `Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface`,
+  not only `wp-failure://`. A plugin on the table changes nothing.
+- The error for a failure transport that is not durable now reads "is
+  <scheme>, not a durable failure transport" and names the durable schemes
+  of the container.
+- `WpFailureTransportFactory` implements the contract, and
+  `WpFailureTransport` implements `MessageCountAwareInterface`.
+- Requires `middag-io/framework` with the durable failure transport
+  contract.
+
 ## From 2.0.0
 
 Each MAJOR release after `2.0.0` adds an entry here: what changed in the

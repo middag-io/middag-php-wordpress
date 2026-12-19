@@ -12,11 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus\DependencyInjection;
 
+use Middag\Framework\Bus\DependencyInjection\DurableFailureTransports;
 use Middag\Framework\Bus\DependencyInjection\MessengerTopology;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportDeclaration;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
+use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
@@ -39,9 +41,10 @@ use Symfony\Component\DependencyInjection\Reference;
  *
  * - refuses a `scheduler.task` tag: no process consumes a Symfony schedule on
  *   WordPress;
- * - refuses a host transport whose failure transport is missing, in memory,
- *   synchronous, not a `wp-failure://` one or on another table than
- *   `WpPluginOptions::$failureTable`;
+ * - refuses a host transport whose failure transport is missing or not
+ *   durable by the framework's {@see DurableFailureTransportFactoryInterface}
+ *   (in memory and synchronous are not), and a `wp-failure://` transport on
+ *   another table than `WpPluginOptions::$failureTable`;
  * - inserts {@see WpUserContextMiddleware} into every bus between
  *   `failed_message_processing_middleware` and `send_message`, through the
  *   framework's extension point;
@@ -150,8 +153,8 @@ final readonly class WpMessengerPass implements CompilerPassInterface
 
             $failureDsn = $this->dsn($declarations[$failure]);
 
-            if (!str_starts_with($failureDsn, WpFailureTransportFactory::SCHEME)) {
-                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is %s, not a durable wp-failure:// transport', $failure, $name, $this->scheme($failureDsn)));
+            if (!DurableFailureTransports::isDurable($container, $failureDsn)) {
+                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is %s, not a durable failure transport (durable schemes here: %s)', $failure, $name, $this->scheme($failureDsn), implode(', ', DurableFailureTransports::schemes($container)) ?: 'none'));
             }
 
             $hosts[$name] = $failure;
@@ -270,7 +273,7 @@ final readonly class WpMessengerPass implements CompilerPassInterface
     private function misconfigured(string $missing): WordPressConfigurationException
     {
         return new WordPressConfigurationException(sprintf(
-            "The messenger of %s cannot run on WordPress: %s. Declare the failure transport in MessengerOptions and create its table in the schema step:\n"
+            'The messenger of %s cannot run on WordPress: %s. Declare a durable failure transport in MessengerOptions: the table one, created in the schema step, or one whose factory implements ' . DurableFailureTransportFactoryInterface::class . ":\n"
             . "    transports: ['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions('wp-failure://default?table=%s')], failureTransport: 'failed'\n"
             . "    WpPluginOptions(failureTable: true), whose table is %s; dbDelta(WpFailureTable::createSql(\$wpdb, '%s'))",
             $this->component,
