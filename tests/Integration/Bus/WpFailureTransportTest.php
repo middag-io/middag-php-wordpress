@@ -180,6 +180,8 @@ final class WpFailureTransportTest extends TestCase
         self::assertSame([], [...$second->get()]);
         self::assertInstanceOf(Envelope::class, $first->find($id), 'the runner that holds it reads it again');
         self::assertCount(1, [...$first->all()]);
+        self::assertSame(0, $second->getMessageCount(), 'the count leaves out a row another runner holds, as all() does');
+        self::assertSame(1, $first->getMessageCount(), 'the runner that holds it counts it');
 
         // The claim of the first runner settles it: the row is deleted under its token.
         $first->ack($taken);

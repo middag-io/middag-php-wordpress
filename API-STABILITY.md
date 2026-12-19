@@ -1576,8 +1576,8 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   `Bus\WpUserContextMiddlewareTest::anInvalidUserIsUnrecoverable`,
   `Bus\WpUserContextMiddlewareTest::anUnknownUserIsUnrecoverable`,
   `Integration\Bus\WpMessengerIntegrationTest::aFatalErrorIsRedelivered`.
-- **The failure transport is durable and runs a message once.** It is a table
-  of the plugin, checked at compile (`wp-failure://default?table=<name>`, the
+- **The failure transport is durable and runs a message once.** The adapter's
+  is a table of the plugin, checked at compile (`wp-failure://default?table=<name>`, the
   plugin's own `<table prefix>messenger_failures`, never in memory, never a
   WordPress table). The transport the factory builds is the one in the
   failure transport locator that every `messenger:failed:*` command reads,
@@ -1586,8 +1586,11 @@ Each guarantee names the tests that prove it (WP-010); the tests under
   one claim of `WpFailureTransport::CLAIM_SECONDS` (300 seconds, not renewed
   while the handler runs: keep retried handlers shorter). A retry that fails
   again keeps its delay (`available_at`).
+  A plugin may name another failure transport whose factory implements the
+  framework's `DurableFailureTransportFactoryInterface`; the compile refuses
+  any other.
   `Bus\WpFailureTransportFactoryTest::validatesTheTable`,
-  `Bus\DependencyInjection\WpMessengerPassTest::failsForAnInMemoryFailureTransport`,
+  `Bus\DependencyInjection\WpMessengerPassTest::failsForAFailureTransportThatIsNotDurable`,
   `Integration\Bus\WpFailureTransportTest::aClaimedRowIsNotRunByASecondRunner`,
   `Integration\Bus\WpFailureTransportTest::symfonysRetryCommandRunsAMessageAnotherRunnerHoldsOnce`,
   `Integration\Bus\WpFailureTransportTest::aDelayedRetryWaitsForItsTime`,

@@ -37,6 +37,8 @@ final class ReadmeReferencesTest extends TestCase
      * @var list<string>
      */
     private const array NOT_IN_SRC = [
+        // The framework's contract a durable failure transport factory implements.
+        'DurableFailureTransportFactoryInterface',
         'HostComponentContextInterface',
         'LoggerFactory',
         'LogicException',

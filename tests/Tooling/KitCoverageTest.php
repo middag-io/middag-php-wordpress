@@ -14,8 +14,10 @@ namespace Middag\WordPress\Tests\Tooling;
 
 use Middag\Framework\Kernel\Conformance\FailedModuleRegistryConformanceTestCase;
 use Middag\Framework\Kernel\Conformance\LoaderFailurePolicyConformanceTestCase;
+use Middag\Framework\Kernel\Conformance\ServiceLoaderConformanceTestCase;
 use Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface;
 use Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface;
+use Middag\Framework\Kernel\Contract\ServiceLoaderInterface;
 use Middag\WordPress\Tests\Architecture\ConformanceKit;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -49,6 +51,18 @@ final class KitCoverageTest extends TestCase
         LoaderFailurePolicyConformanceTestCase::class => LoaderFailurePolicyInterface::class,
     ];
 
+    /**
+     * Kit pieces of host ports WP-006 refuses: `ServiceDiscovery` is the one
+     * discovery (row 46), and `NoSecondDiscoveryTest` fails on a class that
+     * implements the contract, so no WordPress subclass of the kit can exist.
+     * The test checks below that WP-006 still refuses each one.
+     *
+     * @var array<string, string> kit piece => the contract it proves
+     */
+    private const array REFUSED_PORT = [
+        ServiceLoaderConformanceTestCase::class => ServiceLoaderInterface::class,
+    ];
+
     #[Test]
     public function everyKitPieceHasAFinalWordPressSubclass(): void
     {
@@ -64,7 +78,7 @@ final class KitCoverageTest extends TestCase
         $notFinal = [];
 
         foreach ($pieces as $piece) {
-            if (isset(self::NOT_A_HOST_PORT[$piece])) {
+            if (isset(self::NOT_A_HOST_PORT[$piece]) || isset(self::REFUSED_PORT[$piece])) {
                 continue;
             }
 
@@ -104,6 +118,19 @@ final class KitCoverageTest extends TestCase
             self::assertTrue(class_exists($piece), $piece . ' is gone: drop it from the exemptions');
             self::assertSame('-', $classes[$contract] ?? null, $contract . ' is no longer "not a host port" in the framework: its kit piece needs a subclass');
             self::assertArrayNotHasKey(end($parts), $named, $contract . ' has a row in WP-006: its kit piece needs a subclass');
+        }
+
+        $answers = [];
+        foreach (PortTable::recordRows() as $row) {
+            foreach (PortTable::shortNames($row['cells'][1] ?? '') as $name) {
+                $answers[$name] = $row['cells'][2] ?? '';
+            }
+        }
+
+        foreach (self::REFUSED_PORT as $piece => $contract) {
+            $parts = explode('\\', $contract);
+            self::assertTrue(class_exists($piece), $piece . ' is gone: drop it from the exemptions');
+            self::assertStringStartsWith('refused', $answers[end($parts)] ?? '', $contract . ' is no longer refused in WP-006: its kit piece needs a subclass');
         }
     }
 }

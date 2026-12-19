@@ -407,7 +407,8 @@ protected static function messengerOptions(): MessengerOptions
   show|retry|remove` (`MessengerCommandRegistrar`) runs Symfony's
   commands over it, and a retry claims the row so two operators never run it
   twice. The compile fails when a host transport has no durable failure
-  transport, or one on another table.
+  transport (the table one, or one whose factory implements the framework's
+  `DurableFailureTransportFactoryInterface`), or a table one on another table.
 - A message runs as the user of its `UserContextStamp`; a WordPress user is an
   integer id above zero, and any other id sends the message to the failure
   transport unhandled.
