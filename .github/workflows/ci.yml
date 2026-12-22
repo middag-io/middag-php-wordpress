@@ -533,31 +533,6 @@ jobs:
       - name: The store over Apache and nginx
         run: vendor/bin/phpunit -c phpunit.integration.xml --group private-store-over-http
 
-  # One stable check name for the branch rules: it fails if any job above
-  # failed or was cancelled, so the rules do not list each PHP version of the
-  # matrix. A skipped job does not fail it.
-  ci-required:
-    name: CI required
-    if: always()
-    needs: [ci, purity, purity-red-fixture, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration, private-store-changes, private-store-over-http]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Fail if a CI job failed or was cancelled
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          for result in $RESULTS; do
-            case "$result" in
-              success|skipped) ;;
-              *)
-                echo "::error::a required CI job ended as ${result}"
-                exit 1
-                ;;
-            esac
-          done
-
   # The aggregated gate, under the name the organization uses. It fails when a
   # job above failed, was cancelled or was skipped. A skip is accepted only for
   # private-store-over-http, when private-store-changes answered "false". If the
