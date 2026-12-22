@@ -557,3 +557,34 @@ jobs:
                 ;;
             esac
           done
+
+  # The aggregated gate, under the name the organization uses. It fails when a
+  # job above failed, was cancelled or was skipped. A skip is accepted only for
+  # private-store-over-http, when private-store-changes answered "false". If the
+  # detection itself fails, its output is empty and the skip fails the gate.
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [ci, purity, purity-red-fixture, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration, private-store-changes, private-store-over-http]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          MAY_SKIP: >-
+            ${{ needs.private-store-changes.outputs.run == 'false' && 'private-store-over-http' || '' }}
+        run: |
+          failed="$(jq -r --arg may_skip "$MAY_SKIP" '
+            ($may_skip | split(" ")) as $allowed
+            | to_entries[]
+            | .key as $job
+            | select(.value.result != "success")
+            | select((.value.result == "skipped" and ($allowed | index($job) != null)) | not)
+            | "\($job) ended as \(.value.result)"
+          ' <<< "$NEEDS")"
+          if [ -n "$failed" ]; then
+            while IFS= read -r line; do echo "::error::${line}"; done <<< "$failed"
+            exit 1
+          fi
