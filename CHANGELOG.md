@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.17](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.16...v2.0.0-rc.17) (2026-12-23)
+
+
+### Documentation
+
+* **bus:** send a message with its fact, and state the duties of the failure table ([49e1cdd](https://github.com/middag-io/middag-php-wordpress/commit/49e1cdd777e77bd3f5d592e141e06e8ff97c5af3))
+* host wrappers carry the full promise, with one rare exception ([0b754a1](https://github.com/middag-io/middag-php-wordpress/commit/0b754a19d74639b6a574e1fe9b9f8f85d1e71629))
+
 ## [2.0.0-rc.16](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.15...v2.0.0-rc.16) (2026-12-19)
 
 
