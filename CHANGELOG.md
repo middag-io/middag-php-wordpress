@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.18](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.17...v2.0.0-rc.18) (2026-12-23)
+
+
+### Bug Fixes
+
+* **bus:** a failed send gives the host a reference to the log ([1fbfbfb](https://github.com/middag-io/middag-php-wordpress/commit/1fbfbfb866c0e9d3c7492595184b76d6c6f76ade))
+
 ## [2.0.0-rc.17](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.16...v2.0.0-rc.17) (2026-12-23)
 
 
