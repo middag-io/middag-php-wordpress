@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.19](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.18...v2.0.0-rc.19) (2026-12-23)
+
+
+### Bug Fixes
+
+* **database:** two requests at the same time run the schema upgrade once ([02191b5](https://github.com/middag-io/middag-php-wordpress/commit/02191b515f59aeb88d8b1997362a48c9d334fccf))
+
 ## [2.0.0-rc.18](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.17...v2.0.0-rc.18) (2026-12-23)
 
 
