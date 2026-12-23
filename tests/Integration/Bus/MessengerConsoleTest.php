@@ -56,7 +56,8 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
         self::assertSame(0, $this->console()->run(['messenger:failed:show'], $output));
         $shown = $output->fetch();
         self::assertStringContainsString(UserProbeCommand::class, $shown);
-        self::assertStringContainsString('probe: fails once', $shown);
+        self::assertMatchesRegularExpression('/The detail is in the log, under the reference [0-9a-f]{12}\./', $shown);
+        self::assertStringNotContainsString('probe: fails once', $shown, 'the text of the exception is in the log only (FW-008)');
     }
 
     #[Test]
