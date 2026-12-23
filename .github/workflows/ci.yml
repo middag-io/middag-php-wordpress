@@ -95,7 +95,7 @@ jobs:
     name: ci
     permissions:
       contents: read
-    uses: middag-io/actions/.github/workflows/php-library-ci.yml@2e3f901cb283c5cec1f7d4c5e8994b560a1a41ef # php-library-check-v1.13.0
+    uses: middag-io/actions/.github/workflows/php-library-ci.yml@38554bec7859529f72ded24d79b224c6bd294ca0 # php-library-check-v1.14.0
     with:
       audit-blocking-severities: critical,high
       php-versions: '["8.3","8.4","8.5","8.6"]'
@@ -581,6 +581,11 @@ jobs:
             | select(.value.result != "success")
             | select((.value.result == "skipped" and ($allowed | index($job) != null)) | not)
             | "\($job) ended as \(.value.result)"
+            + (if .value.outputs["bc-result"] == "error" then
+                ": the backward-compatibility check could not run (a tool error, not a break)"
+              elif .value.outputs["bc-result"] == "break" and .value.outputs["bc-mode"] == "block" then
+                ": the backward-compatibility check found a break"
+              else "" end)
           ' <<< "$NEEDS")"
           if [ -n "$failed" ]; then
             while IFS= read -r line; do echo "::error::${line}"; done <<< "$failed"
