@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Definition;
 
 use Middag\WordPress\Definition\TaxonomyDefinition;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(TaxonomyDefinition::class)]
 final class TaxonomyDefinitionTest extends TestCase
 {
     #[Test]

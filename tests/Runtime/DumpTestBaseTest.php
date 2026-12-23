@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use PHPUnit\Framework\AssertionFailedError;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -24,7 +23,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class DumpTestBaseTest extends TestCase
 {
     private false|string $previous = false;

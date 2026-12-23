@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http;
 use LogicException;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +29,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 /**
  * @internal
  */
-#[CoversClass(WpRequestFactory::class)]
 final class WpRequestFactoryTest extends TestCase
 {
     /** @var array<string, mixed> */

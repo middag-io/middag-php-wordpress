@@ -23,13 +23,11 @@ use Middag\WordPress\Definition\PostTypeDefinition;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
-use Middag\WordPress\Security\CapabilityRegistrar;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Settings\Enum\FieldType;
 use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Integration\Consumer\Fixture\ConsumerKernel;
 use Middag\WordPress\Tests\Integration\Consumer\Fixture\NotesPrivacyProvider;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Error;
@@ -48,15 +46,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
-#[CoversClass(MenuPage::class)]
-#[CoversClass(CapabilityRegistrar::class)]
-#[CoversClass(MessengerCommandRegistrar::class)]
-#[CoversClass(FieldType::class)]
-#[CoversClass(DefinitionRegistrar::class)]
-#[CoversClass(PostTypeDefinition::class)]
-#[CoversClass(PrivacyRegistrar::class)]
-#[CoversClass(ActionSchedulerRequirement::class)]
 final class ConsumerSurfaceOnWordPressTest extends TestCase
 {
     /**

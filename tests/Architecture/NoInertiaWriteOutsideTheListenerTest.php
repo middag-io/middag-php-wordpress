@@ -25,7 +25,7 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoInertiaWriteOutsideTheListenerTest extends TestCase
 {
     private const string WRITE = '/\b(InertiaFactory::(set\w+|bindRequestStack|reset)|InertiaVersionManager::(set\w+|reset)|InertiaManager::(share|flush)|FrameworkInertia\w*::(set\w+|reset))\s*\(/';

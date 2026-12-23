@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Translation;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
 use MO;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Translation_Entry;
@@ -26,7 +25,6 @@ use WP_Translations;
  *
  * @internal
  */
-#[CoversClass(WpTranslator::class)]
 final class WpTranslatorIntegrationTest extends TestCase
 {
     public const string DOMAIN = 'middaglib-it';

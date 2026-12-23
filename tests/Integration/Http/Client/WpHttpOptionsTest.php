@@ -16,7 +16,6 @@ use InvalidArgumentException;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
 use Middag\WordPress\Http\Client\WpHttpOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -27,7 +26,6 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  *
  * @internal
  */
-#[CoversClass(WpHttpOptions::class)]
 final class WpHttpOptionsTest extends GuardOnWordPressTestCase
 {
     #[Test]

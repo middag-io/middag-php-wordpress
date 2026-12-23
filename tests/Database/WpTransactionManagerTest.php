@@ -17,7 +17,6 @@ use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -29,7 +28,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpTransactionManager::class)]
 final class WpTransactionManagerTest extends TestCase
 {
     private wpdb $wpdb;

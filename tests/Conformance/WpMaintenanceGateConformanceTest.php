@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\MaintenanceGateConformanceTestCase;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * enterMaintenance() writes the drop-in file core writes while it upgrades;
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(WpMaintenanceGate::class)]
 final class WpMaintenanceGateConformanceTest extends MaintenanceGateConformanceTestCase
 {
     protected function setUp(): void

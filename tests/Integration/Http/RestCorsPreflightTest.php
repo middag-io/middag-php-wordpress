@@ -12,9 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_REST_Response;
 
@@ -25,7 +23,6 @@ use WP_REST_Response;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class RestCorsPreflightTest extends RestFixtureTestCase
 {
     #[Test]

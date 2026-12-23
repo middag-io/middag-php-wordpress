@@ -13,12 +13,10 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Logging\FailSafeLogger;
-use Middag\WordPress\Logging\DependencyInjection\WpLoggerChainPass;
 use Middag\WordPress\Logging\WpErrorLogLogger;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -31,8 +29,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpLoggerChainPass::class)]
 final class WpLoggerChainTest extends DumpTestCase
 {
     protected function setUp(): void

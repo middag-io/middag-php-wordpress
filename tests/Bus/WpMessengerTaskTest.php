@@ -15,14 +15,12 @@ namespace Middag\WordPress\Tests\Bus;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\Context\UserContextStamp;
-use Middag\WordPress\Bus\WpActionReceiver;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingWpdb;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
@@ -38,8 +36,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpMessengerTask::class)]
-#[CoversClass(WpActionReceiver::class)]
 final class WpMessengerTaskTest extends TestCase
 {
     /** @var array<string, mixed> */

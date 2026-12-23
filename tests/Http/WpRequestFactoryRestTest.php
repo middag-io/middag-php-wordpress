@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http;
 
 use Middag\WordPress\Http\WpRequestFactory;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
@@ -24,7 +23,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 /**
  * @internal
  */
-#[CoversClass(WpRequestFactory::class)]
 final class WpRequestFactoryRestTest extends TestCase
 {
     /** @var array<string, mixed> */

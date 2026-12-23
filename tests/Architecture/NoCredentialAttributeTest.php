@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Architecture;
 
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -28,7 +27,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversNothing]
 final class NoCredentialAttributeTest extends TestCase
 {
     #[Test]

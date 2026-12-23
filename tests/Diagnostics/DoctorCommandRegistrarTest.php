@@ -16,7 +16,6 @@ use InvalidArgumentException;
 use Middag\WordPress\Diagnostics\DiagnosticsRegistry;
 use Middag\WordPress\Diagnostics\DoctorCommand;
 use Middag\WordPress\Diagnostics\DoctorCommandRegistrar;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -26,7 +25,6 @@ use PHPUnit\Framework\TestCase;
 /**
  * @internal
  */
-#[CoversClass(DoctorCommandRegistrar::class)]
 final class DoctorCommandRegistrarTest extends TestCase
 {
     protected function tearDown(): void

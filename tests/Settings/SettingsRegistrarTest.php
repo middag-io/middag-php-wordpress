@@ -14,15 +14,12 @@ namespace Middag\WordPress\Tests\Settings;
 
 use Middag\WordPress\Settings\SettingDefinition;
 use Middag\WordPress\Settings\SettingsRegistrar;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(SettingsRegistrar::class)]
-#[CoversClass(SettingDefinition::class)]
 final class SettingsRegistrarTest extends TestCase
 {
     protected function setUp(): void

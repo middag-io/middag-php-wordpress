@@ -21,7 +21,6 @@ use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -33,7 +32,6 @@ use Symfony\Component\Messenger\Envelope;
  *
  * @internal
  */
-#[CoversClass(WpMessengerHooks::class)]
 final class WpMessengerHooksTest extends TestCase
 {
     protected function setUp(): void

@@ -19,7 +19,6 @@ use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -38,7 +37,6 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(InertiaAdapter::class)]
 final class InertiaSharedPropsRequestTest extends TestCase
 {
     use InertiaHarness;

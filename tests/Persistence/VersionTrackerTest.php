@@ -14,14 +14,12 @@ namespace Middag\WordPress\Tests\Persistence;
 
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\WordPress\Persistence\VersionTracker;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(VersionTracker::class)]
 final class VersionTrackerTest extends TestCase
 {
     protected function setUp(): void

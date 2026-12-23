@@ -19,20 +19,12 @@ use Middag\WordPress\Domain\Taxonomy\TermDto;
 use Middag\WordPress\Domain\WooCommerce\OrderReference;
 use Middag\WordPress\Domain\WooCommerce\ProductReference;
 use Middag\WordPress\Domain\WooCommerce\WooCommerceAvailability;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(CommentDto::class)]
-#[CoversClass(MediaAttachmentDto::class)]
-#[CoversClass(TaxonomyDto::class)]
-#[CoversClass(TermDto::class)]
-#[CoversClass(OrderReference::class)]
-#[CoversClass(ProductReference::class)]
-#[CoversClass(WooCommerceAvailability::class)]
 final class WordPressDomainDtoTest extends TestCase
 {
     #[Test]

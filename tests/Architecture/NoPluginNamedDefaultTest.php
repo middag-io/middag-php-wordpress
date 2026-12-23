@@ -43,7 +43,7 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoPluginNamedDefaultTest extends TestCase
 {
     private const string PLUGIN_NAME = '/middag(?!lib|-io|\.[a-z][a-z_.]*)/';

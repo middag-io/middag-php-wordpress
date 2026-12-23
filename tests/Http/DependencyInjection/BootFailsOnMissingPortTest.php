@@ -18,7 +18,6 @@ use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -30,7 +29,6 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-#[CoversNothing]
 final class BootFailsOnMissingPortTest extends TestCase
 {
     protected function tearDown(): void

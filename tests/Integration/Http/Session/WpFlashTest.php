@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Session;
 
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
@@ -25,7 +24,6 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpFlashTest extends SessionHttpTestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Support;
 use Middag\WordPress\Security\Enum\WooCommerceCapability;
 use Middag\WordPress\Security\Enum\WpCapability;
 use Middag\WordPress\Support\UserSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_User;
@@ -23,7 +22,6 @@ use WP_User;
 /**
  * @internal
  */
-#[CoversClass(UserSupport::class)]
 final class UserSupportTest extends TestCase
 {
     protected function setUp(): void

@@ -13,12 +13,10 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http;
 
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\ApiErrorController;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
@@ -30,7 +28,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpExceptionRenderer::class)]
 final class ErrorBodyDebugTest extends FrontEntryTestCase
 {
     #[Test]

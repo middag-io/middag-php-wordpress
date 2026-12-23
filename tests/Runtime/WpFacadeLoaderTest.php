@@ -23,7 +23,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\Facade\GreeterFacade as SameNameGreeterFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherHookFacade;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -34,7 +33,6 @@ use stdClass;
  *
  * @internal
  */
-#[CoversClass(WpFacadeLoader::class)]
 final class WpFacadeLoaderTest extends TestCase
 {
     #[Test]

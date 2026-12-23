@@ -17,7 +17,6 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -36,8 +35,6 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpAuthenticator::class)]
-#[CoversClass(WpRequestFactory::class)]
 final class WpAuthenticatorStatelessTest extends TestCase
 {
     /** @var array<int, mixed> */

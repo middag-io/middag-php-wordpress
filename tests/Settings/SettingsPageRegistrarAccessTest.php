@@ -20,7 +20,6 @@ use Middag\WordPress\Settings\Tab;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
 use ReflectionParameter;
@@ -38,7 +37,6 @@ use WpDieSignal;
  *
  * @internal
  */
-#[CoversClass(SettingsPageRegistrar::class)]
 final class SettingsPageRegistrarAccessTest extends FrontEntryTestCase
 {
     private const string CAPABILITY = FrontKernel::CAPABILITIES['orders.view'];

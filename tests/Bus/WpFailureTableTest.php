@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Bus;
 use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Exception\WordPressConfigurationException;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -26,8 +25,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpFailureTable::class)]
-#[CoversClass(WpMessengerUninstaller::class)]
 final class WpFailureTableTest extends TestCase
 {
     /** The tables of WordPress, single site and multisite, without the site prefix. */

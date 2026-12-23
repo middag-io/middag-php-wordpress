@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Http\Session;
 
 use Middag\WordPress\Http\Session\WpSessionStorage;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Cookie;
 
@@ -23,7 +22,6 @@ use Symfony\Component\HttpFoundation\Cookie;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpSessionWriteTest extends SessionTestCase
 {
     private int $writes = 0;

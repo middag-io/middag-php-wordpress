@@ -18,7 +18,6 @@ use Middag\Framework\Http\Session\HostSessionInactiveException;
 use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -40,8 +39,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * @internal
  */
-#[CoversClass(WpSessionResponseListener::class)]
-#[CoversClass(WpSessionStorage::class)]
 final class WpSessionResponseListenerTest extends SessionTestCase
 {
     private WpSessionStorage $storage;

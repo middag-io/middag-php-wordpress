@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Runtime\Loader;
 
 use FilesystemIterator;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use RecursiveDirectoryIterator;
@@ -23,7 +22,6 @@ use RecursiveIteratorIterator;
 /**
  * @internal
  */
-#[CoversClass(WpHookfileLoader::class)]
 final class WpHookfileLoaderTest extends TestCase
 {
     private string $tmpRoot;

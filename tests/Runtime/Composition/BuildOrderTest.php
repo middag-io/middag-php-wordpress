@@ -22,7 +22,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\BillingKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\CatalogKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -32,7 +31,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class BuildOrderTest extends TestCase
 {
     protected function setUp(): void

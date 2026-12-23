@@ -12,13 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
-use Middag\WordPress\Http\Routing\RestRouteRegistrar;
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_REST_Request;
 
@@ -29,9 +25,6 @@ use WP_REST_Request;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(RestRouteRegistrar::class)]
-#[CoversClass(RestRouteAttributeRegistrar::class)]
 final class RestEntryIntegrationTest extends RestFixtureTestCase
 {
     #[Test]

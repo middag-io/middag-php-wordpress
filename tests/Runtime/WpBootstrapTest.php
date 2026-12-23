@@ -75,7 +75,6 @@ use Middag\WordPress\Runtime\WpModules;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -91,7 +90,6 @@ use wpdb;
 /**
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
 final class WpBootstrapTest extends TestCase
 {
     private ContainerBuilder $builder;

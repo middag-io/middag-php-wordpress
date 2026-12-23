@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Logging;
 
 use Middag\WordPress\Logging\WpActorResolver;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +23,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpActorResolver::class)]
 final class WpActorResolverTest extends TestCase
 {
     protected function tearDown(): void

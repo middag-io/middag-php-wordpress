@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Domain\Post;
 
 use Middag\WordPress\Domain\Post\PostRepository;
 use Middag\WordPress\Persistence\PostQueryBuilder;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -29,7 +28,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversClass(PostRepository::class)]
 final class PostRepositoryTest extends TestCase
 {
     // -------------------------------------------------------------------------

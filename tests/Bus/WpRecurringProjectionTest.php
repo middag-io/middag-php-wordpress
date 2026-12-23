@@ -21,7 +21,6 @@ use Middag\WordPress\Bus\WpScheduledCommand;
 use Middag\WordPress\Bus\WpScheduleTarget;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -31,7 +30,6 @@ use RuntimeException;
  *
  * @internal
  */
-#[CoversClass(WpRecurringProjection::class)]
 final class WpRecurringProjectionTest extends TestCase
 {
     #[Test]

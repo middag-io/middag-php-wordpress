@@ -12,10 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\FrontFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -32,8 +29,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpResponseEmitter::class)]
-#[CoversClass(PublicRouteRegistrar::class)]
 final class FrontStatusOverHttpTest extends TestCase
 {
     /** @var null|resource */

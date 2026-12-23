@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Cache;
 
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -26,7 +25,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpObjectCacheAdapter::class)]
 final class WpTransientCacheAdapterNeighbourGroupOnWordPressTest extends TestCase
 {
     private const string GROUP = 'acme';

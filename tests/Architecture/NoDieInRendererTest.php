@@ -23,7 +23,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoDieInRendererTest extends TestCase
 {
     private const string RENDERER = 'Http/WpExceptionRenderer.php';

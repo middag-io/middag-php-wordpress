@@ -14,8 +14,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Session;
 
 use Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase;
 use Middag\Framework\Http\Session\HostSessionStorage;
-use Middag\WordPress\Http\Session\WpSessionStorage;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * The framework's session kit on a logged-in storage over the real user meta
@@ -23,7 +21,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpSessionStorageConformanceTest extends HostSessionStorageConformanceTestCase
 {
     private SessionStorageFixture $fixture;

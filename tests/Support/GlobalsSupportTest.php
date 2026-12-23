@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Support;
 
 use Middag\WordPress\Support\GlobalsSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -21,7 +20,6 @@ use wpdb;
 /**
  * @internal
  */
-#[CoversClass(GlobalsSupport::class)]
 final class GlobalsSupportTest extends TestCase
 {
     /** @var mixed Snapshot of the real global so the suite stays isolated. */

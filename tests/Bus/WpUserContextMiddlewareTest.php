@@ -21,7 +21,6 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
 use Middag\WordPress\Bus\WpUserContextMiddleware;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -38,8 +37,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpUserContextMiddleware::class)]
-#[CoversClass(WpMessengerPass::class)]
 final class WpUserContextMiddlewareTest extends TestCase
 {
     protected function setUp(): void

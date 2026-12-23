@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Mail;
 use Closure;
 use Middag\WordPress\Mail\WpMailTransport;
 use PHPMailer\PHPMailer\PHPMailer;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -36,7 +35,6 @@ use Symfony\Component\Mime\Header\UnstructuredHeader;
  *
  * @internal
  */
-#[CoversClass(WpMailTransport::class)]
 final class WpMailTransportHeaderNameIntegrationTest extends TestCase
 {
     /** @var null|array{from: string, cc: list<string>, bcc: list<string>, custom: list<array{0: string, 1: string}>} */

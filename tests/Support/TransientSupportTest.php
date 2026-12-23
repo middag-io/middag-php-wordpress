@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Support;
 
 use Middag\WordPress\Support\TransientSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(TransientSupport::class)]
 final class TransientSupportTest extends TestCase
 {
     protected function setUp(): void

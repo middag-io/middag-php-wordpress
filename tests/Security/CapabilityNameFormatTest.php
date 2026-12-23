@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Security;
 use InvalidArgumentException;
 use Middag\WordPress\Security\CapabilityRegistrar;
 use Middag\WordPress\Security\Enum\WpCapability;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +23,6 @@ use WP_Role;
 /**
  * @internal
  */
-#[CoversClass(CapabilityRegistrar::class)]
 final class CapabilityNameFormatTest extends TestCase
 {
     protected function setUp(): void

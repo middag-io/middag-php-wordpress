@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Logging;
 
 use Middag\WordPress\Logging\WpOriginResolver;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -25,7 +24,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpOriginResolver::class)]
 final class WpOriginResolverTest extends TestCase
 {
     protected function tearDown(): void

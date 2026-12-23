@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\ConfigResolverConformanceTestCase;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\WordPress\Config\WpConfigResolver;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * seed() writes the option the resolver reads: the option prefix, then the
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(WpConfigResolver::class)]
 final class WpConfigResolverConformanceTest extends ConfigResolverConformanceTestCase
 {
     private const string OPTION_PREFIX = 'fixture_';

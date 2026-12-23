@@ -31,7 +31,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class WpStubsSignatureParityTest extends TestCase
 {
     private const string STUBS = __DIR__ . '/../stubs';

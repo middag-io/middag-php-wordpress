@@ -27,7 +27,6 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
@@ -40,8 +39,6 @@ use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
  *
  * @internal
  */
-#[CoversClass(WpRedelivery::class)]
-#[CoversClass(WpCronLease::class)]
 final class WpRedeliveryTest extends MessengerIntegrationTestCase
 {
     #[Test]

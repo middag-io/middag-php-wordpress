@@ -12,9 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -29,7 +27,6 @@ use WP_Session_Tokens;
  *
  * @internal
  */
-#[CoversClass(SettingsPageRegistrar::class)]
 final class SettingsSaveOverHttpTest extends TestCase
 {
     /** @var null|resource */

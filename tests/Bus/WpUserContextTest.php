@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Bus;
 use ActionScheduler_QueueRunner;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\WordPress\Bus\WpUserContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -27,7 +26,6 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversClass(WpUserContext::class)]
 final class WpUserContextTest extends TestCase
 {
     private WpUserContext $context;

@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Support;
 
 use Middag\WordPress\Support\SanitizeSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -21,7 +20,6 @@ use ReflectionMethod;
 /**
  * @internal
  */
-#[CoversClass(SanitizeSupport::class)]
 final class SanitizeSupportTest extends TestCase
 {
     // ── WordPress-present path (delegates to the sanitize_* stubs) ────────────

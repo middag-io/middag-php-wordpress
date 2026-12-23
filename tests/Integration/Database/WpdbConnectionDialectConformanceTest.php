@@ -16,7 +16,6 @@ use Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
-use PHPUnit\Framework\Attributes\CoversClass;
 use wpdb;
 
 /**
@@ -28,7 +27,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpdbConnectionAdapter::class)]
 final class WpdbConnectionDialectConformanceTest extends ConnectionDialectConformanceTestCase
 {
     protected function createConnection(): ConnectionAdapterInterface

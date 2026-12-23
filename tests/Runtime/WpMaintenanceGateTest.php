@@ -14,14 +14,12 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\WordPress\Runtime\WpMaintenanceGate;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(WpMaintenanceGate::class)]
 final class WpMaintenanceGateTest extends TestCase
 {
     /** Absolute path to the legacy `.maintenance` drop-in under the stubbed ABSPATH. */

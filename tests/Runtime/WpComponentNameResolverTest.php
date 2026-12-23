@@ -15,14 +15,12 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpComponentNameResolver;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(WpComponentNameResolver::class)]
 final class WpComponentNameResolverTest extends TestCase
 {
     #[Test]

@@ -15,12 +15,10 @@ namespace Middag\WordPress\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\HostComponentContextConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * @internal
  */
-#[CoversClass(WpComponentContext::class)]
 final class WpComponentContextConformanceTest extends HostComponentContextConformanceTestCase
 {
     protected function createContext(): HostComponentContextInterface

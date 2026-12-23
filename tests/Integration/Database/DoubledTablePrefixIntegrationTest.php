@@ -17,7 +17,6 @@ use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -30,10 +29,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpTableNames::class)]
-#[CoversClass(WpdbConnectionAdapter::class)]
-#[CoversClass(WpdbSqlDialect::class)]
-#[CoversClass(WpDbDeltaSchemaBuilderAdapter::class)]
 final class DoubledTablePrefixIntegrationTest extends TestCase
 {
     private const string PLUGIN_PREFIX = 'middaglib_it_';

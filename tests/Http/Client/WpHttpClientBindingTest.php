@@ -20,7 +20,6 @@ use Middag\WordPress\Http\Client\WpSiteProxyHttpClient;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -37,8 +36,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
-#[CoversClass(WpHttpClientFactory::class)]
-#[CoversClass(WpBootstrap::class)]
 final class WpHttpClientBindingTest extends TestCase
 {
     #[Test]

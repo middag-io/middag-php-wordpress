@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Mail;
 
-use Middag\WordPress\Mail\WpMailTransport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Envelope;
@@ -26,7 +24,6 @@ use Symfony\Component\Mime\RawMessage;
  *
  * @internal
  */
-#[CoversClass(WpMailTransport::class)]
 final class WpMailTransportRecipientsTest extends TestCase
 {
     use MailStubState;

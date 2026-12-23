@@ -19,7 +19,6 @@ use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,7 +34,6 @@ use WP_REST_Response;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
 {
     use WpAccessKit;

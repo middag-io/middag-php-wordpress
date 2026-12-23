@@ -44,7 +44,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\CallbackPass;
 use Middag\WordPress\Tests\Runtime\Fixture\ControllerHijackListener;
 use Middag\WordPress\Tests\Runtime\Fixture\PluginEventDispatcher;
 use Middag\WordPress\Tests\Runtime\Fixture\PluginHttpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -71,9 +70,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpAccessCheck::class)]
-#[CoversClass(WpKernel::class)]
 final class WpBootstrapAccessCompositionTest extends TestCase
 {
     protected function setUp(): void

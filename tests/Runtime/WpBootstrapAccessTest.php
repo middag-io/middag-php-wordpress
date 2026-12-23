@@ -38,7 +38,6 @@ use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -53,7 +52,6 @@ use Symfony\Component\DependencyInjection\Reference;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
 final class WpBootstrapAccessTest extends TestCase
 {
     protected function setUp(): void

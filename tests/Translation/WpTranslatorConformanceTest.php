@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Translation;
 use Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -23,7 +22,6 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * @internal
  */
-#[CoversClass(WpTranslator::class)]
 final class WpTranslatorConformanceTest extends TranslatorConformanceTestCase
 {
     use TranslatorStubState;

@@ -17,7 +17,6 @@ use Middag\WordPress\Runtime\FatalErrorGuard;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
@@ -36,8 +35,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(FatalErrorGuard::class)]
-#[CoversClass(WpKernel::class)]
 final class FatalErrorGuardTest extends TestCase
 {
     private const array FATAL = ['type' => E_ERROR, 'message' => 'Allowed memory size exhausted', 'file' => '/srv/plugins/acme/src/Report.php', 'line' => 42];

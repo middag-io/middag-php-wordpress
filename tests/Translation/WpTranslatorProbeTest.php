@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Translation;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
 use NOOP_Translations;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Translations;
@@ -26,7 +25,6 @@ use WP_Translations;
  *
  * @internal
  */
-#[CoversClass(WpTranslator::class)]
 final class WpTranslatorProbeTest extends TestCase
 {
     use TranslatorStubState;

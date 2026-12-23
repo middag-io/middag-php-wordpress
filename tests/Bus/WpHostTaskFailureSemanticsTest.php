@@ -15,12 +15,10 @@ namespace Middag\WordPress\Tests\Bus;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase;
 use Middag\WordPress\Bus\WpMessengerHooks;
-use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\SwitchableTransport;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
@@ -36,8 +34,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(WpMessengerTask::class)]
-#[CoversClass(WpKernel::class)]
 final class WpHostTaskFailureSemanticsTest extends HostTaskFailureSemanticsConformanceTestCase
 {
     private SwitchableTransport $hostQueue;

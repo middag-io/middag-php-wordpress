@@ -33,7 +33,7 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class AdapterPluginIsolationTest extends TestCase
 {
     private const string SRC_DIR = __DIR__ . '/../src';

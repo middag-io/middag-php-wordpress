@@ -18,7 +18,6 @@ use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
 use Middag\Framework\Database\Schema\SchemaAttributeReader;
 use Middag\WordPress\Database\Schema\WpSchemaSqlRenderer;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +25,6 @@ use PHPUnit\Framework\TestCase;
 /**
  * @internal
  */
-#[CoversClass(WpSchemaSqlRenderer::class)]
 final class WpSchemaSqlRendererTest extends TestCase
 {
     private const string CHARSET = 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';

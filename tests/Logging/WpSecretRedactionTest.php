@@ -17,7 +17,6 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -29,7 +28,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
 final class WpSecretRedactionTest extends DumpTestCase
 {
     protected function setUp(): void

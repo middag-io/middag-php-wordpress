@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Security;
 use Middag\WordPress\Security\CapabilityRegistrar;
 use Middag\WordPress\Security\Enum\WooCommerceCapability;
 use Middag\WordPress\Security\Enum\WpCapability;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Role;
@@ -23,7 +22,6 @@ use WP_Role;
 /**
  * @internal
  */
-#[CoversClass(CapabilityRegistrar::class)]
 final class CapabilityRegistrarTest extends TestCase
 {
     protected function setUp(): void

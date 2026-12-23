@@ -18,7 +18,6 @@ use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\Inertia\InertiaHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -31,7 +30,6 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @internal
  */
-#[CoversClass(AbstractWpController::class)]
 final class AbstractWpControllerTest extends TestCase
 {
     use InertiaHarness;

@@ -17,7 +17,6 @@ use Middag\Framework\Shared\Enum\Operator;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\Query\WpdbConditionCompiler;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -25,7 +24,6 @@ use wpdb;
 /**
  * @internal
  */
-#[CoversClass(WpdbConditionCompiler::class)]
 final class WpdbConditionCompilerTest extends TestCase
 {
     #[Test]

@@ -18,7 +18,6 @@ use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -32,8 +31,6 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversClass(WpMailTransport::class)]
-#[CoversClass(WpBootstrap::class)]
 final class WpMailTransportBindingTest extends TestCase
 {
     #[Test]

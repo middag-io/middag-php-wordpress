@@ -22,7 +22,6 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -38,7 +37,6 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @internal
  */
-#[CoversClass(WpExceptionRenderer::class)]
 final class WpExceptionRendererTest extends TestCase
 {
     private const string SECRET = 'SQLSTATE[28000] access denied for user wp_secret@db';

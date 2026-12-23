@@ -20,7 +20,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeModel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -31,7 +30,6 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class ModelSlotBootTest extends TestCase
 {
     protected function setUp(): void

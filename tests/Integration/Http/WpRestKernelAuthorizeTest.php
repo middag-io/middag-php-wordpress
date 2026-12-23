@@ -12,10 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_Error;
 use WP_REST_Request;
@@ -27,8 +25,6 @@ use WP_REST_Request;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(WpAuthenticator::class)]
 final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
 {
     #[Test]

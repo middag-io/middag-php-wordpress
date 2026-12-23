@@ -16,7 +16,6 @@ use Middag\Framework\Filesystem\Conformance\FilesystemConformanceTestCase;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * The framework filesystem kit (FW-024) over the protected store
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(WpPrivateFilesystem::class)]
 final class WpFilesystemConformanceTest extends FilesystemConformanceTestCase
 {
     private string $root = '';

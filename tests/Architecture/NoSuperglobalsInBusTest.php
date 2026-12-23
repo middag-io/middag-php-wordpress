@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoSuperglobalsInBusTest extends TestCase
 {
     private const array READS = ['$_GET', '$_POST', '$_REQUEST', '$_COOKIE', '$_FILES', '$_SERVER', '$_ENV', '$_SESSION', 'php://input', 'get_current_user_id', 'is_user_logged_in', 'current_user_can'];

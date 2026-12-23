@@ -18,7 +18,6 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Exception\WpTransportException;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
@@ -29,7 +28,6 @@ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
  *
  * @internal
  */
-#[CoversClass(WpActionSchedulerTransport::class)]
 final class WpActionSchedulerTransportIntegrationTest extends MessengerIntegrationTestCase
 {
     #[Test]

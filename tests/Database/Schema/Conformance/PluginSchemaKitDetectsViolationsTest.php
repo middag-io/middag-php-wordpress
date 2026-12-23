@@ -16,7 +16,6 @@ use Middag\WordPress\Database\Schema\Conformance\PluginSchemaConformanceTestCase
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
 use PHPUnit\Framework\AssertionFailedError;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -26,7 +25,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(PluginSchemaConformanceTestCase::class)]
 final class PluginSchemaKitDetectsViolationsTest extends TestCase
 {
     #[Test]

@@ -14,11 +14,9 @@ namespace Middag\WordPress\Tests\Integration\Runtime;
 
 use Middag\WordPress\Http\Session\WpSessionCookie;
 use Middag\WordPress\Http\Session\WpSessionStorage;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\OtherSessionKernel;
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\SessionFixtureKernel;
 use Middag\WordPress\Tests\Integration\Http\Session\SessionHttpTestCase;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -27,8 +25,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpSessionStorage::class)]
 final class TwoPluginsOneRequestTest extends SessionHttpTestCase
 {
     private const string FIXTURE = SessionFixtureKernel::COMPONENT;

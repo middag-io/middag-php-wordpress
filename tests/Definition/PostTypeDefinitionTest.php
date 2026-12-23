@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Definition;
 
 use Middag\WordPress\Definition\PostTypeDefinition;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(PostTypeDefinition::class)]
 final class PostTypeDefinitionTest extends TestCase
 {
     #[Test]

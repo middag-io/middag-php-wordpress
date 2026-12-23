@@ -13,15 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\TerminateRecorder;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -35,8 +32,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
-#[CoversClass(WpKernel::class)]
 final class AdminRouteRegistrarEntryTest extends AdminEntryTestCase
 {
     #[Test]

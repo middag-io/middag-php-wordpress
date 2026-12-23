@@ -13,9 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Inertia;
 
 use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
-use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -32,7 +30,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterCoverageTest extends TestCase
 {
     use InertiaHarness;

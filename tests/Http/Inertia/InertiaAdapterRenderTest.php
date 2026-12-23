@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http\Inertia;
 use LogicException;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -29,7 +28,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterRenderTest extends TestCase
 {
     use InertiaHarness;

@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Bus;
 use Middag\WordPress\Bus\ActionSchedulerRequirement;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -24,7 +23,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(ActionSchedulerRequirement::class)]
 final class ActionSchedulerRequirementTest extends TestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Client;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Client\WpHttpOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
 
@@ -27,8 +26,6 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
-#[CoversClass(WpHttpClientFactory::class)]
 final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
 {
     #[Test]

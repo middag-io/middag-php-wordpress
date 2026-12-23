@@ -15,11 +15,9 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\Framework\Http\Console\RoutesAccessCommand;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Http\Routing\WpRouter;
-use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -41,8 +39,6 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpRouter::class)]
 final class PluginRoutesReachEveryConsumerTest extends TestCase
 {
     protected function setUp(): void

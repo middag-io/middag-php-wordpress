@@ -22,7 +22,7 @@ use ReflectionFunction;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it checks the test environment.
 final class WordPressRuntimeTest extends TestCase
 {
     #[Test]

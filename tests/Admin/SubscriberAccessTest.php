@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use LogicException;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -30,8 +28,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
-#[CoversClass(WpCallbackGate::class)]
 final class SubscriberAccessTest extends AdminEntryTestCase
 {
     #[Test]

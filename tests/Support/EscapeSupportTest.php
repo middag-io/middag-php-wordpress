@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Support;
 
 use Middag\WordPress\Support\EscapeSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -21,7 +20,6 @@ use ReflectionMethod;
 /**
  * @internal
  */
-#[CoversClass(EscapeSupport::class)]
 final class EscapeSupportTest extends TestCase
 {
     // ── WordPress-present path (delegates to the esc_* stubs) ─────────────────

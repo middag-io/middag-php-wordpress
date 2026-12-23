@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Routing;
 
 use Middag\WordPress\Http\Routing\WpRouter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -25,7 +24,6 @@ use Symfony\Component\Routing\RequestContext;
 /**
  * @internal
  */
-#[CoversClass(WpRouter::class)]
 final class ClassLevelRouteTest extends TestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http\Inertia;
 use Closure;
 use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,7 +26,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversClass(WpInertiaConfiguration::class)]
 final class WpInertiaMountContractTest extends TestCase
 {
     #[Test]

@@ -33,7 +33,7 @@ use ReflectionNamedType;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class LoggerInjectionTest extends TestCase
 {
     /** @var list<string> files under src/ that may build a logger: the kernel before its container */

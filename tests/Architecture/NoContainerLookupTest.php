@@ -31,7 +31,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainer
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoContainerLookupTest extends TestCase
 {
     /**

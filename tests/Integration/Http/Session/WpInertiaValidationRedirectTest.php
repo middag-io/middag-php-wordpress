@@ -17,7 +17,6 @@ use Middag\Ui\Form\FormErrors;
 use Middag\WordPress\Exception\WpSessionPayloadException;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\SessionFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -26,7 +25,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpInertiaValidationRedirectTest extends SessionHttpTestCase
 {
     private const array ERRORS = ['name' => ['The name is required.']];

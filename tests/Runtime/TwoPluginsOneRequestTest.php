@@ -32,7 +32,6 @@ use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
-use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Fixture\Acme\Greeter as AcmeGreeter;
@@ -48,7 +47,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherModel;
 use Middag\WordPress\Translation\WpTranslator;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
@@ -67,8 +65,6 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpContainerCache::class)]
 final class TwoPluginsOneRequestTest extends TestCase
 {
     private false|string $originalLog = false;

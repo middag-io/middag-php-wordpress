@@ -15,16 +15,12 @@ namespace Middag\WordPress\Tests\Support;
 use Middag\WordPress\Support\AdminSupport;
 use Middag\WordPress\Support\MetaSupport;
 use Middag\WordPress\Support\UploadSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(MetaSupport::class)]
-#[CoversClass(AdminSupport::class)]
-#[CoversClass(UploadSupport::class)]
 final class MetaAdminUploadSupportTest extends TestCase
 {
     protected function setUp(): void

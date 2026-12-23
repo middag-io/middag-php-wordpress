@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Settings;
 use Middag\WordPress\Settings\SettingDefinition;
 use Middag\WordPress\Settings\SettingsRegistrar;
 use Middag\WordPress\Support\OptionSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Hook;
@@ -26,8 +25,6 @@ use WP_Hook;
  *
  * @internal
  */
-#[CoversClass(SettingsRegistrar::class)]
-#[CoversClass(OptionSupport::class)]
 final class SettingsRegistrarIntegrationTest extends TestCase
 {
     private const string GROUP = 'middaglib_it_group';

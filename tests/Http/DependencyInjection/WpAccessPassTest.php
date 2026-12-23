@@ -31,7 +31,6 @@ use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessPortsKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
@@ -47,7 +46,6 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-#[CoversClass(WpAccessPass::class)]
 final class WpAccessPassTest extends TestCase
 {
     protected function tearDown(): void

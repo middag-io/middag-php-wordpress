@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Client;
 
 use Middag\WordPress\Http\Client\WpDestinationGuard;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
@@ -26,7 +25,6 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
 final class WpDestinationGuardProxyHostTest extends TestCase
 {
     #[Test]

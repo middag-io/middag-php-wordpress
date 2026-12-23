@@ -17,7 +17,6 @@ use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PhpToken;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -30,7 +29,6 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @internal
  */
-#[CoversClass(WpResponseEmitter::class)]
 final class WpResponseEmitterTest extends TestCase
 {
     #[Test]

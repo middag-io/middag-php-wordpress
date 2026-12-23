@@ -30,7 +30,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\FaultyHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureModel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -45,8 +44,6 @@ use WP_Hook;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpHookSnapshot::class)]
 final class KernelBootFailureTest extends TestCase
 {
     private string $log = '';

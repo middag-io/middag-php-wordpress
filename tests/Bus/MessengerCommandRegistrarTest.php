@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Bus;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\WordPress\Bus\MessengerCommandRegistrar;
 use Middag\WordPress\Bus\MessengerConsole;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
@@ -32,8 +31,6 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
  *
  * @internal
  */
-#[CoversClass(MessengerCommandRegistrar::class)]
-#[CoversClass(MessengerConsole::class)]
 final class MessengerCommandRegistrarTest extends TestCase
 {
     /** @var list<array{string, list<string>|string, bool}> */

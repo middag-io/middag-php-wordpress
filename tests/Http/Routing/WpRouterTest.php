@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http\Routing;
 use LogicException;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\Routing\WpRouter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -28,7 +27,6 @@ use Symfony\Component\Routing\RequestContextAwareInterface;
 /**
  * @internal
  */
-#[CoversClass(WpRouter::class)]
 final class WpRouterTest extends TestCase
 {
     private WpRouter $router;

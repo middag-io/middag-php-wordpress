@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime\Loader;
 
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,7 +26,6 @@ use Psr\Log\NullLogger;
  *
  * @internal
  */
-#[CoversClass(WpHookfileLoader::class)]
 final class WpHookfileLoaderCoverageTest extends TestCase
 {
     #[Test]

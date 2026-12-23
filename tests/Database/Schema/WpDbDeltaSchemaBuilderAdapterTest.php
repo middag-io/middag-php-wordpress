@@ -20,7 +20,6 @@ use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +27,6 @@ use PHPUnit\Framework\TestCase;
 /**
  * @internal
  */
-#[CoversClass(WpDbDeltaSchemaBuilderAdapter::class)]
 final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
 {
     private FakeSchemaWpdb $wpdb;

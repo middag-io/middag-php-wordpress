@@ -14,14 +14,12 @@ namespace Middag\WordPress\Tests\Security\Enum;
 
 use Middag\WordPress\Security\Enum\CapabilityEnumInterface;
 use Middag\WordPress\Security\Enum\WooCommerceCapability;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(WooCommerceCapability::class)]
 final class WooCommerceCapabilityTest extends TestCase
 {
     #[Test]

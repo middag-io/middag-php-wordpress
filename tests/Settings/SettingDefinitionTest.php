@@ -14,14 +14,12 @@ namespace Middag\WordPress\Tests\Settings;
 
 use Middag\WordPress\Security\Enum\WpCapability;
 use Middag\WordPress\Settings\SettingDefinition;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(SettingDefinition::class)]
 final class SettingDefinitionTest extends TestCase
 {
     #[Test]

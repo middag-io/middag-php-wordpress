@@ -13,13 +13,11 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http;
 
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -33,8 +31,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpExceptionRenderer::class)]
 final class ErrorListenerLoggingTest extends FrontEntryTestCase
 {
     protected function setUp(): void

@@ -16,11 +16,9 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpSurface;
-use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -35,7 +33,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(WpCapabilityChecker::class)]
 final class UnknownCapabilityDeniesTest extends UnknownCapabilityDeniesConformanceTestCase
 {
     use WpAccessKit;

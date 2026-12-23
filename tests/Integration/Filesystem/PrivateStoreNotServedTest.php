@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Filesystem;
 
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -35,7 +34,6 @@ use RuntimeException;
  *
  * @internal
  */
-#[CoversClass(WpPrivateFilesystem::class)]
 #[Group(self::GROUP)]
 final class PrivateStoreNotServedTest extends TestCase
 {

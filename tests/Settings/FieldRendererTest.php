@@ -16,16 +16,12 @@ use Middag\WordPress\Exception\SettingsRenderException;
 use Middag\WordPress\Settings\Enum\FieldType;
 use Middag\WordPress\Settings\Field;
 use Middag\WordPress\Settings\FieldRenderer;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(FieldRenderer::class)]
-#[CoversClass(Field::class)]
-#[CoversClass(FieldType::class)]
 final class FieldRendererTest extends TestCase
 {
     private FieldRenderer $renderer;

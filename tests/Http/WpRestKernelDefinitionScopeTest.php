@@ -25,7 +25,6 @@ use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -41,8 +40,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(WpCapabilityChecker::class)]
 final class WpRestKernelDefinitionScopeTest extends TestCase
 {
     protected function setUp(): void

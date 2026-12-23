@@ -12,9 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -24,7 +22,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
 final class AdminPayloadAccessTest extends AdminEntryTestCase
 {
     private const array XHR = ['CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ORIGIN' => 'https://example.test'];

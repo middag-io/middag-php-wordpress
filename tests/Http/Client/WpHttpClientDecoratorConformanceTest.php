@@ -16,7 +16,6 @@ use Closure;
 use Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -27,7 +26,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
 final class WpHttpClientDecoratorConformanceTest extends HttpClientDecoratorConformanceTestCase
 {
     protected function tearDown(): void

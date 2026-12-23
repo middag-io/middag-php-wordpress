@@ -16,7 +16,6 @@ use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -31,7 +30,6 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class KernelDispatchTest extends TestCase
 {
     protected function setUp(): void

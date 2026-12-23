@@ -22,7 +22,6 @@ use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Database\Schema\FakeSchemaWpdb;
 use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -35,8 +34,6 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpSchemaUpgrader::class)]
 final class SchemaUpgradeTimingTest extends TestCase
 {
     private false|string $originalLog = false;

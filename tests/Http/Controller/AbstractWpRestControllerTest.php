@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http\Controller;
 use LogicException;
 use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\WordPress\Http\Controller\AbstractWpRestController;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -31,7 +30,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversClass(AbstractWpRestController::class)]
 final class AbstractWpRestControllerTest extends TestCase
 {
     private object $controller;

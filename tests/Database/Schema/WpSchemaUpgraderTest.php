@@ -24,7 +24,6 @@ use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -32,7 +31,6 @@ use RuntimeException;
 /**
  * @internal
  */
-#[CoversClass(WpSchemaUpgrader::class)]
 final class WpSchemaUpgraderTest extends TestCase
 {
     private const string VERSION = 'acme_schema_version';

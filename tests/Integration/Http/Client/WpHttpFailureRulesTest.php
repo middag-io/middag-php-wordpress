@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
-use Middag\WordPress\Http\Client\WpHttpClientFactory;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Contracts\HttpClient\Exception\ClientExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\ServerExceptionInterface;
@@ -28,7 +26,6 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  *
  * @internal
  */
-#[CoversClass(WpHttpClientFactory::class)]
 final class WpHttpFailureRulesTest extends GuardOnWordPressTestCase
 {
     #[Test]

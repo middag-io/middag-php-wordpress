@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http\Session;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -29,7 +28,6 @@ use Symfony\Component\HttpFoundation\RequestStack;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpSessionStorageTest extends TestCase
 {
     protected function setUp(): void

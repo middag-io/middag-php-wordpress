@@ -13,11 +13,9 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use LogicException;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -27,7 +25,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class KernelFrontEntryTest extends FrontEntryTestCase
 {
     #[Test]

@@ -15,9 +15,7 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -26,8 +24,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpContainerCache::class)]
-#[CoversClass(WpKernel::class)]
 final class WpContainerCacheClearTest extends DumpTestCase
 {
     protected function setUp(): void

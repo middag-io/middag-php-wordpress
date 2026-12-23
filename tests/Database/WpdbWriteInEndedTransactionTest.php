@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Database;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\WordPressDatabaseException;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +29,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpdbConnectionAdapter::class)]
 final class WpdbWriteInEndedTransactionTest extends TestCase
 {
     #[Test]

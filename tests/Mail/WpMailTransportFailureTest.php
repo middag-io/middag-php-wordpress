@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Mail;
 
-use Middag\WordPress\Mail\WpMailTransport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Exception\TransportException;
@@ -23,7 +21,6 @@ use Symfony\Component\Mailer\Exception\TransportException;
  *
  * @internal
  */
-#[CoversClass(WpMailTransport::class)]
 final class WpMailTransportFailureTest extends TestCase
 {
     use MailStubState;

@@ -14,14 +14,11 @@ namespace Middag\WordPress\Tests\Integration\Database;
 
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
-use Middag\WordPress\Database\WpdbConnectionAdapter;
-use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\AcmeTransactionKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\OtherTransactionKernel;
 use mysqli;
 use mysqli_result;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -36,8 +33,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpdbConnectionAdapter::class)]
-#[CoversClass(WpTransactionManager::class)]
 final class TwoPluginsOneTransactionTest extends TestCase
 {
     private const string HOOK = 'tx_it_order_paid';

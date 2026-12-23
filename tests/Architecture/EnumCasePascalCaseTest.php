@@ -30,7 +30,7 @@ use ReflectionEnum;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class EnumCasePascalCaseTest extends TestCase
 {
     private const string PASCAL_CASE = '/^[A-Z][A-Za-z0-9]*$/';

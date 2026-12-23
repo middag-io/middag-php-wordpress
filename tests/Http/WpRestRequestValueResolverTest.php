@@ -17,7 +17,6 @@ use Middag\WordPress\Http\WpRestRequestValueResolver;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -32,7 +31,6 @@ use WP_REST_Request;
  *
  * @internal
  */
-#[CoversClass(WpRestRequestValueResolver::class)]
 final class WpRestRequestValueResolverTest extends TestCase
 {
     #[Test]

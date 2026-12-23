@@ -26,7 +26,6 @@ use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Tests\Admin\AdminEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionProperty;
 use Symfony\Component\HttpFoundation\Request;
@@ -42,7 +41,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class CsrfOnEverySurfaceTest extends AdminEntryTestCase
 {
     private const array UNSAFE = ['POST', 'PUT', 'PATCH', 'DELETE'];

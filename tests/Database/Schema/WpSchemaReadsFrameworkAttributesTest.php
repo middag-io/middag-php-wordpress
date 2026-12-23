@@ -18,7 +18,6 @@ use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\WordPress\Database\Schema\WpSchemaSqlRenderer;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -28,7 +27,6 @@ use ReflectionClass;
 /**
  * @internal
  */
-#[CoversClass(WpSchemaSqlRenderer::class)]
 final class WpSchemaReadsFrameworkAttributesTest extends TestCase
 {
     #[Test]

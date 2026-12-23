@@ -18,7 +18,6 @@ use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -31,7 +30,6 @@ use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
 final class WpBootstrapMessengerTest extends TestCase
 {
     #[Test]

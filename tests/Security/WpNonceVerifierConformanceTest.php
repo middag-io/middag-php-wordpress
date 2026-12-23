@@ -20,7 +20,6 @@ use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -30,7 +29,6 @@ use Symfony\Component\HttpFoundation\RequestStack;
  *
  * @internal
  */
-#[CoversClass(WpNonceVerifier::class)]
 final class WpNonceVerifierConformanceTest extends CsrfTokenVerifierConformanceTestCase
 {
     private ?WpNonceVerifier $verifier = null;

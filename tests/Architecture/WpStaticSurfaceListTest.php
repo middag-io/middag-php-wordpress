@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Architecture;
 use FilesystemIterator;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -33,7 +32,6 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversNothing]
 final class WpStaticSurfaceListTest extends TestCase
 {
     /** A static property (any visibility, optional type) or a function-level static variable. */

@@ -21,7 +21,6 @@ use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use stdClass;
@@ -36,7 +35,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(PrivacyRegistrar::class)]
 final class PrivacyRegistrarTest extends FrontEntryTestCase
 {
     protected function setUp(): void

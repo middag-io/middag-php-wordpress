@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Runtime\Composition;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\InertiaOverrideKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -26,7 +25,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class InertiaConfigurationOverrideTest extends TestCase
 {
     protected function setUp(): void

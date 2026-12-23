@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Bus;
 
 use Middag\Framework\Kernel\Contract\HostEventBridgeInterface;
 use Middag\WordPress\Bus\WpHostEventBridge;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -22,7 +21,6 @@ use stdClass;
 /**
  * @internal
  */
-#[CoversClass(WpHostEventBridge::class)]
 final class WpHostEventBridgeTest extends TestCase
 {
     protected function setUp(): void

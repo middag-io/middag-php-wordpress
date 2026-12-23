@@ -19,7 +19,6 @@ use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -31,8 +30,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpFailureTransport::class)]
-#[CoversClass(WpFailureTransportFactory::class)]
 final class WpFailureTransportConformanceTest extends DurableFailureTransportConformanceTestCase
 {
     private const string TABLE = 'durableit_messenger_failures';

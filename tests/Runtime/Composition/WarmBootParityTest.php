@@ -22,7 +22,6 @@ use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Tests\Fixture\Orders\Widget;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\Attributes\Test;
@@ -38,8 +37,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpBootstrap::class)]
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]
 final class WarmBootParityTest extends DumpTestCase

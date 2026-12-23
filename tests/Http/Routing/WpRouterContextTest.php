@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Http\Routing;
 
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRequestFactory;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -23,7 +22,6 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
 /**
  * @internal
  */
-#[CoversClass(WpRouter::class)]
 final class WpRouterContextTest extends TestCase
 {
     /** @var array<string, mixed> */

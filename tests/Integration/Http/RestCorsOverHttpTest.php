@@ -12,9 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -29,7 +27,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class RestCorsOverHttpTest extends TestCase
 {
     private const string NS = '/' . RestFixtureKernel::COMPONENT . '/v1';

@@ -23,7 +23,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\MissingDependencyFactory;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -32,7 +31,6 @@ use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 /**
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class KernelTest extends TestCase
 {
     protected function setUp(): void

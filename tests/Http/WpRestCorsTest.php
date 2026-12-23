@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Http;
 
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\WordPress\Http\WpRestCors;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -24,7 +23,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpRestCors::class)]
 final class WpRestCorsTest extends TestCase
 {
     #[Test]

@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -25,7 +24,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpSiteActivationNotice::class)]
 final class WpSiteActivationRetryClaimTest extends TestCase
 {
     private const string CLAIM = 'claimit_site_activation_retry';

@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Translation;
 
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -24,7 +23,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(WpTranslator::class)]
 final class WpTranslatorLocaleTest extends TestCase
 {
     use TranslatorStubState;

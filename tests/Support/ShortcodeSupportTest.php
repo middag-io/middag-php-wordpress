@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Support;
 
 use Middag\Framework\Shared\Attribute\TrustedOutput;
 use Middag\WordPress\Support\ShortcodeSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -22,7 +21,6 @@ use PHPUnit\Framework\TestCase;
 /**
  * @internal
  */
-#[CoversClass(ShortcodeSupport::class)]
 final class ShortcodeSupportTest extends TestCase
 {
     protected function setUp(): void

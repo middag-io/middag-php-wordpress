@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
-use Middag\WordPress\Http\Client\WpDestinationGuard;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -24,7 +22,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
 final class WpDestinationGuardBlockRequestTest extends GuardOnWordPressTestCase
 {
     #[Test]

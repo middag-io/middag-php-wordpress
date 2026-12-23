@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Routing;
 
 use Middag\WordPress\Http\Routing\RestPathTranslator;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(RestPathTranslator::class)]
 final class RestPathTranslatorTest extends TestCase
 {
     #[Test]

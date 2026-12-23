@@ -15,10 +15,8 @@ namespace Middag\WordPress\Tests\Http;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\WordPress\Http\WpExceptionRenderer;
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -38,7 +36,6 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class WpRestErrorEnvelopeTest extends TestCase
 {
     protected function setUp(): void

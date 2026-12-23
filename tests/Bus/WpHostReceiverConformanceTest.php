@@ -14,10 +14,8 @@ namespace Middag\WordPress\Tests\Bus;
 
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase;
-use Middag\WordPress\Bus\WpActionReceiver;
 use Middag\WordPress\Tests\Bus\Fixture\ActionQueue;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -29,7 +27,6 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversClass(WpActionReceiver::class)]
 final class WpHostReceiverConformanceTest extends HostReceiverConformanceTestCase
 {
     private ActionQueue $queue;

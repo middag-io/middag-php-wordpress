@@ -14,8 +14,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Session;
 
 use Middag\Framework\Http\Session\FlashShareListener;
 use Middag\Framework\Http\Session\RequestSessionListener;
-use Middag\WordPress\Http\Session\WpSessionStorage;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -27,7 +25,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpSessionNameTest extends SessionTestCase
 {
     #[Test]

@@ -12,9 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
-use Middag\WordPress\Http\Client\WpDestinationGuard;
-use Middag\WordPress\Http\Client\WpHttpOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionProperty;
 
@@ -26,8 +23,6 @@ use ReflectionProperty;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
-#[CoversClass(WpHttpOptions::class)]
 final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
 {
     #[Test]
@@ -128,14 +123,14 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
     public function theProxyOptionsComeFromTheWordPressConstants(): void
     {
         $result = $this->probe(['dumpOptions' => true, 'siteurl' => 'http://' . self::HOME, 'constants' => [
-            'WP_PROXY_HOST' => 'proxy.internal',
+            'WP_PROXY_HOST' => 'proxy.test',
             'WP_PROXY_PORT' => '3128',
             'WP_PROXY_USERNAME' => 'user@corp',
             'WP_PROXY_PASSWORD' => 'p:ss/word',
             'WP_PROXY_BYPASS_HOSTS' => 'api.example, *.corp.example, partly*.example, 10.0.0.0/8',
         ]]);
 
-        self::assertSame('http://user%40corp:p%3Ass%2Fword@proxy.internal:3128', $result['options']['proxy']);
+        self::assertSame('http://user%40corp:p%3Ass%2Fword@proxy.test:3128', $result['options']['proxy']);
         self::assertSame('localhost,' . self::HOME . ',api.example,.corp.example', $result['options']['no_proxy']);
 
         $direct = $this->probe(['dumpOptions' => true]);

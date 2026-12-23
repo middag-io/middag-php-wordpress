@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Routing;
 
-use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -24,7 +22,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(PublicRouteRegistrar::class)]
 final class PageResponseListenersTest extends FrontEntryTestCase
 {
     #[Test]

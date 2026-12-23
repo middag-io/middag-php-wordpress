@@ -16,12 +16,10 @@ use Closure;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
-use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -36,8 +34,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
-#[CoversClass(PublicRouteRegistrar::class)]
 final class AdminUnlistedHostErrorTest extends FrontEntryTestCase
 {
     private const string LOGGER_ID = 'test.host_error_logger';

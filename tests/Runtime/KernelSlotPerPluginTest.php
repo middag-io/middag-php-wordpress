@@ -17,7 +17,6 @@ use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +25,6 @@ use stdClass;
 /**
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class KernelSlotPerPluginTest extends TestCase
 {
     protected function setUp(): void

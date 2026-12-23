@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Database\Schema\Conformance;
 use Middag\WordPress\Database\Schema\Conformance\PluginSchemaConformanceTestCase;
 use Middag\WordPress\Tests\Integration\Database\Schema\Conformance\Fixture\OrderLinesSchema;
 use Middag\WordPress\Tests\Integration\Database\Schema\Conformance\Fixture\OrdersSchema;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * The schema kit of the package (WP-012 rule 46) on a fixture domain, on a
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(PluginSchemaConformanceTestCase::class)]
 final class FixtureDomainSchemaTest extends PluginSchemaConformanceTestCase
 {
     protected function schemaClasses(): array

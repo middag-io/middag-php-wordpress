@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Bus;
 
 use Middag\WordPress\Bus\WpUserContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -27,7 +26,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpUserContext::class)]
 final class WpUserContextSystemRunTest extends MessengerIntegrationTestCase
 {
     private const string PROBE_HOOK = 'middag_user_context_probe';

@@ -18,7 +18,6 @@ use Middag\WordPress\Runtime\WpContainerCache;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Container\ContainerInterface;
 use ReflectionMethod;
@@ -32,9 +31,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpContainerCache::class)]
-#[CoversClass(WpDumpDirectoryProbe::class)]
-#[CoversClass(WpKernel::class)]
 final class WpContainerCacheModesTest extends DumpTestCase
 {
     #[Test]

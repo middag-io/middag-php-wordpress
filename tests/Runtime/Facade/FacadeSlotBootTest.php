@@ -15,14 +15,12 @@ namespace Middag\WordPress\Tests\Runtime\Facade;
 use LogicException;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\WordPress\Exception\KernelBootException;
-use Middag\WordPress\Runtime\WpFacadeLoader;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Fixture\Slotless\SlotlessFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BareHookFacadeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DefaultSlotKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Container;
@@ -35,8 +33,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(WpFacadeLoader::class)]
-#[CoversClass(WpKernel::class)]
 final class FacadeSlotBootTest extends TestCase
 {
     private string $log = '';

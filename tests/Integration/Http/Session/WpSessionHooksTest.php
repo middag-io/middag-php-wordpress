@@ -16,7 +16,6 @@ use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_Session_Tokens;
 use WP_User;
@@ -28,8 +27,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpSessionHooks::class)]
-#[CoversClass(WpSessionStorage::class)]
 final class WpSessionHooksTest extends SessionTestCase
 {
     private const array ACTIONS = ['wp_login', 'set_logged_in_cookie', 'wp_logout'];

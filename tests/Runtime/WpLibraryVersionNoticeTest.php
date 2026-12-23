@@ -21,7 +21,6 @@ use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpLibraryVersionNotice;
 use Middag\WordPress\Tests\Runtime\Fixture\VersionKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -32,8 +31,6 @@ use ReflectionProperty;
  *
  * @internal
  */
-#[CoversClass(WpLibraryVersionNotice::class)]
-#[CoversClass(WpKernel::class)]
 final class WpLibraryVersionNoticeTest extends TestCase
 {
     private const string LIB = 'middag-io/framework';

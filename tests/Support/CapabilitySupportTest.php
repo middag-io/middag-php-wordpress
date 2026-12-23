@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Support;
 
 use Middag\WordPress\Support\CapabilitySupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Role;
@@ -21,7 +20,6 @@ use WP_Role;
 /**
  * @internal
  */
-#[CoversClass(CapabilitySupport::class)]
 final class CapabilitySupportTest extends TestCase
 {
     protected function setUp(): void

@@ -12,10 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration;
 
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\FrontFixtureKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -29,7 +27,6 @@ use RuntimeException;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class TwoPluginsOneSiteTest extends TestCase
 {
     /** @var null|resource */
