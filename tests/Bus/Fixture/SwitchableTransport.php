@@ -26,12 +26,14 @@ final class SwitchableTransport implements TransportInterface
 {
     public bool $fail = false;
 
+    public string $refusal = 'the host queue refused the write';
+
     public function __construct(public readonly InMemoryTransport $inner = new InMemoryTransport()) {}
 
     public function send(Envelope $envelope): Envelope
     {
         if ($this->fail) {
-            throw new RuntimeException('the host queue refused the write');
+            throw new RuntimeException($this->refusal);
         }
 
         return $this->inner->send($envelope);

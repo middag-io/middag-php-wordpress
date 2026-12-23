@@ -15,6 +15,8 @@ namespace Middag\WordPress\Bus;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
 use Middag\WordPress\Exception\WordPressConfigurationException;
+use Middag\WordPress\Exception\WpTransportException;
+use Middag\WordPress\Logging\TraceFormatter;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -35,8 +37,11 @@ use Throwable;
  * body decodes, verbatim otherwise. None is dropped.
  *
  * It never rethrows, except when the retry or the failure send fails: the
- * exception leaves the Worker before the original is settled, is logged at
- * `critical` and rethrown, so the host keeps the message and redelivers it.
+ * exception leaves the Worker before the original is settled and is logged at
+ * `critical`, and the task throws, so the host keeps the message and redelivers
+ * it. Action Scheduler writes the text of what a task throws in the log of the
+ * action, which its screen shows, so the task throws a fixed message with a
+ * reference to the `critical` line and never the exception itself.
  *
  * @internal built by the bootstrap; its transport list comes from {@see DependencyInjection\WpMessengerPass}
  */
@@ -97,16 +102,40 @@ final readonly class WpMessengerTask
             $this->factory->run([$transport => $receiver], new WorkerRunOptions(messageLimit: 1, stopWhenIdle: true, sleepMicroseconds: 0));
         } catch (Throwable $throwable) {
             $envelope = $receiver->last();
-
-            $this->logger->critical('The retry or failure send of {message_class} on transport {transport} failed; the host keeps the message.', [
+            $reference = bin2hex(random_bytes(6));
+            // The detail is part of the message, not an `exception` of the
+            // context: the container's logger removes the known secrets of a
+            // message, and would write the text of an exception as it is.
+            $this->logger->critical('The retry or failure send of {message_class} on transport {transport} failed, reference {reference}; the host keeps the message. ' . self::detail($throwable), [
                 'message_class' => $envelope instanceof Envelope ? $envelope->getMessage()::class : '?',
                 'transport' => $transport,
                 'retry_count' => $envelope?->last(RedeliveryStamp::class)?->getRetryCount() ?? 0,
-                'exception' => $throwable,
+                'reference' => $reference,
             ]);
 
-            throw $throwable;
+            throw new WpTransportException(sprintf(
+                'The retry or failure send of a message of transport %s failed (%s). The detail is in the log, under the reference %s.',
+                $transport,
+                get_debug_type($throwable),
+                $reference,
+            ));
         }
+    }
+
+    /**
+     * The class, the text and the place of the exception, and its trace and
+     * previous ones with no argument values.
+     */
+    private static function detail(Throwable $throwable): string
+    {
+        return mb_scrub(sprintf(
+            "%s: %s in %s(%d)\n%s",
+            $throwable::class,
+            $throwable->getMessage(),
+            $throwable->getFile(),
+            $throwable->getLine(),
+            TraceFormatter::format($throwable),
+        ), 'UTF-8');
     }
 
     /**

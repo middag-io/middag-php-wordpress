@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Rector\CodeQuality\Rector\Catch_\ThrowWithPreviousExceptionRector;
 use Rector\CodeQuality\Rector\ClassConstFetch\VariableConstFetchToClassConstFetchRector;
 use Rector\CodeQuality\Rector\Identical\SimplifyBoolIdenticalTrueRector;
 use Rector\CodingStyle\Rector\ArrowFunction\ArrowFunctionDelegatingCallToFirstClassCallableRector;
@@ -51,6 +52,9 @@ return RectorConfig::configure()
     // phpunit version automatically.
     ->withComposerBased(phpunit: true)
     ->withSkip([
+        // The task throws a reference to the log in place of the exception: Action Scheduler
+        // writes what it receives, so the exception must not travel along.
+        ThrowWithPreviousExceptionRector::class => [__DIR__ . '/src/Bus/WpMessengerTask.php'],
         ArrayToFirstClassCallableRector::class,
         ArrowFunctionDelegatingCallToFirstClassCallableRector::class,
         FunctionFirstClassCallableRector::class,
