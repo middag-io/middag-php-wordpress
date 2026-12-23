@@ -93,5 +93,6 @@ final class MetaAdminUploadSupportTest extends TestCase
     public function uploadPathsComeFromWpUploadDir(): void
     {
         self::assertSame('/tmp/uploads', UploadSupport::baseDir());
+        self::assertSame('http://example.test/uploads', UploadSupport::baseUrl());
     }
 }
