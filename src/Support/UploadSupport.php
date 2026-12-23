@@ -28,14 +28,6 @@ final class UploadSupport
     }
 
     /**
-     * Public URL of the uploads base directory.
-     */
-    public static function baseUrl(): string
-    {
-        return (string) (self::info()['baseurl'] ?? '');
-    }
-
-    /**
      * @return array<string, mixed>
      */
     private static function info(): array
