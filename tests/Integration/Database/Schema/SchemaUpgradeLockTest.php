@@ -1,0 +1,171 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Tests\Integration\Database\Schema;
+
+use Closure;
+use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
+use Middag\WordPress\Database\Schema\WpMigrationRunner;
+use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Persistence\VersionTracker;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use wpdb;
+
+/**
+ * The lock of the schema upgrade against a second request.
+ *
+ * The other request is a second database connection. It writes at the exact
+ * point of the race: right before a statement of this request reaches the
+ * server.
+ *
+ * @internal
+ */
+final class SchemaUpgradeLockTest extends TestCase
+{
+    private const string VERSION = 'middaglib_lock_schema_version';
+
+    private const string LOCK = 'middaglib_lock_schema_version_lock';
+
+    private wpdb $wpdb;
+
+    private wpdb $other;
+
+    private ?Closure $filter = null;
+
+    private int $runs = 0;
+
+    protected function setUp(): void
+    {
+        $this->wpdb = $GLOBALS['wpdb'];
+        $this->other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $this->other->set_prefix($this->wpdb->prefix);
+
+        delete_option(self::LOCK);
+        update_option(self::VERSION, 1, true);
+        self::assertSame(1, (int) get_option(self::VERSION));
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->filter instanceof Closure) {
+            remove_filter('query', $this->filter);
+        }
+
+        $this->wpdb->query("DELETE FROM `{$this->wpdb->options}` WHERE option_name LIKE 'middaglib\\_lock\\_schema%'");
+        wp_cache_flush();
+        // prepare() of the second connection registered this filter.
+        remove_filter('query', [$this->other, 'remove_placeholder_escape'], 0);
+        $this->other->close();
+    }
+
+    #[Test]
+    public function aLockWrittenByAnotherRequestAtTheSameTimeIsRespected(): void
+    {
+        $held = time() . '|other';
+        $this->before('INSERT', fn (): mixed => $this->writeOtherLock($held));
+
+        $this->upgrader()->run();
+
+        self::assertSame(0, $this->runs, 'the other request holds the lock');
+        self::assertSame($held, $this->storedLock());
+        self::assertSame('1', $this->stored(self::VERSION));
+    }
+
+    #[Test]
+    public function aStaleLockTakenOverByAnotherRequestIsRespected(): void
+    {
+        $held = time() . '|other';
+        $this->writeOtherLock((time() - 600) . '|dead');
+        $this->before('DELETE', fn (): mixed => $this->writeOtherLock($held));
+
+        $this->upgrader()->run();
+
+        self::assertSame(0, $this->runs, 'the other request took the stale lock first');
+        self::assertSame($held, $this->storedLock());
+        self::assertSame('1', $this->stored(self::VERSION));
+    }
+
+    #[Test]
+    public function aStaleLockOfADeadRequestIsReplaced(): void
+    {
+        $this->writeOtherLock((time() - 600) . '|dead');
+
+        $this->upgrader()->run();
+
+        self::assertSame(1, $this->runs);
+        self::assertNull($this->storedLock());
+        self::assertSame('2', $this->stored(self::VERSION));
+    }
+
+    #[Test]
+    public function anUpgradeAnotherRequestFinishedIsNotRunAgain(): void
+    {
+        // This request loaded version 1 in setUp(); the other one ends its upgrade now.
+        $this->other->update($this->other->options, ['option_value' => '2'], ['option_name' => self::VERSION]);
+        self::assertSame(1, (int) get_option(self::VERSION), 'the cache of this request is stale');
+
+        $this->upgrader()->run();
+
+        self::assertSame(0, $this->runs, 'the upgrade ran a second time');
+        self::assertNull($this->storedLock());
+        self::assertSame('2', $this->stored(self::VERSION));
+    }
+
+    private function upgrader(): WpSchemaUpgrader
+    {
+        $builder = new SchemaBuilder();
+        $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'middaglib_lock_'), $builder);
+
+        return new WpSchemaUpgrader(
+            WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION)),
+            2,
+            beforeUpgrade: function (): void {
+                ++$this->runs;
+            },
+        );
+    }
+
+    /**
+     * Runs `$action` once, right before the first `$verb` on the lock's row.
+     */
+    private function before(string $verb, Closure $action): void
+    {
+        $done = false;
+        $this->filter = static function (string $query) use ($verb, $action, &$done): string {
+            if (!$done && str_starts_with(ltrim($query), $verb) && str_contains($query, self::LOCK)) {
+                $done = true;
+                $action();
+            }
+
+            return $query;
+        };
+        add_filter('query', $this->filter);
+    }
+
+    private function writeOtherLock(string $value): bool|int
+    {
+        return $this->other->replace($this->other->options, ['option_name' => self::LOCK, 'option_value' => $value, 'autoload' => 'no']);
+    }
+
+    private function storedLock(): ?string
+    {
+        return $this->stored(self::LOCK);
+    }
+
+    private function stored(string $option): ?string
+    {
+        return $this->other->get_var($this->other->prepare("SELECT option_value FROM `{$this->other->options}` WHERE option_name = %s", $option));
+    }
+}

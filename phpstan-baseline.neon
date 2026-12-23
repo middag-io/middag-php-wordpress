@@ -69,6 +69,11 @@ parameters:
 			count: 1
 			path: src/Database/Schema/WpDbDeltaSchemaBuilderAdapter.php
 		-
+			message: '#^Parameter \#1 \$query of method wpdb\:\:prepare\(\) expects literal\-string, non\-falsy\-string given\.$#'
+			identifier: argument.type
+			count: 2
+			path: src/Database/Schema/WpSchemaUpgrader.php
+		-
 			message: '#^Parameter \#2 \$status of class WP_REST_Response constructor expects int\<100, 599\>, int given\.$#'
 			identifier: argument.type
 			count: 2

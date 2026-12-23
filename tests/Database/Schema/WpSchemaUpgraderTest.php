@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Database\Schema;
 
 use Closure;
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
@@ -51,6 +52,7 @@ final class WpSchemaUpgraderTest extends TestCase
         unset($GLOBALS['__wp_test_dbdelta_throw']);
 
         $this->wpdb = new FakeSchemaWpdb();
+        $GLOBALS['wpdb'] = $this->wpdb;
         $builder = (new SchemaBuilder())->loadFromClasses([WidgetsSchema::class, OwnersSchema::class]);
         $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'acme_'), $builder);
         $this->upgrader = new WpSchemaUpgrader(
@@ -61,7 +63,7 @@ final class WpSchemaUpgraderTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_option_autoload'], $GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages'], $GLOBALS['__wp_test_dbdelta_throw']);
+        unset($GLOBALS['wpdb'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_option_autoload'], $GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages'], $GLOBALS['__wp_test_dbdelta_throw']);
     }
 
     #[Test]
@@ -250,6 +252,17 @@ final class WpSchemaUpgraderTest extends TestCase
 
         self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
         self::assertTrue($this->upgrader->isBehind());
+    }
+
+    #[Test]
+    public function aRunWithoutTheDatabaseIsRefused(): void
+    {
+        unset($GLOBALS['wpdb']);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('$wpdb');
+
+        $this->upgrader->run();
     }
 
     #[Test]

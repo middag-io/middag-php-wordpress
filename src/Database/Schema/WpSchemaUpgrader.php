@@ -23,18 +23,20 @@ use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Support\CacheSupport;
+use Middag\WordPress\Support\GlobalsSupport;
 use wpdb;
 
 /**
  * Brings the plugin's tables to a target schema version.
  *
  * `isBehind()` is a cheap check of the stored version against the target.
- * `run()` takes a lock first (`add_option()` of the lock option, which is
- * atomic; a lock older than 120 seconds is replaced), installs when the stored
- * version is 0, upgrades when it is lower, and sets the version last. A request
- * that does not get the lock returns, and the next request retries. A failure
- * leaves the stored version unchanged, so the next request retries the
- * idempotent step, and the lock is always released.
+ * `run()` takes a lock first (one row of the options table, written with
+ * `INSERT IGNORE`, so the database lets one request through; a lock older than
+ * 120 seconds is replaced), reads the stored version again past the object
+ * cache, installs when it is 0, upgrades when it is lower, and sets the version
+ * last. A request that does not get the lock returns, and the next request
+ * retries. A failure leaves the stored version unchanged, so the next request
+ * retries the idempotent step, and the lock is always released.
  *
  * @api
  */
@@ -111,18 +113,28 @@ final readonly class WpSchemaUpgrader
         return $this->runner->getInstalledVersion() < $this->targetVersion;
     }
 
+    /**
+     * @throws LogicException when `$wpdb` is not loaded: without it no lock can be taken
+     */
     public function run(): void
     {
+        $wpdb = $this->wpdb ?? GlobalsSupport::wpdb();
+
+        if (!$wpdb instanceof wpdb) {
+            throw new LogicException('The schema upgrader needs the global $wpdb.');
+        }
+
         $lock = $this->runner->lockOptionName();
-        $held = $this->acquire($lock);
+        $held = $this->acquire($wpdb, $lock);
 
         if ($held === null) {
             return;
         }
 
         try {
-            // Another request may have finished while this one waited.
-            $stored = $this->runner->getInstalledVersion();
+            // Another request may have finished since this one loaded its
+            // options: the version comes from the database, not from the cache.
+            $stored = $this->runner->freshInstalledVersion();
 
             if ($stored >= $this->targetVersion) {
                 return;
@@ -147,7 +159,7 @@ final readonly class WpSchemaUpgrader
 
             $this->runner->setInstalledVersion($this->targetVersion);
         } finally {
-            $this->release($lock, $held);
+            $this->release($wpdb, $lock, $held);
         }
     }
 
@@ -187,50 +199,58 @@ final readonly class WpSchemaUpgrader
     /**
      * The lock's value, `<time>|<token>`, when this request took it; null
      * when another request holds a fresh one.
+     *
+     * `add_option()` cannot be the arbiter: it writes with `ON DUPLICATE KEY
+     * UPDATE`, which succeeds for two requests that insert at the same time.
      */
-    private function acquire(string $lock): ?string
+    private function acquire(wpdb $wpdb, string $lock): ?string
     {
-        $held = time() . '|' . bin2hex(random_bytes(8));
+        $held = $this->insertLock($wpdb, $lock);
 
-        if (add_option($lock, $held, '', false)) {
+        if ($held !== null) {
             return $held;
         }
 
-        if (time() - (int) get_option($lock, 0) <= self::LOCK_TIMEOUT) {
+        $taken = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM `{$wpdb->options}` WHERE option_name = %s", $lock));
+
+        // No row: the holder released it just now. The next request retries.
+        if ($taken === null || time() - (int) $taken <= self::LOCK_TIMEOUT) {
             return null;
         }
 
-        // A stale lock: replace it. add_option() stays the arbiter, so two
-        // requests that see the stale lock cannot both take it.
-        delete_option($lock);
+        // A stale lock, of a request that died: only the request whose delete
+        // removes that exact row goes on to insert its own.
+        if ($wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $taken]) !== 1) {
+            return null;
+        }
 
-        $retaken = time() . '|' . bin2hex(random_bytes(8));
-
-        return add_option($lock, $retaken, '', false) ? $retaken : null;
+        return $this->insertLock($wpdb, $lock);
     }
 
     /**
-     * Release the lock only while it is still this request's. A run that
-     * outlived the timeout lost the lock to another request, whose lock
-     * stays. With `$wpdb` the delete matches the value in one statement.
+     * The value written when the row is new; null when a row was there.
      */
-    private function release(string $lock, string $held): void
+    private function insertLock(wpdb $wpdb, string $lock): ?string
     {
-        $wpdb = $this->wpdb ?? ($GLOBALS['wpdb'] ?? null);
+        $held = time() . '|' . bin2hex(random_bytes(8));
+        $sql = $wpdb->prepare(
+            "INSERT IGNORE INTO `{$wpdb->options}` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s, 'no')",
+            $lock,
+            $held,
+        );
 
-        if ($wpdb instanceof wpdb) {
-            $deleted = $wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $held]);
-            CacheSupport::delete($lock, 'options');
+        // prepare() answers null when it refuses the query; query() never sees it.
+        return \is_string($sql) && $wpdb->query($sql) === 1 ? $held : null;
+    }
 
-            if ($deleted !== false) {
-                return;
-            }
-        }
-
+    /**
+     * Release the lock only while it is still this request's: the delete
+     * matches the value in one statement. A run that outlived the timeout lost
+     * the lock to another request, whose lock stays.
+     */
+    private function release(wpdb $wpdb, string $lock, string $held): void
+    {
+        $wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $held]);
         CacheSupport::delete($lock, 'options');
-
-        if (get_option($lock) === $held) {
-            delete_option($lock);
-        }
     }
 }

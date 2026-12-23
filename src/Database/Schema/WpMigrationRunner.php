@@ -17,6 +17,7 @@ use Middag\Framework\Database\Schema\MigrationRunner;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Support\CacheSupport;
 
 /**
  * Migration runner for WordPress: the framework runner over the `dbDelta()`
@@ -73,6 +74,24 @@ final class WpMigrationRunner extends MigrationRunner
         }
 
         return false;
+    }
+
+    /**
+     * The stored version as the database holds it. WordPress reads the
+     * autoloaded options once per request, so a request that loaded them before
+     * another one finished its upgrade would still read the old version.
+     *
+     * @internal its one caller is {@see WpSchemaUpgrader}
+     */
+    public function freshInstalledVersion(): int
+    {
+        if ($this->tracker instanceof VersionTracker) {
+            foreach (['alloptions', 'notoptions', $this->tracker->optionName()] as $key) {
+                CacheSupport::delete($key, 'options');
+            }
+        }
+
+        return $this->getInstalledVersion();
     }
 
     /**
