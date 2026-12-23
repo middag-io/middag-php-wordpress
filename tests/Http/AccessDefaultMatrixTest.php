@@ -16,7 +16,6 @@ use LogicException;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Admin\AdminEntryTestCase;
@@ -24,7 +23,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
@@ -42,8 +40,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(PublicRouteRegistrar::class)]
 final class AccessDefaultMatrixTest extends AdminEntryTestCase
 {
     #[Test]

@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use Middag\WordPress\Admin\MenuPage;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -24,7 +23,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversClass(MenuPage::class)]
 final class MenuPageTest extends TestCase
 {
     #[Test]

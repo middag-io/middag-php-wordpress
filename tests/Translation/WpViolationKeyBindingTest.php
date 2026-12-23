@@ -20,7 +20,6 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Translation\WpTranslator;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -37,8 +36,6 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpTranslator::class)]
 final class WpViolationKeyBindingTest extends TestCase
 {
     use TranslatorStubState;

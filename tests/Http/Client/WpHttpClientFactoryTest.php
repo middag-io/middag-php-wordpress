@@ -17,7 +17,6 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -29,7 +28,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
-#[CoversClass(WpHttpClientFactory::class)]
 final class WpHttpClientFactoryTest extends DumpTestCase
 {
     private const string MARKER = 'tls-marker-51c2';

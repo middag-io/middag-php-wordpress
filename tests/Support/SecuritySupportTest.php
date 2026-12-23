@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Support;
 
 use Middag\WordPress\Support\SecuritySupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(SecuritySupport::class)]
 final class SecuritySupportTest extends TestCase
 {
     protected function setUp(): void

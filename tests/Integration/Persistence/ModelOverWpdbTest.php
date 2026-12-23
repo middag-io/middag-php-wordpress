@@ -16,7 +16,6 @@ use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Runtime\WpModelConnectionResolver;
 use Middag\WordPress\Tests\Integration\Persistence\Fixture\NoteModel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -29,8 +28,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpModelConnectionResolver::class)]
-#[CoversClass(WpdbConnectionAdapter::class)]
 final class ModelOverWpdbTest extends TestCase
 {
     private wpdb $wpdb;

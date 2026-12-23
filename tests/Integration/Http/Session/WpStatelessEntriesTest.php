@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Session;
 use Middag\Framework\Http\Session\HostSessionInactiveException;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Tests\Integration\Http\Session\Fixture\SessionFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_Application_Passwords;
 use WP_User;
@@ -26,7 +25,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpStatelessEntriesTest extends SessionHttpTestCase
 {
     #[Test]

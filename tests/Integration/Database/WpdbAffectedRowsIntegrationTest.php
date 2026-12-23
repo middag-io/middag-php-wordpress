@@ -16,7 +16,6 @@ use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use mysqli;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -30,7 +29,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpdbConnectionAdapter::class)]
 final class WpdbAffectedRowsIntegrationTest extends TestCase
 {
     private wpdb $wpdb;

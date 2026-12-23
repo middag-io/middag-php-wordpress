@@ -12,16 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Inertia;
 
-use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterEnqueueTest extends TestCase
 {
     use InertiaHarness;

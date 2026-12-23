@@ -14,14 +14,12 @@ namespace Middag\WordPress\Tests\Settings;
 
 use Middag\WordPress\Settings\Section;
 use Middag\WordPress\Settings\Tab;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(Tab::class)]
 final class TabTest extends TestCase
 {
     #[Test]

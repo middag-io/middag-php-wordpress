@@ -34,7 +34,7 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoParallelPortTest extends TestCase
 {
     /** The interfaces with no framework port (WP-006, rule 9 and its test row), and the emitter's internal seam. */

@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Persistence;
 
 use Middag\WordPress\Persistence\PostQueryBuilder;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Post;
@@ -26,7 +25,6 @@ use WP_Post;
  *
  * @internal
  */
-#[CoversClass(PostQueryBuilder::class)]
 final class PostQueryBuilderCoverageTest extends TestCase
 {
     protected function setUp(): void

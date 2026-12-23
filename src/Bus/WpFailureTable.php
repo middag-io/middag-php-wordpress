@@ -31,6 +31,11 @@ use wpdb;
  * message (rule 16). `available_at` is the time a delayed retry becomes
  * available again.
  *
+ * The table keeps the content of each failed message until somebody retries or
+ * removes it, and the library runs no retention over it. A payload carries ids,
+ * never personal data or a secret; the plugin sets the retention, and includes
+ * the table in its eraser when a payload identifies a person (rule 21).
+ *
  * @api
  */
 final class WpFailureTable

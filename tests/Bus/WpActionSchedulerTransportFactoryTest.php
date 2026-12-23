@@ -22,7 +22,6 @@ use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -34,7 +33,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpActionSchedulerTransportFactory::class)]
 final class WpActionSchedulerTransportFactoryTest extends TestCase
 {
     #[Test]

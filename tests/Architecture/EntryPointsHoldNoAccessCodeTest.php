@@ -30,7 +30,7 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class EntryPointsHoldNoAccessCodeTest extends TestCase
 {
     /** The functions that read the user, the capability or the nonce. */

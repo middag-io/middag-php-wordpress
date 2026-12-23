@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Logging;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\WordPress\Logging\WpErrorLogLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\InvalidArgumentException;
@@ -26,7 +25,6 @@ use Stringable;
 /**
  * @internal
  */
-#[CoversClass(WpErrorLogLogger::class)]
 final class WpErrorLogLoggerTest extends TestCase
 {
     private string $dir;

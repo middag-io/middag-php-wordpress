@@ -14,10 +14,8 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Runtime\WpContainerCache;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpLibraryFingerprint;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -26,9 +24,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpContainerCache::class)]
-#[CoversClass(WpLibraryFingerprint::class)]
-#[CoversClass(WpKernel::class)]
 final class WpContainerCacheKeyTest extends DumpTestCase
 {
     private const array VALUES = ['orders', '1.0.0', 'production', false, '/srv/www/plugins/orders', 'f1'];

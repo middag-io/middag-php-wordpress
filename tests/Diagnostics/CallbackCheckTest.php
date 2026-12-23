@@ -16,14 +16,12 @@ use Middag\WordPress\Diagnostics\CallbackCheck;
 use Middag\WordPress\Diagnostics\CheckResult;
 use Middag\WordPress\Diagnostics\Enum\CheckScope;
 use Middag\WordPress\Diagnostics\Enum\CheckStatus;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(CallbackCheck::class)]
 final class CallbackCheckTest extends TestCase
 {
     #[Test]

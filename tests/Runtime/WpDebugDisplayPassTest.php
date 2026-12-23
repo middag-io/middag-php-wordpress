@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\WordPress\Runtime\WpDebugDisplayPass;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -28,7 +27,6 @@ use Symfony\Component\DependencyInjection\Definition;
  *
  * @internal
  */
-#[CoversClass(WpDebugDisplayPass::class)]
 final class WpDebugDisplayPassTest extends DumpTestCase
 {
     #[Test]

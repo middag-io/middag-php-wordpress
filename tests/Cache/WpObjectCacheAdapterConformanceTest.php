@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Cache;
 use Closure;
 use Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 
@@ -26,7 +25,6 @@ use Symfony\Component\Cache\Adapter\AdapterInterface;
  *
  * @internal
  */
-#[CoversClass(WpObjectCacheAdapter::class)]
 final class WpObjectCacheAdapterConformanceTest extends CacheAdapterConformanceTestCase
 {
     use ResetsCacheGlobals;

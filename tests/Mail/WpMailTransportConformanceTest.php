@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Mail;
 
 use Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase;
 use Middag\WordPress\Mail\WpMailTransport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
 /**
@@ -22,7 +21,6 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversClass(WpMailTransport::class)]
 final class WpMailTransportConformanceTest extends MailTransportConformanceTestCase
 {
     use MailStubState;

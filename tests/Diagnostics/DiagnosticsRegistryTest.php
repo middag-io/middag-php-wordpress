@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Diagnostics;
 use InvalidArgumentException;
 use Middag\WordPress\Diagnostics\DiagnosticsRegistry;
 use Middag\WordPress\Diagnostics\PackageProbe;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -27,7 +26,6 @@ use stdClass;
  *
  * @internal
  */
-#[CoversClass(DiagnosticsRegistry::class)]
 final class DiagnosticsRegistryTest extends TestCase
 {
     protected function setUp(): void

@@ -18,7 +18,6 @@ use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Runtime\WpPrivateDirectory;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClassConstant;
 
@@ -28,8 +27,6 @@ use ReflectionClassConstant;
  *
  * @internal
  */
-#[CoversClass(WpPrivateFilesystem::class)]
-#[CoversClass(WpPrivateDirectory::class)]
 final class WpPrivateFilesystemTest extends PrivateStoreTestCase
 {
     #[Test]

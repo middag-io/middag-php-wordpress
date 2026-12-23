@@ -27,7 +27,6 @@ use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
@@ -45,7 +44,6 @@ use Symfony\Component\Routing\Route;
  *
  * @internal
  */
-#[CoversClass(WpRouteAccessReport::class)]
 final class WpRouteAccessReportTest extends TestCase
 {
     #[Test]

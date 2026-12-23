@@ -16,7 +16,6 @@ use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
 use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -34,7 +33,6 @@ use WP_Site;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class NetworkLifecycleTest extends TestCase
 {
     /** @var list<int> */

@@ -14,14 +14,12 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(WpComponentContext::class)]
 final class WpComponentContextTest extends TestCase
 {
     #[Test]

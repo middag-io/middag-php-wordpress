@@ -14,11 +14,8 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpContainerCache;
-use Middag\WordPress\Runtime\WpContainerCacheNotice;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -29,10 +26,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpContainerCache::class)]
-#[CoversClass(WpContainerCacheNotice::class)]
-#[CoversClass(WpDumpDirectoryProbe::class)]
-#[CoversClass(WpKernel::class)]
 final class WpContainerCacheLocationTest extends DumpTestCase
 {
     private string $uploads;

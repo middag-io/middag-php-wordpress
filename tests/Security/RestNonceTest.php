@@ -17,12 +17,10 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Tests\Architecture\SourceTokens;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -44,8 +42,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(WpAuthenticator::class)]
 final class RestNonceTest extends TestCase
 {
     /** @var array<int, mixed> */

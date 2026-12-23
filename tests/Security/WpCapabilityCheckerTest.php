@@ -20,7 +20,6 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -33,7 +32,6 @@ use Stringable;
  *
  * @internal
  */
-#[CoversClass(WpCapabilityChecker::class)]
 final class WpCapabilityCheckerTest extends TestCase
 {
     protected function setUp(): void

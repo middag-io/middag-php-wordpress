@@ -20,7 +20,6 @@ use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Tests\Admin\AdminEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -36,7 +35,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(WpXsrfCookieGuard::class)]
 final class WpXsrfCookieGuardTest extends AdminEntryTestCase
 {
     #[Test]

@@ -18,7 +18,6 @@ use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
@@ -33,7 +32,6 @@ use Symfony\Component\Messenger\Stamp\ReceivedStamp;
  *
  * @internal
  */
-#[CoversClass(MessengerConsole::class)]
 final class MessengerConsoleRecurringRunTest extends TestCase
 {
     /** @var list<array{object, int, bool}> */

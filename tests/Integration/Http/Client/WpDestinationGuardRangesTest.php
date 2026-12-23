@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
 use Middag\WordPress\Http\Client\WpDestinationGuard;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpClient\Exception\TransportException;
 
@@ -25,7 +24,6 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
 final class WpDestinationGuardRangesTest extends GuardOnWordPressTestCase
 {
     #[Test]

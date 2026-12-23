@@ -25,7 +25,6 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -38,7 +37,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(WpCronLease::class)]
 final class WpCronLeaseTest extends MessengerIntegrationTestCase
 {
     private string $hook = '';

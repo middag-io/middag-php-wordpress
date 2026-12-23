@@ -24,7 +24,7 @@ use ReflectionClassConstant;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class MetadataAddressesDocumentedTest extends TestCase
 {
     #[Test]

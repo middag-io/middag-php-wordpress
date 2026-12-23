@@ -14,10 +14,8 @@ namespace Middag\WordPress\Tests\Integration\Database;
 
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
-use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\WordPressDatabaseException;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -28,8 +26,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpdbConnectionAdapter::class)]
-#[CoversClass(WpdbSqlDialect::class)]
 final class WpdbConnectionAdapterIntegrationTest extends TestCase
 {
     /** The logical name of the test table; `$this->table` is its physical name, for raw SQL. */

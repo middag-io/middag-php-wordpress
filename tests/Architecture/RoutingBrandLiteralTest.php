@@ -33,7 +33,7 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class RoutingBrandLiteralTest extends TestCase
 {
     #[Test]

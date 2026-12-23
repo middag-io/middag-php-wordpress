@@ -33,7 +33,6 @@ use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Bus\Fixture\ExternalDurableFailureTransportFactory;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Bus\Fixture\VolatileFailureTransportFactory;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -44,7 +43,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpMessengerPass::class)]
 final class WpMessengerPassTest extends TestCase
 {
     #[Test]

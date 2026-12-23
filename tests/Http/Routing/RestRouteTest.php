@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http\Routing;
 use InvalidArgumentException;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Http\Routing\RestRoute;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +28,6 @@ use ReflectionParameter;
  *
  * @internal
  */
-#[CoversClass(RestRoute::class)]
 final class RestRouteTest extends TestCase
 {
     #[Test]

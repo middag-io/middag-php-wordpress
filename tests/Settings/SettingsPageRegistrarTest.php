@@ -20,7 +20,6 @@ use Middag\WordPress\Settings\Section;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
 use Middag\WordPress\Settings\SettingsRegistrar;
 use Middag\WordPress\Settings\Tab;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -32,7 +31,6 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversClass(SettingsPageRegistrar::class)]
 final class SettingsPageRegistrarTest extends TestCase
 {
     private const array CAPABILITIES = ['settings.manage' => 'acme_manage_settings'];

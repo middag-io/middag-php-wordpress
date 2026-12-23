@@ -14,8 +14,6 @@ namespace Middag\WordPress\Tests\Http;
 
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\WordPress\Http\WpRestKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -28,7 +26,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class PublicOptOutTest extends TestCase
 {
     protected function setUp(): void

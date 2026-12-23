@@ -17,12 +17,10 @@ use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
 final class WpBootstrapConformanceTest extends BootstrapConformanceTestCase
 {
     protected function createBootstrap(): BootstrapInterface

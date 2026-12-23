@@ -12,12 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Hook;
 
-use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StrayHooks;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -27,7 +25,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpHookRegisters::class)]
 final class HookDiscoveryTest extends TestCase
 {
     protected function setUp(): void

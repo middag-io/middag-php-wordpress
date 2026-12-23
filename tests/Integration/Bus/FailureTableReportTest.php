@@ -18,9 +18,7 @@ use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
 use Middag\WordPress\Diagnostics\PackageInspector;
 use Middag\WordPress\Diagnostics\PackageProbe;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -29,8 +27,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(PackageInspector::class)]
-#[CoversClass(WpKernel::class)]
 final class FailureTableReportTest extends MessengerIntegrationTestCase
 {
     #[Test]

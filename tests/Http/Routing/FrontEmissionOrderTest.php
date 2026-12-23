@@ -14,13 +14,11 @@ namespace Middag\WordPress\Tests\Http\Routing;
 
 use Closure;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
-use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Http\EntryResponderTest;
 use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\TerminateRecorder;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -33,7 +31,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(PublicRouteRegistrar::class)]
 final class FrontEmissionOrderTest extends FrontEntryTestCase
 {
     private const string LOGGER_ID = 'test.front_order_logger';

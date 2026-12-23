@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Conformance;
 use Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\WordPress\Bus\WpUserContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * The framework's user context kit (FW-024) against the WordPress resolver:
@@ -25,7 +24,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(WpUserContext::class)]
 final class WpUserContextConformanceTest extends UserContextResolverConformanceTestCase
 {
     protected function tearDown(): void

@@ -16,12 +16,10 @@ use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase;
-use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -32,9 +30,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversClass(WpAuthenticator::class)]
-#[CoversClass(WpNonceVerifier::class)]
-#[CoversClass(WpRequestFactory::class)]
 final class WpRestAccessConformanceTest extends AccessConformanceTestCase
 {
     use WpAccessKit;

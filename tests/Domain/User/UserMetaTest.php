@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Domain\User;
 
 use Middag\WordPress\Domain\User\UserMeta;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(UserMeta::class)]
 final class UserMetaTest extends TestCase
 {
     private UserMeta $meta;

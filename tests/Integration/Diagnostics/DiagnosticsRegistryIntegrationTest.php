@@ -17,7 +17,6 @@ use Middag\WordPress\Diagnostics\DiagnosticsRegistry;
 use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\PackageProbe;
 use Middag\WordPress\Http\WpRestKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -27,8 +26,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(DiagnosticsRegistry::class)]
-#[CoversClass(BootReport::class)]
 final class DiagnosticsRegistryIntegrationTest extends TestCase
 {
     private const string FILTER = 'middaglib_it_diagnostics';

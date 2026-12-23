@@ -20,7 +20,6 @@ use Middag\WordPress\Tests\Fixture\Acme\GreeterConsumer;
 use Middag\WordPress\Tests\Fixture\Acme\GreeterController;
 use Middag\WordPress\Tests\Fixture\Acme\GreeterFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -33,7 +32,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class KernelSwapTest extends TestCase
 {
     protected function setUp(): void

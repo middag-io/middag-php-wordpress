@@ -16,7 +16,6 @@ use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Exception\WpSessionPayloadException;
 use Middag\WordPress\Http\Session\WpSessionCookie;
 use Middag\WordPress\Http\Session\WpSessionStorage;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use stdClass;
 
@@ -26,8 +25,6 @@ use stdClass;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
-#[CoversClass(WpSessionPayloadException::class)]
 final class WpSessionPayloadTest extends SessionTestCase
 {
     #[Test]

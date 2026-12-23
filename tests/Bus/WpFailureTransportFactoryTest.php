@@ -17,7 +17,6 @@ use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
 use Middag\WordPress\Exception\WordPressConfigurationException;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -28,8 +27,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpFailureTransportFactory::class)]
-#[CoversClass(WpFailureTable::class)]
 final class WpFailureTransportFactoryTest extends TestCase
 {
     #[Test]

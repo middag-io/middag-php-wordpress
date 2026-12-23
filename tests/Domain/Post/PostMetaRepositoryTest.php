@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Domain\Post;
 
 use Middag\WordPress\Domain\Post\PostMetaRepository;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -35,7 +34,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversClass(PostMetaRepository::class)]
 final class PostMetaRepositoryTest extends TestCase
 {
     private PostMetaRepository $repo;

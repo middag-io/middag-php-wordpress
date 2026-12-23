@@ -28,7 +28,6 @@ use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Argument\ArgumentInterface;
@@ -44,7 +43,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class WpSessionBindingTest extends TestCase
 {
     protected function setUp(): void

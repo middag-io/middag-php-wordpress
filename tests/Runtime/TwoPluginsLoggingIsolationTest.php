@@ -15,11 +15,9 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
-use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -32,7 +30,6 @@ use Psr\Log\LoggerInterface;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
 final class TwoPluginsLoggingIsolationTest extends TestCase
 {
     private false|string $originalLog = false;

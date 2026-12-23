@@ -14,11 +14,9 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Exception\KernelBootException;
-use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Tests\Runtime\Fixture\AlwaysValidCsrfVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\CallbackPass;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -31,7 +29,6 @@ use Symfony\Component\DependencyInjection\Definition;
  *
  * @internal
  */
-#[CoversClass(WpAccessCheck::class)]
 final class ContainerDumpAccessCheckTest extends DumpTestCase
 {
     protected function tearDown(): void

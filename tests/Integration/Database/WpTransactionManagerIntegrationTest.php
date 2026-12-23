@@ -18,7 +18,6 @@ use Middag\WordPress\Database\WpTransactionManager;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use mysqli;
 use mysqli_result;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -32,7 +31,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpTransactionManager::class)]
 final class WpTransactionManagerIntegrationTest extends TestCase
 {
     private wpdb $wpdb;

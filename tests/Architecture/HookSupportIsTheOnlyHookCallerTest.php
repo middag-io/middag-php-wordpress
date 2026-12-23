@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class HookSupportIsTheOnlyHookCallerTest extends TestCase
 {
     private const array FUNCTIONS = ['add_action', 'add_filter', 'do_action', 'apply_filters'];

@@ -14,13 +14,11 @@ namespace Middag\WordPress\Tests\Conformance;
 
 use Middag\Framework\Http\Routing\Conformance\RouterSignatureConformanceTestCase;
 use Middag\WordPress\Http\Routing\WpRouter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
  * @internal
  */
-#[CoversClass(WpRouter::class)]
 final class WpRouterSignatureConformanceTest extends RouterSignatureConformanceTestCase
 {
     protected function createRouter(): UrlGeneratorInterface

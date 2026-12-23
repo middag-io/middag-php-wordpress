@@ -21,7 +21,6 @@ use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -46,9 +45,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(RestRouteRegistrar::class)]
-#[CoversClass(RestRouteAttributeRegistrar::class)]
 final class RestAccessMatrixTest extends TestCase
 {
     /** declaration => [registered, [nobody, subscriber, capable]] */

@@ -17,11 +17,9 @@ use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\WordPress\Bus\WpUserContext;
-use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\HostBindingsKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\HostBindingsProbe;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -38,8 +36,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpBootstrap::class)]
 final class HostBindingsCompositionTest extends TestCase
 {
     protected function setUp(): void

@@ -16,7 +16,6 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -30,8 +29,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpFailureTransport::class)]
-#[CoversClass(WpFailureTransportFactory::class)]
 final class WpFailureTransportCountTest extends TestCase
 {
     private const int NOW = 1_700_000_000;

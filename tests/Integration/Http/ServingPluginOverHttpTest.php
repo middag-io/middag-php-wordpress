@@ -12,11 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
-use Middag\WordPress\Http\WpRestKernel;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestTwinKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -31,8 +28,6 @@ use RuntimeException;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(WpKernel::class)]
 final class ServingPluginOverHttpTest extends TestCase
 {
     private const string NS = '/' . RestFixtureKernel::COMPONENT . '/v1';

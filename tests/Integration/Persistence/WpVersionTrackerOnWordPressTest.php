@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Persistence;
 use Middag\Framework\Database\Conformance\VersionTrackerConformanceTestCase;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\WordPress\Persistence\VersionTracker;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * The version tracker kit (FW-024) on a real WordPress (WP-006 row 7,
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(VersionTracker::class)]
 final class WpVersionTrackerOnWordPressTest extends VersionTrackerConformanceTestCase
 {
     private string $option = '';

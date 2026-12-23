@@ -19,7 +19,6 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
 use PhpToken;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -43,7 +42,6 @@ use WP_REST_Response;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
 final class WpRestKernelHandleTest extends TestCase
 {
     protected function setUp(): void

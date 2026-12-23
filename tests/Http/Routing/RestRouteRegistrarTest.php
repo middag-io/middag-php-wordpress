@@ -21,7 +21,6 @@ use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -33,7 +32,6 @@ use WP_Error;
  *
  * @internal
  */
-#[CoversClass(RestRouteRegistrar::class)]
 final class RestRouteRegistrarTest extends TestCase
 {
     protected function setUp(): void

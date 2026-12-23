@@ -21,14 +21,12 @@ use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\OwnersSchema;
 use Middag\WordPress\Tests\Database\Schema\Fixtures\WidgetsSchema;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(WpMigrationRunner::class)]
 final class WpMigrationRunnerTest extends TestCase
 {
     private FakeSchemaWpdb $wpdb;

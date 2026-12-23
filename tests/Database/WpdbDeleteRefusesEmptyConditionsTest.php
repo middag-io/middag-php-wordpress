@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Database;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -23,7 +22,6 @@ use wpdb;
 /**
  * @internal
  */
-#[CoversClass(WpdbConnectionAdapter::class)]
 final class WpdbDeleteRefusesEmptyConditionsTest extends TestCase
 {
     #[Test]

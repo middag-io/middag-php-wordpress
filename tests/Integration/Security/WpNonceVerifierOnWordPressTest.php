@@ -17,7 +17,6 @@ use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\WpNonceVerifier;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -34,7 +33,6 @@ use WP_Session_Tokens;
  *
  * @internal
  */
-#[CoversClass(WpNonceVerifier::class)]
 final class WpNonceVerifierOnWordPressTest extends TestCase
 {
     /** @var array{first: int, second: int} */

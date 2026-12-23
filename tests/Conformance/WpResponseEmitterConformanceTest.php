@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Conformance;
 
 use Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase;
 use Middag\WordPress\Http\WpResponseEmitter;
-use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
  * The framework's emitter kit (FW-024) over a child web server: the replace
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  *
  * @internal
  */
-#[CoversClass(WpResponseEmitter::class)]
 final class WpResponseEmitterConformanceTest extends ResponseEmitterConformanceTestCase
 {
     protected function hostBootstrapFile(): string

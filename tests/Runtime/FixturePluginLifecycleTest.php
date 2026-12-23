@@ -24,7 +24,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -42,7 +41,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class FixturePluginLifecycleTest extends DumpTestCase
 {
     protected function setUp(): void

@@ -20,7 +20,6 @@ use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpDumpParametersPass;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\ParameterKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -33,7 +32,6 @@ use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
  *
  * @internal
  */
-#[CoversClass(WpDumpParametersPass::class)]
 final class WpDumpParametersPassTest extends TestCase
 {
     protected function setUp(): void

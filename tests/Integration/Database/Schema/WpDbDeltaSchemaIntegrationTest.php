@@ -16,12 +16,10 @@ use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
-use Middag\WordPress\Database\Schema\WpSchemaSqlRenderer;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use wpdb;
@@ -33,10 +31,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpSchemaSqlRenderer::class)]
-#[CoversClass(WpDbDeltaSchemaBuilderAdapter::class)]
-#[CoversClass(WpMigrationRunner::class)]
-#[CoversClass(WpSchemaUpgrader::class)]
 final class WpDbDeltaSchemaIntegrationTest extends TestCase
 {
     private wpdb $wpdb;

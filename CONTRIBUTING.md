@@ -53,11 +53,25 @@ composer test:cov # PHPUnit with line coverage
   The file's header lists the families and the reason for each. A new error is
   fixed in the code; it goes in the baseline only when it is shown to belong to
   one of those families, and the header is updated with it.
-- **Line coverage has a floor of 78.51%** in CI, measured once with PCOV on
-  PHP 8.3 — 5353 of 6818 lines when the job was turned on. A run under the
+- **Line coverage has a floor of 84.61%** in CI, measured once with PCOV on
+  PHP 8.3 — 5777 of 6828 lines when the floor was set. A run under the
   floor fails the pull request, and a run exactly on it passes. Raise the floor
   when the real figure rises; never lower it to make a red run green. Measure
   locally with `composer test:cov`.
+- **The floor is aggregate line coverage**, so a test carries no covers marker
+  that narrows it: PHPUnit discards every line a test runs outside its marker.
+  The `php_unit_test_class_requires_covers` rule of PHP-CS-Fixer, which adds
+  one to each class, is off for that reason; do not turn it back on. Write
+  `#[CoversNothing]` by hand, with the reason on the same line, only in a test
+  that runs no line of `src/`: a scan of the source, of reflection or of the
+  documents.
+- **Compatibility check.** Every pull request compares the `@api` surface with
+  the latest tag (`ci / bc-report`). It reports while that tag is a
+  pre-release, and fails the pull request once it is a stable release.
+- **Domains.** The `source-domains` job fails when a file names a domain that
+  `.domain-allowlist` does not hold. An example uses a reserved name
+  (`example.org`, `.test`, `.invalid`); a domain the code has to name is one
+  line there, with its reason.
 
 The container dump tests write real directories, never under a system
 temporary directory (the dump refuses one): under the repository's

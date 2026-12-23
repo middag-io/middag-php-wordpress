@@ -22,7 +22,6 @@ use Middag\WordPress\Http\WpInputTimeZoneProvider;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -34,7 +33,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpInputTimeZoneProvider::class)]
 final class WpInputTimeZoneProviderTest extends TestCase
 {
     /** @var array<string, mixed> */

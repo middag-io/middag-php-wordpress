@@ -25,7 +25,6 @@ use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use PhpToken;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -45,7 +44,6 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(InertiaAdapter::class)]
 final class InertiaAdapterCsrfShareTest extends TestCase
 {
     protected function setUp(): void

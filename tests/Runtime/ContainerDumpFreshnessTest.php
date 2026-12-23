@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpContainerCache;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Config\Resource\FileResource;
 
@@ -25,7 +24,6 @@ use Symfony\Component\Config\Resource\FileResource;
  *
  * @internal
  */
-#[CoversClass(WpContainerCache::class)]
 final class ContainerDumpFreshnessTest extends DumpTestCase
 {
     #[Test]

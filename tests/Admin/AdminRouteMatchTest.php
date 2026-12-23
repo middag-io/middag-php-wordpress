@@ -14,13 +14,11 @@ namespace Middag\WordPress\Tests\Admin;
 
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\CallbackPass;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -37,7 +35,6 @@ use Symfony\Component\Routing\Route;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
 final class AdminRouteMatchTest extends AdminEntryTestCase
 {
     private const string THINGS = 'admin-fixture-things';

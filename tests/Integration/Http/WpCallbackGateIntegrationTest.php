@@ -18,7 +18,6 @@ use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Integration\Http\Fixture\FrontFixtureKernel;
 use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -34,7 +33,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpCallbackGate::class)]
 final class WpCallbackGateIntegrationTest extends TestCase
 {
     private static int $viewer = 0;

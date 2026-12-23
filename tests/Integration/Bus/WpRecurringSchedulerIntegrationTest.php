@@ -22,7 +22,6 @@ use Middag\WordPress\Bus\WpScheduledCommand;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -32,7 +31,6 @@ use Symfony\Component\Messenger\MessageBusInterface;
  *
  * @internal
  */
-#[CoversClass(WpRecurringScheduler::class)]
 final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTestCase
 {
     /** @var list<object> */

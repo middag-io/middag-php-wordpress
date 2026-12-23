@@ -26,7 +26,7 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class SystemCallbacksReadNoRequestTest extends TestCase
 {
     private const string REQUEST_INPUT = '/\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES|ENV)\b|\bRequest(Stack)?\b|php:\/\/input|getallheaders|get_param|filter_input/';

@@ -35,7 +35,7 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoPublicRouteWithoutAttributeTest extends TestCase
 {
     /** Parameter names that would carry access into a registration. */

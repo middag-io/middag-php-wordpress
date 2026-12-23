@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Conformance;
 use Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\WordPress\Bus\WpUserContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -27,7 +26,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  *
  * @internal
  */
-#[CoversClass(WpUserContext::class)]
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]
 final class WpUserContextCliConformanceTest extends UserContextResolverConformanceTestCase

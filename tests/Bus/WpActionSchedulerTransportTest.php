@@ -19,9 +19,7 @@ use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
 use Middag\WordPress\Bus\WpRedelivery;
-use Middag\WordPress\Bus\WpUserId;
 use Middag\WordPress\Exception\WpTransportException;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -37,8 +35,6 @@ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
  *
  * @internal
  */
-#[CoversClass(WpActionSchedulerTransport::class)]
-#[CoversClass(WpUserId::class)]
 final class WpActionSchedulerTransportTest extends TestCase
 {
     protected function setUp(): void

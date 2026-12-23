@@ -24,7 +24,6 @@ use Middag\WordPress\Http\Inertia\WpInertiaConfiguration;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
@@ -41,8 +40,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpInertiaConfiguration::class)]
 final class WpInertiaListenerWiringTest extends TestCase
 {
     use InertiaHarness;

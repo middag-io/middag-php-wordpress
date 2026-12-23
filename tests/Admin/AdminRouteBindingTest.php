@@ -13,11 +13,9 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Admin;
 
 use LogicException;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Admin\MenuPage;
 use Middag\WordPress\Admin\SubMenuPage;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -30,7 +28,6 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
 final class AdminRouteBindingTest extends AdminEntryTestCase
 {
     private const string THINGS = 'admin-fixture-things';

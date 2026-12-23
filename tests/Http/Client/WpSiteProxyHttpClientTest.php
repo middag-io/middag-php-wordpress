@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Http\Client;
 
 use Closure;
 use Middag\WordPress\Http\Client\WpSiteProxyHttpClient;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +29,6 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
  *
  * @internal
  */
-#[CoversClass(WpSiteProxyHttpClient::class)]
 final class WpSiteProxyHttpClientTest extends TestCase
 {
     #[Test]

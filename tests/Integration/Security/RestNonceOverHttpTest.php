@@ -12,10 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Security;
 
-use Middag\WordPress\Http\Auth\WpAuthenticator;
-use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -34,8 +31,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(WpAuthenticator::class)]
 final class RestNonceOverHttpTest extends TestCase
 {
     private const string NS = '/' . RestFixtureKernel::COMPONENT . '/v1';

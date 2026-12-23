@@ -20,7 +20,6 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeException;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -32,8 +31,6 @@ use Symfony\Component\Console\Output\BufferedOutput;
  *
  * @internal
  */
-#[CoversClass(MessengerConsole::class)]
-#[CoversClass(WpFailureTransport::class)]
 final class MessengerConsoleTest extends MessengerIntegrationTestCase
 {
     private int $user = 0;

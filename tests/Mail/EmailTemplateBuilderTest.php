@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Mail;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Runtime\WpComponentContext;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -25,7 +24,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(EmailTemplateBuilder::class)]
 final class EmailTemplateBuilderTest extends TestCase
 {
     protected function setUp(): void

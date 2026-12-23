@@ -17,7 +17,6 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -32,7 +31,6 @@ use WP_REST_Server;
  *
  * @internal
  */
-#[CoversClass(RestRouteAttributeRegistrar::class)]
 final class RestRouteAttributeRegistrarTest extends TestCase
 {
     protected function setUp(): void

@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Http\Routing;
 
 use InvalidArgumentException;
 use Middag\WordPress\Http\Routing\WpRouter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
@@ -28,7 +27,6 @@ use Symfony\Component\Routing\RequestContext;
 /**
  * @internal
  */
-#[CoversClass(WpRouter::class)]
 final class WpRouterGenerateUrlTest extends TestCase
 {
     private WpRouter $router;

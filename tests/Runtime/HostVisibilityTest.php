@@ -23,7 +23,6 @@ use Middag\WordPress\Tests\Fixture\Orders\Widget;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\FixtureHookFacade;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -34,7 +33,6 @@ use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class HostVisibilityTest extends TestCase
 {
     /** Ids the framework's KernelPasses publishes by name: aliases carry no tag. */

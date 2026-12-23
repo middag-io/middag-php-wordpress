@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpMessengerHooks::class)]
 final class WpMessengerHooksIntegrationTest extends MessengerIntegrationTestCase
 {
     #[Test]

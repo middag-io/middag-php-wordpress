@@ -22,7 +22,6 @@ use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Http\TerminateSignal;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
 use ReflectionNamedType;
@@ -39,7 +38,6 @@ use WP;
  *
  * @internal
  */
-#[CoversClass(PublicRouteRegistrar::class)]
 final class PublicRouteRegistrarTest extends FrontEntryTestCase
 {
     #[Test]

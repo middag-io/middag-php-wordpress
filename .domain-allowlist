@@ -1,0 +1,33 @@
+# Domains this repository may name, for the source domain check of CI.
+#
+# The check reads every text file of the tree and fails on the host of a URL or
+# the domain of an e-mail address that this file does not hold, so the address
+# of a real installation never enters the repository.
+#
+# Not needed here: the names reserved for documentation and testing
+# (example.com, example.net, example.org, .example, .test, .invalid,
+# .localhost), a host with no dot, and an IP literal that no public host
+# answers on. Use them for a new example.
+#
+# To add a domain: one entry a line, lower case, with the reason after a `#`.
+
+# --- MIDDAG
+middag.io                       # the vendor's domain, in every file header and the contact addresses
+docs.middag.dev                 # the public documentation site
+
+# --- Development platform and standards
+github.com                      # repository and commit links, including the changelog
+img.shields.io                  # badges in the readme
+opensource.org                  # the licence badge of the readme
+www.apache.org                  # the licence text
+www.conventionalcommits.org     # the commit convention
+www.php.net                     # the PHP manual
+www.w3.org                      # the XML namespace of the PHPUnit configurations
+
+# --- WordPress
+api.wordpress.org               # the WordPress version check of the integration set-up
+downloads.wordpress.org         # the Action Scheduler package of the integration set-up
+wordpress.org                   # WordPress releases of the integration set-up
+developer.wordpress.org         # the WordPress reference cited by the PHPStan stubs
+make.wordpress.org              # the WP-CLI reference cited by the PHPStan stubs
+actionscheduler.org             # the Action Scheduler reference cited by the PHPStan stubs

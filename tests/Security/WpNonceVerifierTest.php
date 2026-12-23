@@ -23,7 +23,6 @@ use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Support\SecuritySupport;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
 use PhpToken;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -39,7 +38,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpNonceVerifier::class)]
 final class WpNonceVerifierTest extends TestCase
 {
     #[Test]
@@ -411,13 +409,13 @@ final class WpNonceVerifierTest extends TestCase
     {
         $this->siteGlobals(['home' => 'https://shop.example.test', 'siteurl' => 'https://shop.example.test'], function (): void {
             // A reverse proxy forwards to an internal host name over plain HTTP.
-            $proxied = ['HTTP_HOST' => 'wordpress.internal:8080', 'SERVER_NAME' => 'wordpress.internal', 'SERVER_PORT' => '8080', 'REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9', 'HTTP_X_FORWARDED_PROTO' => 'https', 'HTTP_X_FORWARDED_HOST' => 'shop.example.test'];
+            $proxied = ['HTTP_HOST' => 'wordpress.test:8080', 'SERVER_NAME' => 'wordpress.test', 'SERVER_PORT' => '8080', 'REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9', 'HTTP_X_FORWARDED_PROTO' => 'https', 'HTTP_X_FORWARDED_HOST' => 'shop.example.test'];
 
             foreach (WpSurface::cases() as $surface) {
                 self::assertTrue($this->sitePost($surface, ['HTTP_ORIGIN' => 'https://shop.example.test', ...$proxied]), $surface->value);
                 self::assertTrue($this->sitePost($surface, ['HTTP_REFERER' => 'https://shop.example.test/wp-admin/admin.php?page=acme', 'HTTP_SEC_FETCH_SITE' => 'same-origin', ...$proxied]), $surface->value . ' referer');
                 // The internal name is no origin of the site.
-                self::assertFalse($this->sitePost($surface, ['HTTP_ORIGIN' => 'http://wordpress.internal:8080', ...$proxied]), $surface->value . ' internal');
+                self::assertFalse($this->sitePost($surface, ['HTTP_ORIGIN' => 'http://wordpress.test:8080', ...$proxied]), $surface->value . ' internal');
             }
         });
     }

@@ -54,6 +54,13 @@ return (new Config())
         'concat_space' => ['spacing' => 'one'],
         'global_namespace_import' => true,
 
+        // The @PhpCsFixer preset injects a covers marker into every test class
+        // that has none, and PHPUnit then discards the lines that the test runs
+        // outside it. The coverage floor is aggregate line coverage, so a marker
+        // only hides work the suite does. A test that runs no line of src/
+        // carries #[CoversNothing], written by hand with the reason.
+        'php_unit_test_class_requires_covers' => false,
+
         'is_null' => false,
         'heredoc_to_nowdoc' => false,
         'multiline_whitespace_before_semicolons' => ['strategy' => 'no_multi_line'],

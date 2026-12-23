@@ -40,7 +40,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Dropped\DroppedModu
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Dropped\SharedHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Kept\KeptModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModulesKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -56,9 +55,6 @@ use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
  *
  * @internal
  */
-#[CoversClass(WpModules::class)]
-#[CoversClass(WpHookRegisters::class)]
-#[CoversClass(WpKernel::class)]
 final class WpModulesTest extends TestCase
 {
     private string $log = '';

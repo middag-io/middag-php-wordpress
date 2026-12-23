@@ -21,7 +21,6 @@ use Middag\WordPress\Admin\SubMenuPage;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\PageFallback;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -35,7 +34,6 @@ use Symfony\Component\DependencyInjection\Reference;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
 final class AdminRouteRegistrarTest extends AdminEntryTestCase
 {
     #[Test]

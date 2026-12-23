@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Http\Session;
 
 use Middag\WordPress\Http\Session\WpSessionStorage;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_Session_Tokens;
 
@@ -23,7 +22,6 @@ use WP_Session_Tokens;
  *
  * @internal
  */
-#[CoversClass(WpSessionStorage::class)]
 final class WpLoggedInExpiryTest extends SessionTestCase
 {
     #[Test]

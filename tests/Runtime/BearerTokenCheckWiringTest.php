@@ -21,7 +21,6 @@ use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
 use ReflectionProperty;
@@ -36,9 +35,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversClass(WpBearerTokenCheck::class)]
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpKernel::class)]
 final class BearerTokenCheckWiringTest extends DumpTestCase
 {
     private mixed $authorization = null;

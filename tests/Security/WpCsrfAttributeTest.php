@@ -26,7 +26,6 @@ use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
 use Middag\WordPress\Security\WpNonceVerifier;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -44,7 +43,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpNonceVerifier::class)]
 final class WpCsrfAttributeTest extends TestCase
 {
     /** @var array<int, mixed> */

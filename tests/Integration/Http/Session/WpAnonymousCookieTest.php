@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Session;
 use Middag\WordPress\Http\Session\WpSessionCookie;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use PhpToken;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -28,8 +27,6 @@ use Symfony\Component\HttpFoundation\Cookie;
  *
  * @internal
  */
-#[CoversClass(WpSessionCookie::class)]
-#[CoversClass(WpSessionStorage::class)]
 final class WpAnonymousCookieTest extends SessionTestCase
 {
     #[Test]

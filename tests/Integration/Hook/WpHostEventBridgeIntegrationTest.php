@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Integration\Hook;
 
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Support\HookSupport;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -23,8 +22,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpHostEventBridge::class)]
-#[CoversClass(HookSupport::class)]
 final class WpHostEventBridgeIntegrationTest extends TestCase
 {
     protected function tearDown(): void

@@ -20,7 +20,6 @@ use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\BootRecorder;
 use Middag\WordPress\Tests\Runtime\Fixture\OrdersKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -32,8 +31,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpBootstrap::class)]
-#[CoversClass(WpKernel::class)]
 final class ContainerDumpHoldsNoConfigTest extends TestCase
 {
     protected function setUp(): void

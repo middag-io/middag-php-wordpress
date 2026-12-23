@@ -19,9 +19,7 @@ use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Exception\WordPressConfigurationException;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -31,8 +29,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(WpMessengerUninstaller::class)]
-#[CoversClass(WpKernel::class)]
 final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
 {
     /** Components whose names could be mistaken for the plugin's. */

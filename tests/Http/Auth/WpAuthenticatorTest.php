@@ -19,7 +19,6 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use PhpToken;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -35,7 +34,6 @@ require_once __DIR__ . '/../../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpAuthenticator::class)]
 final class WpAuthenticatorTest extends TestCase
 {
     protected function setUp(): void

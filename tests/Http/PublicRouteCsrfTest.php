@@ -12,10 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http;
 
-use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -26,7 +24,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(PublicRouteRegistrar::class)]
 final class PublicRouteCsrfTest extends FrontEntryTestCase
 {
     #[Test]

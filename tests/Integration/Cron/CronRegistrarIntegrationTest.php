@@ -16,7 +16,6 @@ use Middag\WordPress\Cron\CronRegistrar;
 use Middag\WordPress\Cron\Enum\CronInterval;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Integration\Translation\WpTranslatorIntegrationTest;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -26,7 +25,6 @@ use Psr\Log\NullLogger;
  *
  * @internal
  */
-#[CoversClass(CronRegistrar::class)]
 final class CronRegistrarIntegrationTest extends TestCase
 {
     private const string COMPONENT = 'middaglib_it';

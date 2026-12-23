@@ -24,7 +24,6 @@ use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Fixture\Orders\Widget;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -36,8 +35,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(WpContainerCache::class)]
-#[CoversClass(WpKernel::class)]
 final class ContainerDumpGuardTest extends DumpTestCase
 {
     #[Test]

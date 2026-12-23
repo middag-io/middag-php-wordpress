@@ -23,7 +23,6 @@ use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeException;
@@ -46,9 +45,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpFailureTransport::class)]
-#[CoversClass(WpFailureTable::class)]
-#[CoversClass(FailureTableCheck::class)]
 final class WpFailureTransportTest extends TestCase
 {
     private const string TABLE = 'failit_messenger_failures';

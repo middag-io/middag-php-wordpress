@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\WordPress\Runtime\WpBootFailureNotice;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -25,8 +24,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(WpBootFailureNotice::class)]
-#[CoversClass(WpKernel::class)]
 final class BootFailureNoticeTest extends TestCase
 {
     private false|string $originalLog = false;

@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
-use Middag\WordPress\Http\Client\WpDestinationGuard;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionProperty;
 use Symfony\Contracts\HttpClient\Exception\RedirectionExceptionInterface;
@@ -28,7 +26,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
 final class WpDestinationGuardPinTest extends GuardOnWordPressTestCase
 {
     #[Test]

@@ -18,7 +18,6 @@ use Middag\WordPress\Tests\Http\RecordingEmitter;
 use Middag\WordPress\Tests\Http\TerminateSignal;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Front\PagesController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\FrontFixtureKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP;
@@ -33,7 +32,6 @@ use WP_User;
  *
  * @internal
  */
-#[CoversClass(PublicRouteRegistrar::class)]
 final class PublicRouteIntegrationTest extends TestCase
 {
     private static int $viewer = 0;

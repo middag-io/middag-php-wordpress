@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
 use Middag\WordPress\Runtime\WpKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -25,7 +24,6 @@ use ReflectionParameter;
 /**
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class KernelSignatureTest extends TestCase
 {
     /**

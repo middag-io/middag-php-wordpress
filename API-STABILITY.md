@@ -82,11 +82,17 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   change only in a MAJOR. `Runtime\WpKernel` is extended too, by the plugin's
   `final class Kernel`, and is `@api`: its public and protected members
   change only in a MAJOR.
-- **The host wrappers are a second tier.** The other `@api` classes of
-  `Support`, `Domain` and `Settings`, the wrappers and value objects over a
-  WordPress API, are `final`. Call and instantiate them; do not extend them.
-  Their signatures may change in a MINOR when WordPress changes the API they
-  wrap.
+- **Host wrappers carry the full promise.** An `@api` class that wraps a
+  WordPress API is an extension point only where the adapter names it as one,
+  and it carries the full `@api` promise. When the host changes that API, a
+  MINOR adds the new form and marks the old one `@deprecated`, naming the
+  replacement ([Deprecation](#deprecation)); the old form stays until a MAJOR.
+  The other `@api` classes of `Support`, `Domain` and `Settings`, the wrappers
+  and value objects over a WordPress API, are `final`: call and instantiate
+  them; do not extend them.
+- **One rare exception.** When the host itself breaks and there is no way to
+  keep the old form, the break may ship outside a MAJOR. It is always announced
+  in the official documentation, with what to change in the code.
 - **Parameter names.** Parameter names of `@api` methods are part of the
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change. The one exception is a parameter its docblock marks as an
@@ -956,7 +962,7 @@ What a plugin built on this adapter does when it moves to the kernel:
 
 From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `moodle`, `wordpress` and the `demo-standalone` example) share the MAJOR version. MINOR and PATCH releases are per library. Each library requires its siblings with `^2.N`, where `N` is the lowest MINOR it needs, so Composer installs a compatible set. Require each package you import with `^2.0`, or with the MINOR whose features you use.
 
-A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR carries breaking `@api` changes, following [Deprecation](#deprecation).
+A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR carries breaking `@api` changes, following [Deprecation](#deprecation). The one rare exception, a break of the host itself, is in [Extending](#extending).
 
 A platform floor (the lowest PHP version or the lowest Symfony line) rises only in a MAJOR. Support for a new PHP version or a new Symfony LTS line is added in a MINOR.
 
@@ -1011,7 +1017,7 @@ is classified when it is added and joins the table.
 
 ## Deprecation
 
-A removal or incompatible change of an `@api` element ships only in a MAJOR. Where possible it is announced first in a MINOR of the current MAJOR: the element carries `@deprecated` naming its replacement, the changelog lists it, and code that still runs emits an `E_USER_DEPRECATED` notice where PHP can raise one. A change that cannot be deprecated in place, such as a new abstract method on an interface or a changed signature, ships in a MAJOR with an entry in `UPGRADING.md`.
+A removal or incompatible change of an `@api` element ships only in a MAJOR, apart from the one rare exception of [Extending](#extending). Where possible it is announced first in a MINOR of the current MAJOR: the element carries `@deprecated` naming its replacement, the changelog lists it, and code that still runs emits an `E_USER_DEPRECATED` notice where PHP can raise one. A change that cannot be deprecated in place, such as a new abstract method on an interface or a changed signature, ships in a MAJOR with an entry in `UPGRADING.md`.
 
 ## Support
 
@@ -1670,6 +1676,14 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
 - A command payload carries no secret: it shows in Action Scheduler's admin
   screen. The WP-Cron fallback is best effort under concurrency; a site with
   real queue traffic loads Action Scheduler (WP-010, Deliberate exceptions).
+- The failure table keeps the content of each failed message until somebody
+  retries or removes it: the library runs no retention over it. A payload
+  carries ids, never personal data or a secret; the plugin sets the retention
+  of the table, and includes the table in its eraser when a payload identifies
+  a person.
+- A message is sent with the fact it is about, in the same transaction, and its
+  handler ends with no effect when the fact is not there (WP-010, Deliberate
+  exceptions).
 - A plugin with an async transport declares a `wp-failure://` failure
   transport on that table; the compile fails otherwise.
 - `WpFailureTable`, `WpFailureTransport`, its factory and

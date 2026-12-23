@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Domain\User;
 
 use Middag\WordPress\Domain\User\UserRepository;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_User;
@@ -21,7 +20,6 @@ use WP_User;
 /**
  * @internal
  */
-#[CoversClass(UserRepository::class)]
 final class UserRepositoryTest extends TestCase
 {
     private UserRepository $repository;

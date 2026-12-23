@@ -18,7 +18,6 @@ use Middag\WordPress\Diagnostics\CallbackCheck;
 use Middag\WordPress\Diagnostics\CheckResult;
 use Middag\WordPress\Diagnostics\Enum\CheckScope;
 use Middag\WordPress\Diagnostics\Enum\CheckStatus;
-use Middag\WordPress\Diagnostics\PackageInspector;
 use Middag\WordPress\Diagnostics\PackageProbe;
 use Middag\WordPress\Diagnostics\PackageReport;
 use Middag\WordPress\Exception\KernelBootException;
@@ -26,19 +25,12 @@ use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Diagnostics\Fixture\DiagnosticsKernel;
 use Middag\WordPress\Tests\Diagnostics\Fixture\ThrowingCheck;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(BootReport::class)]
-#[CoversClass(PackageInspector::class)]
-#[CoversClass(PackageReport::class)]
-#[CoversClass(PackageProbe::class)]
-#[CoversClass(CheckResult::class)]
-#[CoversClass(CheckStatus::class)]
 final class BootReportTest extends TestCase
 {
     protected function setUp(): void

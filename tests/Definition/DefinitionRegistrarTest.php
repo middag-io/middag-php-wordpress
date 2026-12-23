@@ -19,7 +19,6 @@ use Middag\WordPress\Definition\DefinitionRegistrar;
 use Middag\WordPress\Definition\PostTypeDefinition;
 use Middag\WordPress\Definition\ShortcodeDefinition;
 use Middag\WordPress\Definition\TaxonomyDefinition;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -27,10 +26,6 @@ use stdClass;
 /**
  * @internal
  */
-#[CoversClass(DefinitionRegistrar::class)]
-#[CoversClass(PostTypeDefinition::class)]
-#[CoversClass(TaxonomyDefinition::class)]
-#[CoversClass(CronScheduleDefinition::class)]
 final class DefinitionRegistrarTest extends TestCase
 {
     private DefinitionRegistrar $registrar;

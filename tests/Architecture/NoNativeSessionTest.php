@@ -26,7 +26,7 @@ use Symfony\Component\HttpFoundation\Session\Storage\SessionStorageInterface;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoNativeSessionTest extends TestCase
 {
     private const array NATIVE = [

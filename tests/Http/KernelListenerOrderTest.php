@@ -21,7 +21,6 @@ use Middag\WordPress\Runtime\WpAccessCheck;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -38,7 +37,6 @@ require_once __DIR__ . '/../stubs/wp-request-stubs.php';
  *
  * @internal
  */
-#[CoversClass(WpAccessCheck::class)]
 final class KernelListenerOrderTest extends TestCase
 {
     protected function setUp(): void

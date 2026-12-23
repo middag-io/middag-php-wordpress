@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http;
 
-use Middag\WordPress\Http\WpResponseEmitter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -26,7 +24,6 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *
  * @internal
  */
-#[CoversClass(WpResponseEmitter::class)]
 final class StreamedResponseEmissionTest extends TestCase
 {
     #[Test]

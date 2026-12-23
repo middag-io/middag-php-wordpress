@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
+#[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class NoDirectHostInfrastructureCallTest extends TestCase
 {
     /** @var array<string, list<string>> a function pattern and the files of src/ that may call it */

@@ -15,12 +15,10 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
-use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Tests\Database\Schema\FakeSchemaWpdb;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 
@@ -36,9 +34,6 @@ use RuntimeException;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(NetworkSupport::class)]
-#[CoversClass(WpSiteActivationNotice::class)]
 final class MultisiteLifecycleTest extends DumpTestCase
 {
     private const array STUBS = [

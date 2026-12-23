@@ -21,7 +21,6 @@ use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -35,9 +34,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversClass(WpAuthenticator::class)]
-#[CoversClass(WpCapabilityChecker::class)]
-#[CoversClass(WpNonceVerifier::class)]
 final class WpKernelAccessConformanceTest extends AccessConformanceTestCase
 {
     use WpAccessKit;

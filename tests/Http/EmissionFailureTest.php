@@ -13,12 +13,10 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http;
 
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
-use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Tests\Admin\AdminEntryTestCase;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Runtime\Fixture\AdminKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\TerminateRecorder;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -31,7 +29,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
 final class EmissionFailureTest extends AdminEntryTestCase
 {
     private const string LOGGER_ID = 'test.emission_logger';

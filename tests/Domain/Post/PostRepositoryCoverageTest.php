@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Domain\Post;
 
 use Middag\WordPress\Domain\Post\PostRepository;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_Post;
@@ -24,7 +23,6 @@ use WP_Post;
  *
  * @internal
  */
-#[CoversClass(PostRepository::class)]
 final class PostRepositoryCoverageTest extends TestCase
 {
     protected function setUp(): void

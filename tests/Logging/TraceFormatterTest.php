@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Logging;
 
 use Middag\WordPress\Logging\TraceFormatter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -22,7 +21,6 @@ use Throwable;
 /**
  * @internal
  */
-#[CoversClass(TraceFormatter::class)]
 final class TraceFormatterTest extends TestCase
 {
     private false|string $previousIgnoreArgs = false;

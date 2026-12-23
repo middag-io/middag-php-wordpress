@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\HookfileLoaderConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Log\NullLogger;
 
 /**
@@ -24,7 +23,6 @@ use Psr\Log\NullLogger;
  *
  * @internal
  */
-#[CoversClass(WpHookfileLoader::class)]
 final class WpHookfileLoaderConformanceTest extends HookfileLoaderConformanceTestCase
 {
     private const string FILTER = 'fixture_hookfiles';

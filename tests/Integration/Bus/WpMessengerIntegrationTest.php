@@ -20,13 +20,11 @@ use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
-use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Messenger\Envelope;
@@ -40,10 +38,6 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
  *
  * @internal
  */
-#[CoversClass(WpActionSchedulerTransport::class)]
-#[CoversClass(WpMessengerTask::class)]
-#[CoversClass(WpMessengerHooks::class)]
-#[CoversClass(MessengerConsole::class)]
 final class WpMessengerIntegrationTest extends MessengerIntegrationTestCase
 {
     #[Test]

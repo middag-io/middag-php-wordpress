@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Database;
 use InvalidArgumentException;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +23,6 @@ use wpdb;
 /**
  * @internal
  */
-#[CoversClass(WpdbSqlDialect::class)]
 final class WpdbSqlDialectTest extends TestCase
 {
     #[Test]

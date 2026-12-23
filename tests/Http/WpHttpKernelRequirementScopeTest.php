@@ -22,10 +22,8 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
-use Middag\WordPress\Http\RequirementResolver;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpCapabilityMap;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -44,8 +42,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversClass(WpCapabilityChecker::class)]
-#[CoversClass(RequirementResolver::class)]
 final class WpHttpKernelRequirementScopeTest extends TestCase
 {
     protected function setUp(): void

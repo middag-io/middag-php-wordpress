@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Admin;
 
-use Middag\WordPress\Admin\AdminRouteRegistrar;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WpDieSignal;
 
@@ -28,7 +26,6 @@ use WpDieSignal;
  *
  * @internal
  */
-#[CoversClass(AdminRouteRegistrar::class)]
 final class AdminXhrRefusalTest extends AdminEntryTestCase
 {
     protected function tearDown(): void

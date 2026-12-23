@@ -19,15 +19,12 @@ use Middag\WordPress\Diagnostics\DiagnosticsRegistry;
 use Middag\WordPress\Diagnostics\DoctorCommand;
 use Middag\WordPress\Diagnostics\Enum\CheckScope;
 use Middag\WordPress\Diagnostics\PackageProbe;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
  * @internal
  */
-#[CoversClass(DoctorCommand::class)]
-#[CoversClass(BootReportRenderer::class)]
 final class DoctorCommandTest extends TestCase
 {
     private const string FILTER = 'acme_diagnostics';

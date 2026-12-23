@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Runtime;
 
 use FilesystemIterator;
 use Middag\WordPress\Runtime\WpDebug;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -29,7 +28,6 @@ use SplFileInfo;
  *
  * @internal
  */
-#[CoversClass(WpDebug::class)]
 final class WpDebugTest extends TestCase
 {
     #[Test]

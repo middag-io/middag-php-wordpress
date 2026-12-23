@@ -24,7 +24,6 @@ use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\OtherKernel;
 use Middag\WordPress\Translation\WpTranslator;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
@@ -40,7 +39,6 @@ use wpdb;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
 final class TwoPluginsInfrastructureTest extends TestCase
 {
     private false|string $originalLog = false;

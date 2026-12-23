@@ -33,7 +33,6 @@ use Middag\WordPress\Tests\Runtime\Fixture\Front\TokenPageController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontTwinKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RequestTypeRecorder;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -48,9 +47,6 @@ use WP_REST_Request;
  *
  * @internal
  */
-#[CoversClass(WpKernel::class)]
-#[CoversClass(WpRestKernel::class)]
-#[CoversClass(AdminRouteRegistrar::class)]
 final class ServingPluginTest extends FrontEntryTestCase
 {
     private const string SERVED_ROUTE = '/access-kit/v1/open';

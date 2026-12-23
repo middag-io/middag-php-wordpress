@@ -23,7 +23,6 @@ use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use Middag\WordPress\Tests\Security\Fixture\CallbackActions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use WP_Error;
 use WpDieSignal;
@@ -40,8 +39,6 @@ use WpDieSignal;
  *
  * @internal
  */
-#[CoversClass(WpCallbackGate::class)]
-#[CoversClass(WpNonceVerifier::class)]
 final class WpCallbackGateTest extends FrontEntryTestCase
 {
     /** @var list<string> each callback body that ran */

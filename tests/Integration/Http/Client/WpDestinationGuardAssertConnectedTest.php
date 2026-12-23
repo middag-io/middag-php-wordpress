@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Integration\Http\Client;
 
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -28,7 +27,6 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
  *
  * @internal
  */
-#[CoversClass(WpDestinationGuard::class)]
 final class WpDestinationGuardAssertConnectedTest extends GuardOnWordPressTestCase
 {
     #[Test]

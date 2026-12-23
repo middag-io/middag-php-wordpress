@@ -20,7 +20,6 @@ use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpScheduledCommand;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -36,7 +35,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(WpRecurringScheduler::class)]
 final class WpRecurringSchedulerTest extends TestCase
 {
     /** @var list<object> */

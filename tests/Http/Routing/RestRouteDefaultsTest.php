@@ -17,7 +17,6 @@ use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -32,8 +31,6 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-#[CoversClass(RestRouteAttributeRegistrar::class)]
-#[CoversClass(WpRestKernel::class)]
 final class RestRouteDefaultsTest extends TestCase
 {
     protected function setUp(): void

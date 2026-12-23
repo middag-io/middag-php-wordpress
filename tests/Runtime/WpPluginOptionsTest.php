@@ -16,7 +16,6 @@ use Closure;
 use InvalidArgumentException;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +23,6 @@ use PHPUnit\Framework\TestCase;
 /**
  * @internal
  */
-#[CoversClass(WpPluginOptions::class)]
 final class WpPluginOptionsTest extends TestCase
 {
     private const string PLUGIN_FILE = '/var/www/wp-content/plugins/acme/acme.php';

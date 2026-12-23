@@ -13,10 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Routing;
 
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\Front\OrdersController;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -28,8 +26,6 @@ use PHPUnit\Framework\Attributes\Test;
  *
  * @internal
  */
-#[CoversClass(PublicRouteRegistrar::class)]
-#[CoversClass(WpKernel::class)]
 final class PublicRouteRewriteTest extends FrontEntryTestCase
 {
     private const string FINGERPRINT = FrontKernel::COMPONENT . '_rewrite_fingerprint';

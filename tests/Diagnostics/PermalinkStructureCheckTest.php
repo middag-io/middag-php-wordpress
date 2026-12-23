@@ -14,7 +14,6 @@ namespace Middag\WordPress\Tests\Diagnostics;
 
 use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\PermalinkStructureCheck;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -25,7 +24,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(PermalinkStructureCheck::class)]
 final class PermalinkStructureCheckTest extends TestCase
 {
     protected function tearDown(): void

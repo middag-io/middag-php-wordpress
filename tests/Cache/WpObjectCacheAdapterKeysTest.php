@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Cache;
 
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
  * @internal
  */
-#[CoversClass(WpObjectCacheAdapter::class)]
 final class WpObjectCacheAdapterKeysTest extends WpCacheTestCase
 {
     #[Test]

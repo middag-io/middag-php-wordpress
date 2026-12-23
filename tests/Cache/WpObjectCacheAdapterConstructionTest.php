@@ -18,7 +18,6 @@ use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +29,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 /**
  * @internal
  */
-#[CoversClass(WpObjectCacheAdapter::class)]
 final class WpObjectCacheAdapterConstructionTest extends TestCase
 {
     #[Test]

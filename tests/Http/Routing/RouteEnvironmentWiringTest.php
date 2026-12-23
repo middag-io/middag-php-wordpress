@@ -21,7 +21,6 @@ use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpEnvironment;
 use Middag\WordPress\Tests\Http\RestKernelHarness;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -35,9 +34,6 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-#[CoversClass(WpEnvironment::class)]
-#[CoversClass(RestRouteAttributeRegistrar::class)]
-#[CoversClass(WpRouter::class)]
 final class RouteEnvironmentWiringTest extends TestCase
 {
     /** The fixture controller whose route declares each route environment. */

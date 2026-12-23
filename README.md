@@ -409,6 +409,17 @@ protected static function messengerOptions(): MessengerOptions
   twice. The compile fails when a host transport has no durable failure
   transport (the table one, or one whose factory implements the framework's
   `DurableFailureTransportFactoryInterface`), or a table one on another table.
+- The failure table keeps the content of each failed message, body and headers,
+  until somebody retries or removes it; the library runs no retention over it.
+  The plugin has three duties: a payload carries ids, never personal data or a
+  secret; the plugin sets how long a row stays and deletes the older ones; and
+  its eraser includes the table when a payload identifies a person.
+- Send a message with the fact it is about: write both in the same transaction,
+  put only ids in the message, and have the handler read the fact and end with
+  no effect when it is not there. Do not send after the commit: a process that
+  dies between the two loses the message, with no trace. The check in the
+  handler is required, because on a site with a persistent object cache a
+  message can survive the rollback of its transaction.
 - A message runs as the user of its `UserContextStamp`; a WordPress user is an
   integer id above zero, and any other id sends the message to the failure
   transport unhandled.
