@@ -112,7 +112,7 @@ jobs:
       # passes. Raise it when the real figure rises; never lower it to make a
       # red run green.
       coverage: true
-      coverage-floor: 78.51
+      coverage-floor: 84.61
       # The @api surface against the latest tag. bc-mode stays at its default,
       # auto: it reports while the latest tag is a pre-release, and fails this
       # job, so "ci-gate" too, once it is a stable release. An error of the

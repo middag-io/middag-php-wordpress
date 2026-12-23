@@ -53,8 +53,8 @@ composer test:cov # PHPUnit with line coverage
   The file's header lists the families and the reason for each. A new error is
   fixed in the code; it goes in the baseline only when it is shown to belong to
   one of those families, and the header is updated with it.
-- **Line coverage has a floor of 78.51%** in CI, measured once with PCOV on
-  PHP 8.3 — 5353 of 6818 lines when the floor was set. A run under the
+- **Line coverage has a floor of 84.61%** in CI, measured once with PCOV on
+  PHP 8.3 — 5777 of 6828 lines when the floor was set. A run under the
   floor fails the pull request, and a run exactly on it passes. Raise the floor
   when the real figure rises; never lower it to make a red run green. Measure
   locally with `composer test:cov`.
