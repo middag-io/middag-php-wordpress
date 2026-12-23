@@ -108,11 +108,16 @@ jobs:
       purity: false
       # The line coverage of src, measured once with PCOV on the static-checks
       # version (PHP 8.3). The floor is the figure measured when the job was
-      # turned on: a run under it fails the pull request, and a run exactly on
-      # it passes. Raise it when the real figure rises; never lower it to make
-      # a red run green.
+      # set: a run under it fails the pull request, and a run exactly on it
+      # passes. Raise it when the real figure rises; never lower it to make a
+      # red run green.
       coverage: true
       coverage-floor: 78.51
+      # The @api surface against the latest tag. bc-mode stays at its default,
+      # auto: it reports while the latest tag is a pre-release, and fails this
+      # job, so "ci-gate" too, once it is a stable release. An error of the
+      # tool itself fails the job in both modes.
+      bc-check: true
 
   # OSS purity by allowlist: composer.json, the runtime packages of the
   # resolved composer.lock and every import under src/ must be the library's
@@ -533,6 +538,24 @@ jobs:
       - name: The store over Apache and nginx
         run: vendor/bin/phpunit -c phpunit.integration.xml --group private-store-over-http
 
+  # Reads the tree and `.domain-allowlist` and nothing else: no PHP, no
+  # install, no credentials. It fails when a file names a domain outside the
+  # list, so the address of a real installation never enters the repository.
+  source-domains:
+    name: Source domains
+    runs-on: ${{ vars.RUNNER_LABEL_CTR || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: middag-io/actions/github-source-domain-check@github-source-domain-check-v1
+        with:
+          allowlist-file: .domain-allowlist
+
   # The aggregated gate, under the name the organization uses. It fails when a
   # job above failed, was cancelled or was skipped. A skip is accepted only for
   # private-store-over-http, when private-store-changes answered "false". If the
@@ -540,7 +563,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [ci, purity, purity-red-fixture, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration, private-store-changes, private-store-over-http]
+    needs: [ci, purity, purity-red-fixture, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration, private-store-changes, private-store-over-http, source-domains]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
