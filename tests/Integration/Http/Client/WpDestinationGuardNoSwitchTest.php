@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
+use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Client\WpHttpOptions;
@@ -57,7 +58,7 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
         }
 
         $client = $this->client([self::HOME => ['127.0.0.1']]);
-        $system = WpHttpClientFactory::create();
+        $system = WpHttpClientFactory::create(new RequestId());
 
         foreach ([
             'name' => fn (): int => $client->request('GET', $this->url(self::HOME))->getStatusCode(),

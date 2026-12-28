@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http\Client;
 
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
+use Middag\Framework\Observability\RequestId;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -40,9 +42,13 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 final class WpHttpClientFactory
 {
-    public static function create(): HttpClientInterface
+    /**
+     * Each call carries the id of the request (`X-Request-Id`), unless the
+     * caller sends its own.
+     */
+    public static function create(RequestId $requestId): HttpClientInterface
     {
-        return self::build(new WpHttpOptions(), new WpDestinationGuard());
+        return new RequestIdHttpClient(self::build(new WpHttpOptions(), new WpDestinationGuard()), $requestId);
     }
 
     /**

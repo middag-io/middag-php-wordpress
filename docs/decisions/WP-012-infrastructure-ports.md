@@ -464,3 +464,4 @@ All tests live under `tests/` of `middag-io/wordpress`. The kit classes are the 
 
 - **2026-12-28.** Item 44: the request that upgrades also holds a named lock of the database for as long as its connection lives, and a lock older than 120 seconds is replaced only when that named lock is free. Before, an upgrade that took longer than 120 seconds could run in two requests at the same time.
 - **2026-12-28.** Mail: the text of a `TransportException` carries no address, display name or subject, and the error of `wp_mail()` is cleaned of them, because the text ends in a log. Before, a failed send listed every recipient.
+- **2026-12-28.** The HTTP client of rule 14 sends the id of the request as `X-Request-Id`, by the framework's `RequestIdHttpClient` in front of the guarded client, unless the caller sends its own. Test: `tests/Http/Client/WpHttpClientBindingTest::isGuardedClientAndNothingWrapsWpHttp`.

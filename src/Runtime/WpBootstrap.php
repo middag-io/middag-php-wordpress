@@ -58,10 +58,14 @@ use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\TraceLogger;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
@@ -302,7 +306,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         // call and never the proxy or TLS options; the framework derives the
         // PSR-18 client from it.
         $builder->register(HttpClientInterface::class, HttpClientInterface::class)
-            ->setFactory([WpHttpClientFactory::class, 'create']);
+            ->setFactory([WpHttpClientFactory::class, 'create'])
+            ->setArguments([new Reference(RequestId::class)]);
 
         // Inertia has one writer (WP-011): the framework's InertiaRequestListener
         // writes this configuration on the main request; it is built at run
@@ -595,8 +600,16 @@ final readonly class WpBootstrap implements BootstrapInterface
                 WpDebug::fromConstants()->enabled,
             ]);
 
+        // What each line says of the plugin (FW-010). Both are part of the key
+        // of the dump, so a new version or another environment has its own.
+        $builder->setParameter(LogTrace::VERSION_PARAMETER, str_replace('%', '%%', $this->component->assetVersion()));
+        $builder->setParameter(LogTrace::ENVIRONMENT_PARAMETER, Environment::getEnvironment());
+
         $chain = (new Definition(FailSafeLogger::class))
-            ->setArguments([new Definition(RedactingLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)])]);
+            ->setArguments([new Definition(RedactingLogger::class, [
+                new Definition(TraceLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(LogTrace::class)]),
+                new Reference(SecretRedactorInterface::class),
+            ])]);
         $builder->setDefinition(LoggerInterface::class, $chain);
         $builder->addCompilerPass(new WpLoggerChainPass($chain, self::INNER_LOGGER_ID), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);
     }

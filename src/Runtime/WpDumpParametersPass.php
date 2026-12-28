@@ -47,6 +47,7 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.auth_challenge',
         'middag.cache.failure_pause',
         'middag.controller_classes',
+        'middag.environment',
         'middag.event_dispatcher.registered',
         'middag.facade_base',
         'middag.messenger.failure_transport',
@@ -54,12 +55,14 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.messenger.topology_recorded',
         'middag.modules',
         'middag.modules.discovered',
+        'middag.request_id.trusted_callers',
         'middag.session.attributes_key',
         'middag.session.bound',
         'middag.session.csrf_namespace',
         'middag.session.errors_key',
         'middag.session.flash_key',
         'middag.session.host_storage',
+        'middag.version',
     ];
 
     /**

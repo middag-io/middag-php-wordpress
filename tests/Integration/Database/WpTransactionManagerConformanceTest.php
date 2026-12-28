@@ -18,7 +18,7 @@ use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
-use Psr\Log\NullLogger;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use wpdb;
 
 /**
@@ -32,6 +32,8 @@ final class WpTransactionManagerConformanceTest extends TransactionManagerConfor
     private const string TABLE = 'kit_after_commit';
 
     private WpdbConnectionAdapter $connection;
+
+    private RecordingLogger $logger;
 
     protected function setUp(): void
     {
@@ -49,7 +51,14 @@ final class WpTransactionManagerConformanceTest extends TransactionManagerConfor
 
     protected function createManager(): TransactionManagerInterface
     {
-        return new WpTransactionManager($this->connection, new NullLogger());
+        $this->logger = new RecordingLogger();
+
+        return new WpTransactionManager($this->connection, $this->logger);
+    }
+
+    protected function loggedFailures(): int
+    {
+        return \count($this->logger->lines('error'));
     }
 
     protected function save(string $name): void

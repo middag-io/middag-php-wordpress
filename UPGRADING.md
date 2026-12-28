@@ -148,6 +148,13 @@ The 2.0 line is not stable yet, and a release candidate may change the
   requires a key that is not in the plugin's `WpCapabilityMap`, and names the
   route. In production only that page is refused, as before. Correct the key or
   add it to the map.
+- **One id follows the request.** The answer has `X-Request-Id`, and the same
+  id is in the log, in the messages the request sends, also while the queue runs
+  them, and in the calls of the plugin's HTTP client. An id that comes with the
+  request is ignored. Each line of the log ends with one more field, `_trace`,
+  with the id, the version of the plugin, the environment and the name of the
+  event. A logger of yours bound as `LoggerInterface` receives the field too. A
+  tool or a test that compares a whole line sees one more field.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

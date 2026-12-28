@@ -23,9 +23,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * WP-009 rule 5: the container's `LoggerInterface` is
- * `FailSafeLogger(RedactingLogger(inner))`. The inner id is the one a plugin
+ * `FailSafeLogger(RedactingLogger(TraceLogger(inner)))`. The inner id is the one a plugin
  * replaces; a plugin that binds `LoggerInterface` itself replaces the inner
- * logger too, and the two decorators stay. `LoggerInterface` is a host entry.
+ * logger too, and the three decorators stay. `LoggerInterface` is a host entry.
  *
  * @internal
  */
@@ -108,6 +108,11 @@ final class WpLoggerChainTest extends DumpTestCase
 
         self::assertCount(1, StaticRecordingLogger::$records);
         self::assertSame(7, StaticRecordingLogger::$records[0]['context']['order']);
+        self::assertSame(
+            ['requestId' => null, 'version' => '1.2.3', 'environment' => 'prod', 'event' => 'library_message'],
+            StaticRecordingLogger::$records[0]['context']['_trace'] ?? null,
+            'each line says the request, the version and the environment',
+        );
         self::assertNotSame('hunter2', StaticRecordingLogger::$records[0]['context']['password'], 'redacted before the sink');
 
         StaticRecordingLogger::$fail = true;

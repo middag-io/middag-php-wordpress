@@ -26,6 +26,8 @@ final class WpConfigResolverConformanceTest extends ConfigResolverConformanceTes
 {
     private const string OPTION_PREFIX = 'fixture_';
 
+    private ?string $variable = null;
+
     protected function setUp(): void
     {
         $GLOBALS['__wp_test_options'] = [];
@@ -33,6 +35,11 @@ final class WpConfigResolverConformanceTest extends ConfigResolverConformanceTes
 
     protected function tearDown(): void
     {
+        if ($this->variable !== null) {
+            putenv($this->variable);
+            unset($_ENV[$this->variable]);
+        }
+
         unset($GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_option_autoload']);
     }
 
@@ -46,5 +53,17 @@ final class WpConfigResolverConformanceTest extends ConfigResolverConformanceTes
         $name = self::OPTION_PREFIX . strtolower($entitySlug === null ? $key : $key . '_' . $entitySlug);
 
         update_option($name, $value);
+    }
+
+    /**
+     * A variable of the server answers before the option of the screen.
+     */
+    protected function createResolverWithTwoSources(string $key, string $winner, string $loser): ConfigResolverInterface
+    {
+        $this->variable = 'FIXTURE_' . strtoupper($key);
+        putenv($this->variable . '=' . $winner);
+        $this->seed($key, null, $loser);
+
+        return $this->createResolver();
     }
 }

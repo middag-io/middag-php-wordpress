@@ -58,7 +58,7 @@ final class WpHttpClientFactoryTest extends DumpTestCase
         self::assertCount(1, $files);
         $dump = (string) file_get_contents($files[0]);
 
-        self::assertStringContainsString(WpHttpClientFactory::class . '::create()', $dump);
+        self::assertStringContainsString(WpHttpClientFactory::class . '::create(', $dump);
         self::assertStringNotContainsString(self::MARKER, $dump);
 
         foreach (["'cafile'", "'proxy'", "'no_proxy'", "'verify_peer'", "'local_cert'", 'WP_PROXY_'] as $option) {
