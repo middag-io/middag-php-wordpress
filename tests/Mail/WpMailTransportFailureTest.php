@@ -12,9 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Mail;
 
+use Middag\Framework\Mail\RefusedRecipientsException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mime\Address;
 
 /**
@@ -35,15 +37,47 @@ final class WpMailTransportFailureTest extends TestCase
         try {
             $this->transport()->send($this->email()->cc('cc@example.com'));
             self::fail('A false return must throw.');
-        } catch (TransportException $transportException) {
+        } catch (RefusedRecipientsException $transportException) {
+            self::assertEquals([new Address('ada@example.com'), new Address('cc@example.com')], $transportException->refused);
+            self::assertSame([[], []], [$transportException->delivered, $transportException->unknown]);
             self::assertStringNotContainsString('@', $transportException->getMessage(), 'the text of a failure ends in a log');
-            self::assertStringContainsString('2 recipient(s)', $transportException->getMessage());
+            self::assertStringContainsString('2 refused, 0 delivered, 0 unknown', $transportException->getMessage());
             self::assertStringContainsString('failed: [address]: no such user <[address]>', $transportException->getMessage());
             self::assertStringContainsString('SMTP connect() failed.', $transportException->getMessage());
         }
 
         self::assertSame(0, $this->hooksLeft('wp_mail_failed'));
         self::assertCount(1, $this->sent(), 'one wp_mail() call carries the whole message');
+    }
+
+    #[Test]
+    #[DataProvider('failures')]
+    public function whoWasRefusedIsOnlyWhoWordPressNames(string $failure, array $refused, array $unknown): void
+    {
+        $GLOBALS['__wp_test_mail_result'] = false;
+        $GLOBALS['__wp_test_mail_error'] = $failure;
+
+        try {
+            $this->transport()->send($this->email()->cc('cc@example.com', 'shop@example.com'));
+            self::fail('A false return must throw.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            $addresses = static fn (array $list): array => array_map(static fn (Address $address): string => $address->getAddress(), $list);
+            self::assertSame([$refused, [], $unknown], [$addresses($refusedRecipientsException->refused), $addresses($refusedRecipientsException->delivered), $addresses($refusedRecipientsException->unknown)]);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>, list<string>}>
+     */
+    public static function failures(): iterable
+    {
+        yield 'one of them' => ['SMTP Error: The following recipients failed: CC@example.com: no such user', ['cc@example.com'], ['ada@example.com', 'shop@example.com']];
+
+        yield 'nobody' => ['Could not instantiate mail function.', [], ['ada@example.com', 'cc@example.com', 'shop@example.com']];
+
+        yield 'an address that has the one of a recipient inside' => ['Refused: ada@example.com.br, xada@example.com', [], ['ada@example.com', 'cc@example.com', 'shop@example.com']];
+
+        yield 'the sender, who receives it too' => ['The following From address failed: shop@example.com', [], ['ada@example.com', 'cc@example.com', 'shop@example.com']];
     }
 
     #[Test]
@@ -64,7 +98,7 @@ final class WpMailTransportFailureTest extends TestCase
             try {
                 $this->transport()->send($message);
                 self::fail('Every one of them is refused.');
-            } catch (TransportException $transportException) {
+            } catch (TransportExceptionInterface $transportException) {
                 self::assertDoesNotMatchRegularExpression('/@|Lovelace|invoice/', $transportException->getMessage());
             }
         }

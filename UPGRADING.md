@@ -155,6 +155,37 @@ The 2.0 line is not stable yet, and a release candidate may change the
   with the id, the version of the plugin, the environment and the name of the
   event. A logger of yours bound as `LoggerInterface` receives the field too. A
   tool or a test that compares a whole line sees one more field.
+- **The HTTP client of the plugin only calls `https://`,** in development too,
+  on the first request and on a redirect. No option allows `http://`. A service
+  with a certificate of its own is reached with the `https_ssl_verify` filter
+  of WordPress, which gives the file of the authority. A proxy that speaks
+  plain HTTP (`WP_PROXY_HOST`) keeps working.
+- **A key or a signature does not follow a redirect to another address.** Only
+  the headers that describe the content do. A call that needs a key on another
+  host calls that host.
+- **Every call has a limit of time and of size.** One that says no time of its
+  own ends after 30 seconds in total, besides the 5 seconds of silence of
+  WordPress, and an answer of more than 10 MB is refused. Say more in the
+  request: `max_duration`, `timeout` and `extra.max_bytes`.
+- **A write with no answer is "nobody knows".** The exception is the same, and
+  `UnknownOutcomeException::isCauseOf()` of the framework is true. Ask the other
+  system before you repeat.
+- **The sending of an e-mail says who was refused.** The exception is the
+  framework's `RefusedRecipientsException`. `refused` has the recipients that
+  the error of `wp_mail()` names, which is all that WordPress says, and
+  `unknown` has the others, who may have received it. It has the interface
+  `TransportExceptionInterface` of Symfony Mailer, and not the class
+  `TransportException`: catch the interface.
+- **The line of the log says who acted:** the number of the WordPress user, as
+  `actorId` in the field `_trace`, also in the work of a message. Review for how
+  long the log is kept.
+- **A recurring command with a wrong name ends with 2,** and no longer with 1.
+- **A site marked as `staging` is not the production.** The framework's
+  `Environment::isProduction()` answers false there, and `isStaging()` true.
+  What is loaded does not change.
+- **Events that call each other stop at 16,** with a warning in the log. The
+  dispatcher that your code receives by its interface has this limit, and is no
+  longer the same object as the service `event_dispatcher`.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

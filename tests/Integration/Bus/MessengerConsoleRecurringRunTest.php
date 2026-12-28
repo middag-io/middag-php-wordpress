@@ -69,7 +69,7 @@ final class MessengerConsoleRecurringRunTest extends TestCase
     {
         wp_set_current_user(1);
 
-        self::assertSame(Command::FAILURE, $this->console()->run([RunRecurringCommand::NAME, 'Missing'], new BufferedOutput()));
+        self::assertSame(Command::INVALID, $this->console()->run([RunRecurringCommand::NAME, 'Missing'], new BufferedOutput()));
 
         self::assertSame([], $this->dispatched);
         self::assertSame(1, get_current_user_id());

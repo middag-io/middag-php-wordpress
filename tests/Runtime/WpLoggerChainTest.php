@@ -73,6 +73,30 @@ final class WpLoggerChainTest extends DumpTestCase
     }
 
     #[Test]
+    public function eachLineSaysTheNumberOfWhoActed(): void
+    {
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(WpBootstrap::INNER_LOGGER_ID, StaticRecordingLogger::class);
+        };
+        DumpKernel::init();
+        $logger = DumpKernel::get(LoggerInterface::class);
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $GLOBALS['__wp_test_user_id'] = 42;
+
+        try {
+            $logger->warning('An order was closed.');
+        } finally {
+            unset($GLOBALS['__wp_test_user_id']);
+        }
+
+        $logger->warning('Nobody is signed in.');
+
+        self::assertSame(42, StaticRecordingLogger::$records[0]['context']['_trace']['actorId'] ?? null);
+        self::assertArrayNotHasKey('actorId', StaticRecordingLogger::$records[1]['context']['_trace']);
+    }
+
+    #[Test]
     public function aPluginThatBindsLoggerInterfaceReplacesOnlyTheInnerLogger(): void
     {
         DumpKernel::$change = static function (ContainerBuilder $builder): void {

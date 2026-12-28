@@ -61,6 +61,7 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.session.csrf_namespace',
         'middag.session.errors_key',
         'middag.session.flash_key',
+        'middag.session.host',
         'middag.session.host_storage',
         'middag.version',
     ];

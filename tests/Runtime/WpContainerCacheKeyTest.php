@@ -55,7 +55,7 @@ final class WpContainerCacheKeyTest extends DumpTestCase
     }
 
     #[Test]
-    public function theEnvironmentIsTheFrameworkEnvironment(): void
+    public function aStagingSiteHasADumpOfItsOwn(): void
     {
         $GLOBALS['__wp_test_environment_type'] = 'staging';
 
@@ -68,7 +68,7 @@ final class WpContainerCacheKeyTest extends DumpTestCase
             $expected = WpContainerCache::keyFor(
                 'dumped',
                 \is_string($version) && $version !== '' ? $version : '0',
-                Environment::getEnvironment(),
+                'staging',
                 false,
                 (string) realpath(\dirname(DumpKernel::PLUGIN_FILE)),
                 (string) WpLibraryFingerprint::of(DumpKernel::VENDOR),

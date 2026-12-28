@@ -39,6 +39,6 @@ final class WpDestinationGuardSiteHostTest extends GuardOnWordPressTestCase
         self::assertSame([self::HOME => 1], $calls);
 
         // Another name the system resolves to loopback stays refused.
-        $this->assertRefused(static fn (): int => $client->request('GET', 'http://localhost:' . self::$port . '/')->getStatusCode(), 'localhost');
+        $this->assertRefused(static fn (): int => $client->request('GET', 'https://localhost:' . self::$port . '/')->getStatusCode(), 'localhost');
     }
 }

@@ -1184,7 +1184,7 @@ abstract class WpKernel implements HostKernelInterface
         $cache = new WpContainerCache(
             $component,
             self::containerDirectory($options),
-            WpContainerCache::keyFor($component->componentName(), $component->assetVersion(), Environment::getEnvironment(), $debug, $basePath, $fingerprint),
+            WpContainerCache::keyFor($component->componentName(), $component->assetVersion(), Environment::isStaging() ? 'staging' : Environment::getEnvironment(), $debug, $basePath, $fingerprint),
             $debug,
         );
 

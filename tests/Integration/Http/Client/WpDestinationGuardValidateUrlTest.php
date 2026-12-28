@@ -33,7 +33,7 @@ final class WpDestinationGuardValidateUrlTest extends GuardOnWordPressTestCase
         $guard = new WpDestinationGuard(static fn (): array => ['93.184.215.14']);
         $port = self::$port;
 
-        foreach (['file:///etc/passwd', 'gopher://127.0.0.1:' . $port . '/_x', 'ftp://127.0.0.1:' . $port . '/', 'dict://127.0.0.1:11211/stat', 'http://user:pass@' . self::HOME . '/', 'http://' . self::HOME . ':6379/', 'http://127.0.0.1/', 'http://[::1]/'] as $url) {
+        foreach (['file:///etc/passwd', 'gopher://127.0.0.1:' . $port . '/_x', 'ftp://127.0.0.1:' . $port . '/', 'dict://127.0.0.1:11211/stat', 'https://user:pass@' . self::HOME . '/', 'https://' . self::HOME . ':6379/', 'https://127.0.0.1/', 'https://[::1]/'] as $url) {
             try {
                 $guard->pin((string) parse_url($url, PHP_URL_HOST), $url);
                 self::fail('The guard let ' . $url . ' through.');
@@ -59,7 +59,7 @@ final class WpDestinationGuardValidateUrlTest extends GuardOnWordPressTestCase
         // A port the site did not allow is refused even for an allowed host.
         $this->allow(['localhost']);
         $closed = $this->client(['localhost' => ['127.0.0.1']]);
-        $this->assertRefused(static fn (): int => $closed->request('GET', 'http://localhost:6379/')->getStatusCode(), 'port 6379');
+        $this->assertRefused(static fn (): int => $closed->request('GET', 'https://localhost:6379/')->getStatusCode(), 'port 6379');
 
         // The allow filter lets the site's internal service through.
         self::assertSame('ok v4', $closed->request('GET', $this->url('localhost', '/internal'))->getContent());

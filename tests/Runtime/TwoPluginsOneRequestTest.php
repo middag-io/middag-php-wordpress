@@ -204,8 +204,8 @@ final class TwoPluginsOneRequestTest extends TestCase
 
         self::assertNotSame(AcmeModel::getConnectionResolver(), OtherModel::getConnectionResolver());
         self::assertNotSame(AcmeModel::getEventDispatcher(), OtherModel::getEventDispatcher());
-        self::assertSame(AcmeKernel::get('event_dispatcher'), AcmeModel::getEventDispatcher());
-        self::assertSame(OtherKernel::get('event_dispatcher'), OtherModel::getEventDispatcher());
+        self::assertSame(AcmeKernel::get('middag.event_dispatcher.limited'), AcmeModel::getEventDispatcher());
+        self::assertSame(OtherKernel::get('middag.event_dispatcher.limited'), OtherModel::getEventDispatcher());
     }
 
     #[Test]

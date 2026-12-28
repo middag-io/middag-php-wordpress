@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Mail;
 
+use Middag\Framework\Mail\RefusedRecipientsException;
 use Middag\Framework\Mail\Transport\AbstractHostTransport;
 use Middag\WordPress\Support\HookSupport;
 use ReflectionProperty;
@@ -40,7 +41,11 @@ use WP_Error;
  * The text of a failure says what went wrong and never an address, a display
  * name or the subject: it ends in a log.
  *
- * Nothing is partly sent, and every hook it adds for the call is removed in a
+ * When `wp_mail()` fails, the exception is a {@see RefusedRecipientsException}:
+ * `refused` has the recipients that the text of the failure names, which is all
+ * that WordPress says, and `unknown` has the others, who may have received it.
+ *
+ * This transport sends no part of a message, and every hook it adds for the call is removed in a
  * `finally`.
  *
  * @api
@@ -133,7 +138,13 @@ final class WpMailTransport extends AbstractHostTransport
         if (!$sent) {
             $reason = $failure instanceof WP_Error ? $failure->get_error_message() : 'wp_mail() returned false';
 
-            throw new TransportException(sprintf('wp_mail() could not send the message, with %d recipient(s): %s', \count($envelope->getRecipients()), $this->withoutPersonalData($reason, $email)));
+            $refused = $this->refused($reason, $envelope);
+
+            throw new RefusedRecipientsException(
+                $refused,
+                unknown: array_values(array_filter($envelope->getRecipients(), static fn (Address $recipient): bool => !\in_array($recipient, $refused, true))),
+                reason: 'wp_mail() could not send the message: ' . $this->withoutPersonalData($reason, $email),
+            );
         }
     }
 
@@ -161,6 +172,25 @@ final class WpMailTransport extends AbstractHostTransport
                 }
             }
         }
+    }
+
+    /**
+     * The recipients that the text of the failure names. WordPress says nothing
+     * else about who was refused, and the message may have reached the others:
+     * PHPMailer sends to who the server accepted, and only then fails.
+     *
+     * @return list<Address>
+     */
+    private function refused(string $reason, Envelope $envelope): array
+    {
+        $sender = strtolower($envelope->getSender()->getAddress());
+
+        return array_values(array_filter($envelope->getRecipients(), static function (Address $recipient) use ($reason, $sender): bool {
+            $address = strtolower($recipient->getAddress());
+
+            // A text that names the sender may be about the sender.
+            return $address !== $sender && preg_match('/(?<![^\s<>()\[\],;:"\'])' . preg_quote($address, '/') . '(?![\w.-]*\w)/i', $reason) === 1;
+        }));
     }
 
     /**

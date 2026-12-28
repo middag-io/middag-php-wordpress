@@ -14,7 +14,7 @@ namespace Middag\WordPress\Tests\Mail;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
  * WP-012 rule 9.
@@ -44,7 +44,7 @@ final class WpMailTransportAttachmentsTest extends TestCase
         try {
             $this->transport()->send($this->email()->attach('again', 'again.txt'));
             self::fail('A failed send must throw.');
-        } catch (TransportException) {
+        } catch (TransportExceptionInterface) {
             self::assertFileDoesNotExist($this->sent()[1]['attachments']['again.txt'], 'deleted on failure too');
         }
     }
@@ -65,7 +65,7 @@ final class WpMailTransportAttachmentsTest extends TestCase
                 try {
                     $this->transport()->send($email);
                     self::fail('Two attachments with one file name must be refused.');
-                } catch (TransportException $transportException) {
+                } catch (TransportExceptionInterface $transportException) {
                     self::assertStringContainsString('"report.txt"', $transportException->getMessage());
                 }
             }

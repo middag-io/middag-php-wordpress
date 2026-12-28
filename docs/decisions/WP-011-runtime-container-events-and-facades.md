@@ -580,3 +580,4 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
 ## Amendments
 
 - **2026-12-28.** "Lifecycle" and "Multisite": on a network, a site whose uninstall throws is logged through `ErrorLogFallbackLogger`, with its number, and the next sites are cleaned; the session sweep goes also on a site whose `onUninstall()` throws. Before, the first failure stopped the uninstall of the sites after it. A single install still lets the exception reach WordPress.
+- **2026-12-28.** The environment in the key of the dump, and in the line of the log, is `staging` on a site that `wp_get_environment_type()` calls so; until then it was `prod`. What is loaded there is still what `prod` loads. Tests: `tests/Runtime/WpContainerCacheKeyTest` (`aStagingSiteHasADumpOfItsOwn`).

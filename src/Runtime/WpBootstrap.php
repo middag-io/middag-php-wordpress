@@ -603,7 +603,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // What each line says of the plugin (FW-010). Both are part of the key
         // of the dump, so a new version or another environment has its own.
         $builder->setParameter(LogTrace::VERSION_PARAMETER, str_replace('%', '%%', $this->component->assetVersion()));
-        $builder->setParameter(LogTrace::ENVIRONMENT_PARAMETER, Environment::getEnvironment());
+        $builder->setParameter(LogTrace::ENVIRONMENT_PARAMETER, Environment::isStaging() ? 'staging' : Environment::getEnvironment());
 
         $chain = (new Definition(FailSafeLogger::class))
             ->setArguments([new Definition(RedactingLogger::class, [

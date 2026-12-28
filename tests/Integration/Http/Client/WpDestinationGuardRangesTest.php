@@ -40,11 +40,11 @@ final class WpDestinationGuardRangesTest extends GuardOnWordPressTestCase
             // Numeric forms curl reads as 127.0.0.1.
             '2130706433:' . $port, '0x7f000001:' . $port, '0177.0.0.1:' . $port, '127.1:' . $port,
         ] as $authority) {
-            $this->assertRefused(static fn (): int => $client->request('GET', 'http://' . $authority . '/latest/meta-data/')->getStatusCode(), 'literal ' . $authority);
+            $this->assertRefused(static fn (): int => $client->request('GET', 'https://' . $authority . '/latest/meta-data/')->getStatusCode(), 'literal ' . $authority);
         }
 
         // By name, with the system resolver.
-        $this->assertRefused(static fn (): int => $client->request('GET', 'http://localhost:' . $port . '/')->getStatusCode(), 'localhost');
+        $this->assertRefused(static fn (): int => $client->request('GET', 'https://localhost:' . $port . '/')->getStatusCode(), 'localhost');
 
         // By name, through the DNS seam, for the home host, whose address
         // WordPress itself does not check: the guard's check is the one.

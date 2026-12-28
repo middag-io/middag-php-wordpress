@@ -76,7 +76,7 @@ final class WpHttpOptionsTest extends GuardOnWordPressTestCase
         $client = new GuardedHttpClient($inner, new WpDestinationGuard(static fn (): array => ['93.184.215.14']));
         $before = has_action('http_api_curl');
 
-        $client->request('GET', 'http://' . self::HOME . '/mtls', ['local_cert' => '/srv/client.pem', 'local_pk' => '/srv/client.key', 'passphrase' => 'secret'])->getContent();
+        $client->request('GET', 'https://' . self::HOME . '/mtls', ['local_cert' => '/srv/client.pem', 'local_pk' => '/srv/client.key', 'passphrase' => 'secret'])->getContent();
 
         self::assertSame('/srv/client.pem', $seen['local_cert']);
         self::assertSame('/srv/client.key', $seen['local_pk']);
