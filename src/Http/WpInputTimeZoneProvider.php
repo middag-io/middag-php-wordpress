@@ -29,10 +29,10 @@ use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
  * read in that zone, and a calendar date becomes 00:00 there. The request
  * never chooses the zone.
  *
- * The adapter does not bind it: `WpBootstrap::configure()` leaves the
- * framework default (UTC) in place, and the plugin's composition root binds
- * this class to `InputTimeZoneProviderInterface` when it wants the site time
- * zone.
+ * `WpBootstrap::configure()` binds it, so a plugin reads what a person types
+ * in the time zone of the site. A plugin whose client always sends an offset,
+ * or that wants another zone, binds its own `InputTimeZoneProviderInterface`
+ * in `services()`.
  *
  * @api
  */

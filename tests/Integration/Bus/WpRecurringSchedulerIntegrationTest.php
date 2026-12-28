@@ -13,18 +13,23 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Bus;
 
 use ActionScheduler;
+use DateTimeImmutable;
+use DateTimeZone;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpRecurringProjection;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Bus\WpScheduledCommand;
+use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
+use wpdb;
 
 /**
  * WP-010, rules 28 and 29, against the real Action Scheduler and WP-Cron.
@@ -33,11 +38,19 @@ use Symfony\Component\Messenger\MessageBusInterface;
  */
 final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTestCase
 {
+    private RecordingLogger $logger;
+
     /** @var list<object> */
     private array $dispatched = [];
 
     /** @var list<int> the current user at each dispatch */
     private array $dispatchedAs = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->logger = new RecordingLogger();
+    }
 
     protected function tearDown(): void
     {
@@ -85,12 +98,59 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
         [$cron, $interval] = $scheduler->plan();
 
         // Action Scheduler stopped a recurring action that kept failing; a site owner deleted an event.
-        as_unschedule_all_actions($cron->hook, [], self::GROUP);
+        as_unschedule_all_actions($cron->hook, [$cron->fingerprint], self::GROUP);
         wp_clear_scheduled_hook($interval->hook, [$interval->fingerprint]);
         $scheduler->reconcile();
 
         self::assertTrue(as_has_scheduled_action($cron->hook, null, self::GROUP));
         self::assertNotFalse(wp_next_scheduled($interval->hook, [$interval->fingerprint]));
+    }
+
+    /**
+     * Somebody moved the event to another interval, and an action to another
+     * time. A new command in the plugin writes only what is new.
+     */
+    #[Test]
+    public function aNewCommandLeavesWhatWasMovedByHandAsItIs(): void
+    {
+        $before = $this->scheduler($this->interval(), $this->chain());
+        $before->register();
+        $before->reconcile();
+        [$interval, $chain] = $before->plan();
+
+        wp_clear_scheduled_hook($interval->hook, [$interval->fingerprint]);
+        wp_schedule_event(time() + 60, 'daily', $interval->hook, [$interval->fingerprint]);
+        as_unschedule_all_actions($chain->hook, [$chain->fingerprint], self::GROUP);
+        $moved = as_schedule_single_action(time() + 120, $chain->hook, [$chain->fingerprint], self::GROUP);
+
+        $after = $this->scheduler($this->interval(), $this->chain(), $this->cron());
+        $after->register();
+        $after->reconcile();
+
+        self::assertSame('daily', wp_get_schedule($interval->hook, [$interval->fingerprint]));
+        self::assertSame([$moved], array_values(array_map(intval(...), as_get_scheduled_actions(['hook' => $chain->hook, 'group' => self::GROUP, 'status' => 'pending'], 'ids'))));
+        self::assertTrue(as_has_scheduled_action($after->plan()[2]->hook, null, self::GROUP), 'the new command is scheduled');
+    }
+
+    #[Test]
+    public function anHourInTheZoneOfTheApplicationRunsAtThatHourThere(): void
+    {
+        $scheduler = $this->scheduler(new RecurringCommandDeclaration(PruneCommand::class, 'default', RecurrenceKind::Cron, cron: '0 3 * * *', timezone: 'America/Sao_Paulo'));
+        [$command] = $scheduler->plan();
+        $scheduler->reconcile();
+        $hour = static function () use ($command): string {
+            [$id] = array_values(as_get_scheduled_actions(['hook' => $command->hook, 'group' => self::GROUP, 'status' => 'pending'], 'ids'));
+
+            return (new DateTimeImmutable('@' . ActionScheduler::store()->get_date((string) $id)->getTimestamp()))->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('H:i');
+        };
+
+        self::assertSame('03:00', $hour());
+
+        as_unschedule_all_actions($command->hook, [$command->fingerprint], self::GROUP);
+        $scheduler->tick($command->fingerprint);
+
+        self::assertSame('03:00', $hour(), 'the run schedules the next one');
+        self::assertCount(1, $this->dispatched);
     }
 
     #[Test]
@@ -122,6 +182,35 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
         self::assertSame($chain->hook, ActionScheduler::store()->fetch_action((string) $next)->get_hook());
         self::assertGreaterThan(time() + 27 * 86400, ActionScheduler::store()->get_date((string) $next)->getTimestamp(), 'the next month');
         self::assertCount(1, $this->dispatched);
+    }
+
+    #[Test]
+    public function aTickIsSkippedWhileTheRunBeforeItStillGoes(): void
+    {
+        global $wpdb;
+
+        $scheduler = $this->scheduler($this->chain(), $this->interval());
+        [$chain, $interval] = $scheduler->plan();
+        // Another process, with its own connection, is in the middle of a run.
+        $process = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $process->set_prefix($wpdb->prefix);
+        self::assertTrue((new WpNamedLock($process, self::GROUP . WpRecurringScheduler::INFIX . $chain->fingerprint))->take());
+
+        $scheduler->tick($chain->fingerprint);
+        self::assertSame([], $this->dispatched);
+        self::assertCount(1, $this->logger->lines('warning'));
+        self::assertCount(1, self::actions(), 'the next run of the chain is scheduled all the same');
+
+        $scheduler->tick($interval->fingerprint);
+        self::assertCount(1, $this->dispatched, 'each schedule has its own turn');
+
+        // The process dies: the server frees the turn, and nothing expires.
+        $process->close();
+        remove_filter('query', [$process, 'remove_placeholder_escape'], 0);
+        $scheduler->tick($chain->fingerprint);
+        self::assertCount(2, $this->dispatched);
+        $scheduler->tick($chain->fingerprint);
+        self::assertCount(3, $this->dispatched, 'the turn was given back');
     }
 
     #[Test]
@@ -199,7 +288,8 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
             array_map(static fn (WpScheduledCommand $command): array => $command->toArray(), $plan),
             static fn (): RecurringCommandCatalog => $catalog,
             static fn (): MessageBusInterface => $bus,
-            new RecordingLogger(),
+            $this->logger,
+            new WpRecurringTurn(self::GROUP),
         );
     }
 

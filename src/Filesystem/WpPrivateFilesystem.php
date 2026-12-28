@@ -12,8 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Filesystem;
 
+use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Filesystem\LocalFilesystem;
+use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpPrivateDirectory;
 use ReflectionClass;
@@ -63,7 +67,9 @@ use ReflectionClass;
  * nosniff` and `Content-Disposition: attachment`. A symbolic link anywhere
  * under the store, a file the group or others can write and a file another
  * user owns are refused. A write goes to a temporary file in the same
- * directory and is renamed into place.
+ * directory and takes its name only at the end, so the file exists whole or
+ * does not exist. A path that already has a file is refused, unless the call
+ * asks to replace it ({@see self::write()}).
  *
  * The store gives no confidentiality or integrity beyond the web
  * server's denial and the file modes: nothing is encrypted and nothing
@@ -107,17 +113,23 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
     private WpPrivateDirectory $place;
 
+    private bool $acceptNotInOneStep;
+
+    private bool $compareAfterWrite;
+
     /** The area of the default directory, which gets the deny files too; null for an override. */
     private ?WpPrivateDirectory $area;
 
     /**
-     * @param string      $pluginSlug the plugin slug (`^[a-z0-9][a-z0-9_-]*$`), the store's name under uploads
-     * @param null|string $directory  the plugin's override; the uploads default when null
-     * @param null|string $basePath   the plugin's own directory, never a place for the store
+     * @param string      $pluginSlug         the plugin slug (`^[a-z0-9][a-z0-9_-]*$`), the store's name under uploads
+     * @param null|string $directory          the plugin's override; the uploads default when null
+     * @param null|string $basePath           the plugin's own directory, never a place for the store
+     * @param bool        $acceptNotInOneStep accept that, on a disk with no hard links or a PHP with `link()` disabled, two writes of one new path at the same instant may lose one
+     * @param bool        $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the contents that were given; one that differs fails the write. It costs one more read of the file
      */
-    public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null)
+    public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null, bool $acceptNotInOneStep = false, bool $compareAfterWrite = false)
     {
-        $this->initialize($pluginSlug, $directory, $basePath, new WpDumpDirectoryProbe());
+        $this->initialize($pluginSlug, $directory, $basePath, new WpDumpDirectoryProbe(), $acceptNotInOneStep, $compareAfterWrite);
     }
 
     /**
@@ -127,10 +139,10 @@ final class WpPrivateFilesystem implements FilesystemInterface
      *
      * @internal tests only
      */
-    public static function withProbe(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe): self
+    public static function withProbe(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe, bool $acceptNotInOneStep = false): self
     {
         $store = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
-        $store->initialize($pluginSlug, $directory, $basePath, $probe);
+        $store->initialize($pluginSlug, $directory, $basePath, $probe, $acceptNotInOneStep);
 
         return $store;
     }
@@ -157,16 +169,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
     public function read(string $path): string
     {
-        $file = $this->resolve($path, false);
-
-        if (!is_file($file) && !is_link($file)) {
-            throw new MiddagInfrastructureException(sprintf('File "%s" not found in the protected store of "%s".', $path, $this->pluginSlug));
-        }
-
-        if ($this->place->refusesFile($file)) {
-            throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" is refused: a symbolic link, writable by the group or others, or owned by another user.', $path, $this->pluginSlug));
-        }
-
+        $file = $this->readable($path);
         $contents = @file_get_contents($file);
 
         if ($contents === false) {
@@ -176,7 +179,30 @@ final class WpPrivateFilesystem implements FilesystemInterface
         return $contents;
     }
 
-    public function write(string $path, string $contents): void
+    /**
+     * An open file holds the version that was opened: a write puts another
+     * file in its place and does not touch it.
+     */
+    public function open(string $path): OpenFileInterface
+    {
+        $file = $this->readable($path);
+
+        // The rules of this store are checked; the framework's store opens the file.
+        return (new LocalFilesystem(\dirname($file)))->open(basename($file));
+    }
+
+    /**
+     * Without `$replace`, the file takes its name with a hard link, which the
+     * disk itself refuses when the name is taken: of two writes of one path at
+     * the same instant, exactly one is kept. Where the disk or PHP makes no
+     * hard link, such a write is refused, unless the store was built to accept
+     * that risk.
+     *
+     * @throws MiddagConflictException       when the path has a file and the call does not ask to replace it
+     * @throws UnsafeStoreException          when the store cannot refuse a taken path in one step, or its folder takes no new file
+     * @throws MiddagInfrastructureException when the path is refused or the file cannot be written
+     */
+    public function write(string $path, string $contents, bool $replace = false): void
     {
         $file = $this->resolve($path, true);
 
@@ -194,15 +220,22 @@ final class WpPrivateFilesystem implements FilesystemInterface
             $handle = @fopen($temporary, 'x');
 
             if ($handle === false) {
-                throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be written.', $path, $this->pluginSlug));
+                throw is_writable($directory) ? $this->unwritten($path) : UnsafeStoreException::notWhole();
             }
 
             fclose($handle);
 
-            if (@file_put_contents($temporary, $contents, LOCK_EX) === false || !@chmod($temporary, WpPrivateDirectory::FILE_MODE) || !@rename($temporary, $file)) {
-                @unlink($temporary);
+            try {
+                // A short write returns fewer bytes and no error.
+                if (@file_put_contents($temporary, $contents, LOCK_EX) !== \strlen($contents) || !$this->arrived($temporary, $contents) || !@chmod($temporary, WpPrivateDirectory::FILE_MODE)) {
+                    throw $this->unwritten($path);
+                }
 
-                throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be written.', $path, $this->pluginSlug));
+                if (!($replace ? @rename($temporary, $file) : $this->takeFreeName($temporary, $file))) {
+                    throw $this->unwritten($path);
+                }
+            } finally {
+                @unlink($temporary);
             }
         } finally {
             umask($umask);
@@ -227,8 +260,78 @@ final class WpPrivateFilesystem implements FilesystemInterface
     }
 
     /**
-     * A new name for the file a write fills before the rename, in the same
-     * directory so the rename is atomic. It ends in an inert extension: the
+     * Whether the file holds what was given to write, when the plugin asked to
+     * compare. It proves what the system gives back to a read, which may still
+     * come from its memory and not from the disk.
+     */
+    private function arrived(string $path, string $contents): bool
+    {
+        return !$this->compareAfterWrite || @hash_file('sha256', $path) === hash('sha256', $contents);
+    }
+
+    /**
+     * Gives the temporary file the name of the target, if the name is free.
+     * The hard link is the step; the reason of a refusal is looked for after.
+     */
+    private function takeFreeName(string $temporary, string $file): bool
+    {
+        // Twice, because who held the name may have left between the refusal and the look.
+        for ($attempt = 1; $attempt <= 2; ++$attempt) {
+            if ($this->place->makesHardLink($temporary, $file)) {
+                return true;
+            }
+
+            clearstatcache(true, $file);
+
+            if (file_exists($file) || is_link($file)) {
+                throw new MiddagConflictException('There is already a file with this name in the protected store. Nothing was written.');
+            }
+        }
+
+        $probe = $this->temporaryPath(\dirname($temporary));
+
+        if ($this->place->makesHardLink($temporary, $probe)) {
+            @unlink($probe);
+
+            // The disk has the step and refused this name for another reason, such as its length.
+            return false;
+        }
+
+        if (!$this->acceptNotInOneStep) {
+            throw UnsafeStoreException::notInOneStep();
+        }
+
+        return @rename($temporary, $file);
+    }
+
+    /**
+     * The absolute path of a file that is there and passes the file rules.
+     *
+     * @throws MiddagInfrastructureException when it is missing or refused
+     */
+    private function readable(string $path): string
+    {
+        $file = $this->resolve($path, false);
+
+        if (!is_file($file) && !is_link($file)) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" not found in the protected store of "%s".', $path, $this->pluginSlug));
+        }
+
+        if ($this->place->refusesFile($file)) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" is refused: a symbolic link, writable by the group or others, or owned by another user.', $path, $this->pluginSlug));
+        }
+
+        return $file;
+    }
+
+    private function unwritten(string $path): MiddagInfrastructureException
+    {
+        return new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be written.', $path, $this->pluginSlug));
+    }
+
+    /**
+     * A new name for the file a write fills before it takes its name, in the same
+     * directory so that step is atomic. It ends in an inert extension: the
      * directory may be served, and a name without an extension could be sent
      * without a type for a browser to sniff while the write runs.
      */
@@ -254,8 +357,10 @@ final class WpPrivateFilesystem implements FilesystemInterface
         return \is_string($stored) && preg_match(self::SEGMENT_PATTERN, $stored) === 1 ? $stored : null;
     }
 
-    private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe): void
+    private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe, bool $acceptNotInOneStep, bool $compareAfterWrite = false): void
     {
+        $this->compareAfterWrite = $compareAfterWrite;
+        $this->acceptNotInOneStep = $acceptNotInOneStep;
         $this->pluginSlug = $pluginSlug;
         $default = $directory === null ? self::defaultDirectory($pluginSlug) : null;
         $this->place = new WpPrivateDirectory($directory ?? $default, $basePath, $probe);

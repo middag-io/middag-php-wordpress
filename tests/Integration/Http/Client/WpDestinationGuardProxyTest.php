@@ -32,18 +32,18 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
         // a request to the site through the proxy, and WP_ACCESSIBLE_HOSTS
         // lets the home host through WP_HTTP_BLOCK_EXTERNAL.
         $proxy = ['WP_PROXY_HOST' => '127.0.0.1', 'WP_PROXY_PORT' => (string) self::$port, 'WP_ACCESSIBLE_HOSTS' => self::HOME];
-        $home = 'http://' . self::HOME;
+        $home = 'https://' . self::HOME;
 
         // A public destination goes through the proxy, which may itself sit
         // on a private address.
         $result = $this->probe(['constants' => $proxy, 'home' => $home, 'dns' => [self::HOME => ['93.184.215.14']], 'url' => $home . '/via-proxy']);
         self::assertTrue($result['ok'], json_encode($result));
         self::assertSame('ok v4', $result['body']);
-        self::assertSame(['v4 ' . $home . '/via-proxy'], $this->reached(), 'The request did not go through the proxy.');
+        self::assertSame(['v4 CONNECT ' . self::HOME . ':443', 'v4 /via-proxy'], $this->reached(), 'The request did not go through the proxy.');
 
         // A private destination is refused before the proxy is asked, by name
         // and by literal.
-        foreach ([[[self::HOME => ['10.0.0.5']], $home . '/private'], [[self::HOME => ['93.184.215.14']], 'http://169.254.169.254/latest/meta-data/'], [[self::HOME => ['fd00::1']], $home . '/ula']] as [$dns, $url]) {
+        foreach ([[[self::HOME => ['10.0.0.5']], $home . '/private'], [[self::HOME => ['93.184.215.14']], 'https://169.254.169.254/latest/meta-data/'], [[self::HOME => ['fd00::1']], $home . '/ula']] as [$dns, $url]) {
             file_put_contents($this->log(), '');
             $result = $this->probe(['constants' => $proxy, 'home' => $home, 'dns' => $dns, 'url' => $url]);
             self::assertFalse($result['ok'], $url);
@@ -66,7 +66,7 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
         // to that one, never to the other the system resolver also gives
         // (framework rc.18, FW-023: the proxy pinned by name). No timeout is
         // involved: both addresses answer.
-        $home = 'http://' . self::HOME;
+        $home = 'https://' . self::HOME;
 
         foreach (['::1' => 'v6', '127.0.0.1' => 'v4'] as $address => $tag) {
             file_put_contents($this->log(), '');
@@ -74,7 +74,7 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
 
             self::assertTrue($result['ok'], json_encode($result));
             self::assertSame('ok ' . $tag, $result['body']);
-            self::assertSame([$tag . ' ' . $home . '/pinned'], $this->reached(), 'The client connected to an address the guard did not name.');
+            self::assertSame([$tag . ' CONNECT ' . self::HOME . ':443', $tag . ' /pinned'], $this->reached(), 'The client connected to an address the guard did not name.');
         }
     }
 
@@ -86,7 +86,7 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
         // no_proxy. Either request would reach it if the caller's proxy were
         // used: both are refused before any connection.
         $constants = ['WP_PROXY_HOST' => '192.0.2.10', 'WP_PROXY_PORT' => '3128', 'WP_ACCESSIBLE_HOSTS' => self::HOME];
-        $home = 'http://' . self::HOME;
+        $home = 'https://' . self::HOME;
 
         foreach ([['proxy' => 'http://127.0.0.1:' . self::$port], ['proxy' => 'http://127.0.0.1:' . self::$port, 'no_proxy' => '']] as $options) {
             file_put_contents($this->log(), '');
@@ -107,7 +107,7 @@ final class WpDestinationGuardProxyTest extends GuardOnWordPressTestCase
         // would send the request to it. It is refused before any connection.
         $proxy = 'http://127.0.0.1:' . self::$port;
         $env = ['http_proxy' => $proxy, 'HTTP_PROXY' => $proxy, 'https_proxy' => $proxy, 'HTTPS_PROXY' => $proxy, 'all_proxy' => $proxy, 'ALL_PROXY' => $proxy];
-        $home = 'http://' . self::HOME;
+        $home = 'https://' . self::HOME;
 
         foreach ([false, true] as $withOptions) {
             file_put_contents($this->log(), '');

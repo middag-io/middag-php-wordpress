@@ -75,7 +75,7 @@ final class WpDestinationGuardLinkLocalTest extends GuardOnWordPressTestCase
 
         // An allowed metadata literal is refused too.
         $this->allow(['169.254.169.254']);
-        $this->assertRefused(fn (): int => $this->client()->request('GET', 'http://169.254.169.254/latest/meta-data/')->getStatusCode(), 'allowed metadata literal');
+        $this->assertRefused(fn (): int => $this->client()->request('GET', 'https://169.254.169.254/latest/meta-data/')->getStatusCode(), 'allowed metadata literal');
         self::assertSame([], $this->hits());
     }
 

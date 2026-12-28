@@ -2,7 +2,7 @@
 title: 'Config resolver neutral default prefix, injected per-plugin identity, and static state only in the closed list of the base kernel'
 status: accepted
 date: 2026-07-31
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, config, kernel]
 deciders: [leadership]
@@ -39,7 +39,7 @@ This record uses no Symfony component of its own. The container that carries the
 ## Deliberate exceptions
 
 - **The base kernel keeps static state.** `HostKernelInterface` has static entries, so `WpKernel` keeps a closed list of static points, keyed by plugin class where they hold plugin state: today the instance map, with the serving-plugin record and the shutdown-guard flag to join it (WP-011).
-- **The config resolver and the hookfile names default to a library marker.** A plugin that configures nothing reads `MIDDAGLIB_` / `middaglib_` keys, with no error or log; an unconfigured key is recognisable as such, and no plugin name reaches a third-party consumer.
+- **The config resolver and the hookfile names default to a library marker.** A plugin that configures nothing reads `MIDDAGLIB_` / `middaglib_` keys, with one `warning` per build of its container; an unconfigured key is recognisable as such, and no plugin name reaches a third-party consumer.
 - **The Inertia configuration is process-wide.** Only the serving plugin's `InertiaRequestListener` writes it, on the main request (WP-011).
 
 ## Tests that prove it
@@ -49,6 +49,7 @@ This record uses no Symfony component of its own. The container that carries the
 | The adapter's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList | coded |
 | The base kernel keeps one instance per plugin kernel class, and boot is per plugin | tests/Runtime/KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance, ::aStaticEntryNeverReadsAnotherPluginsKernel | coded |
 | Config prefixes default to the neutral marker and are injectable | test `tests/Config/WpConfigResolverTest.php` | coded |
+| A plugin that names no settings is told in the log when its container is built | tests/Runtime/SharedSettingsWarningTest::aPluginThatNamesNoSettingsIsToldWhenItsContainerIsBuilt, ::aPluginWithItsOwnNamesIsNotWarned | coded |
 | Routing namespaces derive from the injected component name | test `tests/Architecture/RoutingBrandLiteralTest.php` | coded |
 | No plugin-named default anywhere in `src/`, comments and docblocks included | test `tests/Architecture/NoPluginNamedDefaultTest.php` | coded |
 | Kernel, identity injection, config resolution and defaults | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/configuration.md` | coded |
@@ -57,3 +58,7 @@ This record uses no Symfony component of its own. The container that carries the
 
 - **WordPress plugins built on middag-io/wordpress:** declare their own kernel class over `WpKernel`, pass their real prefixes, text domain and cache group in `WpPluginOptions`, and never read the framework's host-identity slot.
 - **The WordPress boilerplate:** ships a plugin kernel with its own prefixes and the configuration documentation of this record.
+
+## Amendments
+
+- **2026-12-28.** The config resolver keeps its neutral default, and a plugin that leaves it gets one `warning` per build of its container. Before, nothing told the plugin that it shared its settings with every other plugin that named none.

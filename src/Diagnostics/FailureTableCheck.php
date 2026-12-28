@@ -48,7 +48,7 @@ final readonly class FailureTableCheck implements DiagnosticCheckInterface
         $name = WpFailureTable::name($this->wpdb, $this->table);
         $found = $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name)));
 
-        return $found === $name
+        return strtolower((string) $found) === strtolower($name)
             ? CheckResult::pass(self::NAME, sprintf('The failure table %s exists.', $name))
             : CheckResult::fail(self::NAME, sprintf('The failure table %s is missing: run the schema step (WpSchemaUpgrader::forPlugin()) so failed messages are kept.', $name));
     }

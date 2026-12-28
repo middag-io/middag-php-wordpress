@@ -78,10 +78,28 @@ final class WpRecurringProjectionTest extends TestCase
     }
 
     #[Test]
-    public function refusesAForeignTimezone(): void
+    public function anHourWithNoZoneIsTheSameAsOneInUtc(): void
     {
-        $this->assertRefused($this->cron('0 3 * * *', timezone: 'America/Sao_Paulo'), 'timezone');
-        self::assertCount(1, $this->plan($this->cron('0 3 * * *', timezone: 'UTC')));
+        [$none] = $this->plan($this->cron('15 3 * * *'));
+        [$utc] = $this->plan($this->cron('15 3 * * *', timezone: 'UTC'));
+
+        self::assertSame($none->cron, $utc->cron);
+        self::assertSame($none->fingerprint, $utc->fingerprint, 'to write the zone does not schedule it again');
+    }
+
+    /**
+     * Action Scheduler reads an expression in UTC, so each run schedules the next one.
+     */
+    #[Test]
+    public function anHourInAnotherZoneIsAChain(): void
+    {
+        [$local] = $this->plan($this->cron('0 3 * * *', timezone: 'America/Sao_Paulo'));
+        [$utc] = $this->plan($this->cron('0 3 * * *'));
+
+        self::assertSame(WpScheduleTarget::ActionSchedulerChain, $local->target);
+        self::assertSame(WpScheduleTarget::ActionSchedulerCron, $utc->target);
+        self::assertSame('0 3 * * *', $local->cron);
+        self::assertNotSame($utc->fingerprint, $local->fingerprint, 'another zone is another schedule');
     }
 
     #[Test]

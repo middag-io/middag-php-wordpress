@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus;
 
+use ArrayObject;
+use Middag\Framework\Bus\DeliveryPolicies;
+use Middag\Framework\Bus\Enum\OnLost;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -35,10 +38,46 @@ use Throwable;
  */
 final readonly class WpFailureRoute
 {
+    /** Why a lost delivery of a type that holds is in the failure table. */
+    public const string HELD = 'the delivery was lost, the work may have run, and its type waits for a person';
+
     /**
      * @param ServiceLocator<WpFailureTransport> $failures the failure transport of each host transport, by host transport name
+     * @param ArrayObject<class-string, true>    $told     the types whose lost delivery this process already wrote in the log
+     * @param DeliveryPolicies                   $policies what the application and each type say about a lost delivery
      */
-    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger) {}
+    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger, private ArrayObject $told = new ArrayObject(), private DeliveryPolicies $policies = new DeliveryPolicies()) {}
+
+    /**
+     * Whether a lost delivery waits for a person instead of running again
+     * ({@see DeliveryPolicies}). The type that holds says so in its
+     * `#[Delivery]`, or the application says it in its messenger options.
+     * One that declares nothing runs again, and the log says so once for each
+     * type. A delivery that does not decode has no type: it answers false.
+     *
+     * @param array<array-key, mixed> $argument the argument of the host action
+     */
+    public function holdsWhenLost(string $transport, array $argument): bool
+    {
+        try {
+            $message = $this->serializer->decode(['body' => $argument['body'] ?? null, 'headers' => $argument['headers'] ?? null])->getMessage();
+        } catch (Throwable) {
+            return false;
+        }
+
+        $policy = $this->policies->of($message);
+
+        if ($policy->onLost === OnLost::Hold) {
+            return true;
+        }
+
+        if (!$policy->onLostDeclared && !isset($this->told[$message::class])) {
+            $this->told[$message::class] = true;
+            $this->logger->warning('A delivery of {message_class} on transport {transport} was lost and runs again; the work may have run. The type does not declare what to do: add #[Delivery] with OnLost::Repeat or OnLost::Hold.', ['message_class' => $message::class, 'transport' => $transport]);
+        }
+
+        return false;
+    }
 
     /**
      * Sends the message of a delivery to the failure table: decoded, with

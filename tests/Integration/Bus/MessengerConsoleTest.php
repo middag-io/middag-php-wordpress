@@ -14,14 +14,17 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Logging\Console\DebugLogCommand;
+use Middag\Framework\Logging\DebugSwitch;
 use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpFailureTransport;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
+use Middag\WordPress\Tests\Integration\Fixtures\RecordingErrorReporter;
 use PHPUnit\Framework\Attributes\Test;
-use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeException;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
@@ -43,6 +46,7 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
         self::assertNotFalse($admin);
         $this->user = $admin->ID;
 
+        RecordingErrorReporter::take();
         $this->bus()->dispatch(new UserProbeCommand('failed-once', true), [new UserContextStamp($this->user)]);
         self::runAction(self::actions()[0]);
         self::assertSame(1, $this->rows());
@@ -73,7 +77,7 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
     #[Test]
     public function theCommandsAreTheFrameworksServices(): void
     {
-        self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run'], $this->console()->names());
+        self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run', DebugLogCommand::NAME], $this->console()->names());
     }
 
     #[Test]
@@ -92,12 +96,7 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
         $other = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
         self::assertNotNull($other->find($this->rowId()));
 
-        try {
-            $this->console()->run(['retry', (string) $this->rowId(), '--force'], new BufferedOutput());
-            self::fail('A row another runner holds is not found by a second retry.');
-        } catch (ConsoleRuntimeException $consoleRuntimeException) {
-            self::assertStringContainsString('was not found', $consoleRuntimeException->getMessage());
-        }
+        self::assertSame(1, $this->console()->run(['retry', (string) $this->rowId(), '--force'], new BufferedOutput()), 'A row another runner holds is not found by a second retry.');
 
         self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()), 'a retry of every message skips the held row');
         self::assertCount(1, UserProbeHandler::$runs, 'the held message never ran a second time');
@@ -105,18 +104,58 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
     }
 
     #[Test]
-    public function aRetryThatFailsUnrecoverablyAgainDeletesTheMessage(): void
+    public function aRetryThatFailsUnrecoverablyAgainKeepsTheMessage(): void
     {
         self::assertSame(0, $this->console()->run(['remove', (string) $this->rowId(), '--force'], new BufferedOutput()));
         $this->bus()->dispatch(new UserProbeCommand('always-fails', true), [new UserContextStamp($this->user)]);
         self::runAction(self::actions()[0]);
         self::assertSame(1, $this->rows());
+        $output = new BufferedOutput();
 
-        self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()));
+        self::assertSame(1, $this->console()->run(['retry', '--force'], $output), 'it ran and failed');
+        self::assertStringContainsString('1 message(s) failed again.', $output->fetch());
 
-        // Symfony's failure listener does not send a message that failed on the failure transport back to it, and the Worker rejects it.
         self::assertCount(3, UserProbeHandler::$runs);
-        self::assertSame(0, $this->rows(), 'the message is gone: the documented exception of WP-010');
+        self::assertSame(1, $this->rows(), 'only a person removes a failed message');
+    }
+
+    #[Test]
+    public function aWorkThatFailedForGoodIsReportedAndAWrongCallIsNot(): void
+    {
+        $reports = RecordingErrorReporter::take();
+        self::assertSame(['work_failed'], array_map(static fn (array $report): string => $report[2]['code'], $reports), 'the one of setUp()');
+        self::assertSame('probe: fails once', $reports[0][1]);
+
+        self::assertSame(1, $this->console()->run(['retry', '999', '--force'], new BufferedOutput()));
+        self::assertSame(2, $this->console()->run(['retry', '--nothing'], new BufferedOutput()));
+        self::assertSame([], RecordingErrorReporter::take(), 'a wrong call is no error of the plugin');
+    }
+
+    #[Test]
+    public function theDetailedLogOfOnePartIsOnForTheOtherProcesses(): void
+    {
+        $output = new BufferedOutput();
+        self::assertSame(0, $this->console()->run([DebugLogCommand::NAME, 'orders', '--minutes=30'], $output));
+        self::assertStringContainsString('"orders" is on until', $output->fetch());
+        self::assertSame([true, false], self::asAnotherProcessSees());
+
+        self::assertSame(0, $this->console()->run([DebugLogCommand::NAME, 'orders', '--off'], new BufferedOutput()));
+        self::assertSame([false, false], self::asAnotherProcessSees());
+        self::assertSame(2, $this->console()->run([DebugLogCommand::NAME, 'orders', '--minutes=61'], new BufferedOutput()));
+        self::assertSame(2, $this->console()->run([DebugLogCommand::NAME], new BufferedOutput()));
+    }
+
+    /**
+     * What a process that starts now, with nothing in memory, reads.
+     *
+     * @return array{bool, bool} the parts `orders` and `invoices`
+     */
+    private static function asAnotherProcessSees(): array
+    {
+        wp_cache_flush();
+        $switch = new DebugSwitch(new WpObjectCacheAdapter(QueueFixtureKernel::COMPONENT));
+
+        return [$switch->isOn('orders'), $switch->isOn('invoices')];
     }
 
     private function console(): MessengerConsole

@@ -316,7 +316,7 @@ final class AdminRouteMatchTest extends AdminEntryTestCase
         self::assertSame(500, $answer['status']);
         self::assertSame([], $answer['ran']);
         self::assertSame(500, $kernel->getStatusCode());
-        self::assertSame($kernel->getContent(), $answer['body']);
+        self::assertSame(preg_replace('#<code>[0-9a-f]{16}</code>#', '', (string) $kernel->getContent()), $answer['body']);
         self::assertSame($kernel->headers->all('vary'), $answer['headers']['Vary'] ?? null);
     }
 

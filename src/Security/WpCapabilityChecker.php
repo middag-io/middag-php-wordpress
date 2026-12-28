@@ -15,6 +15,7 @@ namespace Middag\WordPress\Security;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\RequirementScope;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface;
 use Middag\WordPress\Http\CapabilityDefinitionLocator;
 use Middag\WordPress\Http\RequirementResolver;
 use Psr\Log\LoggerInterface;
@@ -36,13 +37,22 @@ use Throwable;
  *
  * @api
  */
-final readonly class WpCapabilityChecker implements CapabilityCheckerInterface
+final readonly class WpCapabilityChecker implements CapabilityCheckerInterface, DeclaresCapabilitiesInterface
 {
     public function __construct(
         private WpCapabilityMap $map,
         private LoggerInterface $logger,
         private ?CapabilityDefinitionLocator $definitions = null,
     ) {}
+
+    /**
+     * Whether the plugin's map has the key. A key outside the map is denied to
+     * everybody, whatever another plugin registers, so the answer is certain.
+     */
+    public function declares(string $capability): bool
+    {
+        return $this->map->capabilityFor($capability) !== null;
+    }
 
     public function isGranted(CapabilityRequirement $requirement): bool
     {

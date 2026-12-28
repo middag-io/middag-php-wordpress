@@ -43,6 +43,8 @@ final readonly class DoctorCommand
 
     private const array FORMATS = ['text', 'json'];
 
+    private const array OPTIONS = ['expect', 'strict', 'format'];
+
     private Closure $writer;
 
     /**
@@ -70,20 +72,22 @@ final readonly class DoctorCommand
      * : Treat warnings as failures.
      *
      * [--format=<format>]
-     * : Output format.
-     * ---
-     * default: text
-     * options:
-     *   - text
-     *   - json
-     * ---
+     * : Output format: text (the default) or json.
      *
-     * @param array<int, string>         $args      positional arguments (unused)
+     * [<unknown>...]
+     * : Refused with the exit code 2, and so is any other option.
+     *
+     * [--<field>=<value>]
+     * : Refused with the exit code 2.
+     *
+     * @param array<int, string>         $args      positional arguments: the command takes none
      * @param array<string, bool|string> $assocArgs options
      */
     public function __invoke(array $args, array $assocArgs): void
     {
-        $code = $this->run($assocArgs);
+        // WP-CLI ends a wrong call with 1, which here says that a package is
+        // broken: the text above lets everything come to be refused by run().
+        $code = $args === [] ? $this->run($assocArgs) : $this->refuse(sprintf('The command takes no argument, "%s" given.', implode(' ', $args)));
 
         if (class_exists(WP_CLI::class)) {
             WP_CLI::halt($code);
@@ -93,22 +97,33 @@ final readonly class DoctorCommand
     /**
      * Collect, print and grade the report.
      *
-     * @param array<string, bool|string> $assocArgs `expect`, `strict` and `format` options
+     * @param array<string, bool|string> $assocArgs `expect`, `strict` and `format` options; any other one is refused
      */
     public function run(array $assocArgs = []): int
     {
+        $unknown = array_keys(array_diff_key($assocArgs, array_flip(self::OPTIONS)));
+
+        if ($unknown !== []) {
+            return $this->refuse(sprintf('Unknown option: --%s. The command has --%s.', implode(', --', $unknown), implode(', --', self::OPTIONS)));
+        }
+
         $format = $assocArgs['format'] ?? 'text';
 
         if (!is_string($format) || !in_array($format, self::FORMATS, true)) {
-            $this->write(sprintf('Invalid --format; use one of: %s.', implode(', ', self::FORMATS)));
-
-            return self::EXIT_USAGE;
+            return $this->refuse(sprintf('Invalid --format; use one of: %s.', implode(', ', self::FORMATS)));
         }
 
         $report = $this->registry->report($this->expectedNames($assocArgs['expect'] ?? null));
         $strict = $this->isFlagSet($assocArgs['strict'] ?? false);
 
         return $this->print($report, $format) ? $report->exitCode($strict) : BootReport::EXIT_BROKEN;
+    }
+
+    private function refuse(string $why): int
+    {
+        $this->write($why);
+
+        return self::EXIT_USAGE;
     }
 
     private function print(BootReport $report, string $format): bool

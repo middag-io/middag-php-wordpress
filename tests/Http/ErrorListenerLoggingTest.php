@@ -89,7 +89,8 @@ final class ErrorListenerLoggingTest extends FrontEntryTestCase
         $this->boot();
         $this->request('/explode');
         $this->templateRedirect();
-        $logged = [$this->emitter()->status, $this->emitter()->body];
+        $answer = fn (): array => [$this->emitter()->status, preg_replace('#<code>[0-9a-f]{16}</code>#', '', $this->emitter()->body)];
+        $logged = $answer();
 
         $this->resetPlugin();
         StaticRecordingLogger::reset();
@@ -99,7 +100,7 @@ final class ErrorListenerLoggingTest extends FrontEntryTestCase
         $this->templateRedirect();
 
         self::assertTrue($this->ended);
-        self::assertSame($logged, [$this->emitter()->status, $this->emitter()->body]);
+        self::assertSame($logged, $answer());
         self::assertSame([], StaticRecordingLogger::$records);
     }
 }

@@ -92,7 +92,9 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   them; do not extend them.
 - **One rare exception.** When the host itself breaks and there is no way to
   keep the old form, the break may ship outside a MAJOR. It is always announced
-  in the official documentation, with what to change in the code.
+  in the official documentation, with what to change in the code. The public
+  page of the promise is
+  [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility/).
 - **Parameter names.** Parameter names of `@api` methods are part of the
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change. The one exception is a parameter its docblock marks as an
@@ -889,7 +891,8 @@ What a plugin built on this adapter does when it moves to the kernel:
   the connection adapter. Inside an open boundary a failure rethrows and
   undoes only the inner work; the outer boundary decides. The transaction
   belongs to the `$wpdb` connection: a boundary another plugin opens inside
-  yours is a savepoint and commits with yours. The copies of this package
+  yours is a savepoint and commits with yours. `afterCommit()` keeps a work
+  for after the outermost commit, whichever plugin opened it. The copies of this package
   that the plugins on a site bundle share that state through the
   `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with
   `version` (1), `depth`, `ended`, `session` and `rollbackOnTimeout`; this
@@ -1057,6 +1060,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 14 | Symfony `TranslatorInterface` with `TranslationProbeInterface` | `Translation\WpTranslator` | full | `WpTranslatorConformanceTest` | WP-012 |
 | 15 | Symfony cache `AdapterInterface` | `Cache\WpObjectCacheAdapter` | full | `WpObjectCacheAdapterConformanceTest` and `WpTransientCacheAdapterConformanceTest` (one per backend) | WP-012 |
 | 16 | Symfony `HttpClientInterface` as a guarded decorator | the framework's `GuardedHttpClient` with `Http\Client\WpDestinationGuard` (`@internal`) | full | `WpHttpClientDecoratorConformanceTest` | WP-012 |
+| 49 | `RecurringTurnInterface` | `Bus\WpRecurringTurn` (`@internal`), a named lock of the database | full (port) | `WpRecurringTurnConformanceTest` (`whileAnotherProcessRuns()` takes the lock on a second connection) | WP-010 |
 
 **Class B: host ports**
 
@@ -1086,7 +1090,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
 | 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
 | 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
-| 48 | `InputTimeZoneProviderInterface` | `Http\WpInputTimeZoneProvider`, the site time zone (`wp_timezone()`: the `timezone_string` option, or `gmt_offset` as a fixed offset; WordPress has no time zone per user). A consumer binding: `configure()` binds nothing, so the framework's UTC default stays until the plugin binds this end | full | `WpInputTimeZoneProviderTest::thePluginBindsItByTheInterfaceIdBeforeOrAfterTheDefaults` and `WpInputTimeZoneProviderTest::theBootstrapLeavesTheFrameworkDefaultInPlace` | WP-006 |
+| 48 | `InputTimeZoneProviderInterface` | `Http\WpInputTimeZoneProvider`, the site time zone (`wp_timezone()`: the `timezone_string` option, or `gmt_offset` as a fixed offset; WordPress has no time zone per user). `configure()` binds it; a plugin binds another end in `services()` | full | `WpInputTimeZoneProviderTest::thePluginBindsItByTheInterfaceIdBeforeOrAfterTheDefaults` and `WpInputTimeZoneProviderTest::theBootstrapReadsInTheSiteZoneAndAPluginMayChooseAnother` | WP-006 |
 
 Row 32 is a class C port that FW-024 leaves out of its table: the framework binds `DefaultExceptionRenderer` and a host overrides it (FW-010). This record classifies it. `PortMatrixTest` carries the row until the framework table has it.
 
@@ -1111,6 +1115,7 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 | 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each plugin's `final class Kernel`, with the static entries keyed by `static::class` | `@api` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance` | WP-011 |
 | 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@api` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
 | 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@api` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
+| 50 | `DeclaresCapabilitiesInterface` | `Security\WpCapabilityChecker`, which answers from the plugin's `WpCapabilityMap`: a key outside the map is denied to everybody, so the answer is certain | `@api` (framework) | `WpCapabilityCheckerTest::onlyAKeyOfTheMapIsDeclaredWhoeverHasIt` | WP-008 |
 
 ## The contracts this adapter fulfils
 
@@ -1128,7 +1133,7 @@ declared in `middag-io/framework`. Depend on the **framework**
 | Symfony `TranslatorInterface` and `TranslationProbeInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
 | `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
-| `InputTimeZoneProviderInterface` (bound by the plugin, not by `configure()`) | `Middag\WordPress\Http\WpInputTimeZoneProvider` | `@api` |
+| `InputTimeZoneProviderInterface` | `Middag\WordPress\Http\WpInputTimeZoneProvider` | `@api` |
 
 The adapter also implements the framework's host-context, event-bridge and
 component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
@@ -1908,6 +1913,14 @@ every plugin of the site and stays.
 
 The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
 (`WpFilesystemConformanceTest`).
+
+`write()` refuses a path that already has a file, with
+`MiddagConflictException`, unless the call passes `replace: true`. The disk
+decides, with a hard link, so of two writes of one path at the same instant
+exactly one is kept. Where no hard link can be made, the write throws
+`UnsafeStoreException` (`store_not_in_one_step`), unless the store was built
+with `acceptNotInOneStep: true`. A file exists whole or does not exist.
+`open()` gives the size and the content in pieces.
 
 ## Plugin schema test case
 

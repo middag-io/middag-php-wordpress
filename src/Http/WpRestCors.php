@@ -13,8 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Http;
 
 use Middag\Framework\Http\Attribute\Cors;
-use ReflectionClass;
-use ReflectionMethod;
+use Middag\Framework\Http\Routing\ActionPath;
 
 /**
  * The CORS headers of a REST route of {@see WpRestKernel} (WP-008, rule 17).
@@ -22,9 +21,9 @@ use ReflectionMethod;
  * WordPress core sends its own CORS headers on every REST response
  * (`rest_send_cors_headers()`): it echoes any `Origin` with credentials. On
  * a route of the kernel the only CORS policy is the action's `#[Cors]`, read
- * and applied as the framework's `CorsListener` does: the method's attribute,
- * else the attribute on the controller class itself; a listed origin is
- * echoed, `*` answers any origin without credentials, and any other origin,
+ * and applied as the framework's `CorsListener` does: the attribute of the
+ * method, else the nearest one of the class, a parent class or a trait; a
+ * listed origin is echoed, `*` answers any origin without credentials, and any other origin,
  * or a route without `#[Cors]`, gets no `Access-Control-*` header.
  *
  * @internal
@@ -42,7 +41,8 @@ final class WpRestCors
     ];
 
     /**
-     * The `#[Cors]` of an action: the method's, else the controller class's.
+     * The `#[Cors]` of an action, the nearest one, as the framework reads it
+     * ({@see ActionPath::nearest()}).
      */
     public static function policy(string $controllerClass, string $action): ?Cors
     {
@@ -50,13 +50,7 @@ final class WpRestCors
             return null;
         }
 
-        $attributes = method_exists($controllerClass, $action) ? (new ReflectionMethod($controllerClass, $action))->getAttributes(Cors::class) : [];
-
-        if ($attributes === []) {
-            $attributes = (new ReflectionClass($controllerClass))->getAttributes(Cors::class);
-        }
-
-        return $attributes === [] ? null : $attributes[0]->newInstance();
+        return (new ActionPath())->nearest($controllerClass, $action, Cors::class);
     }
 
     /**

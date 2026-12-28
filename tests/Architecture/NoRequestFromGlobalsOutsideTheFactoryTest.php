@@ -30,7 +30,8 @@ use PHPUnit\Framework\TestCase;
  * a `Request` (WP-008, rule 7). `ActionSchedulerSupport` reads the `action`
  * of `$_REQUEST` only to tell Action Scheduler's async runner loopback, whose
  * cookies are not the user of the work, so the user context resolves no user
- * there (WP-006 row 9); it feeds no handler.
+ * there (WP-006 row 9); it feeds no handler. `WpRequestId` asks only whether
+ * there is a request method, to tell a web request from a command.
  *
  * @internal
  */
@@ -47,6 +48,7 @@ final class NoRequestFromGlobalsOutsideTheFactoryTest extends TestCase
         'Http/WpRequestFactory.php' => ['$_COOKIE', '$_FILES', '$_GET', '$_POST', '$_SERVER'],
         'Http/Auth/WpAuthenticator.php' => ['$_COOKIE', '$_GET', '$_SERVER'],
         'Support/ActionSchedulerSupport.php' => ['$_REQUEST'],
+        'Http/WpRequestId.php' => ['$_SERVER'],
     ];
 
     #[Test]

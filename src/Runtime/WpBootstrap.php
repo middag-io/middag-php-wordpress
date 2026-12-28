@@ -15,12 +15,15 @@ namespace Middag\WordPress\Runtime;
 use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
@@ -39,6 +42,7 @@ use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
@@ -52,13 +56,21 @@ use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ShutdownCleanup;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\TraceLogger;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\ErrorReports;
+use Middag\Framework\Observability\RequestId;
+use Middag\Framework\Privacy\PersonalData;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
@@ -72,10 +84,12 @@ use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
+use Middag\WordPress\Database\AfterCommit;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
@@ -103,8 +117,12 @@ use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
+use Middag\WordPress\Http\WpErrorRequestIdListener;
 use Middag\WordPress\Http\WpExceptionRenderer;
+use Middag\WordPress\Http\WpInputTimeZoneProvider;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Http\WpRequestIdListener;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
@@ -116,6 +134,7 @@ use Middag\WordPress\Logging\WpSecretRedactor;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Security\WpCallbackGate;
@@ -222,6 +241,13 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
             ->setArguments([new Reference(LoggerInterface::class)]);
 
+        if ($this->options->scheduleTimezone !== null) {
+            $builder->setParameter(RecurringCommandPass::TIMEZONE_PARAMETER, $this->options->scheduleTimezone);
+        }
+
+        // A date and time that a person types is read in the zone of the site.
+        $builder->register(InputTimeZoneProviderInterface::class, WpInputTimeZoneProvider::class);
+
         // Database seam: $wpdb behind ConnectionAdapterInterface and its dialect.
         // WpTableNames is the one place that maps a logical table to its physical
         // name (site prefix and the plugin prefix); the dialect is the adapter's.
@@ -232,8 +258,12 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
+        // With it the cache of the framework stays out of an open transaction.
+        $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
+            ->setFactory([AfterCommit::class, 'queue'])
+            ->setArguments([new Reference(self::WPDB_ID)]);
         $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
-            ->setArguments([new Reference(ConnectionAdapterInterface::class)]);
+            ->setArguments([new Reference(ConnectionAdapterInterface::class), new Reference(LoggerInterface::class)]);
 
         // Infrastructure ends that already exist. Each takes the identity of the
         // plugin from its options, so two plugins never share a prefix, a group,
@@ -289,12 +319,23 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
+        // What WordPress answers outside the kernel, and its lines of the log, have an id too.
+        $builder->register(RequestId::class, RequestId::class)
+            ->setFactory([WpRequestId::class, 'service']);
+        // Right after the listener of the framework (1024), which gives a new one.
+        $builder->register(WpRequestIdListener::class, WpRequestIdListener::class)
+            ->setArguments([new Reference(RequestId::class)])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'keep', 'priority' => 1023]);
+        $builder->register(WpErrorRequestIdListener::class, WpErrorRequestIdListener::class)
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpErrorRequestIdListener::PRIORITY]);
+
         // HTTP (WP-012 rule 14): the framework's GuardedHttpClient with the
         // WordPress destination guard, built at run time so the dump holds the
         // call and never the proxy or TLS options; the framework derives the
         // PSR-18 client from it.
         $builder->register(HttpClientInterface::class, HttpClientInterface::class)
-            ->setFactory([WpHttpClientFactory::class, 'create']);
+            ->setFactory([WpHttpClientFactory::class, 'create'])
+            ->setArguments([new Reference(RequestId::class)]);
 
         // Inertia has one writer (WP-011): the framework's InertiaRequestListener
         // writes this configuration on the main request; it is built at run
@@ -324,7 +365,8 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         // The string-hook registry behind the plugin's hook facade; the
         // framework defaults return the facade once it is bound.
-        $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true);
+        $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true)
+            ->setArgument('$debug', '%kernel.debug%');
 
         // The channel of the version guard; the base kernel runs the guard at
         // boot step 2 with its own instances, the container holds the same pair.
@@ -356,6 +398,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 (new Definition(Closure::class))
                     ->setFactory([Closure::class, 'fromCallable'])
                     ->setArguments([new Reference(WpBearerTokenCheck::class)]),
+                new Reference(HttpKernelFactory::REQUEST_STACK_ID),
             ]);
         $builder->setAlias(AuthenticatorInterface::class, WpAuthenticator::class);
         $builder->register(CsrfTokenVerifierInterface::class, WpNonceVerifier::class)
@@ -476,7 +519,11 @@ final readonly class WpBootstrap implements BootstrapInterface
         // (WP-008, rule 24): privacy exporters and erasers, Settings screens.
         // Both ask the callback gate; the plugin reads them by id.
         $builder->register(PrivacyRegistrar::class, PrivacyRegistrar::class)
-            ->setArguments([new Reference(WpCallbackGate::class), new Reference(LoggerInterface::class)]);
+            ->setArguments([
+                new Reference(WpCallbackGate::class),
+                new Reference(LoggerInterface::class),
+                new Definition(PersonalDataPlaces::class, [new Reference(PersonalData::class), new Reference(WpRequestFactory::class), $this->component->componentName()]),
+            ]);
         $builder->register(SettingsPageRegistrar::class, SettingsPageRegistrar::class)
             ->setArguments([new Reference(WpCapabilityMap::class), new Reference(WpCallbackGate::class)]);
 
@@ -505,6 +552,9 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->setParameter(WpModules::DISCOVERED_PARAMETER, []);
         $builder->register(WpModules::class, WpModules::class)
             ->setArguments(['%' . ModuleLoader::ENABLED_PARAMETER . '%', '%' . WpModules::DISCOVERED_PARAMETER . '%']);
+        $builder->register(BootFailurePolicyInterface::class, BootFailurePolicyInterface::class)
+            ->setFactory([new Reference(WpModules::class), 'failurePolicy'])
+            ->setArguments([new Reference(LoggerInterface::class), new Reference(HostComponentContextInterface::class)]);
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
 
         // Lookups by id go through locators built from these tags.
@@ -527,6 +577,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // Every REST route that is not public declares a capability (WP-008, rule 4).
         $builder->addCompilerPass(new WpAccessPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $builder->addCompilerPass(new WpRouteAccessCommandPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $builder->addCompilerPass(new WpDumpParametersPass(early: true), PassConfig::TYPE_BEFORE_REMOVING, WpDumpParametersPass::PRIORITY);
         $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING, WpDumpParametersPass::PRIORITY);
     }
 
@@ -586,8 +637,16 @@ final readonly class WpBootstrap implements BootstrapInterface
                 WpDebug::fromConstants()->enabled,
             ]);
 
+        // What each line says of the plugin (FW-010). Both are part of the key
+        // of the dump, so a new version or another environment has its own.
+        $builder->setParameter(LogTrace::VERSION_PARAMETER, str_replace('%', '%%', $this->component->assetVersion()));
+        $builder->setParameter(LogTrace::ENVIRONMENT_PARAMETER, Environment::isStaging() ? 'staging' : Environment::getEnvironment());
+
         $chain = (new Definition(FailSafeLogger::class))
-            ->setArguments([new Definition(RedactingLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)])]);
+            ->setArguments([new Definition(RedactingLogger::class, [
+                new Definition(TraceLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(LogTrace::class)]),
+                new Reference(SecretRedactorInterface::class),
+            ])]);
         $builder->setDefinition(LoggerInterface::class, $chain);
         $builder->addCompilerPass(new WpLoggerChainPass($chain, self::INNER_LOGGER_ID), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);
     }
@@ -615,7 +674,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         // The pass replaces the empty locator with the failure transport of
         // each host transport, and the null transport list with their names.
         $builder->register(WpFailureRoute::class, WpFailureRoute::class)
-            ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger]);
+            ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger])
+            ->setArgument('$policies', new Reference(DeliveryPolicies::class));
         $builder->register(WpMessengerTask::class, WpMessengerTask::class)
             ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
@@ -627,7 +687,12 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new ServiceClosureArgument(new Reference(RecurringCommandCatalog::class)),
                 new ServiceClosureArgument(new Reference('messenger.default_bus')),
                 $logger,
+                new Reference(RecurringTurnInterface::class),
+                new Reference(ErrorReports::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
+        // One turn for the tick and for a run by hand.
+        $builder->register(RecurringTurnInterface::class, WpRecurringTurn::class)
+            ->setArguments([$component]);
         $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
             ->setArguments([
                 $component,
@@ -648,7 +713,8 @@ final readonly class WpBootstrap implements BootstrapInterface
                 MessengerConsole::FAILED_PREFIX . 'retry' => new Reference(MessengerConsoleCommands::FAILED_RETRY, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
-            ])]);
+                DebugLogCommand::NAME => new Reference('middag.command.log_debug', ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+            ]), new Reference(SecretRedactorInterface::class), null, new Reference('event_dispatcher')]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }

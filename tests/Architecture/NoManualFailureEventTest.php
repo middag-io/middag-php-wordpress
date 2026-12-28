@@ -27,13 +27,13 @@ use PHPUnit\Framework\TestCase;
 final class NoManualFailureEventTest extends TestCase
 {
     #[Test]
-    public function noCodeDispatchesWorkerMessageFailedEvent(): void
+    public function noCodeBuildsAWorkerMessageFailedEvent(): void
     {
         $findings = [];
 
         foreach (SourceTokens::all() as $file => $tokens) {
-            foreach ($tokens as $token) {
-                if (!$token->is([T_COMMENT, T_DOC_COMMENT]) && str_contains($token->text, 'WorkerMessageFailedEvent')) {
+            foreach ($tokens as $index => $token) {
+                if ($token->is(T_NEW) && str_contains(SourceTokens::next($tokens, $index)->text ?? '', 'WorkerMessageFailedEvent')) {
                     $findings[] = $file . ':' . $token->line;
                 }
             }

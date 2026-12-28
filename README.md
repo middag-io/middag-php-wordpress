@@ -276,19 +276,31 @@ What the host must still do at boot:
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
 
+  A plugin that leaves `WpConfigResolver` with its default is told so in the
+  log, once per build of its container: it would read the settings of every
+  other plugin that did the same. Name yours in `services()`:
+
+  ```php
+  $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)
+      ->setArguments(['ACME_', 'acme_']);
+  ```
+
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
-- **Choose the input time zone.** A date-time a person types without an
-  offset (`2026-12-11T10:00`), and a calendar date, are read in the
-  framework's input time zone, UTC by default; the adapter does not change it.
-  To read them in the site time zone (`wp_timezone()`, Settings > General),
-  bind `WpInputTimeZoneProvider` in your container, before or after the
-  framework defaults (WP-006, row 48):
+- **Keep hookfiles out of the uploads folder.** A path that a plugin or a
+  theme adds to the hookfile filter is PHP that runs on every request. Point
+  it to the folder of the plugin or of the theme, never to the uploads folder
+  or to another folder that the site writes to. The loader does not check it.
+- **Know the input time zone.** A date-time a person types without an
+  offset (`2026-12-11T10:00`), and a calendar date, are read in the time zone
+  of the site (`wp_timezone()`, Settings > General; WP-006, row 48). A value
+  with an offset keeps its own. To read them in UTC, bind the framework's
+  provider in `services()`:
 
   ```php
   $builder->register(
       \Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface::class,
-      \Middag\WordPress\Http\WpInputTimeZoneProvider::class,
+      \Middag\Framework\Shared\Date\UtcInputTimeZoneProvider::class,
   );
   ```
 - **Keep the protected store and the container dump out of the web.** Both
@@ -447,8 +459,9 @@ so every plugin that shares the filter name meets in one report.
 `DoctorCommandRegistrar` adds `wp <root> doctor`, which prints a `BootReport`
 (autoloader resolved and from which file, kernel booted, version, the package's
 own checks). It exits `1` when a check fails or an expected package never
-registered (`--expect=a,b`) and `0` otherwise; `--strict` also fails on
-warnings and `--format=json` prints one JSON document.
+registered (`--expect=a,b`), `2` when the call is wrong, such as an unknown
+option, and `0` otherwise; `--strict` also fails on warnings and `--format=json`
+prints one JSON document.
 
 ```php
 $registry = new DiagnosticsRegistry('acme_diagnostics');

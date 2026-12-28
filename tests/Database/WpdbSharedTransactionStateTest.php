@@ -19,6 +19,7 @@ use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use stdClass;
 use wpdb;
@@ -63,8 +64,8 @@ final class WpdbSharedTransactionStateTest extends TestCase
     public function aGracefulBoundaryOfAnotherPluginInsideAnOpenOneRethrows(): void
     {
         $wpdb = new wpdb();
-        $acme = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_')));
-        $other = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_')));
+        $acme = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_')), new NullLogger());
+        $other = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_')), new NullLogger());
         $failure = new RuntimeException('other');
 
         $acme->executeAtomic(static function () use ($other, $failure): void {
@@ -79,6 +80,42 @@ final class WpdbSharedTransactionStateTest extends TestCase
         });
 
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $wpdb->sent);
+    }
+
+    #[Test]
+    public function aFailureInsideTheOtherPluginEndsTheTransactionOfThePluginThatFailed(): void
+    {
+        $wpdb = new wpdb();
+        $acme = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
+        $other = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_'));
+        $failure = new RuntimeException('acme');
+        $thrown = null;
+        $otherEnded = false;
+
+        try {
+            $acme->transaction(static function () use ($acme, $other, $failure, &$otherEnded): void {
+                $other->transaction(static function () use ($acme, $failure): void {
+                    try {
+                        $acme->transaction(static function () use ($failure): never {
+                            throw $failure;
+                        });
+                    } catch (RuntimeException) {
+                    }
+                });
+                $otherEnded = true;
+            });
+        } catch (RuntimeException $runtimeException) {
+            $thrown = $runtimeException;
+        }
+
+        self::assertTrue($otherEnded, 'The boundary of the other plugin is not ended by a failure that is not its own.');
+        self::assertSame($failure, $thrown);
+        self::assertSame('ROLLBACK', $wpdb->sent[array_key_last($wpdb->sent)]);
+
+        // The next transaction on the connection has nothing of this one.
+        $wpdb->sent = [];
+        $acme->transaction(static fn (): null => null);
+        self::assertSame('COMMIT', $wpdb->sent[array_key_last($wpdb->sent)]);
     }
 
     #[Test]

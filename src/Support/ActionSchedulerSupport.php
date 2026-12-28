@@ -35,6 +35,9 @@ final class ActionSchedulerSupport
      */
     public const string STATUS_REDELIVERING = 'middaglib-redeliver';
 
+    /** Action Scheduler's status of an action that is running. */
+    public const string STATUS_RUNNING = 'in-progress';
+
     /** The `admin-ajax.php` action of the async runner's loopback request. */
     private const string ASYNC_RUNNER_AJAX_ACTION = 'as_async_request_queue_runner';
 
@@ -165,6 +168,24 @@ final class ActionSchedulerSupport
 
         // prepare() answers null when it refuses the query, and query() must
         // never be handed that null: treat it as "nothing was updated".
+        return \is_string($sql) && $wpdb->query($sql) === 1;
+    }
+
+    /**
+     * Dates the last attempt of a running action `$until`, so the cleaner of
+     * Action Scheduler, which marks failed an action whose last attempt is
+     * older than the failure period, leaves it alone until then. It never
+     * brings the date closer.
+     *
+     * @return bool whether the date moved: false for an action of another hook, one that no longer runs, and one already dated later
+     */
+    public static function extendRunning(int $actionId, string $hook, int $until): bool
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+        $gmt = gmdate('Y-m-d H:i:s', $until);
+        $sql = $wpdb->prepare("UPDATE {$table} SET last_attempt_gmt = %s, last_attempt_local = %s WHERE action_id = %d AND hook = %s AND status = %s AND last_attempt_gmt < %s", $gmt, get_date_from_gmt($gmt), $actionId, $hook, self::STATUS_RUNNING, $gmt);
+
         return \is_string($sql) && $wpdb->query($sql) === 1;
     }
 

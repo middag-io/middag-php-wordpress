@@ -12,13 +12,23 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus;
 
-use InvalidArgumentException;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\RedactingLogger;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Psr\Log\AbstractLogger;
+use Stringable;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Input\InputDefinition;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Throwable;
 
 /**
  * The messenger commands of a plugin for an operator shell (WP-010, rules 19
@@ -41,13 +51,28 @@ final readonly class MessengerConsole
 {
     public const string FAILED_PREFIX = 'messenger:failed:';
 
+    /** The exit code of a wrong call. */
+    public const int USAGE = Command::INVALID;
+
+    /** The exit code of a command that was refused and did nothing, also over a run that did not end. */
+    public const int REFUSED = 3;
+
     private const array FAILED = ['show', 'retry', 'remove'];
 
+    /** The commands that ask before they act. */
+    private const array ASKS = [self::FAILED_PREFIX . 'retry', self::FAILED_PREFIX . 'remove'];
+
     /**
-     * @param ServiceLocator<Command> $commands the commands by name; a plugin without a failure transport or a bus has fewer
+     * @param ServiceLocator<Command>       $commands   the commands by name; a plugin without a failure transport or a bus has fewer
+     * @param null|SecretRedactorInterface  $redactor   hides the known secrets in the text of an error; null uses the framework's list
+     * @param null|EventDispatcherInterface $dispatcher the one of the worker that a retry runs, so a message that fails again gives 1
+     * @param null|bool                     $terminal   @internal whether a person is at the terminal, for tests; null asks the process
      */
     public function __construct(
         private ServiceLocator $commands,
+        private ?SecretRedactorInterface $redactor = null,
+        private ?bool $terminal = null,
+        private ?EventDispatcherInterface $dispatcher = null,
     ) {}
 
     /**
@@ -59,39 +84,119 @@ final readonly class MessengerConsole
     }
 
     /**
+     * Runs one command and answers its exit code. It throws nothing that the
+     * command or the call caused: the text goes to the error output, with only
+     * what looks like a secret hidden.
+     *
+     * - 0: it worked, or the person answered no.
+     * - 1: it ran and failed, a message that `retry` ran and that failed again included.
+     * - 2: the call is wrong (an unknown command or option, a missing argument).
+     * - 3: it was refused: `retry` and `remove` ask first, nobody is at the
+     *   terminal to answer, and `--force` was not given; or
+     *   the recurring command that was asked for has a run that did not end.
+     *
+     * The log of a recurring command run by hand says who asked: what `--by` gives,
+     * else the id of the WordPress user of the shell (`wp --user`), else the
+     * system account.
+     *
      * @param list<string> $argv the command (a name of {@see names()}, or `show`, `retry` or `remove` for `messenger:failed:*`) and its arguments
      *
      * @return int the exit code
-     *
-     * @throws InvalidArgumentException for a command the plugin does not have
      */
     public function run(array $argv, OutputInterface $output): int
     {
+        $errors = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $name = array_shift($argv) ?? 'show';
         $name = \in_array($name, self::FAILED, true) ? self::FAILED_PREFIX . $name : $name;
 
         if (!\in_array($name, $this->names(), true)) {
-            throw new InvalidArgumentException(sprintf('The messenger console of the plugin runs %s; "%s" given.', implode(', ', $this->names()) ?: 'no command', $name));
+            return $this->fail($errors, self::USAGE, sprintf('Unknown command: %s. The plugin has %s.', $name, implode(', ', $this->names()) ?: 'no command'));
         }
 
         $application = new Application();
         $application->setAutoExit(false);
         $application->setCatchExceptions(false);
-        $application->addCommands([$this->commands->get($name)]);
 
-        $input = new ArgvInput(['console', $name, ...$argv]);
-
-        if ($name !== RunRecurringCommand::NAME) {
-            return $application->run($input, $output);
+        // The events of Symfony's console reach the listeners of the plugin, and the
+        // report of an unexpected error is one of them.
+        if ($this->dispatcher instanceof EventDispatcherInterface) {
+            $application->setDispatcher($this->dispatcher);
         }
 
+        $command = $this->commands->get($name);
+        $application->addCommands([$command]);
         $previous = wp_get_current_user()->ID;
-        wp_set_current_user(0);
+        // First, so a `--by` of the call wins.
+        $by = $name === RunRecurringCommand::NAME && $previous > 0 ? ['--' . RunRecurringCommand::BY . '=user ' . $previous] : [];
+        $input = new ArgvInput(['console', $name, ...$by, ...$argv]);
+
+        // The call is read before anything runs, so an error of the call is
+        // never taken for an error of the command.
+        try {
+            $general = $application->getDefinition();
+            $own = $command->getNativeDefinition();
+            $input->bind(new InputDefinition([...$general->getArguments(), ...$own->getArguments(), ...$general->getOptions(), ...$own->getOptions()]));
+            $input->validate();
+        } catch (ExceptionInterface $exception) {
+            return $this->fail($errors, self::USAGE, $exception->getMessage());
+        }
+
+        $asks = !$input->getOption('help') && !$input->getOption('version') && \in_array($name, self::ASKS, true) && $input->hasOption('force') && !$input->getOption('force');
+
+        if ($asks && ($input->getOption('no-interaction') || !($this->terminal ?? self::hasTerminal()))) {
+            return $this->fail($errors, self::REFUSED, 'Nobody is at the terminal to answer. Confirm with --force.');
+        }
+
+        $failed = 0;
+        $count = static function (WorkerMessageFailedEvent $event) use (&$failed): void {
+            ++$failed;
+        };
+        $this->dispatcher?->addListener(WorkerMessageFailedEvent::class, $count);
 
         try {
-            return $application->run($input, $output);
+            if ($name === RunRecurringCommand::NAME) {
+                wp_set_current_user(0);
+            }
+
+            $code = $application->run($input, $output);
+
+            if ($code === Command::SUCCESS && $failed > 0) {
+                return $this->fail($errors, Command::FAILURE, sprintf('%d message(s) failed again. Each one stays in the failure table, with another id, and `show` lists it when its wait ends.', $failed));
+            }
+
+            return $code;
+        } catch (Throwable $throwable) {
+            return $this->fail($errors, Command::FAILURE, $throwable->getMessage() === '' ? $throwable::class : $throwable->getMessage());
         } finally {
-            wp_set_current_user($previous);
+            $this->dispatcher?->removeListener(WorkerMessageFailedEvent::class, $count);
+
+            if ($name === RunRecurringCommand::NAME) {
+                wp_set_current_user($previous);
+            }
         }
+    }
+
+    private static function hasTerminal(): bool
+    {
+        return \defined('STDIN') && \is_resource(STDIN) && stream_isatty(STDIN);
+    }
+
+    /**
+     * Writes why, as it is: the text of an error is never read as a format.
+     */
+    private function fail(OutputInterface $errors, int $code, string $why): int
+    {
+        $line = new class($errors) extends AbstractLogger {
+            public function __construct(private readonly OutputInterface $output) {}
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->output->writeln((string) $message, OutputInterface::OUTPUT_RAW);
+            }
+        };
+        // The text loses its secrets on the way, as a line of the log does.
+        (new RedactingLogger($line, $this->redactor ?? new DefaultSecretRedactor()))->error($why);
+
+        return $code;
     }
 }

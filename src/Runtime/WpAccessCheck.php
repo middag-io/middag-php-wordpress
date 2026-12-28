@@ -23,6 +23,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -132,6 +133,18 @@ final readonly class WpAccessCheck
             throw new LogicException('The WordPress access check reads a compiled container only.');
         }
 
+        // Each check runs, and what is wrong is told at once.
+        $errors = new StartErrors();
+
+        foreach ([self::verifyGate(...), self::verifyListener(...), self::verifyAdminEntry(...), self::verifyRestEntry(...), self::verifyFrontEntry(...), self::verifyCallbackGate(...)] as $check) {
+            $errors->attempt(static fn () => $check($container));
+        }
+
+        $errors->stop();
+    }
+
+    private static function verifyGate(ContainerBuilder $container): void
+    {
         $gate = self::publicDefinition($container, HttpKernelFactory::ACCESS_GATE_ID, 'access gate');
 
         if (AccessGate::class !== self::classOf($container, $gate)) {
@@ -159,12 +172,6 @@ final readonly class WpAccessCheck
         if (AccessDefault::RequireLogin !== self::argument(AccessGate::class, $gate, '$default')) {
             throw new LogicException(sprintf('The access default of the access gate must be %s::RequireLogin in a WordPress container.', AccessDefault::class));
         }
-
-        self::verifyListener($container);
-        self::verifyAdminEntry($container);
-        self::verifyRestEntry($container);
-        self::verifyFrontEntry($container);
-        self::verifyCallbackGate($container);
     }
 
     /**
@@ -352,22 +359,39 @@ final readonly class WpAccessCheck
      * The kernel is Symfony's `HttpKernel`, built by its class, and dispatches
      * through the checked event dispatcher; its interface id is an alias that
      * names it, never a definition of its own or missing, so code autowired
-     * on the interface dispatches through the access listener.
+     * on the interface dispatches through the access listener. The framework
+     * hangs one configurator on it outside production, its check of the
+     * capabilities the routes require; any other one is refused.
      */
     private static function verifyKernel(ContainerBuilder $container): void
     {
         $kernel = self::publicDefinition($container, HttpKernelFactory::KERNEL_ID, 'HTTP kernel');
-        $dispatcher = HttpKernel::class === self::classOf($container, $kernel) && null === $kernel->getConfigurator()
+        $dispatcher = HttpKernel::class === self::classOf($container, $kernel) && self::isConfiguredOnlyByTheFramework($container, $kernel)
             ? self::argument(HttpKernel::class, $kernel, '$dispatcher')
             : null;
 
         if (!$dispatcher instanceof Reference || EventDispatcherRegistrar::SERVICE_ID !== (string) $dispatcher) {
-            throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator, and dispatch through the event dispatcher "%s"; a plugin replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
+            throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator but the one of the framework, and dispatch through the event dispatcher "%s"; a plugin replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
         }
 
         if (!$container->hasAlias(HttpKernelInterface::class) || HttpKernelFactory::KERNEL_ID !== (string) $container->getAlias(HttpKernelInterface::class)) {
             throw new LogicException(sprintf('The id %s must be an alias of the HTTP kernel "%s"; a plugin removed it, pointed it at another kernel or registered another service under it.', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID));
         }
+    }
+
+    private static function isConfiguredOnlyByTheFramework(ContainerBuilder $container, Definition $kernel): bool
+    {
+        $configurator = $kernel->getConfigurator();
+
+        if ($configurator === null) {
+            return true;
+        }
+
+        $check = \is_array($configurator) ? ($configurator[0] ?? null) : null;
+
+        return $check instanceof Definition
+            && null === $check->getConfigurator()
+            && str_starts_with((string) self::classOf($container, $check), self::FRAMEWORK_NAMESPACE);
     }
 
     /**

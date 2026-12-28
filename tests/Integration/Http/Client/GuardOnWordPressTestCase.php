@@ -24,8 +24,8 @@ use Throwable;
 
 /**
  * The WordPress HTTP client on a real WordPress, with real curl, against
- * two `php -S` targets on one port: `127.0.0.1` (tag `v4`) and `[::1]` (tag
- * `v6`), which record every request they get. No WordPress function is
+ * two targets on one port: `127.0.0.1` (tag `v4`) and `[::1]` (tag `v6`), each a
+ * `php -S` behind `Fixture/tls-relay.php`, which record every request they get. No WordPress function is
  * stubbed: `wp_http_validate_url()`, `WP_Http::block_request()` and the
  * filters are WordPress's own.
  *
@@ -62,20 +62,27 @@ abstract class GuardOnWordPressTestCase extends TestCase
         self::$port = self::freePort();
 
         foreach (['v4' => '127.0.0.1', 'v6' => '[::1]'] as $tag => $address) {
-            $server = proc_open(
-                [PHP_BINARY, '-S', $address . ':' . self::$port, __DIR__ . '/Fixture/target-server.php'],
-                [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-                $pipes,
-                null,
-                ['MIDDAG_HIT_LOG' => self::$log, 'MIDDAG_HIT_TAG' => $tag] + getenv(),
-            );
+            $plain = self::freePort();
 
-            if (!\is_resource($server)) {
-                throw new RuntimeException('The php -S target ' . $tag . ' did not start.');
+            foreach ([
+                [$plain, '127.0.0.1', [PHP_BINARY, '-S', '127.0.0.1:' . $plain, __DIR__ . '/Fixture/target-server.php']],
+                [self::$port, trim($address, '[]'), [PHP_BINARY, __DIR__ . '/Fixture/tls-relay.php', $address, (string) self::$port, (string) $plain, TestCertificate::file(), self::$log, $tag]],
+            ] as [$port, $host, $command]) {
+                $server = proc_open(
+                    $command,
+                    [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+                    $pipes,
+                    null,
+                    ['MIDDAG_HIT_LOG' => self::$log, 'MIDDAG_HIT_TAG' => $tag] + getenv(),
+                );
+
+                if (!\is_resource($server)) {
+                    throw new RuntimeException('The target ' . $tag . ' did not start.');
+                }
+
+                self::$servers[] = $server;
+                self::waitFor($host, $port);
             }
-
-            self::$servers[] = $server;
-            self::waitFor(trim($address, '[]'));
         }
     }
 
@@ -173,12 +180,20 @@ abstract class GuardOnWordPressTestCase extends TestCase
             };
         }
 
-        return WpHttpClientFactory::build(new WpHttpOptions($timeout), new WpDestinationGuard($resolve));
+        // Only while the client reads the options of the site.
+        $trust = static fn (): string => TestCertificate::file();
+        add_filter('https_ssl_verify', $trust);
+
+        try {
+            return WpHttpClientFactory::build(new WpHttpOptions($timeout), new WpDestinationGuard($resolve));
+        } finally {
+            remove_filter('https_ssl_verify', $trust);
+        }
     }
 
     protected function url(string $host, string $path = '/'): string
     {
-        return 'http://' . $host . ':' . self::$port . $path;
+        return 'https://' . $host . ':' . self::$port . $path;
     }
 
     /**
@@ -241,7 +256,7 @@ abstract class GuardOnWordPressTestCase extends TestCase
      */
     protected function probe(array $config, array $env = []): array
     {
-        $config += ['ports' => [self::$port]];
+        $config += ['ports' => [self::$port], 'filters' => ['https_ssl_verify' => TestCertificate::file()]];
         $process = proc_open(
             [PHP_BINARY, __DIR__ . '/Fixture/client-probe.php', json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)],
             [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -286,10 +301,10 @@ abstract class GuardOnWordPressTestCase extends TestCase
         throw new RuntimeException('No port is free on both 127.0.0.1 and [::1]; the IPv6 loopback is required by these tests.');
     }
 
-    private static function waitFor(string $address): void
+    private static function waitFor(string $address, int $port): void
     {
         for ($i = 0; $i < 100; ++$i) {
-            $probe = @stream_socket_client('tcp://' . (str_contains($address, ':') ? '[' . $address . ']' : $address) . ':' . self::$port, $errno, $error, 0.1);
+            $probe = @stream_socket_client('tcp://' . (str_contains($address, ':') ? '[' . $address . ']' : $address) . ':' . $port, $errno, $error, 0.1);
 
             if (\is_resource($probe)) {
                 fclose($probe);
@@ -300,6 +315,6 @@ abstract class GuardOnWordPressTestCase extends TestCase
             usleep(50_000);
         }
 
-        throw new RuntimeException('The php -S target on ' . $address . ' did not start.');
+        throw new RuntimeException('The target on ' . $address . ' did not start.');
     }
 }

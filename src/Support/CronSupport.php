@@ -42,6 +42,21 @@ final class CronSupport
     }
 
     /**
+     * The recurrence key of the next event of a hook; false when nothing is
+     * scheduled, or when it runs once.
+     */
+    public static function recurrence(string $hook): false|string
+    {
+        if (!function_exists('wp_get_schedule')) {
+            // @codeCoverageIgnoreStart
+            return false;
+            // @codeCoverageIgnoreEnd
+        }
+
+        return wp_get_schedule($hook);
+    }
+
+    /**
      * Schedule a recurring event. Returns false when scheduling fails or the
      * cron API is unavailable.
      *

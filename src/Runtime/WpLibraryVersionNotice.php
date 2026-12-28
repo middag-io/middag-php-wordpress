@@ -16,7 +16,7 @@ use Closure;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionMismatch;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\WordPress\Logging\LoggerWithoutContainer;
 use Middag\WordPress\Support\HookSupport;
 
 /**
@@ -134,7 +134,7 @@ final class WpLibraryVersionNotice implements LibraryVersionNoticeInterface
             return;
         }
 
-        $guard = new LibraryVersionGuard(new ErrorLogFallbackLogger(), $this, $this->source);
+        $guard = new LibraryVersionGuard(LoggerWithoutContainer::create(), $this, $this->source);
         $this->reconcile($guard->check($this->plugin, $this->vendorDirectory));
 
         foreach ($this->stored() as $row) {

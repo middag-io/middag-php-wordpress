@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
-use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Persistence\Model;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpModelConnectionResolver;
@@ -48,7 +47,7 @@ final class ModelSlotBootTest extends TestCase
         AcmeKernel::init();
 
         self::assertInstanceOf(WpModelConnectionResolver::class, AcmeModel::getConnectionResolver());
-        self::assertSame(AcmeKernel::get(EventDispatcherRegistrar::SERVICE_ID), AcmeModel::getEventDispatcher());
+        self::assertSame(AcmeKernel::get('middag.event_dispatcher.limited'), AcmeModel::getEventDispatcher());
 
         // The default slot and another plugin's slot stay untouched.
         self::assertNotInstanceOf(WpModelConnectionResolver::class, Model::getConnectionResolver());
@@ -63,8 +62,8 @@ final class ModelSlotBootTest extends TestCase
         AcmeKernel::init();
         OtherKernel::init();
 
-        self::assertSame(AcmeKernel::get(EventDispatcherRegistrar::SERVICE_ID), AcmeModel::getEventDispatcher());
-        self::assertSame(OtherKernel::get(EventDispatcherRegistrar::SERVICE_ID), OtherModel::getEventDispatcher());
+        self::assertSame(AcmeKernel::get('middag.event_dispatcher.limited'), AcmeModel::getEventDispatcher());
+        self::assertSame(OtherKernel::get('middag.event_dispatcher.limited'), OtherModel::getEventDispatcher());
         self::assertNotSame(AcmeModel::getEventDispatcher(), OtherModel::getEventDispatcher());
         self::assertNotSame(AcmeModel::getConnectionResolver(), OtherModel::getConnectionResolver());
     }
@@ -90,7 +89,7 @@ final class ModelSlotBootTest extends TestCase
 
         // The slot is replaced, never refused, and the framework says so.
         self::assertNotSame($previous, AcmeModel::getEventDispatcher());
-        self::assertSame(AcmeKernel::get(EventDispatcherRegistrar::SERVICE_ID), AcmeModel::getEventDispatcher());
+        self::assertSame(AcmeKernel::get('middag.event_dispatcher.limited'), AcmeModel::getEventDispatcher());
         self::assertStringContainsString('already held another event dispatcher', $lines);
         self::assertStringContainsString(AcmeModel::class, $lines);
     }

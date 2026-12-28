@@ -101,6 +101,24 @@ final class WpErrorLogLoggerTest extends TestCase
     }
 
     #[Test]
+    public function aTypedTextNeverMakesAnotherField(): void
+    {
+        $forged = 'ana | actor=user:1 origin=127.0.0.1 | {}';
+
+        $this->logger('p', actor: 'user:7')->warning('Login refused for {login}', ['login' => $forged, 'typed' => $forged]);
+
+        $line = $this->lines()[0];
+
+        self::assertStringContainsString('Login refused for ana \x7C actor=user:1', $line, 'What was typed is kept.');
+        self::assertSame(1, preg_match_all('/ \| actor=/', $line), $line);
+        self::assertSame(2, substr_count($line, '|'), $line);
+
+        $context = json_decode(substr($line, (int) strrpos($line, '| ') + 2), true);
+        self::assertIsArray($context);
+        self::assertSame($forged, $context['typed'], 'The context reads back as it was.');
+    }
+
+    #[Test]
     public function interpolatesPlaceholders(): void
     {
         $stringable = new class implements Stringable {

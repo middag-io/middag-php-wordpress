@@ -19,9 +19,12 @@ use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
+use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
@@ -33,8 +36,9 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
@@ -43,6 +47,8 @@ use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Config\WpConfigResolver;
+use Middag\WordPress\Cron\CronEventMemory;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
@@ -54,6 +60,9 @@ use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Logging\LoggerWithoutContainer;
+use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\GlobalsSupport;
@@ -61,6 +70,7 @@ use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -354,7 +364,8 @@ abstract class WpKernel implements HostKernelInterface
      * install), it runs the cleanup that needs no container (the messenger's
      * actions, events, options and failure table, and the dump directory),
      * the plugin's {@see onUninstall()} and the clearing of the session
-     * sweep. It keeps the protected store (`WpPrivateFilesystem`): the files
+     * sweep. On a network, a site that fails is logged and the next one runs;
+     * on a single install the failure reaches WordPress. It keeps the protected store (`WpPrivateFilesystem`): the files
      * are the plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
@@ -369,11 +380,28 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         // The plugin's files are shared by every network of the install.
-        self::forEachSite(NetworkSupport::EVERY_NETWORK, static function () use ($options): void {
-            self::removeWithoutContainer($options);
-            static::onUninstall();
-            CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
-        });
+        $sites = self::sitesOf(NetworkSupport::EVERY_NETWORK);
+
+        if ($sites === []) {
+            self::uninstallSite($options);
+
+            return;
+        }
+
+        foreach ($sites as $siteId) {
+            // WordPress deletes the plugin after this request, so a site that
+            // is not cleaned now never is: one that fails does not keep the
+            // others from it.
+            try {
+                NetworkSupport::onSite($siteId, static fn () => self::uninstallSite($options));
+            } catch (Throwable $throwable) {
+                LoggerWithoutContainer::create()->error('The uninstall of the plugin {plugin} failed on the site {site}; the next sites go on: {exception}', [
+                    'plugin' => $options->componentName,
+                    'site' => $siteId,
+                    'exception' => $throwable,
+                ]);
+            }
+        }
     }
 
     /**
@@ -392,6 +420,7 @@ abstract class WpKernel implements HostKernelInterface
         self::$serving = null;
         self::$mainHandled = false;
         self::$shutdownGuard = false;
+        WpRequestId::reset();
     }
 
     /**
@@ -697,6 +726,22 @@ abstract class WpKernel implements HostKernelInterface
         }
     }
 
+    /**
+     * The uninstall of the current site: the cleanup that needs no container,
+     * the plugin's step, and the session sweep, which goes also when the
+     * plugin's step throws.
+     */
+    private static function uninstallSite(WpPluginOptions $options): void
+    {
+        self::removeWithoutContainer($options);
+
+        try {
+            static::onUninstall();
+        } finally {
+            CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+        }
+    }
+
     private static function deactivateSite(): void
     {
         $options = self::pluginOptions();
@@ -751,7 +796,7 @@ abstract class WpKernel implements HostKernelInterface
                 NetworkSupport::onSite($siteId, self::activateSite(...));
                 $failures->clear([$siteId]);
             } catch (Throwable $throwable) {
-                (new ErrorLogFallbackLogger())->critical('The plugin {plugin} could not activate the new site {site}: {exception}: {message}', [
+                LoggerWithoutContainer::create()->critical('The plugin {plugin} could not activate the new site {site}: {exception}: {message}', [
                     'plugin' => static::class,
                     'site' => $siteId,
                     'exception' => $throwable::class,
@@ -800,7 +845,7 @@ abstract class WpKernel implements HostKernelInterface
             $failures->clear([$siteId]);
             $failures->releaseRetry();
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->critical('The plugin {plugin} could not repair the activation of the site {site}: {exception}: {message}', [
+            LoggerWithoutContainer::create()->critical('The plugin {plugin} could not repair the activation of the site {site}: {exception}: {message}', [
                 'plugin' => static::class,
                 'site' => $siteId,
                 'exception' => $throwable::class,
@@ -849,6 +894,7 @@ abstract class WpKernel implements HostKernelInterface
     private static function removeWithoutContainer(WpPluginOptions $options): void
     {
         WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
+        (new CronEventMemory($options->componentName))->removeEvents();
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
         (new WpSiteActivationNotice($options->componentName))->releaseRetry();
@@ -868,7 +914,7 @@ abstract class WpKernel implements HostKernelInterface
         } catch (ServiceNotFoundException) {
             return;
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
+            LoggerWithoutContainer::create()->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
                 'plugin' => $options->componentName,
                 'message' => $throwable->getMessage(),
             ]);
@@ -881,7 +927,7 @@ abstract class WpKernel implements HostKernelInterface
                 $entry->uninstall();
             }
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->error('The uninstall entry of the plugin {plugin} failed: {exception}', [
+            LoggerWithoutContainer::create()->error('The uninstall entry of the plugin {plugin} failed: {exception}', [
                 'plugin' => $options->componentName,
                 'exception' => $throwable,
             ]);
@@ -923,7 +969,7 @@ abstract class WpKernel implements HostKernelInterface
         //    so a failed boot still shows it. The guard never throws.
         $notice = new WpLibraryVersionNotice($options->componentName, $this->vendorDirectory($options));
         $notice->register();
-        $notice->reconcile((new LibraryVersionGuard(new ErrorLogFallbackLogger(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
+        $notice->reconcile((new LibraryVersionGuard(LoggerWithoutContainer::create(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
         // 3. Schema upgrade, before any hook is added.
         self::upgradeSchema($options);
@@ -984,7 +1030,13 @@ abstract class WpKernel implements HostKernelInterface
             throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpModules::class, static::class, WpModules::class));
         }
 
-        $modules->run($container);
+        $failurePolicy = $container->get(BootFailurePolicyInterface::class);
+
+        if (!$failurePolicy instanceof BootFailurePolicyInterface) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', BootFailurePolicyInterface::class, static::class, BootFailurePolicyInterface::class));
+        }
+
+        $modules->run($container, $failurePolicy);
 
         $hookRegisters = $container->get(WpHookRegisters::class);
 
@@ -1014,7 +1066,27 @@ abstract class WpKernel implements HostKernelInterface
 
         $sessionHooks->register();
 
-        // 8. Entries.
+        // The privacy tool of WordPress reaches the places of personal data that
+        // the modules declare. With none, nothing is built.
+        $personalData = $container->get(PersonalData::class);
+
+        if ($personalData instanceof PersonalData && $personalData->names() !== []) {
+            $privacy = $container->get(PrivacyRegistrar::class);
+
+            if (!$privacy instanceof PrivacyRegistrar) {
+                throw new LogicException(sprintf('The service "%s" of %s is not a %s.', PrivacyRegistrar::class, static::class, PrivacyRegistrar::class));
+            }
+
+            $privacy->register();
+        }
+
+        // 8. Entries. Where the framework checks the capabilities that the
+        //    routes require, building the kernel is the check: done here, a
+        //    wrong one fails the boot, and not a hook of WordPress later.
+        if (\in_array(Environment::getEnvironment(), ['dev', 'test'], true)) {
+            $container->get(HttpKernelFactory::KERNEL_ID);
+        }
+
         $this->wire();
 
         // A plugin without a dump says so once, after a good boot.
@@ -1070,15 +1142,22 @@ abstract class WpKernel implements HostKernelInterface
         //    discovered module is written too, enabled or not, so the HOOKS
         //    of a module left out never register.
         $modules = WpModules::discovered($discovered);
-        $enabled = (new ModuleLoader($modules))->applyTo($builder);
+        $loader = new ModuleLoader($modules);
+        $enabled = $loader->applyTo($builder);
         WpModules::removeLeftOut($builder, $discovered, $modules, array_map(static fn (AbstractModule $module): string => $module::class, $enabled));
         $builder->setParameter(WpModules::DISCOVERED_PARAMETER, $modules);
 
         // 6. The plugin's explicit definitions win over discovery.
         static::services($builder);
 
+        self::warnSharedSettings($builder);
+
         // 7. The framework defaults, each guarded so a binding above wins.
         array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
+
+        // The boot reads the policy of a module that fails, the plugin's when it
+        // registers one. An alias carries no tag.
+        $builder->setDefinition(BootFailurePolicyInterface::class, (clone $builder->findDefinition(BootFailurePolicyInterface::class))->addTag(HostVisibilityPass::HOST_ENTRY_TAG));
 
         // 8. The plugin's host entries.
         foreach (static::hostEntries() as $id) {
@@ -1092,6 +1171,9 @@ abstract class WpKernel implements HostKernelInterface
         KernelPasses::register($builder, $facades);
         WpAccessCheck::publish($builder);
 
+        // The marks do not survive the compile.
+        $leftOut = ServiceDiscovery::leftOut($builder);
+
         // 11. Compile; the dump follows (WP-011, "Compiled container and its dump").
         $builder->compile();
 
@@ -1099,7 +1181,51 @@ abstract class WpKernel implements HostKernelInterface
         //     compiler pass: no plugin pass can rewrite the gate after it.
         WpAccessCheck::verify($builder);
 
+        // Once per compile: a boot from the dump repeats nothing.
+        $off = $loader->off();
+        $logger = $leftOut === [] && $off === [] ? null : $builder->get(LoggerInterface::class);
+
+        if ($logger instanceof LoggerInterface && $leftOut !== []) {
+            $logger->warning('[boot] Left out in production, by #[When] or #[WhenNot]: {classes}', ['classes' => implode(', ', $leftOut)]);
+        }
+
+        if ($logger instanceof LoggerInterface && $off !== []) {
+            $logger->warning('[boot] Modules that are off: {modules}', ['modules' => implode('; ', array_map(static fn (int|string $name, string $why): string => $name . ' (' . $why . ')', array_keys($off), $off))]);
+        }
+
+        $reports = $builder->hasDefinition(ErrorReports::class) ? $builder->get(ErrorReports::class) : null;
+
+        if ($reports instanceof ErrorReports) {
+            $reports->warnWithoutDestination();
+        }
+
         return $builder;
+    }
+
+    /**
+     * One `warning` per build when the plugin left the settings reader with the
+     * library's own names (WP-002): every plugin that names none reads the same
+     * `middaglib_` options and `MIDDAGLIB_` variables, so one gets the values
+     * of another.
+     */
+    private static function warnSharedSettings(ContainerBuilder $builder): void
+    {
+        if (!$builder->hasDefinition(ConfigResolverInterface::class)) {
+            return;
+        }
+
+        $definition = $builder->getDefinition(ConfigResolverInterface::class);
+
+        if ($definition->getClass() !== WpConfigResolver::class || $definition->getArguments() !== []) {
+            return;
+        }
+
+        LoggerWithoutContainer::create()->warning('The plugin {plugin} gave its settings no name of its own and reads the names every such plugin shares, {environment}* and {option}*: register {interface} as WpConfigResolver with the prefixes of the plugin.', [
+            'plugin' => static::class,
+            'environment' => 'MIDDAGLIB_',
+            'option' => 'middaglib_',
+            'interface' => ConfigResolverInterface::class,
+        ]);
     }
 
     /**
@@ -1118,7 +1244,7 @@ abstract class WpKernel implements HostKernelInterface
         $cache = new WpContainerCache(
             $component,
             self::containerDirectory($options),
-            WpContainerCache::keyFor($component->componentName(), $component->assetVersion(), Environment::getEnvironment(), $debug, $basePath, $fingerprint),
+            WpContainerCache::keyFor($component->componentName(), $component->assetVersion(), Environment::isStaging() ? 'staging' : Environment::getEnvironment(), $debug, $basePath, $fingerprint),
             $debug,
         );
 
@@ -1136,7 +1262,7 @@ abstract class WpKernel implements HostKernelInterface
             $cache->write(\is_string($code) ? $code : '', $builder->getResources());
             $cache->prune();
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->warning('The plugin {plugin} could not dump its container and compiles it on every request: {exception}', [
+            LoggerWithoutContainer::create()->warning('The plugin {plugin} could not dump its container and compiles it on every request: {exception}', [
                 'plugin' => static::class,
                 'exception' => $throwable::class,
             ]);
@@ -1149,7 +1275,7 @@ abstract class WpKernel implements HostKernelInterface
      */
     private function warnInMemory(WpPluginOptions $options): void
     {
-        (new ErrorLogFallbackLogger())->warning('The plugin {plugin} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
+        LoggerWithoutContainer::create()->warning('The plugin {plugin} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
             'plugin' => static::class,
         ]);
 
@@ -1263,7 +1389,7 @@ abstract class WpKernel implements HostKernelInterface
         $this->snapshot = null;
         $this->container = null;
 
-        (new ErrorLogFallbackLogger())->critical('The plugin {plugin} failed to boot and is inactive: {exception}: {message}', [
+        LoggerWithoutContainer::create()->critical('The plugin {plugin} failed to boot and is inactive: {exception}: {message}', [
             'plugin' => static::class,
             'exception' => $cause::class,
             'message' => $cause->getMessage(),
@@ -1272,7 +1398,9 @@ abstract class WpKernel implements HostKernelInterface
         (new WpBootFailureNotice($this->options->componentName ?? static::class))->register();
 
         if ($this->options instanceof WpPluginOptions) {
-            $this->keepQueuedMessages($this->options->componentName, $failure);
+            $component = $this->options->componentName;
+            $this->keepQueuedMessages($component, $failure);
+            (new WpBootFailurePrivacy($component))->register();
         }
 
         return $failure;

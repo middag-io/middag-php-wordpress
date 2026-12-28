@@ -12,12 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Tooling;
 
+use Middag\Framework\Form\Conformance\EntitySourceConformanceTestCase;
+use Middag\Framework\Form\Contract\EntitySourceInterface;
 use Middag\Framework\Kernel\Conformance\FailedModuleRegistryConformanceTestCase;
 use Middag\Framework\Kernel\Conformance\LoaderFailurePolicyConformanceTestCase;
 use Middag\Framework\Kernel\Conformance\ServiceLoaderConformanceTestCase;
 use Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface;
 use Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\ServiceLoaderInterface;
+use Middag\Framework\Privacy\Conformance\PersonalDataPlaceConformanceTestCase;
+use Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface;
 use Middag\WordPress\Tests\Architecture\ConformanceKit;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -49,6 +53,8 @@ final class KitCoverageTest extends TestCase
     private const array NOT_A_HOST_PORT = [
         FailedModuleRegistryConformanceTestCase::class => FailedModuleRegistryInterface::class,
         LoaderFailurePolicyConformanceTestCase::class => LoaderFailurePolicyInterface::class,
+        EntitySourceConformanceTestCase::class => EntitySourceInterface::class,
+        PersonalDataPlaceConformanceTestCase::class => PersonalDataPlaceInterface::class,
     ];
 
     /**

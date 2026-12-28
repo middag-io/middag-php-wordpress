@@ -139,6 +139,7 @@ final class HostCallbackScanner
         // redelivery hooks of Action Scheduler.
         '*_messenger_envelope' => self::SYSTEM,
         '*_recurring_*' => self::SYSTEM,
+        'action_scheduler_before_execute' => self::SYSTEM,
         'action_scheduler_failed_execution' => self::SYSTEM,
         'action_scheduler_unexpected_shutdown' => self::SYSTEM,
         'action_scheduler_failed_action' => self::SYSTEM,

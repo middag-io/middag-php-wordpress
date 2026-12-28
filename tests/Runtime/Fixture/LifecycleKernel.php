@@ -49,6 +49,9 @@ final class LifecycleKernel extends FixturePluginKernel
     /** The site whose onActivate() throws, as a step that fails part-way; 0 for none. */
     public static int $throwOnSite = 0;
 
+    /** The site whose onUninstall() throws; 0 for none. */
+    public static int $throwOnUninstallOfSite = 0;
+
     public static function reset(): void
     {
         self::$calls = [];
@@ -59,6 +62,7 @@ final class LifecycleKernel extends FixturePluginKernel
         self::$failBuild = false;
         self::$withFailureTable = false;
         self::$throwOnSite = 0;
+        self::$throwOnUninstallOfSite = 0;
     }
 
     protected static function plugin(): WpPluginOptions
@@ -104,6 +108,10 @@ final class LifecycleKernel extends FixturePluginKernel
 
         if (self::$purge) {
             delete_option('lifecycle_schema_version');
+        }
+
+        if (self::$throwOnUninstallOfSite === get_current_blog_id()) {
+            throw new RuntimeException('The uninstall failed on this site.');
         }
     }
 

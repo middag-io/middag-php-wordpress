@@ -62,8 +62,8 @@ final class MessengerCommandRegistrarTest extends TestCase
         \define('WP_CLI', true);
 
         self::assertTrue($this->registrar()->register());
-        self::assertSame(['acme failed', 'acme recurring run'], array_keys($GLOBALS['__wp_test_cli_commands']));
-        self::assertSame(['acme failed', 'acme recurring run'], $this->registrar()->commandNames());
+        self::assertSame(['acme failed', 'acme recurring run', 'acme log debug'], array_keys($GLOBALS['__wp_test_cli_commands']));
+        self::assertSame(['acme failed', 'acme recurring run', 'acme log debug'], $this->registrar()->commandNames());
     }
 
     #[Test]

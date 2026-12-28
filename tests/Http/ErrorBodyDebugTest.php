@@ -49,7 +49,7 @@ final class ErrorBodyDebugTest extends FrontEntryTestCase
         $api = json_decode($this->emitter()->body, true);
 
         self::assertSame(500, $this->emitter()->status);
-        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'The order store failed.'], $api, "the controller's debug payload is dropped");
+        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'The order store failed.', 'request' => $this->emitter()->headers['X-Request-Id'][0] ?? null], $api, "the controller's debug payload is dropped");
         self::assertStringNotContainsString('SQLSTATE', $this->emitter()->body);
 
         $this->resetPlugin();
@@ -57,7 +57,7 @@ final class ErrorBodyDebugTest extends FrontEntryTestCase
         $this->request('/explode', server: ['HTTP_ACCEPT' => 'application/json']);
         $this->templateRedirect();
 
-        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error'], json_decode($this->emitter()->body, true), 'the rendered 5xx stays generic');
+        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error', 'request' => $this->emitter()->headers['X-Request-Id'][0] ?? null], json_decode($this->emitter()->body, true), 'the rendered 5xx stays generic');
     }
 
     #[Test]

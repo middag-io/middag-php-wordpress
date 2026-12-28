@@ -64,6 +64,17 @@ final class WpUserContext implements UserContextResolverInterface
         return $userId > 0 ? $userId : null;
     }
 
+    /**
+     * Always null: WordPress has no "act as another user". A plugin that adds
+     * it to the site signs the person in as the other one, and WordPress does
+     * not tell who is behind; a plugin of yours that does it binds its own
+     * resolver.
+     */
+    public function getImpersonation(): null
+    {
+        return null;
+    }
+
     private function onTheCli(): bool
     {
         return \defined('WP_CLI') && \constant('WP_CLI') === true;

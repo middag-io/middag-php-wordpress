@@ -14,6 +14,7 @@ namespace Middag\WordPress\Database;
 
 use LogicException;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
+use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
@@ -25,9 +26,9 @@ use Throwable;
  * savepoint, and a failure rolls its own work back and is rethrown. The
  * graceful boundary returns the failure instead, after the rollback, but
  * only at depth 0: inside an open transaction it rethrows, as the contract
- * says a nested boundary does, so the caller that holds the outer boundary
- * decides: the savepoint undid the nested work alone, and the outer
- * transaction is not doomed, so it may catch the failure and commit. A
+ * says a nested boundary does, and nothing of the plugin is saved: a caller
+ * that catches the failure and goes on receives it again at the end. An
+ * exception that the caller throws by itself reaches who called it. A
  * failure of the outer boundary rolls back everything, the work of a nested
  * boundary that succeeded included.
  * The transaction belongs to the `$wpdb` connection, not to this manager:
@@ -50,12 +51,23 @@ use Throwable;
  * refusal is returned at depth 0 and rethrown when nested. The atomic
  * boundary returns whatever the operation returns.
  *
+ * {@see afterCommit()} keeps its list on the connection too, so a boundary
+ * of another plugin around this one runs the work after its own commit. A
+ * transaction that a plugin opens straight through `$wpdb`, past every
+ * adapter, is not seen: the work then runs at once.
+ *
  * @api
  */
 final readonly class WpTransactionManager implements TransactionManagerInterface
 {
+    private const string NOT_RUN = 'A work registered for after the commit did not run: the end of its transaction could not be seen from here.';
+
+    /**
+     * @param LoggerInterface $logger where a work of {@see afterCommit()} that failed or did not run is told
+     */
     public function __construct(
         private WpdbConnectionAdapter $connection,
+        private LoggerInterface $logger,
     ) {}
 
     public function executeAtomic(callable $operation): mixed
@@ -83,6 +95,42 @@ final readonly class WpTransactionManager implements TransactionManagerInterface
             return $this->executeAtomic($refusing);
         } catch (Throwable $throwable) {
             return $throwable;
+        }
+    }
+
+    /**
+     * Runs the work after the outermost commit, in the order of registration,
+     * or now when no transaction is open. A rollback drops the work of the
+     * part it undoes, a savepoint included. A work that fails is told in the
+     * log, stops no other and undoes nothing.
+     *
+     * The work does not run, and the log says so, when the end of the
+     * transaction cannot be seen: the server ended it, the commit failed, or
+     * a boundary around this one belongs to a copy of this package from
+     * before 2.0.0-rc.20.
+     *
+     * @param callable(): void $work
+     */
+    public function afterCommit(callable $work): void
+    {
+        $logger = $this->logger;
+
+        $kept = $this->connection->afterCommit(static function (bool $committed) use ($work, $logger): void {
+            if (!$committed) {
+                $logger->warning(self::NOT_RUN);
+
+                return;
+            }
+
+            try {
+                $work();
+            } catch (Throwable $throwable) {
+                $logger->error('A work registered for after the commit failed; what was committed stays: {exception}', ['exception' => $throwable]);
+            }
+        });
+
+        if (!$kept) {
+            $logger->warning(self::NOT_RUN);
         }
     }
 }

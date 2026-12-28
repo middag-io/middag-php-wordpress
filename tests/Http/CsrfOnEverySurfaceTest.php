@@ -20,6 +20,7 @@ use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpAccessCheck;
@@ -152,7 +153,7 @@ final class CsrfOnEverySurfaceTest extends AdminEntryTestCase
             $result = $rest->authorize(EverySurfaceController::class, 'write', $this->restRequest($method, null));
             self::assertInstanceOf(WP_Error::class, $result, $method);
             self::assertSame('unauthorized', $result->get_error_code(), $method);
-            self::assertSame(['status' => 401, 'error' => 'unauthorized'], $result->get_error_data(), $method);
+            self::assertSame(['status' => 401, 'error' => 'unauthorized', 'request' => WpRequestId::current()], $result->get_error_data(), $method);
         }
 
         // The admin entry and the kernel's listener on a front request.

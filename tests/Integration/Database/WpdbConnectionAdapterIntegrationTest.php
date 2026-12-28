@@ -830,22 +830,27 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
     }
 
     #[Test]
-    public function aFailingNestedTransactionRollsBackOnlyItsOwnWork(): void
+    public function aFailingNestedTransactionLeavesNothingOfTheOuterOne(): void
     {
-        $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
-            $connection->insert(self::LOGICAL, ['code' => 'outer', 'label' => 'Outer']);
+        try {
+            $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+                $connection->insert(self::LOGICAL, ['code' => 'outer', 'label' => 'Outer']);
 
-            try {
-                $connection->transaction(function (WpdbConnectionAdapter $inner): never {
-                    $inner->insert(self::LOGICAL, ['code' => 'inner', 'label' => 'Inner']);
+                try {
+                    $connection->transaction(function (WpdbConnectionAdapter $inner): never {
+                        $inner->insert(self::LOGICAL, ['code' => 'inner', 'label' => 'Inner']);
 
-                    throw new RuntimeException('abort inner');
-                });
-            } catch (RuntimeException) {
-            }
-        });
+                        throw new RuntimeException('abort inner');
+                    });
+                } catch (RuntimeException) {
+                }
+            });
+            self::fail('The inner failure did not end the outer transaction.');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame('abort inner', $runtimeException->getMessage());
+        }
 
-        self::assertNotNull($this->adapter->find(self::LOGICAL, ['code' => 'outer']));
+        self::assertNull($this->adapter->find(self::LOGICAL, ['code' => 'outer']));
         self::assertNull($this->adapter->find(self::LOGICAL, ['code' => 'inner']));
     }
 

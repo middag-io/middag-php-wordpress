@@ -2,7 +2,7 @@
 title: 'Errors, logging and debug on WordPress: WpExceptionRenderer, an error-log PSR-3 logger behind the framework redaction, actor and origin resolvers, debug from WP_DEBUG only'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, errors, logging, debug, security]
 deciders: [leadership]
@@ -221,3 +221,10 @@ WordPress host references (WordPress 6.9.4, paths relative to the WordPress root
 **Demo, WordPress shell**
 - The shared `domain/` throws `MiddagNotFoundException`, `MiddagValidationException` and `MiddagAuthorizationException`; the WordPress shell answers all three through `WpExceptionRenderer` with the same `error` codes as the standalone and Moodle shells (FW-010).
 - The shell asserts that a 5xx leaves exactly one line in the PHP error log and that the line holds no nonce, cookie or password.
+
+## Amendments
+
+- **2026-12-28.** The logger chain is `FailSafeLogger(RedactingLogger(TraceLogger(inner)))` (rule 5). `TraceLogger` of the framework (FW-010) adds `_trace` to each record: the id of the request, the version of the plugin, the environment and the event. `WpBootstrap::configure()` sets `middag.version` and `middag.environment`; both are part of the key of the container dump, so neither is stale in it. A plugin replaces the inner logger, never the three decorators. Test: `tests/Runtime/WpLoggerChainTest`.
+- **2026-12-28.** What runs before the container, or without one (a boot that failed, the activation, the uninstall, the version guard), logs through `Logging\LoggerWithoutContainer`: `FailSafeLogger(RedactingLogger(ErrorLogFallbackLogger))` with the fragments of rule 7. Before, those lines were written as they came. It is the only class of `src/` that builds a logger (`tests/Architecture/LoggerInjectionTest`). Test: `tests/Logging/LoggerWithoutContainerTest`.
+- **2026-12-28.** Every error of the plugin says the id of the request in the header and in the body: `WpExceptionRenderer` writes it in the JSON envelope (`request`) and under the message of the page, `WpErrorRequestIdListener` in the envelope that a controller answers, and `WpRestKernel` in what WordPress answers on a path of the kernel (`data.request`). An error of another plugin is left as it is. Test: `tests/Integration/Http/RestCorsOverHttpTest`.
+- **2026-12-28.** An unexpected error is told once to the bound `ErrorReporterInterface`, by the framework's `ErrorReports`: a request answered with 500 or more when the kernel terminates, on `shutdown` for a REST route, and a queued work that is not tried again. The adapter adds the two paths that have no event of a worker or of a request: the console of rule 19 of WP-010, whose application now has the dispatcher of the plugin, and the tick of a recurring command. The build that compiles asks `ErrorReports` to say in the log that the tool has no destination. Tests: `RestCorsOverHttpTest::onlyAnUnexpectedErrorIsReportedAndOnce`, `MessengerConsoleTest::aWorkThatFailedForGoodIsReportedAndAWrongCallIsNot`, `MessengerConsoleExitCodeTest::anErrorOfACommandReachesTheListenersOfThePluginAndAWrongCallDoesNot`, `WpRecurringSchedulerTest::tickLogsAndNeverRethrows`.

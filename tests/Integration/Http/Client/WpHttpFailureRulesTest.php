@@ -54,14 +54,14 @@ final class WpHttpFailureRulesTest extends GuardOnWordPressTestCase
         }
 
         // A refusal and a transport failure are the same interface.
-        $this->assertRefused(static fn (): int => $client->request('GET', 'http://169.254.169.254/')->getStatusCode(), 'refusal');
+        $this->assertRefused(static fn (): int => $client->request('GET', 'https://169.254.169.254/')->getStatusCode(), 'refusal');
 
         $calls = [];
         $closed = $this->client(['localhost' => ['127.0.0.1']], $calls, 1.0);
         $this->filter('http_allowed_safe_ports', static fn (array $ports): array => [...$ports, 9], 20);
 
         try {
-            $closed->request('GET', 'http://localhost:9/')->getStatusCode();
+            $closed->request('GET', 'https://localhost:9/')->getStatusCode();
             self::fail('A closed port gave a status.');
         } catch (TransportExceptionInterface) {
             $this->addToAssertionCount(1);

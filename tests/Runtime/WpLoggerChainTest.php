@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Logging\WpErrorLogLogger;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
@@ -23,9 +24,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * WP-009 rule 5: the container's `LoggerInterface` is
- * `FailSafeLogger(RedactingLogger(inner))`. The inner id is the one a plugin
+ * `FailSafeLogger(RedactingLogger(TraceLogger(inner)))`. The inner id is the one a plugin
  * replaces; a plugin that binds `LoggerInterface` itself replaces the inner
- * logger too, and the two decorators stay. `LoggerInterface` is a host entry.
+ * logger too, and the three decorators stay. `LoggerInterface` is a host entry.
  *
  * @internal
  */
@@ -73,6 +74,51 @@ final class WpLoggerChainTest extends DumpTestCase
     }
 
     #[Test]
+    public function eachLineSaysTheNumberOfWhoActed(): void
+    {
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(WpBootstrap::INNER_LOGGER_ID, StaticRecordingLogger::class);
+        };
+        DumpKernel::init();
+        $logger = DumpKernel::get(LoggerInterface::class);
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $GLOBALS['__wp_test_user_id'] = 42;
+
+        try {
+            $logger->warning('An order was closed.');
+        } finally {
+            unset($GLOBALS['__wp_test_user_id']);
+        }
+
+        $logger->warning('Nobody is signed in.');
+
+        self::assertSame(42, StaticRecordingLogger::$records[0]['context']['_trace']['actorId'] ?? null);
+        self::assertArrayNotHasKey('actorId', StaticRecordingLogger::$records[1]['context']['_trace']);
+    }
+
+    #[Test]
+    public function theLineOfATestSiteSaysStaging(): void
+    {
+        $GLOBALS['__wp_test_environment_type'] = 'staging';
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(WpBootstrap::INNER_LOGGER_ID, StaticRecordingLogger::class);
+        };
+
+        try {
+            DumpKernel::init();
+            $logger = DumpKernel::get(LoggerInterface::class);
+            self::assertInstanceOf(LoggerInterface::class, $logger);
+            $logger->warning('An order was closed.');
+        } finally {
+            unset($GLOBALS['__wp_test_environment_type']);
+            Environment::reset();
+        }
+
+        self::assertSame('staging', StaticRecordingLogger::$records[0]['context']['_trace']['environment']);
+    }
+
+    #[Test]
     public function aPluginThatBindsLoggerInterfaceReplacesOnlyTheInnerLogger(): void
     {
         DumpKernel::$change = static function (ContainerBuilder $builder): void {
@@ -108,6 +154,11 @@ final class WpLoggerChainTest extends DumpTestCase
 
         self::assertCount(1, StaticRecordingLogger::$records);
         self::assertSame(7, StaticRecordingLogger::$records[0]['context']['order']);
+        self::assertSame(
+            ['requestId' => null, 'version' => '1.2.3', 'environment' => 'prod', 'event' => 'library_message'],
+            StaticRecordingLogger::$records[0]['context']['_trace'] ?? null,
+            'each line says the request, the version and the environment',
+        );
         self::assertNotSame('hunter2', StaticRecordingLogger::$records[0]['context']['password'], 'redacted before the sink');
 
         StaticRecordingLogger::$fail = true;

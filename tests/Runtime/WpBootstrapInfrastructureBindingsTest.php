@@ -19,6 +19,7 @@ use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -75,7 +76,7 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
 
         self::assertSame(WpMailTransport::class, $builder->findDefinition(TransportInterface::class)->getClass());
         self::assertSame([WpHttpClientFactory::class, 'create'], $builder->findDefinition(HttpClientInterface::class)->getFactory());
-        self::assertSame([], $builder->findDefinition(HttpClientInterface::class)->getArguments());
+        self::assertEquals([new Reference(RequestId::class)], $builder->findDefinition(HttpClientInterface::class)->getArguments());
         self::assertSame(WpTranslator::class, $builder->findDefinition(TranslatorInterface::class)->getClass());
         self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-text'], $builder->findDefinition(TranslatorInterface::class)->getArguments());
         self::assertSame(TranslatorInterface::class, (string) $builder->getAlias(TranslationProbeInterface::class));
@@ -105,7 +106,7 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
             self::assertStringContainsString('\\' . $class, $dump, $class . ' is not in the dump.');
         }
 
-        self::assertStringContainsString('WpHttpClientFactory::create()', $dump);
+        self::assertStringContainsString('WpHttpClientFactory::create(', $dump);
     }
 
     #[Test]

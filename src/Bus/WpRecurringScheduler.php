@@ -14,8 +14,10 @@ namespace Middag\WordPress\Bus;
 
 use Closure;
 use DateTimeImmutable;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Support\HookSupport;
@@ -34,6 +36,12 @@ use Throwable;
  * of the request in a `finally`, so an inline handler never runs as whoever
  * loaded the runner request. It logs a failure once, with the exception object, and never
  * rethrows. A chain tick schedules the next run first.
+ *
+ * One run at a time for each schedule: a tick that finds the run before it
+ * still going, also one that a person started by hand, is skipped, with a
+ * `warning`, and does not wait in line ({@see RecurringTurnInterface}). The turn
+ * covers what runs in the tick. A command that the routing sends to a queue is
+ * out of it as soon as it is sent. Time lost, with the site off, gives one run.
  *
  * The reconcile writes the plan to Action Scheduler and WP-Cron when the
  * state option or the schedule differs from it. It runs on the hourly WP-Cron
@@ -67,6 +75,8 @@ final class WpRecurringScheduler
         private readonly Closure $catalog,
         private readonly Closure $bus,
         private readonly LoggerInterface $logger,
+        private readonly RecurringTurnInterface $turn,
+        private readonly ?ErrorReports $reports = null,
     ) {
         $this->plan = array_map(WpScheduledCommand::fromArray(...), $plan);
     }
@@ -134,11 +144,17 @@ final class WpRecurringScheduler
 
             foreach ($this->plan as $command) {
                 if ($command->fingerprint === $fingerprint && $command->target === WpScheduleTarget::ActionSchedulerChain) {
-                    ActionSchedulerSupport::scheduleSingle($this->nextRun((string) $command->every), $command->hook, [$command->fingerprint], $this->component);
+                    ActionSchedulerSupport::scheduleSingle($this->nextRun($command), $command->hook, [$command->fingerprint], $this->component);
                 }
             }
 
-            ($this->bus)()->dispatch($declaration->createCommand());
+            $ran = $this->turn->run($declaration, function () use ($declaration): void {
+                ($this->bus)()->dispatch($declaration->createCommand());
+            });
+
+            if (!$ran) {
+                $this->logger->warning('A run of the recurring command {command} of {component} was skipped: the one before did not end.', ['command' => $declaration->commandClass, 'component' => $this->component]);
+            }
         } catch (Throwable $throwable) {
             if ($throwable instanceof HandlerFailedException && \count($throwable->getWrappedExceptions()) === 1) {
                 $throwable = array_values($throwable->getWrappedExceptions())[0];
@@ -149,6 +165,8 @@ final class WpRecurringScheduler
                 'exception_class' => $throwable::class,
                 'exception' => $throwable,
             ]);
+            // No worker runs a tick, so no event of a failed work says it.
+            $this->reports?->ofWorkWithNoWorker($throwable);
         } finally {
             wp_set_current_user($previous);
         }
@@ -174,12 +192,18 @@ final class WpRecurringScheduler
         }
 
         foreach ($this->plan as $command) {
+            // The name of a hook has what it declares, so one that the plugin
+            // wrote and that is still there is right, also when somebody moved it.
+            if (\in_array($command->hook, $recorded, true) && $this->isScheduled($command)) {
+                continue;
+            }
+
             self::unscheduleHook($command->hook, $this->component);
 
             try {
                 match ($command->target) {
                     WpScheduleTarget::ActionSchedulerCron => ActionSchedulerSupport::scheduleCron(time(), (string) $command->cron, $command->hook, [$command->fingerprint], $this->component),
-                    WpScheduleTarget::ActionSchedulerChain => ActionSchedulerSupport::scheduleSingle($this->nextRun((string) $command->every), $command->hook, [$command->fingerprint], $this->component),
+                    WpScheduleTarget::ActionSchedulerChain => ActionSchedulerSupport::scheduleSingle($this->nextRun($command), $command->hook, [$command->fingerprint], $this->component),
                     WpScheduleTarget::WpCronInterval => wp_schedule_event(time() + (int) $command->intervalSeconds, (string) $command->intervalKey, $command->hook, [$command->fingerprint]),
                 };
             } catch (WpTransportException $wpTransportException) {
@@ -227,16 +251,19 @@ final class WpRecurringScheduler
     private function anyVanished(): bool
     {
         foreach ($this->plan as $command) {
-            $scheduled = $command->target->needsActionScheduler()
-                ? ActionSchedulerSupport::hasScheduled($command->hook, $this->component)
-                : wp_next_scheduled($command->hook, [$command->fingerprint]) !== false;
-
-            if (!$scheduled) {
+            if (!$this->isScheduled($command)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private function isScheduled(WpScheduledCommand $command): bool
+    {
+        return $command->target->needsActionScheduler()
+            ? ActionSchedulerSupport::hasScheduled($command->hook, $this->component)
+            : wp_next_scheduled($command->hook, [$command->fingerprint]) !== false;
     }
 
     /**
@@ -255,10 +282,12 @@ final class WpRecurringScheduler
         return $this->declarations ?? [];
     }
 
-    private function nextRun(string $every): int
+    private function nextRun(WpScheduledCommand $command): int
     {
         $now = new DateTimeImmutable();
-        $next = (new PeriodicalTrigger($every, $now))->getNextRunDate($now);
+        $next = $command->cron === null
+            ? (new PeriodicalTrigger((string) $command->every, $now))->getNextRunDate($now)
+            : ($this->declarations()[$command->fingerprint] ?? null)?->nextRunInItsZone($now);
 
         return $next instanceof DateTimeImmutable ? $next->getTimestamp() : $now->getTimestamp() + 86400;
     }

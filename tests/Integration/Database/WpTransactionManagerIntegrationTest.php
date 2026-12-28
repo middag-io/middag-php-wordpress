@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Database;
 
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
@@ -21,6 +22,7 @@ use mysqli_result;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Throwable;
 use wpdb;
@@ -53,9 +55,9 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
-    public function aFailedBoundaryLeavesNoRowAndANestedOneOnlyItsOwn(): void
+    public function aFailedBoundaryLeavesNoRow(): void
     {
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $failure = new RuntimeException('stop');
 
         $returned = $manager->executeGraceful(function () use ($failure): never {
@@ -77,56 +79,100 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         }
 
         self::assertSame([], $this->labels());
-
-        $manager->executeAtomic(function () use ($manager, $failure): void {
-            $this->connection->insert('items', ['label' => 'outer']);
-
-            try {
-                $manager->executeGraceful(function () use ($failure): never {
-                    $this->connection->insert('items', ['label' => 'nested']);
-
-                    throw $failure;
-                });
-                self::fail('The nested graceful boundary returned the failure.');
-            } catch (RuntimeException $runtimeException) {
-                // The nested graceful boundary rethrows; the outer one goes on.
-                self::assertSame($failure, $runtimeException);
-            }
-        });
-
-        self::assertSame(['outer'], $this->labels());
     }
 
     #[Test]
-    public function anInnerFailureIsUndoneAloneAndTheOuterBoundaryDecides(): void
+    public function anInnerFailureThatTheCodeCaughtLeavesNoRowOfTheWholeTransaction(): void
     {
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $failure = new RuntimeException('inner');
 
-        $manager->executeAtomic(function () use ($manager): void {
+        $returned = $manager->executeGraceful(function () use ($manager, $failure): void {
             $this->connection->insert('items', ['label' => 'row 1']);
 
             try {
-                $manager->executeAtomic(function (): never {
+                $manager->executeAtomic(function () use ($failure): never {
                     $this->connection->insert('items', ['label' => 'row 2']);
 
-                    throw new RuntimeException('inner');
+                    throw $failure;
                 });
             } catch (RuntimeException) {
-                // The outer boundary is not doomed: it goes on and commits.
+                // The code goes on, and nothing of it is saved.
             }
 
-            self::assertSame(1, $this->rowCount(), 'The inner rollback undid more than its own work.');
+            $this->connection->insert('items', ['label' => 'row 3']);
         });
 
+        self::assertSame($failure, $returned);
         self::assertSame(0, $this->connection->transactionDepth());
-        self::assertSame(1, $this->rowCount());
-        self::assertSame(['row 1'], $this->labels());
+        self::assertSame([], $this->labels());
+    }
+
+    #[Test]
+    #[DataProvider('refusedStatements')]
+    public function aStatementThatTheDatabaseRefusedEndsTheTransactionWhenTheCodeCatchesIt(string $column): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $caught = null;
+        $suppressed = $GLOBALS['wpdb']->suppress_errors(true);
+
+        try {
+            $returned = $manager->executeGraceful(function () use ($column, &$caught): string {
+                $id = $this->connection->insert('items', ['label' => 'row 1']);
+
+                try {
+                    $this->connection->insert('items', [$column => $id]);
+                } catch (MiddagPersistenceException $exception) {
+                    $caught = $exception;
+                }
+
+                $this->connection->insert('items', ['label' => 'row 2']);
+
+                return 'done';
+            });
+        } finally {
+            $GLOBALS['wpdb']->suppress_errors($suppressed);
+        }
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $caught);
+        self::assertSame($caught, $returned, 'the first failure is the answer');
+        self::assertSame([], $this->labels());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refusedStatements(): iterable
+    {
+        yield 'a repeated key' => ['id'];
+
+        yield 'a column that does not exist' => ['nope'];
+    }
+
+    #[Test]
+    public function whatTheOuterCodeThrowsByItselfReachesTheCaller(): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $own = new RuntimeException('The order was refused.');
+
+        $returned = $manager->executeGraceful(function () use ($manager, $own): never {
+            $this->connection->insert('items', ['label' => 'row 1']);
+
+            try {
+                $manager->executeAtomic(static fn (): never => throw new RuntimeException('inner'));
+            } catch (RuntimeException) {
+                throw $own;
+            }
+        });
+
+        self::assertSame($own, $returned);
+        self::assertSame([], $this->labels());
     }
 
     #[Test]
     public function anOuterFailureAfterASuccessfulInnerRollsBackBoth(): void
     {
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $failure = new RuntimeException('outer');
 
         $returned = $manager->executeGraceful(function () use ($manager, $failure): never {
@@ -143,7 +189,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     #[Test]
     public function ddlThroughTheAdapterIsRefusedInsideABoundary(): void
     {
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
         $refused = null;
 
@@ -164,15 +210,17 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
                 self::assertSame(0, $this->countOnASecondConnection(), 'Work was committed before the outer boundary ended.');
             });
+            self::fail('The refusal did not end the outer boundary.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            // The outer boundary answers with the refusal, its first failure.
+            self::assertSame($refused, $wordPressDatabaseException);
+            self::assertStringContainsString('DDL', $wordPressDatabaseException->getMessage());
         } finally {
             $this->wpdb->query("DROP TABLE IF EXISTS {$ddl}");
         }
 
-        self::assertInstanceOf(WordPressDatabaseException::class, $refused);
-        self::assertStringContainsString('DDL', $refused->getMessage());
-        // The refusal rolled back the nested savepoint alone; the outer
-        // boundary committed its own row.
-        self::assertSame(['outer'], $this->labels());
+        // The server never saw the statement, so nothing was committed.
+        self::assertSame([], $this->labels());
     }
 
     #[Test]
@@ -184,7 +232,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         // catch that failure and report a commit. The work before the DDL was
         // committed by it, and the write after it ran in autocommit before the
         // adapter could know: both rows stay, as the message warns.
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
         $inner = null;
         $shown = $this->wpdb->suppress_errors();
@@ -231,7 +279,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     {
         // wpdb reconnects on its own after the server dropped the session and
         // runs the statement again on the new one, in autocommit.
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $shown = $this->wpdb->suppress_errors();
 
         try {
@@ -269,7 +317,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         $table = $this->table();
         $this->wpdb->query("INSERT INTO {$table} (id, label) VALUES (1, 'one')");
         $other = $this->secondConnection();
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $changed = null;
         $shown = $this->wpdb->suppress_errors();
 
@@ -312,7 +360,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         $table = $this->table();
         $this->wpdb->query("INSERT INTO {$table} (id, label) VALUES (1, 'one'), (2, 'two')");
         $other = $this->secondConnection();
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $deadlock = null;
         $shown = $this->wpdb->suppress_errors();
 
@@ -366,7 +414,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         $table = $this->table();
         $this->wpdb->query("INSERT INTO {$table} (id, label) VALUES (1, 'one'), (2, 'two')");
         $other = $this->secondConnection();
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $shown = $this->wpdb->suppress_errors();
 
         try {
@@ -400,7 +448,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         // DDL commits the open work implicitly and ends the transaction; the
         // write after it runs in autocommit. Both stay, as the message warns,
         // but the boundary does not report a commit.
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $ddl = $this->wpdb->prefix . 'acme_tx_ddl';
         $shown = $this->wpdb->suppress_errors();
 
@@ -428,7 +476,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     {
         // The refused ROLLBACK never reaches the server: the work before it
         // stays in the transaction and commits with the work after it.
-        $manager = new WpTransactionManager($this->connection);
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
         $refused = null;
 
         $manager->executeAtomic(function () use (&$refused): void {
@@ -469,7 +517,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         $refused = null;
 
         try {
-            (new WpTransactionManager($this->connection))->executeAtomic(function () use ($sql, &$refused): never {
+            (new WpTransactionManager($this->connection, new NullLogger()))->executeAtomic(function () use ($sql, &$refused): never {
                 $this->connection->insert('items', ['label' => 'w1']);
 
                 try {
@@ -522,7 +570,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         $this->wpdb->query("CREATE TABLE {$legacy} (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, label VARCHAR(20) NOT NULL) ENGINE=MyISAM");
 
         try {
-            $manager = new WpTransactionManager($this->connection);
+            $manager = new WpTransactionManager($this->connection, new NullLogger());
             $returned = $manager->executeGraceful(function () use ($manager): never {
                 $this->connection->insert('items', ['label' => 'innodb']);
                 $this->connection->insert('legacy', ['label' => 'outer']);

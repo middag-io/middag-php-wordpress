@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Mail;
 
+use Middag\Framework\Mail\RefusedRecipientsException;
 use Middag\Framework\Mail\Transport\AbstractHostTransport;
 use Middag\WordPress\Support\HookSupport;
 use ReflectionProperty;
@@ -37,7 +38,14 @@ use WP_Error;
  * sender that differs from the From address, because `wp_mail()` cannot
  * honour any of them on every supported core.
  *
- * Nothing is partly sent, and every hook it adds for the call is removed in a
+ * The text of a failure says what went wrong and never an address, a display
+ * name or the subject: it ends in a log.
+ *
+ * When `wp_mail()` fails, the exception is a {@see RefusedRecipientsException}:
+ * `refused` has the recipients that the text of the failure names, which is all
+ * that WordPress says, and `unknown` has the others, who may have received it.
+ *
+ * This transport sends no part of a message, and every hook it adds for the call is removed in a
  * `finally`.
  *
  * @api
@@ -51,6 +59,9 @@ final class WpMailTransport extends AbstractHostTransport
      * control character.
      */
     private const string UNSAFE_ADDRESS = '/[,"\[\]()<>;\\\\\x00-\x20\x7F\p{Z}]/u';
+
+    /** An address inside a text: up to what cannot be in one, so a longer address is never read as a shorter one. */
+    private const string ADDRESS = '/[^\s<>()\[\],;:"]+@[^\s<>()\[\],;:"\']+/';
 
     /**
      * The header names the transport hands to `wp_mail()`: letters, digits and
@@ -128,10 +139,15 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         if (!$sent) {
-            $recipients = implode(', ', array_map(static fn (Address $address): string => $address->getAddress(), $envelope->getRecipients()));
             $reason = $failure instanceof WP_Error ? $failure->get_error_message() : 'wp_mail() returned false';
 
-            throw new TransportException(sprintf('wp_mail() could not send the message to %s: %s', $recipients, $reason));
+            $refused = $this->refused($reason, $envelope);
+
+            throw new RefusedRecipientsException(
+                $refused,
+                unknown: array_values(array_filter($envelope->getRecipients(), static fn (Address $recipient): bool => !\in_array($recipient, $refused, true))),
+                reason: 'wp_mail() could not send the message: ' . $this->withoutPersonalData($reason, $email),
+            );
         }
     }
 
@@ -155,10 +171,59 @@ final class WpMailTransport extends AbstractHostTransport
         foreach (['From' => $email->getFrom(), 'To' => $email->getTo(), 'Cc' => $email->getCc(), 'Bcc' => $email->getBcc(), 'Reply-To' => $email->getReplyTo()] as $header => $addresses) {
             foreach ($addresses as $address) {
                 if (preg_match(self::UNSAFE_ADDRESS, $address->getAddress()) !== 0) {
-                    throw new TransportException(sprintf('The %s address "%s" contains a character that wp_mail() would read as a second address or cannot parse.', $header, addcslashes($address->getAddress(), "\0..\37\177")));
+                    throw new TransportException(sprintf('An address of %s contains a character that wp_mail() would read as a second address or cannot parse.', $header));
                 }
             }
         }
+    }
+
+    /**
+     * The recipients that the text of the failure names. WordPress says nothing
+     * else about who was refused, and the message may have reached the others:
+     * PHPMailer sends to who the server accepted, and only then fails.
+     *
+     * @return list<Address>
+     */
+    private function refused(string $reason, Envelope $envelope): array
+    {
+        // An apostrophe is part of an address, and a quote around it too: both ways are read.
+        preg_match_all(self::ADDRESS, strtolower($reason), $found);
+        $named = array_map(static fn (string $address): string => rtrim($address, '.'), $found[0]);
+        $named = [...$named, ...array_map(static fn (string $address): string => ltrim($address, "'"), $named)];
+        $sender = strtolower($envelope->getSender()->getAddress());
+
+        return array_values(array_filter($envelope->getRecipients(), static function (Address $recipient) use ($named, $sender): bool {
+            $address = strtolower($recipient->getAddress());
+
+            // A text that names the sender may be about the sender.
+            return $address !== $sender && \in_array($address, $named, true);
+        }));
+    }
+
+    /**
+     * What WordPress or the mailer says about a failure may repeat an address
+     * or the subject, and the text of an exception ends in a log.
+     */
+    private function withoutPersonalData(string $reason, Email $email): string
+    {
+        // The addresses first: a name or the subject may be a piece of one.
+        $reason = (string) preg_replace(self::ADDRESS, '[address]', $reason);
+        $hidden = [[trim((string) $email->getSubject()), '[subject]']];
+
+        foreach ([...$email->getFrom(), ...$email->getTo(), ...$email->getCc(), ...$email->getBcc(), ...$email->getReplyTo()] as $address) {
+            $hidden[] = [trim($address->getName()), '[name]'];
+        }
+
+        // The longest first, so a short one does not leave a piece of another.
+        usort($hidden, static fn (array $a, array $b): int => \strlen($b[0]) <=> \strlen($a[0]));
+
+        foreach ($hidden as [$text, $label]) {
+            if ($text !== '') {
+                $reason = preg_replace('/(?<![\p{L}\p{N}])' . preg_quote($text, '/') . '(?![\p{L}\p{N}])/iu', $label, $reason) ?? str_ireplace($text, $label, $reason);
+            }
+        }
+
+        return $reason;
     }
 
     private function assertSender(Email $email, Envelope $envelope, ?Address $from): void
@@ -167,7 +232,7 @@ final class WpMailTransport extends AbstractHostTransport
 
         foreach ([$email->getSender(), $envelope->getSender()] as $sender) {
             if ($sender instanceof Address && strtolower($sender->getAddress()) !== $fromAddress) {
-                throw new TransportException(sprintf('wp_mail() has no return-path: the sender "%s" must be the From address.', $sender->getAddress()));
+                throw new TransportException('wp_mail() has no return-path: the sender must be the From address.');
             }
         }
     }
@@ -332,11 +397,11 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         if ($header === 'From' && strpbrk($displayName, '<>"') !== false) {
-            throw new TransportException(sprintf('The From display name "%s" contains <, > or ", which wp_mail() cannot parse in the From header.', $displayName));
+            throw new TransportException('The From display name contains <, > or ", which wp_mail() cannot parse in the From header.');
         }
 
         if ($header !== 'From' && str_contains($displayName, ',')) {
-            throw new TransportException(sprintf('The %s display name "%s" contains a comma, which wp_mail() would read as a second address.', $header, $displayName));
+            throw new TransportException(sprintf('A display name of %s contains a comma, which wp_mail() would read as a second address.', $header));
         }
 
         return '"' . addcslashes($displayName, '"\\') . '" <' . $address->getAddress() . '>';

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Settings;
 
 use Middag\WordPress\Settings\Enum\FieldType;
+use Middag\WordPress\Support\OptionSupport;
 
 /**
  * Declarative description of one admin settings field: the persisted option
@@ -26,6 +27,12 @@ use Middag\WordPress\Settings\Enum\FieldType;
  */
 final readonly class Field
 {
+    /** @internal the key of what was typed in the control of a password */
+    public const string TYPED = 'typed';
+
+    /** @internal the key of the box that removes the stored password */
+    public const string REMOVE = 'remove';
+
     /**
      * @param non-empty-string      $name       option name persisted in wp_options
      * @param array<string, string> $options    choices for Select/CheckboxList
@@ -46,11 +53,33 @@ final readonly class Field
 
     /**
      * The save-time sanitizer: the field's own, or its type default.
+     *
+     * The control of a {@see FieldType::Password} never shows the stored value,
+     * so its form sends whether something was typed and whether the value is to
+     * be removed. The sanitizer of the field gets only what was typed: with
+     * nothing typed the stored value stays, and a removal saves an empty text.
+     * A text saved by code, and not by the form, goes to the sanitizer as it is.
      */
     public function resolveSanitizer(): callable
     {
-        $sanitizer = $this->sanitizer;
+        $sanitizer = is_callable($this->sanitizer) ? $this->sanitizer : $this->type->defaultSanitizer();
 
-        return is_callable($sanitizer) ? $sanitizer : $this->type->defaultSanitizer();
+        if ($this->type !== FieldType::Password) {
+            return $sanitizer;
+        }
+
+        return function (mixed $value) use ($sanitizer): mixed {
+            if (!is_array($value)) {
+                return $sanitizer($value);
+            }
+
+            $typed = $value[self::TYPED] ?? '';
+
+            if (is_string($typed) && $typed !== '') {
+                return $sanitizer($typed);
+            }
+
+            return isset($value[self::REMOVE]) ? '' : OptionSupport::get($this->name, $this->default);
+        };
     }
 }

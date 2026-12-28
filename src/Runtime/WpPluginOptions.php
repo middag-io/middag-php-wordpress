@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Runtime;
 
 use Closure;
+use DateTimeZone;
 use InvalidArgumentException;
 use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Database\WpSqlIdentifier;
@@ -61,6 +62,7 @@ final readonly class WpPluginOptions
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
      * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug>-<segment> when null
      * @param int          $maxRedeliveries    how many times the host redelivers a delivery that never completed (a fatal error, a killed process) before it goes to the failure table; 1 to 50
+     * @param null|string  $scheduleTimezone   the time zone of a `#[RecurringCommand]` cron that names none, such as `America/Sao_Paulo`; UTC when null
      *
      * @throws InvalidArgumentException when a value does not match its pattern
      */
@@ -79,7 +81,12 @@ final readonly class WpPluginOptions
         public string $flashBag = FlashBag::class,
         public ?string $privateDirectory = null,
         public int $maxRedeliveries = 5,
+        public ?string $scheduleTimezone = null,
     ) {
+        if ($scheduleTimezone !== null && !\in_array($scheduleTimezone, DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true)) {
+            throw new InvalidArgumentException(sprintf('The time zone of the schedule must be a name such as America/Sao_Paulo, "%s" given.', WpSqlIdentifier::excerpt($scheduleTimezone)));
+        }
+
         if ($pluginFile === '' || !str_ends_with($pluginFile, '.php')) {
             throw new InvalidArgumentException('The plugin file must be the path of the plugin main PHP file.');
         }

@@ -30,14 +30,16 @@ final readonly class WpDumpDirectoryProbe
     private const array SHARED_TEMPORARY = ['/tmp', '/var/tmp', '/dev/shm'];
 
     /**
-     * @param null|Closure(): ?int         $processUser          the effective user id of the process, null when unknown
-     * @param null|Closure(string): ?int   $ownerOf              the owner user id of a path, null when unknown
-     * @param null|Closure(): list<string> $temporaryDirectories the system temporary directories
+     * @param null|Closure(): ?int               $processUser          the effective user id of the process, null when unknown
+     * @param null|Closure(string): ?int         $ownerOf              the owner user id of a path, null when unknown
+     * @param null|Closure(): list<string>       $temporaryDirectories the system temporary directories
+     * @param null|Closure(string, string): bool $hardLink             gives a file a second name, false when the disk refuses
      */
     public function __construct(
         private ?Closure $processUser = null,
         private ?Closure $ownerOf = null,
         private ?Closure $temporaryDirectories = null,
+        private ?Closure $hardLink = null,
     ) {}
 
     /**
@@ -51,6 +53,19 @@ final readonly class WpDumpDirectoryProbe
         }
 
         return \function_exists('posix_geteuid') ? posix_geteuid() : null;
+    }
+
+    /**
+     * Gives a file a second name, and answers false when the disk refuses it
+     * or PHP has `link()` disabled, as some shared hosts do.
+     */
+    public function hardLink(string $from, string $to): bool
+    {
+        if ($this->hardLink instanceof Closure) {
+            return ($this->hardLink)($from, $to);
+        }
+
+        return \function_exists('link') && @link($from, $to);
     }
 
     /**

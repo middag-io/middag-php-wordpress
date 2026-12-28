@@ -14,12 +14,13 @@ namespace Middag\WordPress\Bus;
 
 use InvalidArgumentException;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Symfony\Component\Console\Output\ConsoleOutput;
 use WP_CLI;
 
 /**
- * Registers `<root> failed show|retry|remove` and `<root> recurring run` with
- * WP-CLI (WP-010, rule 20), system callbacks of an operator shell that call
+ * Registers `<root> failed show|retry|remove`, `<root> recurring run` and
+ * `<root> log debug` with WP-CLI (WP-010, rule 20), system callbacks of an operator shell that call
  * {@see MessengerConsole::run()} with the positional arguments and the
  * options WP-CLI parsed (`--force`, `--transport=<name>`). Outside WP-CLI,
  * {@see register()} does nothing and returns false.
@@ -31,6 +32,9 @@ final readonly class MessengerCommandRegistrar
     public const string FAILED = 'failed';
 
     public const string RECURRING_RUN = 'recurring run';
+
+    /** The detailed log of one part, for up to 60 minutes. */
+    public const string LOG_DEBUG = 'log debug';
 
     /**
      * @throws InvalidArgumentException when the root is not a single WP-CLI word
@@ -49,7 +53,7 @@ final readonly class MessengerCommandRegistrar
      */
     public function commandNames(): array
     {
-        return [$this->root . ' ' . self::FAILED, $this->root . ' ' . self::RECURRING_RUN];
+        return [$this->root . ' ' . self::FAILED, $this->root . ' ' . self::RECURRING_RUN, $this->root . ' ' . self::LOG_DEBUG];
     }
 
     public function register(): bool
@@ -68,6 +72,12 @@ final readonly class MessengerCommandRegistrar
             $this->call([RunRecurringCommand::NAME, ...$args], $options);
         }, [
             'shortdesc' => 'Run a recurring command of the plugin now, with no current user.',
+        ]);
+
+        WP_CLI::add_command($this->root . ' ' . self::LOG_DEBUG, function (array $args, array $options = []): void {
+            $this->call([DebugLogCommand::NAME, ...$args], $options);
+        }, [
+            'shortdesc' => 'Turn on the detailed log of one part of the plugin, for up to 60 minutes: <part> --minutes=30, or --off.',
         ]);
 
         return true;

@@ -64,6 +64,17 @@ final readonly class WpTableNames
     }
 
     /**
+     * The prefix of the plugin's own tables: what tells its boundaries from the
+     * ones of another plugin on the same connection.
+     *
+     * @internal
+     */
+    public function pluginPrefix(): string
+    {
+        return $this->pluginPrefix;
+    }
+
+    /**
      * Physical name of a logical table: always `$wpdb->prefix`, the plugin
      * prefix and the name. Only a logical name is accepted; a physical name
      * is prefixed again, because whether a name already carries the prefix

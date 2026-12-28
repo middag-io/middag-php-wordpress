@@ -21,6 +21,7 @@ use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Emission\PhpSapi;
 use Middag\WordPress\Http\Emission\SapiInterface;
@@ -316,6 +317,27 @@ final class WpRestKernel
     }
 
     /**
+     * `rest_pre_dispatch`, last: no path of this kernel answers `?_jsonp=`.
+     * WordPress wraps the answer in a function of the caller's choice, which a
+     * page of any other site loads with `<script>`, past the `#[Cors]` of the
+     * route. The action does not run. The `rest_jsonp_enabled` filter of
+     * WordPress would refuse it for every plugin of the site.
+     *
+     * @internal hooked by the kernel
+     */
+    public function refuseJsonp(mixed $result, mixed $server = null, mixed $request = null): mixed
+    {
+        if (!$server instanceof WP_REST_Server || !$request instanceof WP_REST_Request) {
+            return $result;
+        }
+
+        // A nested dispatch, such as `?_embed`, goes in the answer of the outermost request.
+        $callback = $request->get_query_params()['_jsonp'] ?? $this->outermost?->get_query_params()['_jsonp'] ?? null;
+
+        return $callback === null || !$this->ownsPath($server, $request->get_route()) ? $result : $this->error(Response::HTTP_BAD_REQUEST);
+    }
+
+    /**
      * `rest_post_dispatch`: a 401 of this kernel's route carries the
      * `WWW-Authenticate` challenge.
      *
@@ -326,6 +348,39 @@ final class WpRestKernel
         if ($response instanceof WP_REST_Response && $response->get_status() === Response::HTTP_UNAUTHORIZED && $this->ownsHandler($response->get_matched_handler())
             && !isset($response->get_headers()['WWW-Authenticate'])) {
             $response->header('WWW-Authenticate', self::CHALLENGE);
+        }
+
+        return $response;
+    }
+
+    /**
+     * `rest_post_dispatch`: an error on a path of this kernel says the id of
+     * the request in the header and in the body, also when WordPress wrote it:
+     * a refusal of the permission callback, of the arguments or of the
+     * authentication, and a `404` in one of its namespaces.
+     *
+     * @internal hooked by the kernel
+     */
+    public function identify(mixed $response, mixed $server = null, mixed $request = null): mixed
+    {
+        if (!$response instanceof WP_REST_Response || $response->get_status() < Response::HTTP_BAD_REQUEST
+            || !$server instanceof WP_REST_Server || !$request instanceof WP_REST_Request || !$this->ownsPath($server, $request->get_route())) {
+            return $response;
+        }
+
+        $id = $response->get_headers()[RequestId::HEADER] ?? null;
+
+        if ($id === null) {
+            $id = WpRequestId::current();
+            $response->header(RequestId::HEADER, $id);
+        }
+
+        $body = $response->get_data();
+
+        // The shape of a `WP_Error`; the envelope of the kernel has the id already.
+        if (\is_array($body) && isset($body['code']) && (!isset($body['data']) || \is_array($body['data'])) && !isset($body['data']['request'])) {
+            $body['data']['request'] = $id;
+            $response->set_data($body);
         }
 
         return $response;
@@ -520,13 +575,14 @@ final class WpRestKernel
 
     /**
      * The `WP_Error` of a refusal: the code is `ErrorCode::resolve()`'s, so it
-     * equals the envelope the kernel renders (WP-007, rule 10).
+     * equals the envelope the kernel renders (WP-007, rule 10). The kernel did
+     * not run, so the id of the request goes in the data.
      */
     private function error(int $status, ?string $declared = null): WP_Error
     {
         $code = ErrorCode::resolve($status, $declared);
 
-        return new WP_Error($code, Response::$statusTexts[$status] ?? 'Error', ['status' => $status, 'error' => $code]);
+        return new WP_Error($code, Response::$statusTexts[$status] ?? 'Error', ['status' => $status, 'error' => $code, 'request' => WpRequestId::current()]);
     }
 
     /**
@@ -553,7 +609,9 @@ final class WpRestKernel
         // The client-safe text the renderer writes for a server error.
         $message = $status === Response::HTTP_INTERNAL_SERVER_ERROR ? 'Server Error' : Response::$statusTexts[$status] ?? 'Server Error';
 
-        return new WP_REST_Response(ErrorEnvelope::body($code, $message), $status, ['Cache-Control' => 'no-store']);
+        $request = WpRequestId::current();
+
+        return new WP_REST_Response(ErrorEnvelope::body($code, $message) + ['request' => $request], $status, ['Cache-Control' => 'no-store', RequestId::HEADER => $request]);
     }
 
     private function hook(): void
@@ -570,7 +628,9 @@ final class WpRestKernel
 
         HookSupport::addFilter('rest_pre_dispatch', $this->recordOutermost(...), PHP_INT_MIN, 3);
         HookSupport::addFilter('rest_pre_dispatch', $this->preflight(...), 9, 3);
+        HookSupport::addFilter('rest_pre_dispatch', $this->refuseJsonp(...), PHP_INT_MAX, 3);
         HookSupport::addFilter('rest_post_dispatch', $this->challenge(...), 10, 1);
+        HookSupport::addFilter('rest_post_dispatch', $this->identify(...), 10, 3);
         HookSupport::addFilter('rest_post_dispatch', $this->dispatched(...), PHP_INT_MAX, 3);
         HookSupport::addFilter('rest_pre_serve_request', $this->cors(...), 11, 4);
         HookSupport::addFilter('rest_pre_serve_request', $this->serve(...), 11, 2);

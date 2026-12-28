@@ -13,11 +13,19 @@ declare(strict_types=1);
 namespace Middag\WordPress\Runtime;
 
 use LogicException;
+use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
+use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
+use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Throwable;
 
 /**
  * Runs the plugin's modules at boot step 6 (WP-011, "Boot sequence").
@@ -95,21 +103,56 @@ final readonly class WpModules
 
     /**
      * Each module's `register()`, then each module's `boot()`, in dependency
-     * order.
+     * order, under the failure policy of the framework: a module that fails
+     * stops the plugin, unless the policy leaves it out, with the ones that need
+     * it. What a module left out had already added to the hooks of WordPress,
+     * from the files of its folder, is taken back.
      *
      * @throws LogicException for a class that is not a listed module, a missing dependency or a dependency cycle
      */
-    public function run(ContainerInterface $container): void
+    public function run(ContainerInterface $container, BootFailurePolicyInterface $policy = new BootRethrowFailurePolicy()): void
     {
-        $modules = (new ModuleLoader($this->modules))->modulesOf($this->modules);
+        $hooks = WpHookSnapshot::take();
+        $runner = new ContainerFactory(new readonly class($policy, $hooks) implements BootFailurePolicyInterface {
+            public function __construct(private BootFailurePolicyInterface $policy, private WpHookSnapshot $hooks) {}
 
-        foreach ($modules as $module) {
-            $module->register($container);
-        }
+            public function handle(ModuleInterface $module, Throwable $e): void
+            {
+                $this->policy->handle($module, $e);
+                $this->hooks->revert([\dirname((string) (new ReflectionClass($module))->getFileName())]);
+            }
+        });
+        $runner->bootModules($runner->registerModules((new ModuleLoader($this->modules))->modulesOf($this->modules), $container));
+    }
 
-        foreach ($modules as $module) {
-            $module->boot();
-        }
+    /**
+     * What happens when a module fails, unless the plugin registers another
+     * {@see BootFailurePolicyInterface}: a module of the plugin stops it, and one
+     * of another plugin of the site is left out with a `critical` line.
+     */
+    public function failurePolicy(LoggerInterface $logger, HostComponentContextInterface $component): BootFailurePolicyInterface
+    {
+        return new BootIsolateFailurePolicy($logger, $this->ofOthers((string) $component->basePath()));
+    }
+
+    /**
+     * The modules whose class is of another plugin of the site, by the folder
+     * that WordPress knows as a plugin. The classes of this plugin, and of its
+     * libraries wherever Composer put them, are its own.
+     *
+     * @param string $pluginPath the folder of this plugin, or a file of it
+     *
+     * @return list<class-string<AbstractModule>>
+     */
+    public function ofOthers(string $pluginPath): array
+    {
+        $own = self::pluginOf($pluginPath);
+
+        return array_values(array_filter($this->modules, static function (string $module) use ($own): bool {
+            $plugin = self::pluginOf((string) (new ReflectionClass($module))->getFileName());
+
+            return $plugin !== null && $plugin !== $own;
+        }));
     }
 
     /**
@@ -184,6 +227,18 @@ final readonly class WpModules
         }
 
         return array_keys($removed);
+    }
+
+    /**
+     * The folder, or the lone file, of the plugin that has a path; null when it
+     * is of no plugin. WordPress answers the path as it was, without the first
+     * slash, for a file outside its folders of plugins.
+     */
+    private static function pluginOf(string $file): ?string
+    {
+        $name = plugin_basename($file);
+
+        return $name === '' || $name === trim(wp_normalize_path($file), '/') ? null : explode('/', $name, 2)[0];
     }
 
     /**

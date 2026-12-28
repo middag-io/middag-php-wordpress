@@ -19,9 +19,9 @@ use Symfony\Component\DependencyInjection\Definition;
 
 /**
  * Keeps the logger chain of WP-009 rule 5 fixed: the container's
- * `LoggerInterface` is `FailSafeLogger(RedactingLogger(inner))`. A plugin that
- * binds its own `LoggerInterface` replaces the inner logger, never the two
- * decorators: its definition moves to the inner id, still redacted and still
+ * `LoggerInterface` is `FailSafeLogger(RedactingLogger(TraceLogger(inner)))`. A
+ * plugin that binds its own `LoggerInterface` replaces the inner logger, never
+ * the three decorators: its definition moves to the inner id, still redacted and still
  * fail-safe.
  *
  * @internal

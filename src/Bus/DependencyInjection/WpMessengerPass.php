@@ -19,6 +19,7 @@ use Middag\Framework\Bus\DependencyInjection\TransportDeclaration;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
@@ -77,13 +78,19 @@ final readonly class WpMessengerPass implements CompilerPassInterface
 
     public function process(ContainerBuilder $container): void
     {
+        $errors = StartErrors::of($container);
         $tasks = array_keys($container->findTaggedServiceIds('scheduler.task'));
 
         if ($tasks !== []) {
-            throw new WordPressConfigurationException(sprintf('No process consumes a Symfony schedule on WordPress; declare #[RecurringCommand] instead of #[AsCronTask] or #[AsPeriodicTask] on: %s.', implode(', ', $tasks)));
+            // The pass of Symfony that reads the tag must not stop the compile first.
+            foreach ($tasks as $id) {
+                $container->getDefinition($id)->clearTag('scheduler.task');
+            }
+
+            $errors->add(new WordPressConfigurationException(sprintf('No process consumes a Symfony schedule on WordPress; declare #[RecurringCommand] instead of #[AsCronTask] or #[AsPeriodicTask] on: %s.', implode(', ', $tasks))));
         }
 
-        $hostTransports = $this->checkTransports($container);
+        $hostTransports = $this->checkTransports($container, $errors);
         $this->insertMiddleware($container);
 
         if ($container->hasDefinition(WpMessengerTask::class)) {
@@ -97,7 +104,13 @@ final readonly class WpMessengerPass implements CompilerPassInterface
             )));
         }
 
-        $this->compilePlan($container);
+        try {
+            $this->compilePlan($container);
+        } catch (WordPressConfigurationException $exception) {
+            $errors->add($exception);
+        }
+
+        $errors->settle();
     }
 
     /**
@@ -108,7 +121,7 @@ final readonly class WpMessengerPass implements CompilerPassInterface
      *
      * @return array<string, string> the failure transport of each host transport, by host transport name
      */
-    private function checkTransports(ContainerBuilder $container): array
+    private function checkTransports(ContainerBuilder $container, StartErrors $errors): array
     {
         $declarations = [];
 
@@ -124,43 +137,65 @@ final readonly class WpMessengerPass implements CompilerPassInterface
             }
 
             if (str_starts_with($id, self::TRANSPORT_PREFIX) && !isset($declarations[$name = substr($id, \strlen(self::TRANSPORT_PREFIX))])) {
-                throw $this->misconfigured(sprintf('the transport "%s" is not in the messenger topology the compile reads', $name));
+                $errors->add($this->misconfigured(sprintf('the transport "%s" is not in the messenger topology the compile reads', $name)));
             }
         }
 
         $hosts = [];
 
         foreach ($declarations as $name => $declaration) {
-            $dsn = $this->dsn($declaration);
+            try {
+                $failure = $this->failureOf($container, $declarations, $declaration);
+            } catch (WordPressConfigurationException $exception) {
+                $errors->add($exception);
 
-            if (str_starts_with($dsn, WpFailureTransportFactory::SCHEME) && WpFailureTransportFactory::table($dsn) !== $this->failureTable) {
-                throw $this->misconfigured(sprintf('the failure transport "%s" uses the table "%s", not WpPluginOptions::$failureTable (%s)', $name, WpFailureTransportFactory::table($dsn), $this->failureTable ?? 'null'));
-            }
-
-            if (!str_starts_with($dsn, WpActionSchedulerTransportFactory::SCHEME)) {
                 continue;
             }
 
-            $failure = $declaration->failureTransport;
-
-            if ($failure === null) {
-                throw $this->misconfigured(sprintf('the transport "%s" has no failure transport', $name));
+            if ($failure !== null) {
+                $hosts[$name] = $failure;
             }
-
-            if (!isset($declarations[$failure])) {
-                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is not in the messenger topology', $failure, $name));
-            }
-
-            $failureDsn = $this->dsn($declarations[$failure]);
-
-            if (!DurableFailureTransports::isDurable($container, $failureDsn)) {
-                throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is %s, not a durable failure transport (durable schemes here: %s)', $failure, $name, $this->scheme($failureDsn), implode(', ', DurableFailureTransports::schemes($container)) ?: 'none'));
-            }
-
-            $hosts[$name] = $failure;
         }
 
         return $hosts;
+    }
+
+    /**
+     * The failure transport of a transport of Action Scheduler, checked; null
+     * for any other transport.
+     *
+     * @param array<string, TransportDeclaration> $declarations
+     */
+    private function failureOf(ContainerBuilder $container, array $declarations, TransportDeclaration $declaration): ?string
+    {
+        $name = $declaration->name;
+        $dsn = $this->dsn($declaration);
+
+        if (str_starts_with($dsn, WpFailureTransportFactory::SCHEME) && WpFailureTransportFactory::table($dsn) !== $this->failureTable) {
+            throw $this->misconfigured(sprintf('the failure transport "%s" uses the table "%s", not WpPluginOptions::$failureTable (%s)', $name, WpFailureTransportFactory::table($dsn), $this->failureTable ?? 'null'));
+        }
+
+        if (!str_starts_with($dsn, WpActionSchedulerTransportFactory::SCHEME)) {
+            return null;
+        }
+
+        $failure = $declaration->failureTransport;
+
+        if ($failure === null) {
+            throw $this->misconfigured(sprintf('the transport "%s" has no failure transport', $name));
+        }
+
+        if (!isset($declarations[$failure])) {
+            throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is not in the messenger topology', $failure, $name));
+        }
+
+        $failureDsn = $this->dsn($declarations[$failure]);
+
+        if (!DurableFailureTransports::isDurable($container, $failureDsn)) {
+            throw $this->misconfigured(sprintf('the failure transport "%s" of "%s" is %s, not a durable failure transport (durable schemes here: %s)', $failure, $name, $this->scheme($failureDsn), implode(', ', DurableFailureTransports::schemes($container)) ?: 'none'));
+        }
+
+        return $failure;
     }
 
     /**

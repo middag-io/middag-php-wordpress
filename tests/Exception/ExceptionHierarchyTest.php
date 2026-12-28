@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Exception;
 
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Exception\HookRegistrationException;
 use Middag\WordPress\Exception\SettingsRenderException;
 use Middag\WordPress\Exception\WordPressAdapterException;
@@ -40,8 +41,14 @@ final class ExceptionHierarchyTest extends TestCase
     #[Test]
     public function everyAdapterExceptionExtendsTheBase(): void
     {
-        foreach ([HookRegistrationException::class, SettingsRenderException::class, WordPressDatabaseException::class] as $class) {
+        foreach ([HookRegistrationException::class, SettingsRenderException::class] as $class) {
             self::assertSame(WordPressAdapterException::class, get_parent_class($class), $class);
         }
+    }
+
+    #[Test]
+    public function aFailureOfTheDatabaseIsThePersistenceExceptionOfTheFramework(): void
+    {
+        self::assertSame(MiddagPersistenceException::class, get_parent_class(WordPressDatabaseException::class));
     }
 }

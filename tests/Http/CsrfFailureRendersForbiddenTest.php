@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Http;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Tests\Admin\AdminEntryTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\Admin\ThingsController;
@@ -70,7 +71,7 @@ final class CsrfFailureRendersForbiddenTest extends AdminEntryTestCase
         $rest = RestKernelHarness::kernel()->authorize(CsrfRestController::class, 'store', $request);
         self::assertInstanceOf(WP_Error::class, $rest);
         self::assertSame('csrf_token_mismatch', $rest->get_error_code());
-        self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch'], $rest->get_error_data());
+        self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch', 'request' => WpRequestId::current()], $rest->get_error_data());
 
         self::assertSame([], ThingsController::$ran);
     }

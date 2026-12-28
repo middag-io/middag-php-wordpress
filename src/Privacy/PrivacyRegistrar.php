@@ -15,6 +15,7 @@ namespace Middag\WordPress\Privacy;
 use Closure;
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
 use Middag\WordPress\Security\WpCallbackGate;
@@ -46,6 +47,12 @@ use WP_Error;
  * done. A provider method without
  * a capability is the gate's `LogicException` at every call.
  *
+ * A place that a module declares with the framework's
+ * {@see PersonalDataPlaceInterface} has an exporter and an eraser with no code in
+ * the plugin: the kernel calls {@see register()} when there is one. It has no
+ * action of the plugin, so the capability is the one of WordPress for its
+ * privacy tool, asked again here.
+ *
  * @api
  */
 final class PrivacyRegistrar
@@ -62,6 +69,7 @@ final class PrivacyRegistrar
     public function __construct(
         private readonly WpCallbackGate $gate,
         private readonly LoggerInterface $logger,
+        private readonly ?PersonalDataPlaces $places = null,
     ) {}
 
     /**
@@ -169,6 +177,13 @@ final class PrivacyRegistrar
             ];
         }
 
+        foreach ($this->places?->names() ?? [] as $key => $place) {
+            $exporters[$key] = [
+                'exporter_friendly_name' => $key,
+                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->places->export($place, $email, $page),
+            ];
+        }
+
         return $exporters;
     }
 
@@ -204,6 +219,13 @@ final class PrivacyRegistrar
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->gate->isGranted($provider, 'erase', WpSurface::Admin)
                     ? $provider->erase($email, $page)
                     : new WP_Error('forbidden', 'Sorry, you are not allowed to erase this personal data.', ['status' => 403]),
+            ];
+        }
+
+        foreach ($this->places?->names() ?? [] as $key => $place) {
+            $erasers[$key] = [
+                'eraser_friendly_name' => $key,
+                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->places->erase($place, $email),
             ];
         }
 

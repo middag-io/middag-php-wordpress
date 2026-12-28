@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Config;
 
+use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
+use Middag\Framework\Kernel\Enum\ConfigSource;
 use Middag\WordPress\Support\OptionSupport;
 
 /**
@@ -40,20 +42,19 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
         private string $optionPrefix = 'middaglib_',
     ) {}
 
-    public function get(string $key, ?string $entitySlug = null, string $default = ''): string
+    /**
+     * The first source that has a value answers: the entity's own variable,
+     * the entity's own option, the global variable, the global option, and
+     * then `$default`. A blank value counts as no value, so a person who
+     * clears a field gets the default back; with `$allowEmpty` it is a value
+     * like any other.
+     */
+    public function get(string $key, ?string $entitySlug = null, string $default = '', bool $allowEmpty = false): string
     {
-        // Per-entity (4-part): try <envPrefix>PROVIDER_KEY_SLUG first
-        if ($entitySlug !== null) {
-            $result = $this->resolve($key . '_' . $entitySlug);
-            if ($result !== '') {
-                return $result;
+        foreach ($this->values($key, $entitySlug) as [, , $value]) {
+            if ($value !== '' || $allowEmpty) {
+                return $value;
             }
-        }
-
-        // Global (3-part): <envPrefix>PROVIDER_KEY — also the fallback for single-entity setups
-        $result = $this->resolve($key);
-        if ($result !== '') {
-            return $result;
         }
 
         return $default;
@@ -64,20 +65,54 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
         return $this->get($key, $entitySlug) !== '';
     }
 
-    private function resolve(string $fullKey): string
+    /**
+     * The source that {@see get()} uses for this setting, and never its value.
+     * A variable is `Environment`, an option is `Screen`. A blank value counts
+     * as none, unless `$allowEmpty` says, as in {@see get()}, that it is an
+     * answer for this setting.
+     */
+    public function origin(string $key, ?string $entitySlug = null, bool $allowEmpty = false): ConfigOrigin
     {
-        // 1. Env var — highest priority
-        $envVal = getenv($this->envPrefix . strtoupper($fullKey));
-        if ($envVal !== false && $envVal !== '') {
-            return $envVal;
+        $winner = null;
+        $overridden = [];
+
+        foreach ($this->values($key, $entitySlug) as [$source, $name, $value]) {
+            if ($value === '' && !$allowEmpty) {
+                continue;
+            }
+
+            if ($winner === null) {
+                $winner = [$source, $name];
+            } elseif ($source !== $winner[0] && !\in_array($source, $overridden, true)) {
+                $overridden[] = $source;
+            }
         }
 
-        // 2. wp_options
-        $optVal = OptionSupport::get($this->optionPrefix . strtolower($fullKey));
-        if (is_string($optVal) && $optVal !== '') {
-            return $optVal;
-        }
+        return $winner === null ? new ConfigOrigin(ConfigSource::Default) : new ConfigOrigin($winner[0], $winner[1], $overridden);
+    }
 
-        return '';
+    /**
+     * What each source holds for the setting, in the order they answer; a
+     * source that holds nothing is not in the list.
+     *
+     * @return iterable<array{ConfigSource, string, string}> the source, the name in it and the value
+     */
+    private function values(string $key, ?string $entitySlug): iterable
+    {
+        foreach ($entitySlug === null ? [$key] : [$key . '_' . $entitySlug, $key] as $fullKey) {
+            $variable = $this->envPrefix . strtoupper($fullKey);
+            $value = getenv($variable);
+
+            if ($value !== false) {
+                yield [ConfigSource::Environment, $variable, $value];
+            }
+
+            $option = $this->optionPrefix . strtolower($fullKey);
+            $value = OptionSupport::get($option);
+
+            if (\is_string($value)) {
+                yield [ConfigSource::Screen, $option, $value];
+            }
+        }
     }
 }

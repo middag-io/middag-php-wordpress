@@ -278,6 +278,15 @@ final readonly class WpPrivateDirectory
     }
 
     /**
+     * Gives a file of the directory a second name, if that name is free: the
+     * disk makes it or refuses it, in one step.
+     */
+    public function makesHardLink(string $from, string $to): bool
+    {
+        return $this->probe->hardLink($from, $to);
+    }
+
+    /**
      * Whether a sub-directory of the checked directory is refused: a
      * symbolic link, open to others or writable by the group, or owned by
      * another user than the PHP process.

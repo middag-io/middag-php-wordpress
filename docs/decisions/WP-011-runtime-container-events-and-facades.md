@@ -2,7 +2,7 @@
 title: 'Runtime, container, events and facades: one plugin kernel class per plugin over the adapter base kernel'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-07
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, container, runtime, security]
 deciders: [leadership]
@@ -576,3 +576,12 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
   - keep every middag-io library at the version, and every Symfony package at the minor, of the other plugins on the site.
 - **The WordPress boilerplate:** ships the plugin `Kernel`, `PluginFacade`, `PluginHookFacade`, `PluginModel`, the registration of `InertiaRequestListener` through `WpBootstrap`, a main file with the `ABSPATH` guard, an `uninstall.php` of three lines, the nginx rule for the dump directory, and the tests of this record for its own kernel; it shows one user callback through `WpCallbackGate` and one system callback.
 - **The demo's WordPress shell:** is a plugin with its own plugin kernel, installed beside a second fixture plugin in one site, and shows both plugins serving a page and a REST route in one request without crossing containers, slots, nonces or sessions.
+
+## Amendments
+
+- **2026-12-28.** "Lifecycle" and "Multisite": on a network, a site whose uninstall throws is logged through `ErrorLogFallbackLogger`, with its number, and the next sites are cleaned; the session sweep goes also on a site whose `onUninstall()` throws. Before, the first failure stopped the uninstall of the sites after it. A single install still lets the exception reach WordPress.
+- **2026-12-28.** The environment in the key of the dump, and in the line of the log, is `staging` on a site that `wp_get_environment_type()` calls so; until then it was `prod`. What is loaded there is still what `prod` loads. Tests: `tests/Runtime/WpContainerCacheKeyTest` (`aStagingSiteHasADumpOfItsOwn`).
+- **2026-12-28.** The closed list of static points has one more, `Http\WpRequestId::$id`, the id of the web request outside the kernel. `WpKernel::resetAll()` clears it. `http_kernel` is built in boot step 8 in the `dev` and `test` environments.
+- **2026-12-28.** Failure: a plugin that did not boot also registers `WpBootFailurePrivacy`, an exporter and an eraser that answer a `WP_Error`, so a request of the privacy tool never looks complete without its data. They have no gate, because they only refuse.
+- **2026-12-28.** Boot step 6: the modules run under the framework's `BootFailurePolicyInterface`. A module of the plugin that throws is still a boot failure; one whose class is in the folder of another plugin (`plugin_basename()`) is left out by `BootIsolateFailurePolicy`, with a `critical` line, and the hooks added since the start of the step from the folder of its class are taken back. A plugin registers another policy in `services()`. Build step 11: `WpAccessPass`, `WpMessengerPass`, `WpDumpParametersPass` and `WpAccessCheck` add what they find to the framework's `StartErrors`, so one failure names every error; the parameters are read once more before the unused services are removed. The build writes one `warning` with the classes that production leaves out. Tests: `tests/Runtime/WpModulesTest::aModuleOfAnotherPluginThatFailsIsLeftOutWithItsHooks`, `::thePluginChoosesWhatHappensToAModuleThatFails`, `::aModuleOfALibraryIsOfThisPlugin`, `::everyErrorOfTheStartIsToldAtOnce`, `::whatProductionLeavesOutIsSaidOnce`.
+- **2026-12-28.** Build step 5: the build that compiles writes one `warning` with the modules that are off, from `ModuleLoader::off()`, each with the reason that `AbstractModule::whyDisabled()` gives or the module that it needs. The reason never enters the dumped container. Test: `WpModulesTest::theLogSaysOnceWhichModulesAreOffAndWhy`.

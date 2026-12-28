@@ -36,8 +36,14 @@ use ReflectionNamedType;
 #[CoversNothing] // Runs no line of src/: it reads source, reflection or documents.
 final class LoggerInjectionTest extends TestCase
 {
-    /** @var list<string> files under src/ that may build a logger: the kernel before its container */
-    private const array BEFORE_THE_CONTAINER = ['Runtime/WpKernel.php', 'Runtime/WpLibraryVersionNotice.php'];
+    /** @var list<string> files under src/ that may build a logger: the one of what runs without a container, with its filter */
+    private const array BEFORE_THE_CONTAINER = ['Logging/LoggerWithoutContainer.php'];
+
+    /**
+     * It writes no log: the console uses the public redactor of the framework,
+     * which is a logger, to hide the secrets of the text it prints.
+     */
+    private const array WRITES_NO_LOG = ['Bus/MessengerConsole.php' => 'RedactingLogger'];
 
     #[Test]
     public function noAdapterClassDefaultsALogger(): void
@@ -94,6 +100,10 @@ final class LoggerInjectionTest extends TestCase
                 if (\in_array($file, self::BEFORE_THE_CONTAINER, true)) {
                     $builders[$file] = true;
 
+                    continue;
+                }
+
+                if (self::WRITES_NO_LOG === [$file => $name]) {
                     continue;
                 }
 

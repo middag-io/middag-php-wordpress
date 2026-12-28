@@ -28,8 +28,9 @@ use Symfony\Component\Messenger\Stamp\ReceivedStamp;
  * A message without a user runs with no user. A stamp whose id is not an
  * integer above zero, or names no WordPress user, throws
  * `UnrecoverableMessageHandlingException`: no handler runs and the Worker
- * hands the message to the official failure listener, stamp unchanged. The
- * previous user is restored in a `finally`.
+ * hands the message to the official failure listener, stamp unchanged. So does
+ * a stamp of a person who acted as another within a limit: WordPress has no
+ * such limit to rebuild. The previous user is restored in a `finally`.
  *
  * @internal
  */
@@ -43,7 +44,14 @@ final class WpUserContextMiddleware implements MiddlewareInterface
             return $stack->next()->handle($envelope, $stack);
         }
 
-        $id = $envelope->last(UserContextStamp::class)?->getUserId();
+        $context = $envelope->last(UserContextStamp::class);
+
+        if (($context?->getImpersonation()->limit ?? []) !== []) {
+            // Run without the limit, the message would do more than the person was let to do.
+            throw new UnrecoverableMessageHandlingException(sprintf('%s was sent by a person who acted as another, with a limit that WordPress cannot rebuild.', $envelope->getMessage()::class));
+        }
+
+        $id = $context?->getUserId();
         $userId = 0;
 
         if ($id !== null) {

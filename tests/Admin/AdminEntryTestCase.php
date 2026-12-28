@@ -258,12 +258,13 @@ abstract class AdminEntryTestCase extends TestCase
 
         $emitter = $this->emitter();
         $headers = $emitter->headers;
-        unset($headers['Date']);
+        unset($headers['Date'], $headers['X-Request-Id']);
 
         return [
             'status' => $emitter->status,
             'headers' => $headers,
-            'body' => $emitter->body,
+            // Each request has its own id.
+            'body' => preg_replace('#<code>[0-9a-f]{16}</code>#', '', $emitter->body),
             'ended' => $this->ended,
             'ran' => ThingsController::$ran,
             'fallback' => PageFallback::$calls,

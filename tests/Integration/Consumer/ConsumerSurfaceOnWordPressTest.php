@@ -208,7 +208,7 @@ final class ConsumerSurfaceOnWordPressTest extends TestCase
     {
         $registrar = new MessengerCommandRegistrar($this->service(MessengerConsole::class), 'consumer-it');
 
-        self::assertSame(['consumer-it failed', 'consumer-it recurring run'], $registrar->commandNames());
+        self::assertSame(['consumer-it failed', 'consumer-it recurring run', 'consumer-it log debug'], $registrar->commandNames());
         self::assertFalse(\defined('WP_CLI'));
         self::assertFalse($registrar->register());
     }

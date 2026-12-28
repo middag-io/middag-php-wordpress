@@ -134,20 +134,26 @@ final class WpdbDeadlockInTransactionTest extends TestCase
     }
 
     #[Test]
-    public function aLockWaitTimeoutRollsBackOnlyTheStatementByDefault(): void
+    public function aLockWaitTimeoutThatTheWorkCatchesEndsTheBoundaryOfThePlugin(): void
     {
         $wpdb = $this->failing(self::TIMEOUT, '0');
         $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
 
-        $adapter->transaction(function (WpdbConnectionAdapter $connection): void {
-            try {
-                $this->call($connection, 'execute');
-            } catch (WordPressDatabaseException) {
-                // The transaction is still open: the work may go on.
-            }
-        });
+        try {
+            $adapter->transaction(function (WpdbConnectionAdapter $connection): void {
+                try {
+                    $this->call($connection, 'execute');
+                } catch (WordPressDatabaseException) {
+                    // The server kept the transaction, and the work goes on.
+                }
+            });
+            self::fail('A statement failed, so nothing is saved.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('Lock wait timeout', $wordPressDatabaseException->getMessage());
+            self::assertStringNotContainsString('ended by the server', $wordPressDatabaseException->getMessage());
+        }
 
-        self::assertSame('COMMIT', $wpdb->sent[array_key_last($wpdb->sent)]);
+        self::assertSame('ROLLBACK', $wpdb->sent[array_key_last($wpdb->sent)]);
     }
 
     #[Test]
@@ -180,12 +186,14 @@ final class WpdbDeadlockInTransactionTest extends TestCase
         $second = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_'));
 
         foreach ([$first, $second, $first] as $adapter) {
-            $adapter->transaction(function (WpdbConnectionAdapter $connection): void {
-                try {
+            try {
+                $adapter->transaction(function (WpdbConnectionAdapter $connection): void {
                     $this->call($connection, 'execute');
-                } catch (WordPressDatabaseException) {
-                }
-            });
+                });
+                self::fail('The statement times out.');
+            } catch (WordPressDatabaseException) {
+                // Each one asks if the server rolled the transaction back.
+            }
         }
 
         self::assertSame(1, $wpdb->settingReads);

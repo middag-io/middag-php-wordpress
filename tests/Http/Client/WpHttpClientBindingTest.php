@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Http\Client;
 
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
+use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Client\WpHttpOptions;
@@ -26,6 +28,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -47,7 +50,8 @@ final class WpHttpClientBindingTest extends TestCase
 
         $definition = $builder->findDefinition(HttpClientInterface::class);
         self::assertSame([WpHttpClientFactory::class, 'create'], $definition->getFactory());
-        self::assertSame([], $definition->getArguments());
+        self::assertEquals([new Reference(RequestId::class)], $definition->getArguments());
+        self::assertInstanceOf(RequestIdHttpClient::class, WpHttpClientFactory::create(new RequestId()));
 
         $client = WpHttpClientFactory::build(new WpHttpOptions(), new WpDestinationGuard(static fn (): array => []));
         // The site-proxy lock in front, the framework's guarded client behind it.

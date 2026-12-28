@@ -50,6 +50,27 @@ final class FieldRendererTest extends TestCase
     }
 
     #[Test]
+    public function aPasswordNeverShowsTheStoredValue(): void
+    {
+        $GLOBALS['__wp_test_options']['acme_key'] = 'stored-value';
+
+        $html = $this->renderer->render(new Field('acme_key', 'Key', FieldType::Password));
+
+        self::assertStringNotContainsString('stored-value', $html);
+        self::assertStringContainsString('id="acme_key" name="acme_key[typed]" value=""', $html);
+        self::assertStringContainsString('name="acme_key[remove]"', $html);
+    }
+
+    #[Test]
+    public function aPasswordWithNothingStoredHasNothingToRemove(): void
+    {
+        $html = $this->renderer->render(new Field('acme_key', 'Key', FieldType::Password, attributes: ['autocomplete' => 'off']));
+
+        self::assertStringNotContainsString('remove', $html);
+        self::assertSame(1, substr_count($html, 'autocomplete='), $html);
+    }
+
+    #[Test]
     public function textareaRendersCurrentValueEscapedAsElementContent(): void
     {
         $GLOBALS['__wp_test_options']['acme_bio'] = 'a"b<c>';

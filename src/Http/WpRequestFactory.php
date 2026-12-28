@@ -61,6 +61,8 @@ final readonly class WpRequestFactory
      */
     public const string REST_REQUEST_ATTRIBUTE = '_middaglib_wp_rest_request';
 
+    private const array SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY'];
+
     private const array BODY_METHODS = ['PUT', 'PATCH', 'DELETE'];
 
     private const array FORWARDED_SERVER_KEYS = [
@@ -201,6 +203,10 @@ final readonly class WpRequestFactory
      * Convert a REST request. Its bags come from WordPress already unslashed
      * and are not unslashed again; `get_param()` and friends are never called.
      *
+     * A method written in the request never turns a write into a read:
+     * WordPress routes a POST with `?_method=GET` as a GET, and the request
+     * built here stays the POST the client sent, so its origin is checked.
+     *
      * @throws LogicException before the WordPress `init` action, or when the stored URL option is unusable
      */
     public function fromRestRequest(WP_REST_Request $request): Request
@@ -208,9 +214,15 @@ final readonly class WpRequestFactory
         $this->assertInit();
 
         $server = wp_unslash($_SERVER);
-        $server['REQUEST_METHOD'] = $request->get_method();
+        $write = $this->writeSentAs($request->get_method());
+        $server['REQUEST_METHOD'] = $write ?? $request->get_method();
         $server = $this->withOrigin($server, WpSurface::Rest);
-        $server = $this->withMethodOverride($server, $request->get_body_params(), $request->get_query_params());
+
+        if ($write === null) {
+            $server = $this->withMethodOverride($server, $request->get_body_params(), $request->get_query_params());
+        } else {
+            unset($server['HTTP_X_HTTP_METHOD_OVERRIDE']);
+        }
 
         // Route captures first: the two reserved attributes below can never
         // be shadowed by a capture, and a capture can never be shadowed by a
@@ -239,6 +251,10 @@ final readonly class WpRequestFactory
 
         foreach (self::FORWARDED_HEADERS as $name) {
             $converted->headers->remove($name);
+        }
+
+        if ($write !== null) {
+            $converted->headers->remove('X-HTTP-Method-Override');
         }
 
         // The origin, not the client, decides the host.
@@ -304,6 +320,26 @@ final readonly class WpRequestFactory
         if (0 === did_action('init')) {
             throw new LogicException('A request cannot be built before the WordPress "init" action: the superglobals are only slashed after "plugins_loaded".');
         }
+    }
+
+    /**
+     * The physical method of a write that names a safe method in itself, or
+     * null. WordPress takes the name from `$_GET['_method']` or else from the
+     * `X-HTTP-Method-Override` header, whatever the physical method. A request
+     * a plugin makes by itself (`rest_do_request()`) names none.
+     */
+    private function writeSentAs(string $method): ?string
+    {
+        $physical = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $named = $_GET['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? null;
+
+        if (!\is_string($named) || \in_array($physical, self::SAFE_METHODS, true)) {
+            return null;
+        }
+
+        $method = strtoupper($method);
+
+        return $method === strtoupper($named) && \in_array($method, self::SAFE_METHODS, true) ? $physical : null;
     }
 
     /**

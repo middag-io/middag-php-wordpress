@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Conformance;
 
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
@@ -50,7 +51,7 @@ final class UnknownCapabilityDeniesTest extends UnknownCapabilityDeniesConforman
         self::assertInstanceOf(WpRestKernel::class, $rest);
         $callback = $rest->authorize(KitController::class, 'unmapped', new ConfigurableRestRequest());
         self::assertInstanceOf(WP_Error::class, $callback);
-        self::assertSame(['status' => 403, 'error' => 'forbidden'], $callback->get_error_data());
+        self::assertSame(['status' => 403, 'error' => 'forbidden', 'request' => WpRequestId::current()], $callback->get_error_data());
         self::assertSame(403, $rest->handle(KitController::class, 'unmapped', new ConfigurableRestRequest())->get_status());
 
         // The kernel's own gate on a page request.

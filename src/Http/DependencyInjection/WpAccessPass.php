@@ -17,6 +17,7 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\WordPress\Http\Contract\RestControllerInterface;
 use Middag\WordPress\Runtime\WpBootstrap;
 use ReflectionClass;
@@ -57,6 +58,7 @@ final class WpAccessPass implements CompilerPassInterface
     public function process(ContainerBuilder $container): void
     {
         $reader = new AccessRequirementReader();
+        $errors = StartErrors::of($container);
 
         foreach (array_keys($container->findTaggedServiceIds(WpBootstrap::REST_CONTROLLER_TAG)) as $id) {
             $definition = $container->findDefinition($id);
@@ -70,12 +72,12 @@ final class WpAccessPass implements CompilerPassInterface
                 $requirements = $reader->forAction($class, $action);
 
                 if ($requirements->source !== AccessSource::OptOut && $requirements->requirements === []) {
-                    throw new LogicException(sprintf(
+                    $errors->add(new LogicException(sprintf(
                         'The REST route %s, action %s::%s(), requires login and declares no capability; on WordPress any visitor can be a logged-in user. Declare #[Auth(capabilities: [...])] with a key of the capability map, or #[Auth(login: false)] for a public route.',
                         $route,
                         $class,
                         $action,
-                    ));
+                    )));
                 }
             }
         }
@@ -96,14 +98,16 @@ final class WpAccessPass implements CompilerPassInterface
                 $requirements = $reader->forAction($class, $action);
 
                 if ($requirements->source !== AccessSource::OptOut && $requirements->requirements === []) {
-                    throw new LogicException(sprintf(
+                    $errors->add(new LogicException(sprintf(
                         'The callback action %s::%s() requires login and declares no capability; on WordPress any visitor can be a logged-in user. Declare #[Auth(capabilities: [...])] with a key of the capability map, or #[Auth(login: false)].',
                         $class,
                         $action,
-                    ));
+                    )));
                 }
             }
         }
+
+        $errors->settle();
     }
 
     /**

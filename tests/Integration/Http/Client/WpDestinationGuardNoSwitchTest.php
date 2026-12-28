@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Client;
 
+use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\Client\WpDestinationGuard;
 use Middag\WordPress\Http\Client\WpHttpClientFactory;
 use Middag\WordPress\Http\Client\WpHttpOptions;
@@ -57,12 +58,12 @@ final class WpDestinationGuardNoSwitchTest extends GuardOnWordPressTestCase
         }
 
         $client = $this->client([self::HOME => ['127.0.0.1']]);
-        $system = WpHttpClientFactory::create();
+        $system = WpHttpClientFactory::create(new RequestId());
 
         foreach ([
             'name' => fn (): int => $client->request('GET', $this->url(self::HOME))->getStatusCode(),
-            'literal' => static fn (): int => $system->request('GET', 'http://127.0.0.1:' . self::$port . '/')->getStatusCode(),
-            'metadata' => static fn (): int => $system->request('GET', 'http://169.254.169.254/latest/meta-data/')->getStatusCode(),
+            'literal' => static fn (): int => $system->request('GET', 'https://127.0.0.1:' . self::$port . '/')->getStatusCode(),
+            'metadata' => static fn (): int => $system->request('GET', 'https://169.254.169.254/latest/meta-data/')->getStatusCode(),
             'resolve option' => fn (): int => $client->request('GET', $this->url(self::HOME), ['resolve' => [self::HOME => '93.184.215.14']])->getStatusCode(),
             'withOptions' => fn (): int => $client->withOptions(['resolve' => [self::HOME => '93.184.215.14'], 'verify_peer' => false])->request('GET', $this->url(self::HOME))->getStatusCode(),
             'built options' => fn (): int => WpHttpClientFactory::build(new WpHttpOptions(1.0, 0), new WpDestinationGuard(static fn (): array => ['127.0.0.1']))->request('GET', $this->url(self::HOME))->getStatusCode(),

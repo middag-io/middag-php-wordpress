@@ -488,6 +488,11 @@ if (!class_exists('wpdb')) {
             return 1;
         }
 
+        public function suppress_errors(bool $suppress = true): bool
+        {
+            return false;
+        }
+
         /**
          * The options table reads and writes the stubbed options for the two
          * statements of a claim: `INSERT IGNORE` of a row (1 row, or 0 when
@@ -496,6 +501,14 @@ if (!class_exists('wpdb')) {
          */
         protected function optionStatement(string $query, mixed &$result): bool
         {
+            // A named lock is free here, as there is one connection, unless a
+            // test gives the answer: '0' for held by another, null for none.
+            if (preg_match('/^SELECT (GET|RELEASE)_LOCK\(/', $query) === 1) {
+                $result = array_key_exists('__wp_test_named_lock', $GLOBALS) ? $GLOBALS['__wp_test_named_lock'] : '1';
+
+                return true;
+            }
+
             $table = preg_quote($this->options, '/');
 
             if (preg_match("/^INSERT IGNORE INTO `{$table}` \\(`option_name`, `option_value`, `autoload`\\) VALUES \\('((?:[^'\\\\]|\\\\.)*)', '((?:[^'\\\\]|\\\\.)*)', '[a-z]+'\\)$/", $query, $m) === 1) {
@@ -1027,6 +1040,14 @@ if (!function_exists('wp_next_scheduled')) {
     function wp_next_scheduled(string $hook, array $args = []): false|int
     {
         return $GLOBALS['__wp_test_next_scheduled'][$hook] ?? false;
+    }
+}
+
+// Stubbed wp_get_schedule() — reads $__wp_test_schedule[$hook].
+if (!function_exists('wp_get_schedule')) {
+    function wp_get_schedule(string $hook, array $args = []): false|string
+    {
+        return $GLOBALS['__wp_test_schedule'][$hook] ?? false;
     }
 }
 
@@ -1816,6 +1837,43 @@ if (!function_exists('doing_action')) {
     }
 }
 
+// Stubbed WP_Session_Tokens: the tokens of each user in $__wp_test_sessions.
+if (!class_exists('WP_Session_Tokens')) {
+    final class WP_Session_Tokens
+    {
+        private function __construct(private readonly int $user_id) {}
+
+        public static function get_instance(int $user_id): self
+        {
+            return new self($user_id);
+        }
+
+        public function create(int $expiration): string
+        {
+            $token = bin2hex(random_bytes(21));
+            $GLOBALS['__wp_test_sessions'][$this->user_id][$token] = $expiration;
+
+            return $token;
+        }
+
+        public function verify(string $token): bool
+        {
+            return isset($GLOBALS['__wp_test_sessions'][$this->user_id][$token]);
+        }
+
+        public function destroy_others(string $token_to_keep): void
+        {
+            // As WordPress does: a token that is not one of the user keeps nothing.
+            $GLOBALS['__wp_test_sessions'][$this->user_id] = array_intersect_key($GLOBALS['__wp_test_sessions'][$this->user_id] ?? [], [$token_to_keep => true]);
+        }
+
+        public function destroy_all(): void
+        {
+            unset($GLOBALS['__wp_test_sessions'][$this->user_id]);
+        }
+    }
+}
+
 if (!function_exists('wp_get_session_token')) {
     function wp_get_session_token(): string
     {
@@ -2081,6 +2139,24 @@ if (!function_exists('get_user_by')) {
         $user = $GLOBALS['__wp_test_users_by'][strtolower($field)][(string) $value] ?? null;
 
         return $user instanceof WP_User ? $user : false;
+    }
+}
+
+// Stubbed WP_User_Request and wp_get_user_request() — reads $__wp_test_user_requests[id].
+if (!class_exists('WP_User_Request')) {
+    class WP_User_Request
+    {
+        public string $email = '';
+
+        // A string, as WordPress keeps it.
+        public string $user_id = '0';
+    }
+}
+
+if (!function_exists('wp_get_user_request')) {
+    function wp_get_user_request(int $request_id): false|WP_User_Request
+    {
+        return $GLOBALS['__wp_test_user_requests'][$request_id] ?? false;
     }
 }
 
@@ -2515,10 +2591,27 @@ if (!function_exists('delete_site_option')) {
     }
 }
 
+if (!function_exists('wp_normalize_path')) {
+    function wp_normalize_path(string $path): string
+    {
+        return (string) preg_replace('|(?<=.)/+|', '/', str_replace('\\', '/', $path));
+    }
+}
+
 if (!function_exists('plugin_basename')) {
+    // As WordPress: the path below a folder of plugins, or the whole path
+    // without its first slash. `__wp_test_plugin_folders` lists the folders.
     function plugin_basename(string $file): string
     {
-        return basename(dirname($file)) . '/' . basename($file);
+        $file = wp_normalize_path($file);
+
+        foreach ($GLOBALS['__wp_test_plugin_folders'] ?? [] as $folder) {
+            if (str_starts_with($file, $folder . '/')) {
+                return substr($file, strlen($folder) + 1);
+            }
+        }
+
+        return trim($file, '/');
     }
 }
 

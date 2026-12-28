@@ -63,7 +63,7 @@ final class WpSchemaUpgraderTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['wpdb'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_option_autoload'], $GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages'], $GLOBALS['__wp_test_dbdelta_throw']);
+        unset($GLOBALS['wpdb'], $GLOBALS['__wp_test_named_lock'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_option_autoload'], $GLOBALS['__wp_test_dbdelta'], $GLOBALS['__wp_test_dbdelta_messages'], $GLOBALS['__wp_test_dbdelta_throw']);
     }
 
     #[Test]
@@ -205,6 +205,65 @@ final class WpSchemaUpgraderTest extends TestCase
 
         self::assertSame((time() + 1) . '|other', $GLOBALS['__wp_test_options'][self::LOCK] ?? null, "the other request's lock stays");
         self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    #[Test]
+    public function anOldLockIsTakenOnlyWhenItsRequestIsGone(): void
+    {
+        $old = (time() - 121) . '|running';
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $GLOBALS['__wp_test_options'][self::LOCK] = $old;
+        $GLOBALS['__wp_test_named_lock'] = '0';
+
+        $this->upgraderWith(static fn (): never => self::fail('Its request still runs.'))->run();
+
+        self::assertSame($old, $GLOBALS['__wp_test_options'][self::LOCK]);
+        self::assertSame(1, $GLOBALS['__wp_test_options'][self::VERSION]);
+    }
+
+    /**
+     * SQLite, a cluster that refuses named locks: the 120 seconds decide
+     * alone, a fresh lock is respected and an old one is taken.
+     */
+    #[Test]
+    public function withoutNamedLocksTheAgeDecidesAlone(): void
+    {
+        $GLOBALS['__wp_test_named_lock'] = null;
+        $GLOBALS['__wp_test_options'][self::VERSION] = 1;
+        $GLOBALS['__wp_test_options'][self::LOCK] = (time() - 60) . '|other';
+        $runs = 0;
+        $upgrader = $this->upgraderWith(static function () use (&$runs): void {
+            ++$runs;
+        });
+
+        $upgrader->run();
+        self::assertSame(0, $runs);
+
+        $GLOBALS['__wp_test_options'][self::LOCK] = (time() - 121) . '|dead';
+        $upgrader->run();
+        self::assertSame(1, $runs);
+        self::assertSame(3, $GLOBALS['__wp_test_options'][self::VERSION]);
+        self::assertArrayNotHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
+    }
+
+    #[Test]
+    public function twoSitesOfOneDatabaseServerNeverWaitForEachOther(): void
+    {
+        $statements = [];
+
+        foreach (['wp_options', 'wp_2_options'] as $options) {
+            $this->wpdb->calls = [];
+            $this->wpdb->options = $options;
+            $GLOBALS['__wp_test_options'] = [self::VERSION => 1];
+            $this->upgraderWith(static fn (): null => null)->run();
+
+            $taken = array_values(array_filter(array_map(static fn (array $call): string => $call['method'] === 'get_var' ? (string) $call['args'][0] : '', $this->wpdb->calls), static fn (string $sql): bool => str_contains($sql, 'GET_LOCK')));
+            self::assertNotSame([], $taken);
+            self::assertStringContainsString("DATABASE(), '.', '" . $options . '.' . self::LOCK . "'", $taken[0], 'the name carries the database and the table prefix');
+            $statements[] = $taken[0];
+        }
+
+        self::assertCount(2, array_unique($statements));
     }
 
     #[Test]

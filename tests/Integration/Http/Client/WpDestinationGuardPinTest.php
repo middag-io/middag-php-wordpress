@@ -86,11 +86,11 @@ final class WpDestinationGuardPinTest extends GuardOnWordPressTestCase
         $port = self::$port;
 
         foreach ([
-            'http://127.0.0.1:' . $port . '/final',
-            'http://169.254.169.254/latest/meta-data/',
-            'http://[::1]:' . $port . '/final',
-            'http://[::ffff:127.0.0.1]:' . $port . '/final',
-            'http://10.0.0.1/',
+            'https://127.0.0.1:' . $port . '/final',
+            'https://169.254.169.254/latest/meta-data/',
+            'https://[::1]:' . $port . '/final',
+            'https://[::ffff:127.0.0.1]:' . $port . '/final',
+            'https://10.0.0.1/',
             $this->url(self::HOME, '/final'),
             'file:///etc/passwd',
             'gopher://127.0.0.1:' . $port . '/_x',

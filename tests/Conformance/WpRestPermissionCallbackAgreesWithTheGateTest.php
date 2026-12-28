@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Conformance;
 
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
@@ -177,13 +178,13 @@ final class WpRestPermissionCallbackAgreesWithTheGateTest extends TestCase
 
         [$status, $code] = self::MAPPING[$outcome->name];
         self::assertInstanceOf(WP_Error::class, $callback, $scenario);
-        self::assertSame(['status' => $status, 'error' => $code], $callback->get_error_data(), $scenario);
+        self::assertSame(['status' => $status, 'error' => $code, 'request' => WpRequestId::current()], $callback->get_error_data(), $scenario);
         self::assertSame($code, $callback->get_error_code(), $scenario);
         self::assertSame($status, $listener->get_status(), $scenario);
         self::assertSame($code, $this->errorOf($listener), $scenario);
         // One vocabulary (WP-007, rule 10): the WP_Error of the permission
         // callback carries the envelope the kernel rendered, not a mapping.
-        self::assertSame(['status' => $listener->get_status(), 'error' => $this->errorOf($listener)], $callback->get_error_data(), $scenario);
+        self::assertSame(['status' => $listener->get_status(), 'error' => $this->errorOf($listener), 'request' => WpRequestId::current()], $callback->get_error_data(), $scenario);
         self::assertSame($this->errorOf($listener), $callback->get_error_code(), $scenario);
         self::assertSame([], KitController::$ran, $scenario);
 

@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Http\Response;
 
+use Middag\Framework\Exception\ErrorCode;
+use Middag\Framework\Observability\RequestId;
+use Middag\WordPress\Http\WpRequestId;
 use WP_REST_Response;
 
 /**
@@ -19,27 +22,31 @@ use WP_REST_Response;
  *
  * All responses always include: success, data, meta, message, errors.
  *
- * 7 canonical error codes:
- *   VALIDATION_ERROR (422), AUTHENTICATION_ERROR (401), AUTHORIZATION_ERROR (403),
- *   NOT_FOUND (404), CONFLICT (409), RATE_LIMIT (429), INTERNAL_ERROR (500)
+ * The codes of the errors are the framework's, one table for every host
+ * ({@see ErrorCode}): `validation_failed` (422), `unauthorized` (401), `forbidden`
+ * (403), `not_found` (404), `conflict` (409), `rate_limited` (429) and
+ * `server_error` (500).
+ *
+ * Every error also says the id of the request, in `errors.request` and in the
+ * header `X-Request-Id`. The lines of the log of the plugin have the same id.
  *
  * @api
  */
 final class RestResponse
 {
-    public const string ERR_VALIDATION = 'VALIDATION_ERROR';
+    public const string ERR_VALIDATION = ErrorCode::VALIDATION_FAILED;
 
-    public const string ERR_AUTHENTICATION = 'AUTHENTICATION_ERROR';
+    public const string ERR_AUTHENTICATION = ErrorCode::UNAUTHORIZED;
 
-    public const string ERR_AUTHORIZATION = 'AUTHORIZATION_ERROR';
+    public const string ERR_AUTHORIZATION = ErrorCode::FORBIDDEN;
 
-    public const string ERR_NOT_FOUND = 'NOT_FOUND';
+    public const string ERR_NOT_FOUND = ErrorCode::NOT_FOUND;
 
-    public const string ERR_CONFLICT = 'CONFLICT';
+    public const string ERR_CONFLICT = ErrorCode::CONFLICT;
 
-    public const string ERR_RATE_LIMIT = 'RATE_LIMIT';
+    public const string ERR_RATE_LIMIT = ErrorCode::RATE_LIMITED;
 
-    public const string ERR_INTERNAL = 'INTERNAL_ERROR';
+    public const string ERR_INTERNAL = ErrorCode::SERVER_ERROR;
 
     // -------------------------------------------------------------------------
     // Success responses
@@ -97,13 +104,15 @@ final class RestResponse
         int $status = 400,
         ?array $errors = null,
     ): WP_REST_Response {
+        $request = WpRequestId::current();
+
         return new WP_REST_Response([
             'success' => false,
             'data' => null,
             'meta' => null,
             'message' => $message,
-            'errors' => array_merge(['code' => $code], $errors ?? []),
-        ], $status);
+            'errors' => array_merge(['code' => $code], $errors ?? [], ['request' => $request]),
+        ], $status, [RequestId::HEADER => $request]);
     }
 
     /** 401 — Missing, invalid, or expired token. */

@@ -18,6 +18,7 @@ declare(strict_types=1);
 // register() refuses them, it registers its own field alone, as a plugin
 // would after the refusal.
 
+use Middag\WordPress\Settings\Enum\FieldType;
 use Middag\WordPress\Settings\Field;
 use Middag\WordPress\Settings\Section;
 use Middag\WordPress\Settings\SettingsPageRegistrar;
@@ -49,7 +50,7 @@ $GLOBALS['wp_filter'] = [
                 new Field('users_can_register', 'Registration'),
             ]), 'items.edit');
         } catch (LogicException) {
-            $pages->register('rest-fixture-settings', 'rest_fixture_settings', $tabs([new Field('rest_fixture_name', 'Name')]), 'items.edit');
+            $pages->register('rest-fixture-settings', 'rest_fixture_settings', $tabs([new Field('rest_fixture_name', 'Name'), new Field('rest_fixture_secret', 'Secret', FieldType::Password)]), 'items.edit');
         }
     }, 'accepted_args' => 0]]],
 ];

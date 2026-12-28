@@ -12,11 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Bus\Fixture;
 
+use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
+use Middag\Framework\Bus\Enum\OnLost;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Tests\Integration\Fixtures\RecordingErrorReporter;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -52,13 +56,16 @@ final class QueueFixtureKernel extends FixturePluginKernel
                 'failed' => new TransportOptions('wp-failure://default?table=' . self::FAILURE_TABLE),
             ],
             failureTransport: 'failed',
-            routing: [ConformanceCommand::class => ['async'], UserProbeCommand::class => ['async']],
+            routing: [ConformanceCommand::class => ['async'], UserProbeCommand::class => ['async'], HeldCommand::class => ['async'], LongWorkCommand::class => ['async']],
+            delivery: [LongWorkCommand::class => new Delivery(OnLost::Hold)],
         );
     }
 
     protected static function services(ContainerBuilder $builder): void
     {
+        $builder->register(ErrorReporterInterface::class, RecordingErrorReporter::class);
         $builder->register(ConformanceCommandHandler::class, ConformanceCommandHandler::class)->setAutoconfigured(true);
+        $builder->register(LongWorkHandler::class, LongWorkHandler::class)->setAutoconfigured(true)->setAutowired(true);
         $builder->register(UserProbeHandler::class, UserProbeHandler::class)->setAutoconfigured(true);
     }
 }

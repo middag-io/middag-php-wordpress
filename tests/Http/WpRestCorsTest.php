@@ -38,7 +38,18 @@ final class WpRestCorsTest extends TestCase
     {
         self::assertSame(['https://good.example'], WpRestCors::policy(CorsController::class, 'listed')?->origins);
         self::assertSame(['https://class.example'], WpRestCors::policy(ClassCorsController::class, 'show')?->origins);
-        self::assertNull(WpRestCors::policy(InheritedCorsController::class, 'show'));
+    }
+
+    /**
+     * As the framework reads it, so a route has one policy on every host.
+     */
+    #[Test]
+    public function thePolicyOfAParentClassOrOfATraitHolds(): void
+    {
+        self::assertSame(['https://class.example'], WpRestCors::policy(InheritedCorsController::class, 'show')?->origins);
+        self::assertSame(['https://method.example'], WpRestCors::policy(RewrittenCorsController::class, 'read')?->origins, 'a method that is written again keeps the one it had');
+        self::assertSame(['https://trait.example'], WpRestCors::policy(TraitCorsController::class, 'read')?->origins);
+        self::assertNull(WpRestCors::policy('No\Such\Controller', 'read'));
     }
 
     #[Test]
@@ -56,6 +67,13 @@ final class WpRestCorsTest extends TestCase
     }
 
     #[Test]
+    public function aPolicyThatNamesNoSiteOpensToNone(): void
+    {
+        self::assertSame([], WpRestCors::actual(new Cors(), 'https://any.example'));
+        self::assertSame([], WpRestCors::preflight(new Cors(), 'https://any.example', 'GET'));
+    }
+
+    #[Test]
     public function credentialsAreAllowedOnlyWhenDeclared(): void
     {
         $with = new Cors(origins: ['https://good.example'], credentials: true);
@@ -64,8 +82,8 @@ final class WpRestCorsTest extends TestCase
             ['Access-Control-Allow-Origin' => 'https://good.example', 'Access-Control-Allow-Credentials' => 'true'],
             WpRestCors::actual($with, 'https://good.example'),
         );
-        self::assertSame(['Access-Control-Allow-Origin' => '*'], WpRestCors::actual(new Cors(), 'https://any.example'));
-        self::assertSame([], WpRestCors::actual(new Cors(), null));
+        self::assertSame(['Access-Control-Allow-Origin' => '*'], WpRestCors::actual(new Cors(['*']), 'https://any.example'));
+        self::assertSame([], WpRestCors::actual(new Cors(['*']), null));
     }
 
     #[Test]
@@ -84,7 +102,7 @@ final class WpRestCorsTest extends TestCase
         ], WpRestCors::preflight($cors, 'https://good.example', 'POST'));
         self::assertSame(
             ['Access-Control-Allow-Origin' => '*', 'Access-Control-Allow-Methods' => 'PATCH'],
-            WpRestCors::preflight(new Cors(), 'https://any.example', 'PATCH'),
+            WpRestCors::preflight(new Cors(['*']), 'https://any.example', 'PATCH'),
         );
     }
 }
@@ -107,3 +125,30 @@ class ClassCorsController
 
 /** @internal */
 final class InheritedCorsController extends ClassCorsController {}
+
+/** @internal */
+#[Cors(origins: ['https://class.example'])]
+class ParentCorsController
+{
+    #[Cors(origins: ['https://method.example'])]
+    public function read(): void {}
+}
+
+/** @internal */
+final class RewrittenCorsController extends ParentCorsController
+{
+    public function read(): void {}
+}
+
+/** @internal */
+trait ReadsWithCors
+{
+    #[Cors(origins: ['https://trait.example'])]
+    public function read(): void {}
+}
+
+/** @internal */
+final class TraitCorsController
+{
+    use ReadsWithCors;
+}

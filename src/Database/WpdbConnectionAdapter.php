@@ -18,6 +18,7 @@ use InvalidArgumentException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use mysqli;
@@ -106,6 +107,27 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * change of the shape raises it.
      */
     private const int STATE_VERSION = 1;
+
+    /**
+     * The property of the `$wpdb` object that holds the work to run after the
+     * commit (see {@see afterCommit()}): a `stdClass` with `version` (int),
+     * `open` (int), `works` (a list of closures) and `running` (the list that
+     * runs now, or null). It is apart from the
+     * transaction state, so a copy of this package from before it keeps its
+     * boundaries working.
+     */
+    private const string AFTER_COMMIT = 'middaglib_after_commit';
+
+    private const int AFTER_COMMIT_VERSION = 1;
+
+    /**
+     * The property of the `$wpdb` object that says, by depth, which plugin
+     * opened each boundary and the first failure that ends it (see
+     * {@see transaction()}): a `stdClass` with `owners` and `failures`. A copy
+     * of this package from before it neither writes nor reads it, and its
+     * boundaries are savepoints, as before.
+     */
+    private const string BOUNDARIES = 'middaglib_transaction_boundaries';
 
     private SqlDialectInterface $dialect;
 
@@ -236,7 +258,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
 
@@ -291,9 +313,50 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Keeps a work for after the outermost commit, or runs it now when no
+     * transaction is open.
+     *
+     * The work gets `true` after the commit, and `false` when the transaction
+     * ended with no answer from the server that it was committed; it is not
+     * called at all when the part of the transaction that registered it was
+     * rolled back. It must not throw.
+     *
+     * The answer is `false`, and the work is not kept, when a boundary around
+     * this call belongs to a copy of this package that does not know the list
+     * (before 2.0.0-rc.20), or when the server already ended the transaction:
+     * the end of that transaction cannot be seen from here.
+     *
+     * @internal called by {@see WpTransactionManager::afterCommit()}
+     *
+     * @param Closure(bool): void $work
+     */
+    public function afterCommit(Closure $work): bool
+    {
+        $depth = $this->transactionState->depth;
+
+        if ($depth === 0) {
+            $this->settle([$work], true);
+
+            return true;
+        }
+
+        $pending = $this->afterCommitState();
+
+        if (!$pending instanceof stdClass || $pending->open !== $depth || $this->transactionState->ended) {
+            return false;
+        }
+
+        $pending->works[] = $work;
+
+        return true;
+    }
+
+    /**
      * Runs the work in a transaction, or in a savepoint when one is open: a
-     * failure rolls back its own work and is rethrown, and an outer
-     * transaction is not doomed by it. A write to a table whose engine has no
+     * failure rolls back its own work and is rethrown. The first failure of a
+     * plugin, a nested call or a statement that the database refused, ends
+     * every boundary of that plugin: nothing of it is saved, also when the work
+     * catches it. The boundary of another plugin goes on. A write to a table whose engine has no
      * transactions (MyISAM, on old installs) is not undone by the rollback.
      * The transaction belongs to the connection: a call on another adapter
      * over the same `$wpdb`, such as another plugin's, nests in it.
@@ -332,9 +395,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function transaction(callable $work): mixed
     {
         // The outermost call owns the real transaction; a nested call runs in a
-        // SAVEPOINT, so its failure rolls back only its own work.
+        // SAVEPOINT, so the failure of another plugin rolls back only its own
+        // work. A failure of this plugin ends every boundary of this plugin.
         $state = $this->transactionState;
         $depth = $state->depth;
+        $boundaries = $this->boundaries();
         $savepoint = 'wp_adapter_sp_' . $depth;
 
         if ($state->version !== self::STATE_VERSION) {
@@ -342,7 +407,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($depth > 0 && $state->ended) {
-            throw new WordPressDatabaseException('The transaction was ended by the server; no boundary opens in it.');
+            throw $this->refusal('The transaction was ended by the server; no boundary opens in it.');
         }
 
         if ($depth === 0) {
@@ -367,22 +432,78 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         ++$state->depth;
+        $boundaries->owners[$depth] = $this->tables->pluginPrefix();
+        $boundaries->failures[$depth] = null;
+        $pending = $this->afterCommitState();
+        $open = $depth === 0 ? 0 : (int) ($pending->open ?? 0);
+        $works = $depth === 0 ? [] : (array) ($pending->works ?? []);
+
+        if ($pending instanceof stdClass) {
+            $pending->open = $open + 1;
+            $pending->works = $works;
+        }
+
+        $queue = AfterCommit::queue($this->wpdb);
+        $queue->open();
 
         try {
             $result = $work($this);
+            $first = $this->firstFailure($depth);
+
+            if ($first instanceof Throwable && !$state->ended) {
+                // An inner part failed and the work caught it: nothing is saved.
+                throw $first;
+            }
         } catch (Throwable $throwable) {
+            $first = $this->firstFailure($depth) ?? $throwable;
+            unset($boundaries->owners[$depth]);
             $state->depth = $depth;
+
+            foreach (array_keys($boundaries->owners, $this->tables->pluginPrefix(), true) as $outer) {
+                if ($outer < $depth) {
+                    $boundaries->failures[$outer] ??= $first;
+                }
+            }
+
+            // What the failed work registered goes with its rollback.
+            $queue->rollback();
+
+            if ($pending instanceof stdClass) {
+                $pending->open = $open;
+                $pending->works = $works;
+            }
+
             $this->control($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint, $throwable, true);
 
             throw $throwable;
         }
 
         $state->depth = $depth;
+        unset($boundaries->owners[$depth]);
+
+        if ($pending instanceof stdClass) {
+            $pending->open = $open;
+        }
 
         if ($depth > 0) {
-            $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            try {
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            } catch (Throwable $throwable) {
+                $queue->rollback();
+
+                throw $throwable;
+            }
+
+            $queue->commit();
 
             return $result;
+        }
+
+        $works = [];
+
+        if ($pending instanceof stdClass) {
+            $works = $pending->works;
+            $pending->works = [];
         }
 
         $released = null;
@@ -400,14 +521,29 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($state->ended) {
+            $queue->rollback();
+
             if (!$released instanceof WordPressDatabaseException) {
                 $this->control('ROLLBACK');
             }
 
-            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
+            $this->settle($works, false);
+
+            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released ?? $this->firstFailure($depth));
         }
 
-        $this->control('COMMIT', null, true);
+        try {
+            $this->control('COMMIT', null, true);
+        } catch (Throwable $throwable) {
+            $queue->rollback();
+            $this->settle($works, false);
+
+            throw $throwable;
+        }
+
+        // The cache first: a work that runs now may read it.
+        $queue->commit();
+        $this->settle($works, true);
 
         return $result;
     }
@@ -422,7 +558,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
 
@@ -446,7 +582,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
     }
@@ -467,7 +603,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
     }
@@ -1171,6 +1307,76 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Runs the works of a transaction that ended, in the order of
+     * registration, and tells each one whether it was committed. What a work
+     * asks for while the list runs, in a transaction of its own or outside
+     * one, goes to the end of the same list, also when another plugin's
+     * adapter asks.
+     *
+     * @param array<mixed> $works
+     */
+    private function settle(array $works, bool $committed): void
+    {
+        $next = [];
+
+        foreach ($works as $work) {
+            if ($work instanceof Closure) {
+                $next[] = [$work, $committed];
+            }
+        }
+
+        $pending = $this->afterCommitState();
+
+        if (!$pending instanceof stdClass) {
+            $pending = new stdClass();
+        }
+
+        if (\is_array($pending->running ?? null)) {
+            $pending->running = [...$pending->running, ...$next];
+
+            return;
+        }
+
+        $pending->running = $next;
+
+        try {
+            while ($pending->running !== []) {
+                [$work, $ended] = array_shift($pending->running);
+                $work($ended);
+            }
+        } finally {
+            $pending->running = null;
+        }
+    }
+
+    /**
+     * The list of the work to run after the commit, shared like the
+     * transaction state; null when the property holds a shape this copy does
+     * not know, which is left as it is.
+     *
+     * `open` counts the boundaries that keep the list. It equals the depth of
+     * the transaction, unless a copy from before the list opened one of them.
+     */
+    private function afterCommitState(): ?stdClass
+    {
+        $state = $this->wpdb->{self::AFTER_COMMIT} ?? null;
+
+        if ($state === null) {
+            $state = new stdClass();
+            $state->version = self::AFTER_COMMIT_VERSION;
+            $state->open = 0;
+            $state->works = [];
+            $state->running = null;
+            // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the list lives on the connection)
+            $this->wpdb->{self::AFTER_COMMIT} = $state;
+
+            return $state;
+        }
+
+        return $state instanceof stdClass && ($state->version ?? null) === self::AFTER_COMMIT_VERSION && \is_int($state->open ?? null) && \is_array($state->works ?? null) ? $state : null;
+    }
+
+    /**
      * The transaction state of the connection, kept on the `$wpdb` object.
      *
      * Each plugin on a site builds its own adapter, in its own container,
@@ -1227,6 +1433,44 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Who opened each boundary of this connection, and the failure that ends
+     * it, by depth (see {@see self::BOUNDARIES}).
+     */
+    private function boundaries(): stdClass
+    {
+        $boundaries = $this->wpdb->{self::BOUNDARIES} ?? null;
+
+        if (!$boundaries instanceof stdClass || !\is_array($boundaries->owners ?? null) || !\is_array($boundaries->failures ?? null)) {
+            $boundaries = new stdClass();
+            $boundaries->owners = [];
+            $boundaries->failures = [];
+            // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the state lives on the connection)
+            $this->wpdb->{self::BOUNDARIES} = $boundaries;
+        }
+
+        return $boundaries;
+    }
+
+    /**
+     * The refusal of a call that came after the server ended the transaction,
+     * with the first failure as its previous.
+     */
+    private function refusal(string $message): WordPressDatabaseException
+    {
+        return new WordPressDatabaseException($message, 0, $this->firstFailure($this->transactionState->depth - 1));
+    }
+
+    /**
+     * The first failure of a part of this plugin inside the boundary at `$depth`.
+     */
+    private function firstFailure(int $depth): ?Throwable
+    {
+        $failure = $this->boundaries()->failures[$depth] ?? null;
+
+        return $failure instanceof Throwable ? $failure : null;
+    }
+
+    /**
      * Checks a write in an open transaction before it is sent: once the
      * server ended the transaction, a write would run in autocommit and stay
      * whatever the outermost boundary does, so it is refused.
@@ -1238,7 +1482,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($this->transactionState->ended) {
-            throw new WordPressDatabaseException('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
+            throw $this->refusal('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
         }
 
         $this->assertSession();
@@ -1411,14 +1655,27 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * on. So a failure the work catches cannot let the outermost boundary
      * report a commit.
      */
-    private function failure(string $message): WordPressDatabaseException
+    private function failure(string $message): MiddagPersistenceException
     {
         $exception = new WordPressDatabaseException($message);
         $state = $this->transactionState;
+        $errno = $this->errno();
+
+        // ER_DUP_ENTRY, and the same failure with the name of the key.
+        if ($errno === 1062 || $errno === 1586) {
+            $exception = new MiddagDuplicateRecordException('A record with this key is already there.', 0, $exception);
+        }
+
+        // A statement that the database refused ends the boundaries of this
+        // plugin too, also when the work catches it, and never the ones of
+        // another plugin around or inside them.
+        foreach (array_keys($this->boundaries()->owners, $this->tables->pluginPrefix(), true) as $own) {
+            if ($own < $state->depth) {
+                $this->boundaries()->failures[$own] ??= $exception;
+            }
+        }
 
         if ($state->depth > 0) {
-            $errno = $this->errno();
-
             if (in_array($errno, [1213, 1206, 1020], true) || ($errno === 1205 && $this->rollsBackOnTimeout())) {
                 $state->ended = true;
             }
@@ -1445,6 +1702,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         return match (true) {
+            str_starts_with($this->wpdb->last_error, 'Duplicate entry ') => 1062,
             str_starts_with($this->wpdb->last_error, 'Deadlock found when trying to get lock') => 1213,
             str_starts_with($this->wpdb->last_error, 'Lock wait timeout exceeded') => 1205,
             str_starts_with($this->wpdb->last_error, 'The total number of locks exceeds the lock table size') => 1206,

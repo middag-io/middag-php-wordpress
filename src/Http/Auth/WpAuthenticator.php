@@ -14,14 +14,18 @@ namespace Middag\WordPress\Http\Auth;
 
 use ArrayObject;
 use Closure;
+use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Security\TargetPath;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 use WeakMap;
 use WP_Error;
+use WP_Session_Tokens;
 
 /**
  * The framework's authenticator port on WordPress (WP-008, rule 7).
@@ -76,6 +80,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     public function __construct(
         private LoggerInterface $logger,
         private ?Closure $bearerTokenCheck = null,
+        private ?RequestStack $requests = null,
     ) {
         $this->adopted = new WeakMap();
 
@@ -100,6 +105,37 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     public function logout(): void
     {
         throw new LogicException('WordPress owns the logout: call wp_logout(), never the adapter.');
+    }
+
+    /**
+     * Ends every login of the person, on every device: WordPress accepts none
+     * of their session tokens from the next request on, and the plugin's
+     * session of each one goes with it. `$keepCurrent` keeps the login that
+     * asks, only when the person is the one of this request.
+     *
+     * An application password is not a session and stays: WordPress revokes it
+     * on the profile of the user.
+     *
+     * @throws InvalidArgumentException when the id is not one of a WordPress user, a positive integer
+     */
+    public function endAllSessions(int|string $userId, bool $keepCurrent = false): void
+    {
+        $id = \is_int($userId) ? $userId : (preg_match('/^[1-9][0-9]*$/D', $userId) === 1 ? (int) $userId : 0);
+
+        if ($id <= 0) {
+            throw new InvalidArgumentException('The id of a WordPress user is a positive integer.');
+        }
+
+        $sessions = WP_Session_Tokens::get_instance($id);
+        $token = $keepCurrent && $id === get_current_user_id() ? wp_get_session_token() : '';
+
+        if ($token === '') {
+            $sessions->destroy_all();
+
+            return;
+        }
+
+        $sessions->destroy_others($token);
     }
 
     /**
@@ -192,9 +228,17 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
         return true;
     }
 
+    /**
+     * The login page of WordPress, which brings the user back to the page of
+     * the request. The page is the path and query the browser asked for, with
+     * no host, and only when it can be opened again: a read, never the target
+     * of a form.
+     */
     public function loginPath(): string
     {
-        return wp_login_url();
+        $request = $this->requests?->getMainRequest();
+
+        return wp_login_url($request instanceof Request ? TargetPath::targetOf($request) ?? '' : '');
     }
 
     /**

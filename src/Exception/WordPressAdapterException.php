@@ -17,8 +17,9 @@ use Middag\Framework\Exception\MiddagInfrastructureException;
 /**
  * Base exception for every failure the WordPress adapter raises on its own.
  *
- * It covers adapter-level failures: database access through `$wpdb`, hook
- * discovery and settings rendering. It extends the framework infrastructure
+ * It covers adapter-level failures, such as hook discovery and settings
+ * rendering. A failure of the database is a {@see WordPressDatabaseException},
+ * which extends the persistence exception of the framework. It extends the framework infrastructure
  * exception, so `catch (MiddagException)` and `catch (RuntimeException)` keep
  * catching it.
  *

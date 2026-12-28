@@ -13,13 +13,14 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Architecture;
 
 use FilesystemIterator;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use ReflectionClass;
+use ReflectionProperty;
 
 /**
  * Architecture guard: the adapter's static state is a closed list.
@@ -38,6 +39,7 @@ final class WpStaticSurfaceListTest extends TestCase
     private const string STATIC_DECLARATION = '/^\s*(?:(?:public|protected|private|readonly|final)\s+)*static\s+(?:\??[\w\\\|]+\s+)?\$(\w+)/m';
 
     private const array CLOSED_LIST = [
+        WpRequestId::class . '::$id',
         WpKernel::class . '::$kernels',
         WpKernel::class . '::$serving',
         WpKernel::class . '::$mainHandled',
@@ -63,33 +65,33 @@ final class WpStaticSurfaceListTest extends TestCase
         $expected = self::CLOSED_LIST;
         sort($expected);
 
-        self::assertSame($expected, $found, 'The static points of src/ are the closed list of WpKernel; inject an instance dependency instead.');
+        self::assertSame($expected, $found, 'The static points of src/ are a closed list; inject an instance dependency instead.');
     }
 
     #[Test]
     public function resetAllClearsEveryPoint(): void
     {
         $GLOBALS['__wp_test_actions'] = [];
-        $kernel = new ReflectionClass(WpKernel::class);
         $initial = [];
 
         foreach (self::CLOSED_LIST as $point) {
-            $name = substr($point, strpos($point, '$') + 1);
-            $initial[$name] = $kernel->getProperty($name)->getDefaultValue();
+            $property = new ReflectionProperty(...explode('::$', $point));
+            $initial[$point] = [$property, $property->getDefaultValue()];
         }
 
         AcmeKernel::init();
         WpKernel::claimMainRequest('acme');
         WpKernel::claimShutdownGuard();
+        WpRequestId::current();
 
-        foreach ($initial as $name => $default) {
-            self::assertNotSame($default, $kernel->getStaticPropertyValue($name), $name . ' must be set before the reset.');
+        foreach ($initial as $name => [$property, $default]) {
+            self::assertNotSame($default, $property->getValue(), $name . ' must be set before the reset.');
         }
 
         WpKernel::resetAll();
 
-        foreach ($initial as $name => $default) {
-            self::assertSame($default, $kernel->getStaticPropertyValue($name), $name . ' must be back to its default.');
+        foreach ($initial as $name => [$property, $default]) {
+            self::assertSame($default, $property->getValue(), $name . ' must be back to its default.');
         }
 
         unset($GLOBALS['__wp_test_actions']);

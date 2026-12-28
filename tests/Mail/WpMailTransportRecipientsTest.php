@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Mail;
 
+use Middag\Framework\Mail\RefusedRecipientsException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Envelope;
@@ -41,8 +42,8 @@ final class WpMailTransportRecipientsTest extends TestCase
         try {
             $this->transport()->send($this->email(), new Envelope(new Address('shop@example.com'), [new Address('ada@example.com'), new Address('eve@example.com')]));
             self::fail('An envelope-only recipient must be refused.');
-        } catch (TransportException $transportException) {
-            self::assertStringContainsString('eve@example.com', $transportException->getMessage());
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertEquals([new Address('eve@example.com')], $refusedRecipientsException->refused);
             self::assertSame([], $this->sent());
         }
 

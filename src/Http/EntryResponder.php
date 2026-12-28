@@ -16,6 +16,7 @@ use Closure;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Request\ExpectsJson;
+use Middag\Framework\Observability\RequestId;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
@@ -65,6 +66,9 @@ final readonly class EntryResponder
             $vary[] = 'X-Inertia';
             $response->setVary($vary);
         }
+
+        // The kernel did not answer, so its listener did not say the id.
+        $response->headers->set(RequestId::HEADER, WpRequestId::current());
 
         return $response;
     }

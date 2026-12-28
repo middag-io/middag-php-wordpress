@@ -218,6 +218,10 @@ final class FrontStatusOverHttpTest extends TestCase
         [$status, $headers] = $this->request('GET', '/front-it/orders/42', ['Accept: text/html']);
         self::assertSame(303, $status);
         self::assertStringContainsString('wp-login.php', $headers['location'] ?? '');
+
+        [, $headers] = $this->request('GET', '/front-it/orders/42?tab=items', ['Accept: text/html']);
+        parse_str((string) parse_url($headers['location'] ?? '', PHP_URL_QUERY), $query);
+        self::assertSame('/front-it/orders/42?tab=items', $query['redirect_to'] ?? null, 'the login brings the user back to the page');
     }
 
     /**

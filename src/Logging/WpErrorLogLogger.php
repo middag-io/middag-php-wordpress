@@ -30,8 +30,9 @@ use Throwable;
  *
  * Line format: `[<channel>] <LEVEL> <message> | actor=<actor> origin=<origin> | <context JSON>`.
  * Control characters and line breaks in the message, actor and origin are
- * escaped (`\n`, `\r`, `\xNN`) and the context is a single-line JSON document,
- * so a request value cannot forge a second log line. A throwable under the
+ * escaped (`\n`, `\r`, `\xNN`), and so is a `|`, the sign between the fields;
+ * the context is a single-line JSON document with the same sign escaped. So a
+ * request value can forge neither a second line nor another field. A throwable under the
  * `exception` key is written as `<class>: <message> at <file>:<line>` followed
  * by {@see TraceFormatter::format()}; no argument value is ever written.
  *
@@ -141,7 +142,7 @@ final class WpErrorLogLogger extends AbstractLogger
 
         // json_encode() escapes every control character, so the result is one physical line.
         // The only raw line break left is U+0085: json_encode() escapes U+2028 and U+2029.
-        return $encoded === false ? '"[context unserializable]"' : str_replace("\u{0085}", '\u0085', $encoded);
+        return $encoded === false ? '"[context unserializable]"' : str_replace(["\u{0085}", '|'], ['\u0085', '\u007C'], $encoded);
     }
 
     private function normalize(mixed $value): mixed
@@ -174,6 +175,7 @@ final class WpErrorLogLogger extends AbstractLogger
         ) ?? '';
 
         // Unicode line breaks (LS, PS, NEL) split lines in some log viewers.
-        return str_replace(["\u{2028}", "\u{2029}", "\u{0085}"], ['\u2028', '\u2029', '\x85'], $escaped);
+        // The `|` is the sign between the fields of the line.
+        return str_replace(["\u{2028}", "\u{2029}", "\u{0085}", '|'], ['\u2028', '\u2029', '\x85', '\x7C'], $escaped);
     }
 }

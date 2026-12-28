@@ -18,6 +18,7 @@ use Middag\Framework\Http\DefaultExceptionRenderer;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpDebug;
@@ -71,7 +72,7 @@ final class WpExceptionRendererTest extends TestCase
 
         self::assertInstanceOf(JsonResponse::class, $response);
         self::assertSame(422, $response->getStatusCode());
-        self::assertSame(['success' => false, 'error' => 'validation_failed', 'message' => 'Invalid input'], json_decode((string) $response->getContent(), true));
+        self::assertSame(['success' => false, 'error' => 'validation_failed', 'message' => 'Invalid input', 'request' => WpRequestId::current()], json_decode((string) $response->getContent(), true));
     }
 
     #[Test]
@@ -81,7 +82,7 @@ final class WpExceptionRendererTest extends TestCase
 
         $response = $this->render(403, 'forbidden', 'Not for you', false);
 
-        self::assertSame('<div class="notice notice-error"><p>Not for you</p></div>', $response->getContent());
+        self::assertSame('<div class="notice notice-error"><p>Not for you</p><p><code>' . WpRequestId::current() . '</code></p></div>', $response->getContent());
         self::assertSame(403, $response->getStatusCode());
     }
 
@@ -192,7 +193,7 @@ final class WpExceptionRendererTest extends TestCase
                 self::assertStringNotContainsString('.php', $body, 'no file and no trace');
             }
 
-            self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error'], json_decode($json, true));
+            self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error', 'request' => WpRequestId::current()], json_decode($json, true));
         }
     }
 

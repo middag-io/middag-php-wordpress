@@ -56,4 +56,12 @@ final class WpUserContextConformanceTest extends UserContextResolverConformanceT
     {
         return false;
     }
+
+    /**
+     * WordPress has no "act as another user".
+     */
+    protected function supportsImpersonation(): bool
+    {
+        return false;
+    }
 }

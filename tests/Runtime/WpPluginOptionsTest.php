@@ -68,6 +68,7 @@ final class WpPluginOptionsTest extends TestCase
             'empty vendor directory' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', vendorDirectory: '')],
             'empty container directory' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', containerDirectory: '')],
             'no redelivery before the failure table' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', maxRedeliveries: 0)],
+            'a time zone that is not a name' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', scheduleTimezone: 'Brasilia')],
             'a redelivery cap above 50' => [static fn (): WpPluginOptions => new WpPluginOptions($file, 'acme', 'acme_', maxRedeliveries: 51)],
         ];
     }

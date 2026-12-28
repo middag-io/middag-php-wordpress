@@ -36,14 +36,14 @@ final class WpDestinationGuardAssertConnectedTest extends GuardOnWordPressTestCa
 
         foreach (['127.0.0.1', '10.0.0.7', '169.254.169.254', '::1', '[::1]', 'fd00::1', '::ffff:127.0.0.1', 'not-an-ip'] as $ip) {
             try {
-                $guard->assertConnected($ip, 'http://public.test/');
+                $guard->assertConnected($ip, 'https://public.test/');
                 self::fail($ip . ' was accepted.');
             } catch (TransportException) {
                 $this->addToAssertionCount(1);
             }
 
             // A public address right after a refusal is accepted: no state.
-            $guard->assertConnected('93.184.215.14', 'http://public.test/');
+            $guard->assertConnected('93.184.215.14', 'https://public.test/');
         }
 
         // Through the client: the transport reports a public, a private and
@@ -55,7 +55,7 @@ final class WpDestinationGuardAssertConnectedTest extends GuardOnWordPressTestCa
 
         foreach (['public-1', 'private', 'public-2'] as $name) {
             try {
-                $outcome[$name] = $client->request('GET', 'http://' . self::HOME . '/' . $name)->getContent();
+                $outcome[$name] = $client->request('GET', 'https://' . self::HOME . '/' . $name)->getContent();
             } catch (TransportExceptionInterface) {
                 $outcome[$name] = 'refused';
             }
