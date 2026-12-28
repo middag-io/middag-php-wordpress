@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http;
 
+use Middag\Framework\Http\Security\SafeRequest;
 use Middag\WordPress\Http\WpRequestFactory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -83,6 +84,47 @@ final class WpRequestFactoryRestTest extends TestCase
         self::assertSame('DELETE', $request->getRealMethod());
         self::assertSame('DELETE', $request->getMethod());
         self::assertFalse($request->isMethodSafe());
+    }
+
+    #[Test]
+    public function aMethodWrittenInAWriteNeverMakesItARead(): void
+    {
+        $get = $_GET;
+
+        try {
+            foreach (['GET', 'get', 'HEAD', 'OPTIONS'] as $named) {
+                foreach (['POST', 'PUT', 'DELETE'] as $physical) {
+                    foreach (['query', 'header'] as $place) {
+                        $_GET = $place === 'query' ? ['_method' => $named] : [];
+                        $_SERVER['REQUEST_METHOD'] = $physical;
+                        unset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']);
+                        $rest = new ConfigurableRestRequest();
+                        $rest->set_method(strtoupper($named));
+
+                        if ($place === 'header') {
+                            $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = $named;
+                        }
+
+                        foreach ([false, true] as $honours) {
+                            $request = (new WpRequestFactory($honours))->fromRestRequest($rest);
+                            $label = "{$physical} named {$named} in the {$place}";
+                            self::assertSame($physical, $request->getMethod(), $label);
+                            self::assertFalse(SafeRequest::check($request), $label);
+                        }
+                    }
+                }
+            }
+
+            // A read a plugin asks for by itself, inside a write, stays a read.
+            $_GET = [];
+            unset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']);
+            $_SERVER['REQUEST_METHOD'] = 'POST';
+            $inner = new ConfigurableRestRequest();
+            $inner->set_method('GET');
+            self::assertTrue(SafeRequest::check((new WpRequestFactory())->fromRestRequest($inner)));
+        } finally {
+            $_GET = $get;
+        }
     }
 
     #[Test]

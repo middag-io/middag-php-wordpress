@@ -242,6 +242,11 @@ repeated here.
   the field still gets only the typed text. A plugin that prints the field with
   `FieldRenderer` and registers the option by itself passes
   `Field::resolveSanitizer()` as the `sanitize_callback`.
+- **A REST request sent as `POST`, `PUT`, `PATCH` or `DELETE` is a write,
+  whatever method its override names,** for the check of the nonce and in the
+  controller. What to do: send `X-WP-Nonce`; a client that only reads may send
+  a real `GET`. An application password and a confirmed bearer token need no
+  nonce.
 - **The privacy tool of WordPress reaches what the modules declare.** A class
   that implements the framework's `PersonalDataPlaceInterface` says one place
   where a module keeps data of a person. Each one is now an exporter and an

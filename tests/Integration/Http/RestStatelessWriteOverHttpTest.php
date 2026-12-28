@@ -309,6 +309,24 @@ final class RestStatelessWriteOverHttpTest extends TestCase
     }
 
     #[Test]
+    public function aWriteThatNamesAReadIsStillAWrite(): void
+    {
+        // A form of another site sends a POST; WordPress routes it as the GET
+        // that `?_method=` or the header names, to an address that is public.
+        foreach ([['&_method=GET', []], ['&_method=get', []], ['', ['X-HTTP-Method-Override: GET']]] as [$query, $headers]) {
+            [$status, $body] = $this->request('POST', self::NS . '/ping', ['Origin: https://other.example', 'Content-Type: application/x-www-form-urlencoded', ...$headers], 'a=1', $query);
+            self::assertSame(403, $status, $query . ': ' . $body);
+            self::assertSame('csrf_token_mismatch', $this->code($body));
+        }
+
+        // A read from a link of another site, and the client of an API, go on.
+        [$status, $body] = $this->request('GET', self::NS . '/ping', ['Origin: https://other.example']);
+        self::assertSame(200, $status, $body);
+        [$status, $body] = $this->request('POST', self::NS . '/items/5', [$this->basic()], '', '&_method=GET');
+        self::assertSame(200, $status, $body);
+    }
+
+    #[Test]
     public function anApplicationPasswordCountsOnlyWhenWordPressValidatedIt(): void
     {
         // A Basic header WordPress does not validate authenticates nobody: the
