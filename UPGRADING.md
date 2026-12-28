@@ -324,7 +324,6 @@ repeated here.
 - **With `WP_DEBUG`, a filter of the plugin that returns nothing gives a warning,**
   once, with the name of the callback. The value does not change. Look for a
   forgotten `return`.
-<!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)
 

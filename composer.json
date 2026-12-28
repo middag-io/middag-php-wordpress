@@ -22,7 +22,7 @@
   "require": {
     "php": "^8.3",
     "ext-json": "*",
-    "middag-io/framework": "dev-feat/2.0.0-contracts as 2.0.0-rc.41",
+    "middag-io/framework": "^2.0.0-rc.41",
     "psr/container": "^2.0",
     "psr/log": "^3.0",
     "symfony/cache": "^7.4 || ^8.1",
