@@ -43,7 +43,7 @@ final class SettingsSaveOverHttpTest extends TestCase
     {
         parent::setUpBeforeClass();
 
-        foreach (['default_role', 'users_can_register', 'rest_fixture_name'] as $option) {
+        foreach (['default_role', 'users_can_register', 'rest_fixture_name', 'rest_fixture_secret'] as $option) {
             self::$saved[$option] = get_option($option);
         }
 
@@ -110,6 +110,51 @@ final class SettingsSaveOverHttpTest extends TestCase
         update_option('default_role', 'subscriber');
         update_option('users_can_register', '0');
 
+        [$status, $response] = $this->save([
+            'rest_fixture_name' => 'saved by the plugin capability',
+            'default_role' => 'administrator',
+            'users_can_register' => '1',
+        ]);
+
+        // options.php saved the group and redirected back to the page.
+        self::assertSame(302, $status, $response);
+        self::assertSame('saved by the plugin capability', $this->stored('rest_fixture_name'));
+
+        // The options of WordPress posted with the group are not saved.
+        self::assertSame('subscriber', $this->stored('default_role'));
+        self::assertSame('0', $this->stored('users_can_register'));
+    }
+
+    #[Test]
+    public function aPasswordLeftBlankKeepsTheStoredOne(): void
+    {
+        update_option('rest_fixture_secret', 'first');
+
+        self::assertSame(302, $this->save(['rest_fixture_name' => 'x', 'rest_fixture_secret' => ['typed' => '']])[0]);
+        self::assertSame('first', $this->stored('rest_fixture_secret'));
+
+        self::assertSame(302, $this->save(['rest_fixture_name' => 'x', 'rest_fixture_secret' => ['typed' => 'second']])[0]);
+        self::assertSame('second', $this->stored('rest_fixture_secret'));
+
+        self::assertSame(302, $this->save(['rest_fixture_name' => 'x', 'rest_fixture_secret' => ['typed' => '', 'remove' => '1']])[0]);
+        wp_cache_flush();
+        self::assertSame('', get_option('rest_fixture_secret'));
+
+        // The first save of an option passes twice through its sanitizer.
+        delete_option('rest_fixture_secret');
+        self::assertSame(302, $this->save(['rest_fixture_name' => 'x', 'rest_fixture_secret' => ['typed' => 'third']])[0]);
+        self::assertSame('third', $this->stored('rest_fixture_secret'));
+    }
+
+    /**
+     * Posts the settings form of the plugin as its editor.
+     *
+     * @param array<string, mixed> $fields
+     *
+     * @return array{0: int, 1: string}
+     */
+    private function save(array $fields): array
+    {
         $expiration = time() + 3600;
         $token = WP_Session_Tokens::get_instance(self::$editor)->create($expiration);
         $loggedIn = wp_generate_auth_cookie(self::$editor, $expiration, 'logged_in', $token);
@@ -137,10 +182,7 @@ final class SettingsSaveOverHttpTest extends TestCase
             'action' => 'update',
             '_wpnonce' => $nonce,
             '_wp_http_referer' => '/wp-admin/options-general.php?page=rest-fixture-settings',
-            'rest_fixture_name' => 'saved by the plugin capability',
-            'default_role' => 'administrator',
-            'users_can_register' => '1',
-        ]);
+        ] + $fields);
         $context = stream_context_create(['http' => [
             'method' => 'POST',
             'header' => implode("\r\n", [
@@ -157,15 +199,10 @@ final class SettingsSaveOverHttpTest extends TestCase
         $lines = \function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
         self::assertNotSame([], $lines, 'No response from the php -S server.');
 
-        // options.php saved the group and redirected back to the page.
-        self::assertSame(302, (int) (explode(' ', $lines[0])[1] ?? 0), strip_tags(\is_string($response) ? substr($response, 0, 3000) : ''));
-        self::assertSame('saved by the plugin capability', $this->stored('rest_fixture_name'));
-
-        // The options of WordPress posted with the group are not saved.
-        self::assertSame('subscriber', $this->stored('default_role'));
-        self::assertSame('0', $this->stored('users_can_register'));
+        return [(int) (explode(' ', $lines[0])[1] ?? 0), strip_tags(\is_string($response) ? substr($response, 0, 3000) : '')];
     }
 
+    /** Null for an empty text too, as `get_var()` answers it. */
     private function stored(string $option): ?string
     {
         global $wpdb;

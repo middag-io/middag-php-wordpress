@@ -234,6 +234,14 @@ repeated here.
 - **`UserMeta::getAll()` leaves out more of what WordPress keeps for itself:**
   `session_tokens`, `community-events-location`, and the keys that end with
   `_capabilities` or `_user_level`. Read one of them by its name with `get()`.
+- **A password field of a settings page no longer shows what is stored.** The
+  control is empty; saved blank, it keeps the stored value, and a box beside
+  it, shown only when something is stored, removes it. The field is posted as
+  `<name>[typed]` and `<name>[remove]`, so a script or a style that looks for
+  `name="<name>"` looks for the `id`, which did not change. The sanitizer of
+  the field still gets only the typed text. A plugin that prints the field with
+  `FieldRenderer` and registers the option by itself passes
+  `Field::resolveSanitizer()` as the `sanitize_callback`.
 - **The privacy tool of WordPress reaches what the modules declare.** A class
   that implements the framework's `PersonalDataPlaceInterface` says one place
   where a module keeps data of a person. Each one is now an exporter and an

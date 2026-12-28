@@ -22,6 +22,9 @@ use Middag\WordPress\Support\OptionSupport;
  * the options table. All dynamic output is escaped; {@see FieldType::RawHtml}
  * is the single deliberate escape hatch (the caller owns that markup).
  *
+ * A {@see FieldType::Password} is the one control that never shows what is
+ * stored: it is empty, and when something is stored a box beside it removes it.
+ *
  * @api
  */
 final class FieldRenderer
@@ -31,7 +34,8 @@ final class FieldRenderer
         $value = OptionSupport::get($field->name, $field->default);
 
         $control = match ($field->type) {
-            FieldType::Text, FieldType::Password, FieldType::Email, FieldType::Number => $this->input($field, $value),
+            FieldType::Text, FieldType::Email, FieldType::Number => $this->input($field, $value),
+            FieldType::Password => $this->password($field, $value),
             FieldType::Textarea => $this->textarea($field, $value),
             FieldType::Checkbox => $this->checkbox($field, $value),
             FieldType::CheckboxList => $this->checkboxList($field, $value),
@@ -55,6 +59,31 @@ final class FieldRenderer
             EscapeSupport::attr($field->name),
             EscapeSupport::attr($this->scalar($value)),
             $this->attributes($field),
+        );
+    }
+
+    private function password(Field $field, mixed $value): string
+    {
+        $name = EscapeSupport::attr($field->name);
+        $html = sprintf(
+            '<input type="password" id="%s" name="%s[%s]" value="" class="regular-text"%s%s>',
+            $name,
+            $name,
+            Field::TYPED,
+            isset($field->attributes['autocomplete']) ? '' : ' autocomplete="new-password"',
+            $this->attributes($field),
+        );
+
+        if ($this->scalar($value) === '') {
+            return $html;
+        }
+
+        // A word WordPress itself translates.
+        return $html . sprintf(
+            ' <span aria-hidden="true">••••••••</span> <label><input type="checkbox" name="%s[%s]" value="1"> %s</label>',
+            $name,
+            Field::REMOVE,
+            EscapeSupport::html(__('Remove')),
         );
     }
 
