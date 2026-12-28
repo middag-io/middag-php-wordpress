@@ -92,7 +92,9 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   them; do not extend them.
 - **One rare exception.** When the host itself breaks and there is no way to
   keep the old form, the break may ship outside a MAJOR. It is always announced
-  in the official documentation, with what to change in the code.
+  in the official documentation, with what to change in the code. The public
+  page of the promise is
+  [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility/).
 - **Parameter names.** Parameter names of `@api` methods are part of the
   contract: callers may pass named arguments, so renaming a parameter is a
   breaking change. The one exception is a parameter its docblock marks as an
