@@ -258,6 +258,8 @@ if (!class_exists('wpdb')) {
         /** The options table, as wpdb::set_prefix() names it. */
         public string $options = 'wp_options';
 
+        public string $dbname = 'wordpress';
+
         /** The connection charset, as wpdb::init_charset() sets it. */
         public string $charset = 'utf8mb4';
 
@@ -488,6 +490,11 @@ if (!class_exists('wpdb')) {
             return 1;
         }
 
+        public function suppress_errors(bool $suppress = true): bool
+        {
+            return false;
+        }
+
         /**
          * The options table reads and writes the stubbed options for the two
          * statements of a claim: `INSERT IGNORE` of a row (1 row, or 0 when
@@ -496,6 +503,13 @@ if (!class_exists('wpdb')) {
          */
         protected function optionStatement(string $query, mixed &$result): bool
         {
+            // A named lock is always free here: there is one connection.
+            if (preg_match('/^SELECT (GET|RELEASE)_LOCK\(/', $query) === 1) {
+                $result = '1';
+
+                return true;
+            }
+
             $table = preg_quote($this->options, '/');
 
             if (preg_match("/^INSERT IGNORE INTO `{$table}` \\(`option_name`, `option_value`, `autoload`\\) VALUES \\('((?:[^'\\\\]|\\\\.)*)', '((?:[^'\\\\]|\\\\.)*)', '[a-z]+'\\)$/", $query, $m) === 1) {

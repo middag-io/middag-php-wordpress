@@ -32,7 +32,8 @@ use wpdb;
  * `isBehind()` is a cheap check of the stored version against the target.
  * `run()` takes a lock first (one row of the options table, written with
  * `INSERT IGNORE`, so the database lets one request through; a lock older than
- * 120 seconds is replaced), reads the stored version again past the object
+ * 120 seconds is replaced when its request is gone, never while it still runs,
+ * however long a statement takes), reads the stored version again past the object
  * cache, installs when it is 0, upgrades when it is lower, and sets the version
  * last. A request that does not get the lock returns, and the next request
  * retries. A failure leaves the stored version unchanged, so the next request
@@ -208,7 +209,14 @@ final readonly class WpSchemaUpgrader
         $held = $this->insertLock($wpdb, $lock);
 
         if ($held !== null) {
-            return $held;
+            if ($this->markRunning($wpdb, $lock)) {
+                return $held;
+            }
+
+            // The row was deleted by hand while its request still runs.
+            $wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $held]);
+
+            return null;
         }
 
         $taken = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM `{$wpdb->options}` WHERE option_name = %s", $lock));
@@ -218,13 +226,61 @@ final readonly class WpSchemaUpgrader
             return null;
         }
 
-        // A stale lock, of a request that died: only the request whose delete
-        // removes that exact row goes on to insert its own.
-        if ($wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $taken]) !== 1) {
+        // The request that wrote an old lock may still run a long statement.
+        if (!$this->markRunning($wpdb, $lock)) {
             return null;
         }
 
-        return $this->insertLock($wpdb, $lock);
+        // A stale lock, of a request that died: only the request whose delete
+        // removes that exact row goes on to insert its own.
+        $held = $wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $taken]) === 1
+            ? $this->insertLock($wpdb, $lock)
+            : null;
+
+        if ($held === null) {
+            $this->markEnded($wpdb, $lock);
+        }
+
+        return $held;
+    }
+
+    /**
+     * Take the database's named lock of this upgrade, without waiting. The
+     * server keeps it while the connection lives, a long `ALTER TABLE`
+     * included, and frees it when the request dies, so it tells a request that
+     * still runs from an abandoned row.
+     *
+     * False only when another connection holds it. A database with no named
+     * locks answers no value: there, the age of the row decides alone.
+     */
+    private function markRunning(wpdb $wpdb, string $lock): bool
+    {
+        return $this->namedLock($wpdb, 'SELECT GET_LOCK(%s, 0)', $lock) !== '0';
+    }
+
+    private function markEnded(wpdb $wpdb, string $lock): void
+    {
+        $this->namedLock($wpdb, 'SELECT RELEASE_LOCK(%s)', $lock);
+    }
+
+    /**
+     * A named lock is of the whole server and has 64 characters at most, so
+     * its name is a hash of the database, the options table and the option.
+     *
+     * @param literal-string $statement
+     */
+    private function namedLock(wpdb $wpdb, string $statement, string $lock): ?string
+    {
+        $name = 'middaglib_' . substr(hash('sha256', $wpdb->dbname . "\0" . $wpdb->options . "\0" . $lock), 0, 40);
+        $suppressed = $wpdb->suppress_errors(true);
+
+        try {
+            $answer = $wpdb->get_var($wpdb->prepare($statement, $name));
+        } finally {
+            $wpdb->suppress_errors($suppressed);
+        }
+
+        return $answer;
     }
 
     /**
@@ -245,12 +301,13 @@ final readonly class WpSchemaUpgrader
 
     /**
      * Release the lock only while it is still this request's: the delete
-     * matches the value in one statement. A run that outlived the timeout lost
-     * the lock to another request, whose lock stays.
+     * matches the value in one statement. A run whose connection dropped may
+     * have lost the lock to another request, whose lock stays.
      */
     private function release(wpdb $wpdb, string $lock, string $held): void
     {
         $wpdb->delete($wpdb->options, ['option_name' => $lock, 'option_value' => $held]);
         CacheSupport::delete($lock, 'options');
+        $this->markEnded($wpdb, $lock);
     }
 }

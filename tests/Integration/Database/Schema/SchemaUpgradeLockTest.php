@@ -21,6 +21,7 @@ use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use wpdb;
 
 /**
@@ -110,6 +111,67 @@ final class SchemaUpgradeLockTest extends TestCase
     }
 
     #[Test]
+    public function anOldLockOfARequestThatStillRunsIsRespected(): void
+    {
+        // The other request runs one statement for longer than the timeout:
+        // its row is old, and its connection is alive.
+        $running = $this->upgrader(function (): void {
+            ++$this->runs;
+            $held = (time() - 600) . '|running';
+            $this->writeOtherLock($held);
+
+            $this->upgrader(wpdb: $this->other)->run();
+
+            self::assertSame($held, $this->storedLock(), 'the lock of the request that runs stays');
+        });
+
+        $running->run();
+
+        self::assertSame(1, $this->runs, 'the second request ran the same upgrade at the same time');
+        self::assertSame('2', $this->stored(self::VERSION));
+    }
+
+    #[Test]
+    public function aRowDeletedByHandDoesNotLetASecondRequestIn(): void
+    {
+        $running = $this->upgrader(function (): void {
+            ++$this->runs;
+            $this->other->delete($this->other->options, ['option_name' => self::LOCK]);
+
+            $this->upgrader(wpdb: $this->other)->run();
+
+            self::assertNull($this->storedLock(), 'the second request left no row behind');
+        });
+
+        $running->run();
+
+        self::assertSame(1, $this->runs);
+    }
+
+    #[Test]
+    public function aLockIsFreeAgainWhenTheConnectionOfItsRequestEnds(): void
+    {
+        $dead = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $dead->set_prefix($this->wpdb->prefix);
+
+        // The upgrade of the dead request, cut before its release.
+        $upgrader = $this->upgrader(static fn (): null => null, $dead);
+        (new ReflectionMethod($upgrader, 'acquire'))->invoke($upgrader, $dead, self::LOCK);
+        $this->other->update($this->other->options, ['option_value' => (time() - 600) . '|dead'], ['option_name' => self::LOCK]);
+
+        $this->upgrader()->run();
+        self::assertSame(0, $this->runs, 'its connection is still there');
+
+        remove_filter('query', [$dead, 'remove_placeholder_escape'], 0);
+        $dead->close();
+        usleep(200_000);
+
+        $this->upgrader()->run();
+        self::assertSame(1, $this->runs, 'the next request takes the abandoned lock');
+        self::assertSame('2', $this->stored(self::VERSION));
+    }
+
+    #[Test]
     public function anUpgradeAnotherRequestFinishedIsNotRunAgain(): void
     {
         // This request loaded version 1 in setUp(); the other one ends its upgrade now.
@@ -123,7 +185,7 @@ final class SchemaUpgradeLockTest extends TestCase
         self::assertSame('2', $this->stored(self::VERSION));
     }
 
-    private function upgrader(): WpSchemaUpgrader
+    private function upgrader(?Closure $step = null, ?wpdb $wpdb = null): WpSchemaUpgrader
     {
         $builder = new SchemaBuilder();
         $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'middaglib_lock_'), $builder);
@@ -131,7 +193,8 @@ final class SchemaUpgradeLockTest extends TestCase
         return new WpSchemaUpgrader(
             WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION)),
             2,
-            beforeUpgrade: function (): void {
+            wpdb: $wpdb,
+            beforeUpgrade: $step ?? function (): void {
                 ++$this->runs;
             },
         );
