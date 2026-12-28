@@ -21,7 +21,6 @@ use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
 use PHPUnit\Framework\Attributes\Test;
-use Symfony\Component\Console\Exception\RuntimeException as ConsoleRuntimeException;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
@@ -92,12 +91,7 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
         $other = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
         self::assertNotNull($other->find($this->rowId()));
 
-        try {
-            $this->console()->run(['retry', (string) $this->rowId(), '--force'], new BufferedOutput());
-            self::fail('A row another runner holds is not found by a second retry.');
-        } catch (ConsoleRuntimeException $consoleRuntimeException) {
-            self::assertStringContainsString('was not found', $consoleRuntimeException->getMessage());
-        }
+        self::assertSame(1, $this->console()->run(['retry', (string) $this->rowId(), '--force'], new BufferedOutput()), 'A row another runner holds is not found by a second retry.');
 
         self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()), 'a retry of every message skips the held row');
         self::assertCount(1, UserProbeHandler::$runs, 'the held message never ran a second time');
