@@ -52,7 +52,7 @@ final class QueueFixtureKernel extends FixturePluginKernel
                 'failed' => new TransportOptions('wp-failure://default?table=' . self::FAILURE_TABLE),
             ],
             failureTransport: 'failed',
-            routing: [ConformanceCommand::class => ['async'], UserProbeCommand::class => ['async']],
+            routing: [ConformanceCommand::class => ['async'], UserProbeCommand::class => ['async'], HeldCommand::class => ['async']],
         );
     }
 

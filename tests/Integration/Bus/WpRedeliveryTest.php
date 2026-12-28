@@ -23,11 +23,13 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
+use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\HeldCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
@@ -261,6 +263,26 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
 
         self::assertCount(1, self::actions(), 'the copy was made before the work asked');
         self::assertSame(['late'], ConformanceCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function aLostDeliveryOfATypeThatHoldsWaitsForAPerson(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new HeldCommand('charge'));
+        [$action] = self::actions();
+        ActionScheduler::store()->mark_failure((string) $action);
+
+        do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+        do_action('action_scheduler_failed_action', $action, 300);
+
+        self::assertSame([], self::actions(), 'it never runs again by itself');
+        self::assertSame([$action], self::actions('canceled'));
+        $failure = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
+        $kept = [...$failure->all()];
+        self::assertCount(1, $kept);
+        self::assertInstanceOf(HeldCommand::class, $kept[0]->getMessage());
+        self::assertSame(WpFailureRoute::HELD, $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
     }
 
     #[Test]

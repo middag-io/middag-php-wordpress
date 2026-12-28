@@ -25,6 +25,7 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\HeldCommand;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -192,6 +193,43 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertCount(1, $rows, 'it reached the failure table');
         self::assertSame('async', $rows[0]['transport']);
         self::assertStringContainsString('after 2 redeliveries', (string) $rows[0]['headers']);
+    }
+
+    #[Test]
+    public function theLeaseOfATypeThatHoldsGoesToTheFailureTable(): void
+    {
+        (new WpActionSchedulerTransport('async', $this->hook, self::GROUP, new CommandSerializer(), false))->send(new Envelope(new HeldCommand('charge')));
+        $events = self::cronEvents($this->hook);
+        usort($events, static fn (array $a, array $b): int => $a['timestamp'] <=> $b['timestamp']);
+        [$original, $lease] = $events;
+        // The original left the cron array, and its process died.
+        wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
+        $wiring = new BusWiring();
+        $logger = new RecordingLogger();
+
+        $this->runCronEventThrough(new WpCronLease(self::GROUP, static fn (): never => throw new RuntimeException('It must not run.'), $logger, static fn (): WpFailureRoute => $wiring->route()), $lease);
+
+        self::assertSame([], $logger->lines('critical'));
+        self::assertSame([], self::cronEvents($this->hook));
+        $rows = $wiring->keptRows();
+        self::assertCount(1, $rows);
+        self::assertStringContainsString(WpFailureRoute::HELD, (string) $rows[0]['headers']);
+    }
+
+    #[Test]
+    public function aLostDeliveryOfATypeThatDeclaresNothingIsToldOncePerType(): void
+    {
+        $wiring = new BusWiring();
+        $route = $wiring->route();
+        $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
+
+        self::assertFalse($route->holdsWhenLost('async', $argument));
+        self::assertFalse($route->holdsWhenLost('async', $argument));
+        self::assertFalse($route->holdsWhenLost('async', ['body' => '{', 'headers' => []]));
+
+        self::assertCount(1, $wiring->logger->lines('warning'));
+        self::assertTrue($route->holdsWhenLost('async', $wiring->argument(new Envelope(new HeldCommand('charge')))));
+        self::assertCount(1, $wiring->logger->lines('warning'));
     }
 
     #[Test]

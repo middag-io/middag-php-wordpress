@@ -94,6 +94,7 @@ The 2.0 line is not stable yet, and a release candidate may change the
   answers null: WordPress has no "act as another user". A class of yours
   that implements `UserContextResolverInterface` adds the method.
 - **Work in the queue can ask for more time.** The five minutes after which a message is delivered again do not change. A receiver of this library now answers Symfony's `Worker::keepalive($seconds)`: on Action Scheduler, on WP-Cron and in a retry from the failure table, the message is not delivered again for at least that long from now. A shorter request changes nothing. **It is not a promise of one process at a time:** work that goes past the time it asked for can still run twice, and when the process dies the message waits for that time before it runs again. The time limit of PHP is not changed.
+- **A type of message can say that a lost delivery waits for a person.** With `#[Delivery(onLost: OnLost::Hold)]` on its class, a message whose process died, or that went past its time, goes to the failure table and is not run again by itself. The table then says "the work may have run": look before you repeat it with `messenger:failed:retry`. A message that failed before it ran, because the plugin was inactive or did not boot, is held too. **A type that declares nothing runs again, as before,** and the log now has one warning for each such type in each process. Declare `OnLost::Repeat` to end the warning.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

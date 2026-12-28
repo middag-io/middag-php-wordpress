@@ -62,6 +62,12 @@ use Throwable;
  * {@see WpFailureRoute}, and the failed action is retired. When the table
  * refuses it, the claim is released and the next reconcile tries again.
  *
+ * **A type that holds.** The first lost delivery of a message whose type
+ * declares `#[Delivery(onLost: OnLost::Hold)]` goes to the failure table the
+ * same way, and waits there for a person: nobody knows whether the work ran.
+ * So does one that failed before it ran, because the plugin was inactive or did
+ * not boot: Action Scheduler does not tell the two apart.
+ *
  * Only Action Scheduler's database store is supported: the claim and the
  * stale-claim scan are SQL over its `actionscheduler_actions` table.
  *
@@ -291,6 +297,10 @@ final readonly class WpRedelivery
 
         if ($this->failures instanceof Closure && self::capped($redelivery, $this->maxRedeliveries)) {
             return $this->giveUp($actionId, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
+        }
+
+        if ($this->failures instanceof Closure && ($this->failures)()->holdsWhenLost(\is_string($argument['transport'] ?? null) ? $argument['transport'] : '?', $argument)) {
+            return $this->giveUp($actionId, $argument, WpFailureRoute::HELD);
         }
 
         $copy = self::copy($argument, $redelivery + 1, $actionId);
