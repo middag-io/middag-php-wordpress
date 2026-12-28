@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Cron;
 
+use Middag\WordPress\Cron\Enum\CronInterval;
+
 /**
  * What the code of a plugin last asked for each event of its
  * {@see CronRegistrar}: one option per component, `hook => interval`.
@@ -19,7 +21,8 @@ namespace Middag\WordPress\Cron;
  * WordPress keeps only the recurrence an event has now, which cannot tell a
  * change of the code from a change somebody made on the site. This does: the
  * registrar moves an event only when the code asks for another interval than
- * the last time.
+ * the last time. The uninstall reads it to find the plugin's events, whose
+ * hook names are free, with no container.
  *
  * @internal
  */
@@ -60,5 +63,33 @@ final readonly class CronEventMemory
         if ($next !== $known) {
             update_option($this->component . self::OPTION_SUFFIX, $next, true);
         }
+    }
+
+    /**
+     * Remove every event of the component from WP-Cron, and the option: the
+     * remembered hooks, whatever their recurrence is now, and an event of a
+     * release that remembered nothing, found by the interval keys that only
+     * this component uses. Runs on uninstall, without the container.
+     */
+    public function removeEvents(): void
+    {
+        $hooks = array_fill_keys(array_keys($this->all()), true);
+        $keys = array_map(fn (CronInterval $interval): string => $interval->scheduleKey($this->component), CronInterval::cases());
+
+        foreach (_get_cron_array() as $scheduled) {
+            foreach ($scheduled as $hook => $events) {
+                foreach ($events as $event) {
+                    if (\in_array($event['schedule'] ?? false, $keys, true)) {
+                        $hooks[$hook] = true;
+                    }
+                }
+            }
+        }
+
+        foreach (array_keys($hooks) as $hook) {
+            wp_unschedule_hook((string) $hook);
+        }
+
+        delete_option($this->component . self::OPTION_SUFFIX);
     }
 }

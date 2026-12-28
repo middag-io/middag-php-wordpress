@@ -48,6 +48,15 @@ final class CronEventMemoryTest extends TestCase
     }
 
     #[Test]
+    public function theUninstallRemovesTheEventsOfTheComponentOnly(): void
+    {
+        (new CronEventMemory('acme'))->removeEvents();
+
+        self::assertSame(['shop_sync', 'wp_version_check', 'one_shot'], array_keys($GLOBALS['__wp_test_cron'][100]));
+        self::assertSame(['acme_shop_cron_events'], array_keys($GLOBALS['__wp_test_options']));
+    }
+
+    #[Test]
     public function aStoredValueThatIsNotAnEventListIsReadAsEmpty(): void
     {
         $GLOBALS['__wp_test_options']['acme_cron_events'] = 'broken';

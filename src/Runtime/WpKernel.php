@@ -43,6 +43,7 @@ use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Cron\CronEventMemory;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
@@ -849,6 +850,7 @@ abstract class WpKernel implements HostKernelInterface
     private static function removeWithoutContainer(WpPluginOptions $options): void
     {
         WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
+        (new CronEventMemory($options->componentName))->removeEvents();
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
         (new WpSiteActivationNotice($options->componentName))->releaseRetry();

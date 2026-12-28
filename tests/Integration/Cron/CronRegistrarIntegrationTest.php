@@ -116,6 +116,17 @@ final class CronRegistrarIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function theUninstallRemovesTheEventAndTheMemory(): void
+    {
+        $this->registrar->register();
+
+        (new CronEventMemory(self::COMPONENT))->removeEvents();
+
+        self::assertFalse(wp_next_scheduled(self::HOOK));
+        self::assertFalse(get_option(self::COMPONENT . CronEventMemory::OPTION_SUFFIX));
+    }
+
+    #[Test]
     public function unregisterRemovesTheScheduledEvent(): void
     {
         $this->registrar->register();

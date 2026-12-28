@@ -21,6 +21,10 @@ The 2.0 line is not stable yet, and a release candidate may change the
   writes the option `<component>_cron_events`, which holds what the code
   asked for. A site that ran an older release has no such option yet: there,
   an event on one of the plugin's own intervals follows the code.
+- **The uninstall removes the events of `CronRegistrar`.** Before, an event
+  of a plugin that did not call `unregister()` stayed in WP-Cron after the
+  plugin was deleted. The schema version stays with the plugin's data, as
+  before. Nothing to change in a plugin.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)
