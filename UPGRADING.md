@@ -242,7 +242,10 @@ repeated here.
   your plugin that throws in `register()` or `boot()` still stops it. One whose
   class is in the folder of another plugin is left out, with the ones that need
   it and with the hooks it had already added from its folder, and a `critical`
-  line names it. To choose another rule, register a
+  line names it. The folder decides: when two plugins bring the same library
+  without renaming its classes, PHP loads the copy of the first one, and a module
+  of that library counts as of another plugin in the second. What to do: rename
+  the classes of the libraries that your plugin brings. To choose another rule, register a
   `BootFailurePolicyInterface` in `services()`: `BootIsolateFailurePolicy` with
   a logger and `isolateOurs: true` keeps the plugin up in every case.
 - **The start tells every error at once.** With more than one problem, the
@@ -279,6 +282,16 @@ repeated here.
 - **`#[Cors]` that names no site opens the route to none.** It opened it to every
   site. What to do: look for `#[Cors` without `origins` and name the sites, or
   write `origins: ['*']` when any site may read the route.
+- **`#[Cors]` of a parent class, of a method that yours writes again, or of a
+  trait holds on a route too,** as on the other hosts. It was not read, and the
+  route was closed. What to do: look at the controllers that extend one with
+  `#[Cors]`, and write their own `#[Cors]` when it has to differ.
+- **A command turns on the detailed log of one part.** `wp <root> log debug orders
+  --minutes=30` writes the `debug` lines of the module `orders` for up to 60
+  minutes, and `--off` ends it before. A part is the module of a channel of the
+  framework's `LoggerFactory` that has the plugin's `DebugSwitch`; the default
+  logger still follows `WP_DEBUG`. What to do: nothing. A process that is already
+  running may see it only in its next start.
 - **The protected store can compare what it wrote.** `compareAfterWrite: true` of
   `WpPrivateFilesystem` reads each file back, and fails the write when it differs
   from what was given. It is off by default.
