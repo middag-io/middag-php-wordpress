@@ -276,6 +276,15 @@ What the host must still do at boot:
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
 
+  A plugin that leaves `WpConfigResolver` with its default is told so in the
+  log, once per build of its container: it would read the settings of every
+  other plugin that did the same. Name yours in `services()`:
+
+  ```php
+  $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)
+      ->setArguments(['ACME_', 'acme_']);
+  ```
+
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
 - **Choose the input time zone.** A date-time a person types without an

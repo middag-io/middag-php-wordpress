@@ -46,6 +46,13 @@ The 2.0 line is not stable yet, and a release candidate may change the
   the visitor ended in the admin. `WpAuthenticator::loginPath()` now carries
   the path and query of the request. A plugin that builds `WpAuthenticator` by
   hand passes its `RequestStack` as the third argument to get the same.
+- **A plugin with no settings name of its own is told in the log.** With the
+  default `WpConfigResolver`, a plugin reads `MIDDAGLIB_*` and `middaglib_*`,
+  the same names as every other plugin that gave none. The default stays, and
+  the kernel now writes one `warning` per build of the container. To name
+  yours, register `ConfigResolverInterface` as `WpConfigResolver` with
+  `['ACME_', 'acme_']` in `services()`, and move the stored options to the new
+  names.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)
