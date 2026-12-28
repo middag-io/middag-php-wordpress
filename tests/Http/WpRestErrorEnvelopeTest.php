@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Http;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\WordPress\Http\WpExceptionRenderer;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\WpDebug;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKit\KitController;
 use PHPUnit\Framework\Attributes\Test;
@@ -62,7 +63,8 @@ final class WpRestErrorEnvelopeTest extends TestCase
 
         $rendered = (new WpExceptionRenderer(new WpDebug(false, false)))->render(new RuntimeException('x'), Request::create('/'), 500, ErrorCode::resolve(500), Response::$statusTexts[500], true);
         self::assertSame(500, $response->get_status());
-        self::assertSame(ErrorEnvelope::body(ErrorCode::resolve(500), 'Server Error'), $response->get_data());
+        self::assertSame(ErrorEnvelope::body(ErrorCode::resolve(500), 'Server Error') + ['request' => WpRequestId::current()], $response->get_data());
+        self::assertSame(WpRequestId::current(), $response->get_headers()['X-Request-Id'] ?? null);
         self::assertSame(json_decode((string) $rendered->getContent(), true), $response->get_data(), 'the same body the renderer writes for a 500');
         self::assertFalse($response->get_data()['success'] ?? null);
         self::assertSame('no-store', $response->get_headers()['Cache-Control'] ?? null);

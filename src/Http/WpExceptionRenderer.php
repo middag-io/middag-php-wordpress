@@ -17,6 +17,7 @@ use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\WordPress\Logging\TraceFormatter;
 use Middag\WordPress\Runtime\WpDebug;
+use stdClass;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -74,18 +75,22 @@ final readonly class WpExceptionRenderer extends DefaultExceptionRenderer
         } else {
             $response = parent::render($throwable, $request, $statusCode, $errorCode, $message, $isJson);
 
-            if ($response instanceof JsonResponse && $isJson && !self::wantsProblem($request) && $this->showsDetail($statusCode)) {
-                $body = json_decode((string) $response->getContent(), true);
+            // Decoded as objects, so an empty one stays `{}`.
+            $body = $response instanceof JsonResponse ? json_decode((string) $response->getContent()) : null;
 
-                if (\is_array($body)) {
-                    $body['debug'] = [
+            if ($response instanceof JsonResponse && $body instanceof stdClass) {
+                $body->request = WpRequestId::current();
+
+                if ($isJson && !self::wantsProblem($request) && $this->showsDetail($statusCode)) {
+                    $body->debug = [
                         'message' => $throwable->getMessage(),
                         'exception' => $throwable::class,
                         'file' => $throwable->getFile() . ':' . $throwable->getLine(),
                         'trace' => TraceFormatter::format($throwable),
                     ];
-                    $response->setData($body);
                 }
+
+                $response->setData($body);
             }
         }
 
@@ -111,7 +116,7 @@ final readonly class WpExceptionRenderer extends DefaultExceptionRenderer
             $message = $statusCode === Response::HTTP_INTERNAL_SERVER_ERROR ? 'Server Error' : (Response::$statusTexts[$statusCode] ?? 'Server Error');
         }
 
-        $text = '<p>' . $this->escape($message) . '</p>';
+        $text = '<p>' . $this->escape($message) . '</p><p><code>' . $this->escape(WpRequestId::current()) . '</code></p>';
 
         if ($this->showsDetail($statusCode)) {
             $text .= '<pre>' . $this->escape($throwable::class . ': ' . $throwable->getMessage() . "\n" . TraceFormatter::format($throwable)) . '</pre>';

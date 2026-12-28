@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Http;
 
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WP_User;
@@ -87,6 +88,52 @@ final class RestCorsOverHttpTest extends TestCase
 
         self::assertSame(200, $status);
         self::assertSame([], $this->cors($headers));
+    }
+
+    /**
+     * A page of another site loads this address with `<script>`: no CORS header
+     * is asked for.
+     */
+    #[Test]
+    public function noRouteOfThePluginAnswersInsideAFunctionOfTheCaller(): void
+    {
+        [$status, , $plain] = $this->request('GET', self::NS . '/ping', []);
+        self::assertSame(200, $status);
+
+        foreach (['/ping', '/cors', ''] as $path) {
+            [$status, , $body] = $this->request('GET', self::NS . $path, [], '&_jsonp=steal');
+
+            self::assertSame(400, $status, $path);
+            self::assertStringContainsString('"http_error"', $body);
+            self::assertStringNotContainsString(trim($plain, '{}'), $body);
+        }
+
+        [$status, , $body] = $this->request('GET', '/wp/v2/types', [], '&_jsonp=theirs');
+        self::assertSame(200, $status, 'the routes of WordPress and of the other plugins are left as they are');
+        self::assertStringContainsString('theirs(', $body);
+    }
+
+    /**
+     * The person says this number, and it is in the log: it is in the answer of
+     * every error of the plugin, whoever wrote it.
+     */
+    #[Test]
+    #[TestWith(['/explode', 500, 'the action'])]
+    #[TestWith(['/items/1', 401, 'the gate'])]
+    #[TestWith(['/nowhere', 404, 'WordPress, for a route that does not exist'])]
+    public function everyErrorSaysTheIdOfTheRequestInTheHeaderAndInTheBody(string $path, int $expected, string $who): void
+    {
+        [$status, $headers, $body] = $this->request('GET', self::NS . $path, []);
+        $answer = json_decode($body, true);
+
+        self::assertSame($expected, $status, $who);
+        self::assertIsArray($answer);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/', $headers['x-request-id'] ?? '', $who);
+        self::assertSame($headers['x-request-id'], $answer['request'] ?? $answer['data']['request'] ?? null, $who);
+
+        [, $theirs, $body] = $this->request('GET', '/wp/v2/nowhere', []);
+        self::assertArrayNotHasKey('x-request-id', $theirs, 'an error of another plugin is left as it is');
+        self::assertStringNotContainsString('"request"', $body);
     }
 
     #[Test]

@@ -53,7 +53,7 @@ final class RestEntryIntegrationTest extends RestFixtureTestCase
         self::assertSame(500, $response->get_status());
         $data = $response->get_data();
         self::assertIsArray($data);
-        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error'], array_diff_key($data, ['debug' => true]), "the generic message, never the throwable's");
+        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error', 'request' => $response->get_headers()['X-Request-Id'] ?? null], array_diff_key($data, ['debug' => true]), "the generic message, never the throwable's");
 
         // The detail of a 5xx follows the display of errors of this site (rule 3).
         if (WpDebug::fromConstants()->displayEnabled) {

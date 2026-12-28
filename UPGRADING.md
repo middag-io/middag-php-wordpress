@@ -210,9 +210,10 @@ The 2.0 line is not stable yet, and a release candidate may change the
   | `ERR_RATE_LIMIT` | `RATE_LIMIT` | `rate_limited` | 429 |
   | `ERR_INTERNAL` | `INTERNAL_ERROR` | `server_error` | 500 |
 
-- **Every error says the id of the request.** It is in the header
-  `X-Request-Id`, and also in `errors.request` of `RestResponse` and in
-  `data.request` of a request that the REST API refuses. The log of the plugin
+- **Every error says the id of the request,** in the header `X-Request-Id` and in
+  the body, whoever wrote it: in `errors.request` of `RestResponse`, in
+  `data.request` of what the REST API of WordPress refuses, in `request` of the
+  other JSON errors, and under the message of an error page. The log of the plugin
   has the same id. A test that compares the whole error sees one more field.
 - **The privacy tool of WordPress reaches what the modules declare.** A class
   that implements the framework's `PersonalDataPlaceInterface` says one place
@@ -258,6 +259,11 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **`doctor` answers 2 to a wrong call.** An unknown option, format or argument
   ended with 1, the code of a broken package. What to do: a script that reads the
   code accepts 2 as an error of the call.
+- **No route of the plugin answers `?_jsonp=`.** WordPress puts the answer inside
+  a function that the caller names, and a page of any other site could load it,
+  past the `#[Cors]` of the route. The answer is now 400. The routes of WordPress
+  and of the other plugins do not change. What to do: a page that read your route
+  that way calls it with `fetch()`, and the route names the site in `#[Cors]`.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

@@ -115,6 +115,7 @@ use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
+use Middag\WordPress\Http\WpErrorRequestIdListener;
 use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Http\WpInputTimeZoneProvider;
 use Middag\WordPress\Http\WpRequestFactory;
@@ -323,6 +324,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpRequestIdListener::class, WpRequestIdListener::class)
             ->setArguments([new Reference(RequestId::class)])
             ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'keep', 'priority' => 1023]);
+        $builder->register(WpErrorRequestIdListener::class, WpErrorRequestIdListener::class)
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => '__invoke', 'priority' => WpErrorRequestIdListener::PRIORITY]);
 
         // HTTP (WP-012 rule 14): the framework's GuardedHttpClient with the
         // WordPress destination guard, built at run time so the dump holds the
