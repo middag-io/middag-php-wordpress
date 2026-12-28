@@ -13,7 +13,10 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Filesystem;
 
 use Closure;
+use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpPluginOptions;
@@ -72,6 +75,124 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         self::assertMatchesRegularExpression('~/\.wp-store-[a-f0-9]{16}\.bin\z~', $first);
         self::assertContains('bin', (new ReflectionClassConstant(WpPrivateFilesystem::class, 'STORED_EXTENSIONS'))->getValue());
         self::assertNotSame($first, $second);
+    }
+
+    #[Test]
+    public function aTakenPathIsRefusedAndTheFileThatWasThereStays(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('invoice.pdf', 'first');
+
+        try {
+            $store->write('invoice.pdf', 'second');
+            self::fail('A taken path was written over.');
+        } catch (MiddagConflictException $conflict) {
+            self::assertSame(409, $conflict->getStatusCode());
+            self::assertStringNotContainsString('invoice', $conflict->getMessage());
+        }
+
+        self::assertSame('first', $store->read('invoice.pdf'));
+        $store->write('invoice.pdf', 'third', replace: true);
+        self::assertSame('third', $store->read('invoice.pdf'));
+        self::assertSame([], glob($this->root . '/store/.wp-store-*') ?: [], 'No temporary file is left.');
+        clearstatcache();
+        self::assertSame(0o640, fileperms($this->root . '/store/invoice.pdf') & 0o777);
+        self::assertSame(1, stat($this->root . '/store/invoice.pdf')['nlink'] ?? 0);
+    }
+
+    #[Test]
+    public function aNameThatAnotherRequestTookMeanwhileIsNotLost(): void
+    {
+        // The other request takes the name between the look and the step.
+        $probe = new WpDumpDirectoryProbe(temporaryDirectories: static fn (): array => [], hardLink: static function (string $from, string $to): bool {
+            file_put_contents($to, 'of the other request');
+
+            return @link($from, $to);
+        });
+        $store = WpPrivateFilesystem::withProbe('acme', $this->root . '/store', null, $probe);
+
+        try {
+            $store->write('invoice.pdf', 'mine');
+            self::fail('The file of the other request was lost.');
+        } catch (MiddagConflictException) {
+            self::assertSame('of the other request', file_get_contents($this->root . '/store/invoice.pdf'));
+        }
+    }
+
+    #[Test]
+    public function aDiskWithNoHardLinkRefusesTheWriteUntilTheRiskIsAccepted(): void
+    {
+        $probe = new WpDumpDirectoryProbe(temporaryDirectories: static fn (): array => [], hardLink: static fn (): bool => false);
+        $store = WpPrivateFilesystem::withProbe('acme', $this->root . '/store', null, $probe);
+
+        try {
+            $store->write('invoice.pdf', 'first');
+            self::fail('The write was not refused.');
+        } catch (UnsafeStoreException $unsafe) {
+            self::assertSame(UnsafeStoreException::NOT_IN_ONE_STEP, $unsafe->getErrorCode());
+        }
+
+        self::assertFalse($store->exists('invoice.pdf'));
+        $store->write('invoice.pdf', 'asked to replace', replace: true);
+        self::assertSame('asked to replace', $store->read('invoice.pdf'));
+
+        $accepting = WpPrivateFilesystem::withProbe('acme', $this->root . '/store', null, $probe, acceptNotInOneStep: true);
+        $accepting->write('other.pdf', 'first');
+        self::assertSame('first', $accepting->read('other.pdf'));
+        $this->expectException(MiddagConflictException::class);
+        $accepting->write('other.pdf', 'second');
+    }
+
+    #[Test]
+    public function aNameThatTheDiskDoesNotTakeIsNotCalledUnsafe(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+
+        try {
+            $store->write(str_repeat('a', 300) . '.txt', 'x');
+            self::fail('A name longer than the disk takes was accepted.');
+        } catch (MiddagInfrastructureException $failure) {
+            self::assertNotInstanceOf(UnsafeStoreException::class, $failure);
+        }
+    }
+
+    #[Test]
+    public function aFolderThatTakesNoNewFileKeepsWhatIsThere(): void
+    {
+        if (\function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root writes anywhere.');
+        }
+
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('sub/a.txt', 'first');
+        chmod($this->root . '/store/sub', 0o550);
+
+        try {
+            $store->write('sub/a.txt', 'second', replace: true);
+            self::fail('The write was not refused.');
+        } catch (UnsafeStoreException $unsafe) {
+            self::assertSame(UnsafeStoreException::NOT_WHOLE, $unsafe->getErrorCode());
+        } finally {
+            chmod($this->root . '/store/sub', 0o750);
+        }
+
+        self::assertSame('first', $store->read('sub/a.txt'));
+    }
+
+    #[Test]
+    public function aFileIsOpenedUnderTheSameRulesAsARead(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('large.bin', '0123456789');
+        symlink($this->root . '/store/large.bin', $this->root . '/store/link.bin');
+
+        $file = $store->open('large.bin');
+        self::assertSame(10, $file->size());
+        self::assertSame('0123456789', implode('', iterator_to_array($file->pieces(), false)));
+        $file->close();
+
+        $this->assertRefused(static fn (): OpenFileInterface => $store->open('link.bin'));
+        $this->assertRefused(static fn (): OpenFileInterface => $store->open('missing.bin'));
     }
 
     #[Test]
@@ -326,7 +447,7 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         }
 
         foreach (['a.txt', 'a.csv', 'a.json', 'a.pdf', 'a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.zip', 'a.tar', 'a.gz', 'a.bin', 'a.tar.gz', 'a.json.gz', 'A.TXT', 'sub/b.Json'] as $path) {
-            $store->write($path, 'x');
+            $store->write($path, 'x', replace: true);
             self::assertSame('x', $store->read($path), $path);
         }
 

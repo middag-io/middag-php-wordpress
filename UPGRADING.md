@@ -97,6 +97,20 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **A type of message can say that a lost delivery waits for a person.** With `#[Delivery(onLost: OnLost::Hold)]` on its class, a message whose process died, or that went past its time, goes to the failure table and is not run again by itself. The table then says "the work may have run": look before you repeat it with `messenger:failed:retry`. A message that failed before it ran, because the plugin was inactive or did not boot, is held too. **A type that declares nothing runs again, as before,** and the log now has one warning for each such type in each process. Declare `OnLost::Repeat` to end the warning.
 - **A schedule has one run at a time.** When the time of a recurring command comes and the run before it did not end, the new one is skipped, with a warning in the log, and does not wait in line. The turn is a lock of the database that the server frees when the process dies. It covers a command that runs in the tick; one that the routing sends to a queue leaves the turn when it is sent. A command that you want to run over itself needs its own way to do it, such as one message for each part of the work.
 - **The console of the queue answers with one code for each result:** 0 it worked, 1 it ran and failed, 2 the call is wrong, 3 it was refused. `MessengerConsole::run()` no longer throws: the reason goes to the error output, with only what looks like a secret hidden. **`failed retry` and `failed remove` with nobody at the terminal need `--force`.** Without it they answer 3 and do nothing; before, `-n` counted as a yes for `retry`. A scheduled script that calls them adds `--force`, and code that caught the exception of `run()` reads the code.
+- **A file is no longer written over another in silence.**
+  `WpPrivateFilesystem::write()` refuses a path that already has a file, also
+  with the same content, with the framework's `MiddagConflictException`
+  (409). A write that is meant to replace passes `replace: true`, which is the
+  behaviour of before. Look for a job or a hook that may run twice and writes
+  the same file. The refusal is made by the disk, with a hard link, so of two
+  requests at the same instant one is kept. **On a host with `link()` disabled
+  or on a disk with no hard links, a write that does not ask to replace is
+  refused** with `UnsafeStoreException`. To accept that two such writes may
+  lose one, register the store in `services()` with `acceptNotInOneStep: true`;
+  a path seen as taken is still refused.
+- **A file of the protected store can be read in pieces.**
+  `WpPrivateFilesystem::open()` gives the size and the content in pieces of at
+  most 1 MiB, whole or from one byte to another, under the rules of `read()`.
 - **A repeated key has its own error.** A write that repeats a primary or a
   unique key raises the framework's `MiddagDuplicateRecordException`, whose
   message has no text of the database. `WordPressDatabaseException` is its

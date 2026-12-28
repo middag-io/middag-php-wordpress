@@ -1912,6 +1912,14 @@ every plugin of the site and stays.
 The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
 (`WpFilesystemConformanceTest`).
 
+`write()` refuses a path that already has a file, with
+`MiddagConflictException`, unless the call passes `replace: true`. The disk
+decides, with a hard link, so of two writes of one path at the same instant
+exactly one is kept. Where no hard link can be made, the write throws
+`UnsafeStoreException` (`store_not_in_one_step`), unless the store was built
+with `acceptNotInOneStep: true`. A file exists whole or does not exist.
+`open()` gives the size and the content in pieces.
+
 ## Plugin schema test case
 
 `Database\Schema\Conformance\PluginSchemaConformanceTestCase` (`@api`)
