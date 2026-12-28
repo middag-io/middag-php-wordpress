@@ -1030,6 +1030,14 @@ if (!function_exists('wp_next_scheduled')) {
     }
 }
 
+// Stubbed wp_get_schedule() — reads $__wp_test_schedule[$hook].
+if (!function_exists('wp_get_schedule')) {
+    function wp_get_schedule(string $hook, array $args = []): false|string
+    {
+        return $GLOBALS['__wp_test_schedule'][$hook] ?? false;
+    }
+}
+
 // Stubbed wp_schedule_event() — records calls in global $__wp_test_recurring_events.
 if (!function_exists('wp_schedule_event')) {
     function wp_schedule_event(int $timestamp, string $recurrence, string $hook, array $args = []): bool

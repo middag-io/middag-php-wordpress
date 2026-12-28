@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\WordPress\Cron;
+
+/**
+ * What the code of a plugin last asked for each event of its
+ * {@see CronRegistrar}: one option per component, `hook => interval`.
+ *
+ * WordPress keeps only the recurrence an event has now, which cannot tell a
+ * change of the code from a change somebody made on the site. This does: the
+ * registrar moves an event only when the code asks for another interval than
+ * the last time.
+ *
+ * @internal
+ */
+final readonly class CronEventMemory
+{
+    public const string OPTION_SUFFIX = '_cron_events';
+
+    public function __construct(private string $component) {}
+
+    /**
+     * @return array<string, string> the interval value the code last asked for, by hook
+     */
+    public function all(): array
+    {
+        $stored = get_option($this->component . self::OPTION_SUFFIX, []);
+        $events = [];
+
+        foreach (\is_array($stored) ? $stored : [] as $hook => $interval) {
+            if (\is_string($interval)) {
+                $events[(string) $hook] = $interval;
+            }
+        }
+
+        return $events;
+    }
+
+    /**
+     * Add or replace the entries of `$events`; the others stay, because a
+     * plugin may build more than one registrar.
+     *
+     * @param array<string, string> $events
+     */
+    public function remember(array $events): void
+    {
+        $known = $this->all();
+        $next = array_replace($known, $events);
+
+        if ($next !== $known) {
+            update_option($this->component . self::OPTION_SUFFIX, $next, true);
+        }
+    }
+}

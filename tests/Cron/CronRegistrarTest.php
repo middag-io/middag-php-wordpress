@@ -16,6 +16,7 @@ use Middag\WordPress\Cron\CronRegistrar;
 use Middag\WordPress\Cron\Enum\CronInterval;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Translation\WpTranslator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -30,6 +31,8 @@ final class CronRegistrarTest extends TestCase
         // Reset every WP-cron recording seam this class exercises.
         $GLOBALS['__wp_test_recurring_events'] = [];
         $GLOBALS['__wp_test_next_scheduled'] = [];
+        $GLOBALS['__wp_test_schedule'] = [];
+        $GLOBALS['__wp_test_options'] = [];
         $GLOBALS['__wp_test_unscheduled_events'] = [];
         $GLOBALS['__wp_test_scheduled_events'] = [];
         $GLOBALS['__wp_test_actions'] = [];
@@ -43,6 +46,8 @@ final class CronRegistrarTest extends TestCase
         unset(
             $GLOBALS['__wp_test_recurring_events'],
             $GLOBALS['__wp_test_next_scheduled'],
+            $GLOBALS['__wp_test_schedule'],
+            $GLOBALS['__wp_test_options'],
             $GLOBALS['__wp_test_unscheduled_events'],
             $GLOBALS['__wp_test_scheduled_events'],
             $GLOBALS['__wp_test_actions'],
@@ -133,6 +138,58 @@ final class CronRegistrarTest extends TestCase
         // Action is still wired, but nothing new is scheduled.
         self::assertArrayHasKey('middag_sync', $GLOBALS['__wp_test_actions']);
         self::assertSame([], $GLOBALS['__wp_test_recurring_events']);
+    }
+
+    /**
+     * @param array<string, string> $remembered
+     */
+    #[Test]
+    #[DataProvider('scheduledEvents')]
+    public function anIntervalChangedInTheCodeReachesAnInstalledSiteAndAChangeOfTheSiteStays(array $remembered, string $current, bool $moves): void
+    {
+        $GLOBALS['__wp_test_options']['acme_cron_events'] = $remembered;
+        $GLOBALS['__wp_test_next_scheduled']['acme_sync'] = 1_900_000_000;
+        $GLOBALS['__wp_test_schedule']['acme_sync'] = $current;
+
+        $registrar = $this->makeRegistrar('acme');
+        $registrar->addEvent('acme_sync', CronInterval::Hourly, static fn (): null => null);
+        $registrar->register();
+
+        self::assertSame($moves ? ['acme_hourly'] : [], array_column($GLOBALS['__wp_test_recurring_events'], 'recurrence'));
+        self::assertSame($moves ? [1_900_000_000] : [], array_column($GLOBALS['__wp_test_unscheduled_events'], 'timestamp'));
+        self::assertSame(['acme_sync' => 'hourly'], $GLOBALS['__wp_test_options']['acme_cron_events'], 'the code is remembered in every case');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string, bool}>
+     */
+    public static function scheduledEvents(): iterable
+    {
+        yield 'the code changed, and the site has what the code gave it' => [['acme_sync' => 'daily_morning'], 'acme_daily_morning', true];
+
+        yield 'the code changed, and somebody had moved the event' => [['acme_sync' => 'daily_morning'], 'weekly', false];
+
+        yield 'the code changed, and somebody had moved the event to another interval of the plugin' => [['acme_sync' => 'daily_morning'], 'acme_five_minutes', false];
+
+        yield 'the code did not change, and somebody moved the event' => [['acme_sync' => 'hourly'], 'acme_daily_morning', false];
+
+        yield 'nothing changed' => [['acme_sync' => 'hourly'], 'acme_hourly', false];
+
+        yield 'an installed site from before the memory, on an older interval of the code' => [[], 'acme_daily_morning', true];
+
+        yield 'an installed site from before the memory, on a recurrence of the site' => [[], 'weekly', false];
+    }
+
+    #[Test]
+    public function twoRegistrarsOfAPluginRememberTheEventsOfBoth(): void
+    {
+        foreach (['acme_sync', 'acme_cleanup'] as $hook) {
+            $registrar = $this->makeRegistrar('acme');
+            $registrar->addEvent($hook, CronInterval::Hourly, static fn (): null => null);
+            $registrar->register();
+        }
+
+        self::assertSame(['acme_sync' => 'hourly', 'acme_cleanup' => 'hourly'], $GLOBALS['__wp_test_options']['acme_cron_events']);
     }
 
     #[Test]

@@ -12,6 +12,17 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.20
+
+- **An interval changed in the code reaches an installed site.** `CronRegistrar`
+  moves an event that is already scheduled to the interval that `addEvent()`
+  names now, once, at the next boot. Before, the site kept the old one for
+  ever. A recurrence that somebody changed on the site stays. The plugin
+  writes the option `<component>_cron_events`, which holds what the code
+  asked for. A site that ran an older release has no such option yet: there,
+  an event on one of the plugin's own intervals follows the code.
+<!-- end rc.20 -->
+
 ### The failure transport of a host transport (2.0.0-rc.16)
 
 - `WpMessengerPass` accepts as the failure transport of a

@@ -29,6 +29,10 @@ use Throwable;
  * plugins in the same request keep independent schedules. Interval labels are
  * translated through the host {@see TranslatorInterface}.
  *
+ * An interval changed in the code reaches the sites that already run the
+ * event, at the next boot. A recurrence that somebody changed on the site is
+ * kept (WP-010, rule 33).
+ *
  * It schedules a hook, never a command: a command runs on the bus, as a
  * `#[RecurringCommand]` (WP-010, rule 33). Each callback runs inside a guard
  * that logs a `Throwable` once at `error`, with the exception object, and
@@ -64,18 +68,34 @@ final class CronRegistrar
         // Register custom intervals (keyed per-component).
         HookSupport::addFilter('cron_schedules', [$this, 'registerIntervals']);
 
+        $component = $this->context->componentName();
+        $memory = new CronEventMemory($component);
+        $remembered = $memory->all();
+
         // Register events and their callbacks.
         foreach ($this->events as $event) {
             HookSupport::addAction($event['hook'], $event['callback'], 10, \PHP_INT_MAX);
 
-            if (!CronSupport::nextScheduled($event['hook'])) {
+            $next = CronSupport::nextScheduled($event['hook']);
+
+            if ($next !== false && $this->movedByTheCode($event['hook'], $event['interval'], $remembered[$event['hook']] ?? null)) {
+                CronSupport::unscheduleEvent($next, $event['hook']);
+                $next = false;
+            }
+
+            if ($next === false) {
                 CronSupport::scheduleEvent(
                     $event['interval']->nextRun(),
-                    $event['interval']->scheduleKey($this->context->componentName()),
+                    $event['interval']->scheduleKey($component),
                     $event['hook'],
                 );
             }
         }
+
+        $memory->remember(array_map(
+            static fn (CronInterval $interval): string => $interval->value,
+            array_column($this->events, 'interval', 'hook'),
+        ));
     }
 
     public function unregister(): void
@@ -114,6 +134,31 @@ final class CronRegistrar
     public function getRegisteredHooks(): array
     {
         return array_column($this->events, 'hook');
+    }
+
+    /**
+     * True when the event must follow the code: the code asks for another
+     * interval than the last time, and the site still has the one that the
+     * code gave it. An event that somebody moved to another recurrence stays
+     * where they put it. A site from before the memory has nothing to compare:
+     * an event on one of this component's own intervals follows the code.
+     */
+    private function movedByTheCode(string $hook, CronInterval $interval, ?string $remembered): bool
+    {
+        if ($remembered === $interval->value) {
+            return false;
+        }
+
+        $component = $this->context->componentName();
+        $current = CronSupport::recurrence($hook);
+
+        if ($current === $interval->scheduleKey($component)) {
+            return false;
+        }
+
+        $given = $remembered === null ? CronInterval::cases() : array_filter([CronInterval::tryFrom($remembered)]);
+
+        return \in_array($current, array_map(static fn (CronInterval $case): string => $case->scheduleKey($component), $given), true);
     }
 
     /**
