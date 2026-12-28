@@ -225,7 +225,7 @@ final class SchemaUpgradeLockTest extends TestCase
         $table = 'middaglib_lock_messenger_failures';
         $prefix = $this->wpdb->prefix;
         $this->wpdb->prefix = 'WPCASE_';
-        $lower = static fn (string $query): string => str_replace('WPCASE_', 'wpcase_', str_replace('WPCASE\_', 'wpcase\_', $query));
+        $lower = static fn (string $query): string => str_replace('WPCASE', 'wpcase', $query);
         add_filter('query', $lower);
 
         try {

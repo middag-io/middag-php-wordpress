@@ -34,6 +34,16 @@ final class UserSupport
     use NormalizesCapability;
 
     /**
+     * The id of the account that has the e-mail, or null when none has it.
+     */
+    public static function idByEmail(string $email): ?int
+    {
+        $user = $email === '' ? false : get_user_by('email', $email);
+
+        return $user instanceof WP_User && $user->ID > 0 ? $user->ID : null;
+    }
+
+    /**
      * Current logged-in user ID, or 0 when anonymous or the user API is absent.
      */
     public static function currentUserId(): int

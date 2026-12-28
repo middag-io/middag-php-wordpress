@@ -64,6 +64,7 @@ use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\TraceLogger;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\RequestId;
+use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
@@ -126,6 +127,7 @@ use Middag\WordPress\Logging\WpSecretRedactor;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Loader\WpHookfileLoader;
 use Middag\WordPress\Security\WpCallbackGate;
@@ -495,7 +497,12 @@ final readonly class WpBootstrap implements BootstrapInterface
         // (WP-008, rule 24): privacy exporters and erasers, Settings screens.
         // Both ask the callback gate; the plugin reads them by id.
         $builder->register(PrivacyRegistrar::class, PrivacyRegistrar::class)
-            ->setArguments([new Reference(WpCallbackGate::class), new Reference(LoggerInterface::class)]);
+            ->setArguments([
+                new Reference(WpCallbackGate::class),
+                new Reference(LoggerInterface::class),
+                new Definition(PersonalDataPlaces::class, [new Reference(PersonalData::class)]),
+                $this->component->componentName(),
+            ]);
         $builder->register(SettingsPageRegistrar::class, SettingsPageRegistrar::class)
             ->setArguments([new Reference(WpCapabilityMap::class), new Reference(WpCallbackGate::class)]);
 

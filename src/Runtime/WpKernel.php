@@ -37,6 +37,7 @@ use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
@@ -59,6 +60,7 @@ use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\GlobalsSupport;
@@ -1054,6 +1056,20 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         $sessionHooks->register();
+
+        // The privacy tool of WordPress reaches the places of personal data that
+        // the modules declare. With none, nothing is built.
+        $personalData = $container->get(PersonalData::class);
+
+        if ($personalData instanceof PersonalData && $personalData->names() !== []) {
+            $privacy = $container->get(PrivacyRegistrar::class);
+
+            if (!$privacy instanceof PrivacyRegistrar) {
+                throw new LogicException(sprintf('The service "%s" of %s is not a %s.', PrivacyRegistrar::class, static::class, PrivacyRegistrar::class));
+            }
+
+            $privacy->register();
+        }
 
         // 8. Entries. Where the framework checks the capabilities that the
         //    routes require, building the kernel is the check: done here, a
