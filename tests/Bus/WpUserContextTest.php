@@ -55,6 +55,14 @@ final class WpUserContextTest extends TestCase
     }
 
     #[Test]
+    public function nobodyActsAsAnotherUserOnWordPress(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 7;
+
+        self::assertNull((new WpUserContext())->getImpersonation());
+    }
+
+    #[Test]
     public function returnsNullWhenNoUserIsLoggedIn(): void
     {
         $GLOBALS['__wp_test_user_id'] = 0;

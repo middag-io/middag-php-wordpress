@@ -90,6 +90,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
   the subject, also when WordPress repeats them in its own error. It says how
   many recipients the message had and what went wrong. Code that read an
   address from that text reads it from its own message.
+- **Who acts in the name of another.** `WpUserContext::getImpersonation()`
+  answers null: WordPress has no "act as another user". A class of yours
+  that implements `UserContextResolverInterface` adds the method.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)
