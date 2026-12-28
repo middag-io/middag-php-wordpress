@@ -291,8 +291,18 @@ repeated here.
   --minutes=30` writes the `debug` lines of the module `orders` for up to 60
   minutes, and `--off` ends it before. A part is the module of a channel of the
   framework's `LoggerFactory` that has the plugin's `DebugSwitch`; the default
-  logger still follows `WP_DEBUG`. What to do: nothing. A process that is already
-  running may see it only in its next start.
+  logger still follows `WP_DEBUG`. What to do, to use it: register the factory in
+  the plugin's `services()`, since the default one of the container is disabled and
+  writes nothing (the command says so). Autowiring gives it the `DebugSwitch`, as
+  `$debug`, and the plugin's `SecretRedactorInterface`, as `$redactor`:
+
+  ```php
+  $builder->register(LoggerFactory::class, LoggerFactory::class)
+      ->setAutowired(true)
+      ->setArgument('$basePath', '/srv/acme/log'); // a directory that no URL reaches
+  ```
+
+  A process that is already running may see it only in its next start.
 - **An unexpected error reaches the `ErrorReporterInterface` that you bind,** once,
   with what looks like a secret hidden: the one of a request that was answered
   with 500 or more, of a queued work or of a recurring command that failed for
