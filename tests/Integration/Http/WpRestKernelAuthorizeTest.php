@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use PHPUnit\Framework\Attributes\Test;
@@ -43,7 +44,7 @@ final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
 
         self::assertSame(401, $response->get_status());
         self::assertSame('unauthorized', $this->code($response));
-        self::assertSame(['status' => 401, 'error' => 'unauthorized'], $response->get_data()['data'] ?? null);
+        self::assertSame(['status' => 401, 'error' => 'unauthorized', 'request' => WpRequestId::current()], $response->get_data()['data'] ?? null);
         self::assertSame([], ItemsController::$ran);
     }
 
@@ -68,7 +69,7 @@ final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
 
             self::assertSame(403, $response->get_status(), (string) $index);
             self::assertSame('csrf_token_mismatch', $this->code($response), (string) $index);
-            self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch'], $response->get_data()['data'] ?? null);
+            self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch', 'request' => WpRequestId::current()], $response->get_data()['data'] ?? null);
         }
 
         self::assertSame([], ItemsController::$ran);

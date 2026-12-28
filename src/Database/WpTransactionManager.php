@@ -26,9 +26,9 @@ use Throwable;
  * savepoint, and a failure rolls its own work back and is rethrown. The
  * graceful boundary returns the failure instead, after the rollback, but
  * only at depth 0: inside an open transaction it rethrows, as the contract
- * says a nested boundary does, so the caller that holds the outer boundary
- * decides: the savepoint undid the nested work alone, and the outer
- * transaction is not doomed, so it may catch the failure and commit. A
+ * says a nested boundary does, and nothing of the plugin is saved: a caller
+ * that catches the failure and goes on receives it again at the end. An
+ * exception that the caller throws by itself reaches who called it. A
  * failure of the outer boundary rolls back everything, the work of a nested
  * boundary that succeeded included.
  * The transaction belongs to the `$wpdb` connection, not to this manager:

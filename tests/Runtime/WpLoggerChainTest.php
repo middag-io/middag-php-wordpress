@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Runtime;
 
 use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Logging\WpErrorLogLogger;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
@@ -94,6 +95,27 @@ final class WpLoggerChainTest extends DumpTestCase
 
         self::assertSame(42, StaticRecordingLogger::$records[0]['context']['_trace']['actorId'] ?? null);
         self::assertArrayNotHasKey('actorId', StaticRecordingLogger::$records[1]['context']['_trace']);
+    }
+
+    #[Test]
+    public function theLineOfATestSiteSaysStaging(): void
+    {
+        $GLOBALS['__wp_test_environment_type'] = 'staging';
+        DumpKernel::$change = static function (ContainerBuilder $builder): void {
+            $builder->register(WpBootstrap::INNER_LOGGER_ID, StaticRecordingLogger::class);
+        };
+
+        try {
+            DumpKernel::init();
+            $logger = DumpKernel::get(LoggerInterface::class);
+            self::assertInstanceOf(LoggerInterface::class, $logger);
+            $logger->warning('An order was closed.');
+        } finally {
+            unset($GLOBALS['__wp_test_environment_type']);
+            Environment::reset();
+        }
+
+        self::assertSame('staging', StaticRecordingLogger::$records[0]['context']['_trace']['environment']);
     }
 
     #[Test]

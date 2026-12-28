@@ -520,13 +520,14 @@ final class WpRestKernel
 
     /**
      * The `WP_Error` of a refusal: the code is `ErrorCode::resolve()`'s, so it
-     * equals the envelope the kernel renders (WP-007, rule 10).
+     * equals the envelope the kernel renders (WP-007, rule 10). The kernel did
+     * not run, so the id of the request goes in the data.
      */
     private function error(int $status, ?string $declared = null): WP_Error
     {
         $code = ErrorCode::resolve($status, $declared);
 
-        return new WP_Error($code, Response::$statusTexts[$status] ?? 'Error', ['status' => $status, 'error' => $code]);
+        return new WP_Error($code, Response::$statusTexts[$status] ?? 'Error', ['status' => $status, 'error' => $code, 'request' => WpRequestId::current()]);
     }
 
     /**

@@ -60,6 +60,9 @@ final class WpMailTransport extends AbstractHostTransport
      */
     private const string UNSAFE_ADDRESS = '/[,"\[\]()<>;\\\\\x00-\x20\x7F\p{Z}]/u';
 
+    /** An address inside a text: up to what cannot be in one, so a longer address is never read as a shorter one. */
+    private const string ADDRESS = '/[^\s<>()\[\],;:"]+@[^\s<>()\[\],;:"\']+/';
+
     /**
      * The header names the transport hands to `wp_mail()`: letters, digits and
      * hyphens. Symfony accepts any of `!` to `~` (a `:` too), and `wp_mail()`
@@ -183,13 +186,17 @@ final class WpMailTransport extends AbstractHostTransport
      */
     private function refused(string $reason, Envelope $envelope): array
     {
+        // An apostrophe is part of an address, and a quote around it too: both ways are read.
+        preg_match_all(self::ADDRESS, strtolower($reason), $found);
+        $named = array_map(static fn (string $address): string => rtrim($address, '.'), $found[0]);
+        $named = [...$named, ...array_map(static fn (string $address): string => ltrim($address, "'"), $named)];
         $sender = strtolower($envelope->getSender()->getAddress());
 
-        return array_values(array_filter($envelope->getRecipients(), static function (Address $recipient) use ($reason, $sender): bool {
+        return array_values(array_filter($envelope->getRecipients(), static function (Address $recipient) use ($named, $sender): bool {
             $address = strtolower($recipient->getAddress());
 
             // A text that names the sender may be about the sender.
-            return $address !== $sender && preg_match('/(?<![^\s<>()\[\],;:"\'])' . preg_quote($address, '/') . '(?![\w.-]*\w)/i', $reason) === 1;
+            return $address !== $sender && \in_array($address, $named, true);
         }));
     }
 
@@ -199,13 +206,23 @@ final class WpMailTransport extends AbstractHostTransport
      */
     private function withoutPersonalData(string $reason, Email $email): string
     {
-        $subject = trim((string) $email->getSubject());
+        // The addresses first: a name or the subject may be a piece of one.
+        $reason = (string) preg_replace(self::ADDRESS, '[address]', $reason);
+        $hidden = [trim((string) $email->getSubject()) => '[subject]'];
 
-        if ($subject !== '') {
-            $reason = str_replace($subject, '[subject]', $reason);
+        foreach ([...$email->getFrom(), ...$email->getTo(), ...$email->getCc(), ...$email->getBcc(), ...$email->getReplyTo()] as $address) {
+            $hidden[trim($address->getName())] ??= '[name]';
         }
 
-        return (string) preg_replace('/[^\s<>()\[\],;:"\']+@[^\s<>()\[\],;:"\']+/', '[address]', $reason);
+        unset($hidden['']);
+        // The longest first, so a short one does not leave a piece of another.
+        uksort($hidden, static fn (int|string $a, int|string $b): int => \strlen((string) $b) <=> \strlen((string) $a));
+
+        foreach ($hidden as $text => $label) {
+            $reason = preg_replace('/(?<![\p{L}\p{N}])' . preg_quote($text, '/') . '(?![\p{L}\p{N}])/iu', $label, $reason) ?? str_ireplace($text, $label, $reason);
+        }
+
+        return $reason;
     }
 
     private function assertSender(Email $email, Envelope $envelope, ?Address $from): void

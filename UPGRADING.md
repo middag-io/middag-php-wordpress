@@ -125,9 +125,11 @@ The 2.0 line is not stable yet, and a release candidate may change the
   `WordPressAdapterException` to get a database failure catches
   `MiddagPersistenceException`.
 - **The first failure ends the whole transaction of the plugin.** When a part
-  of a transaction fails and the code catches the failure, nothing of that
+  of a transaction fails, or the database refuses a statement in it, a repeated
+  key included, and the code catches the failure, nothing of that
   transaction is saved, and the outer `executeAtomic()` throws that first
-  failure (`executeGraceful()` returns it). Before, the outer part went on and
+  failure (`executeGraceful()` returns it). An exception that the outer code
+  throws by itself reaches the caller as it is. Before, the outer part went on and
   saved the rest. Review each `try` around an inner `executeAtomic()` or
   `WpdbConnectionAdapter::transaction()`: do the work that may fail before the
   transaction or in `afterCommit()`. A failure of another plugin that runs
@@ -142,7 +144,8 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **A retry that fails for good keeps the failed message.** Before, a message
   retried from the failure table that failed with an unrecoverable error was
   deleted. It now stays until somebody removes it, so the retention of the
-  table that your plugin sets covers it too.
+  table that your plugin sets covers it too. It has another id, `show` lists
+  it when its wait ends, and the command ends with 1.
 - **A capability that no map declares is found before the page is asked.** In
   the `local`, `development` and `test` environments the boot fails when a route
   requires a key that is not in the plugin's `WpCapabilityMap`, and names the
@@ -186,6 +189,24 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **Events that call each other stop at 16,** with a warning in the log. The
   dispatcher that your code receives by its interface has this limit, and is no
   longer the same object as the service `event_dispatcher`.
+- **The errors of `RestResponse` have the names of the framework,** all at once.
+  The constants `ERR_*` keep their names, and their values change. A program
+  that reads `errors.code` compares with the new one:
+
+  | Constant | Old name | New name | Status |
+  | --- | --- | --- | --- |
+  | `ERR_VALIDATION` | `VALIDATION_ERROR` | `validation_failed` | 422 |
+  | `ERR_AUTHENTICATION` | `AUTHENTICATION_ERROR` | `unauthorized` | 401 |
+  | `ERR_AUTHORIZATION` | `AUTHORIZATION_ERROR` | `forbidden` | 403 |
+  | `ERR_NOT_FOUND` | `NOT_FOUND` | `not_found` | 404 |
+  | `ERR_CONFLICT` | `CONFLICT` | `conflict` | 409 |
+  | `ERR_RATE_LIMIT` | `RATE_LIMIT` | `rate_limited` | 429 |
+  | `ERR_INTERNAL` | `INTERNAL_ERROR` | `server_error` | 500 |
+
+- **Every error says the id of the request.** It is in the header
+  `X-Request-Id`, and also in `errors.request` of `RestResponse` and in
+  `data.request` of a request that the REST API refuses. The log of the plugin
+  has the same id. A test that compares the whole error sees one more field.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

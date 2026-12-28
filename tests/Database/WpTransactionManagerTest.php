@@ -80,8 +80,8 @@ final class WpTransactionManagerTest extends TestCase
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(7, $this->manager->executeGraceful(static fn (): int => 7));
 
-        // Nested, it is rethrown after its savepoint is rolled back, and the
-        // outer boundary answers with that first failure, not with a later one.
+        // Nested, it is rethrown after its savepoint is rolled back, and what
+        // the outer work throws by itself reaches the caller as it is.
         $this->wpdb->sent = [];
         $outer = $this->manager->executeGraceful(function () use ($thrower): string {
             try {
@@ -93,7 +93,8 @@ final class WpTransactionManagerTest extends TestCase
             return 'unreachable';
         });
 
-        self::assertSame($failure, $outer);
+        self::assertInstanceOf(LogicException::class, $outer);
+        self::assertSame($failure, $outer->getPrevious());
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(0, $this->connection->transactionDepth());
     }

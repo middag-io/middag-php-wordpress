@@ -258,7 +258,7 @@ abstract class AdminEntryTestCase extends TestCase
 
         $emitter = $this->emitter();
         $headers = $emitter->headers;
-        unset($headers['Date']);
+        unset($headers['Date'], $headers['X-Request-Id']);
 
         return [
             'status' => $emitter->status,

@@ -58,7 +58,7 @@ final class WpMailTransportFailureTest extends TestCase
         $GLOBALS['__wp_test_mail_error'] = $failure;
 
         try {
-            $this->transport()->send($this->email()->cc('cc@example.com', 'shop@example.com'));
+            $this->transport()->send($this->email()->cc('cc@example.com', 'shop@example.com', "o'brien@example.com", 'brien@example.com'));
             self::fail('A false return must throw.');
         } catch (RefusedRecipientsException $refusedRecipientsException) {
             $addresses = static fn (array $list): array => array_map(static fn (Address $address): string => $address->getAddress(), $list);
@@ -71,13 +71,19 @@ final class WpMailTransportFailureTest extends TestCase
      */
     public static function failures(): iterable
     {
-        yield 'one of them' => ['SMTP Error: The following recipients failed: CC@example.com: no such user', ['cc@example.com'], ['ada@example.com', 'shop@example.com']];
+        $all = ['ada@example.com', 'cc@example.com', 'shop@example.com', "o'brien@example.com", 'brien@example.com'];
 
-        yield 'nobody' => ['Could not instantiate mail function.', [], ['ada@example.com', 'cc@example.com', 'shop@example.com']];
+        yield 'one of them' => ['SMTP Error: The following recipients failed: CC@example.com: no such user', ['cc@example.com'], array_values(array_diff($all, ['cc@example.com']))];
 
-        yield 'an address that has the one of a recipient inside' => ['Refused: ada@example.com.br, xada@example.com', [], ['ada@example.com', 'cc@example.com', 'shop@example.com']];
+        yield 'an address with an apostrophe' => ["Refused: o'brien@example.com.", ["o'brien@example.com"], array_values(array_diff($all, ["o'brien@example.com"]))];
 
-        yield 'the sender, who receives it too' => ['The following From address failed: shop@example.com', [], ['ada@example.com', 'cc@example.com', 'shop@example.com']];
+        yield 'an address between quotes' => ["Refused: 'brien@example.com'", ['brien@example.com'], array_values(array_diff($all, ['brien@example.com']))];
+
+        yield 'nobody' => ['Could not instantiate mail function.', [], $all];
+
+        yield 'an address that has the one of a recipient inside' => ['Refused: ada@example.com.test, xada@example.com', [], $all];
+
+        yield 'the sender, who receives it too' => ['The following From address failed: shop@example.com', [], $all];
     }
 
     #[Test]
@@ -101,6 +107,20 @@ final class WpMailTransportFailureTest extends TestCase
             } catch (TransportExceptionInterface $transportException) {
                 self::assertDoesNotMatchRegularExpression('/@|Lovelace|invoice/', $transportException->getMessage());
             }
+        }
+    }
+
+    #[Test]
+    public function aNameThatTheErrorRepeatsIsHidden(): void
+    {
+        $GLOBALS['__wp_test_mail_result'] = false;
+        $GLOBALS['__wp_test_mail_error'] = "Could not deliver \"cc\" to \"João Souza\" <joao@example.com>, o'brien@example.com and João. The account cc@example.com is full.";
+
+        try {
+            $this->transport()->send($this->email()->subject('cc')->cc(new Address('joao@example.com', 'João Souza'), new Address('cc@example.com', 'João'), "o'brien@example.com"));
+            self::fail('A false return must throw.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertStringContainsString('Could not deliver "[subject]" to "[name]" <[address]>, [address] and [name]. The account [address] is full.', $refusedRecipientsException->getMessage());
         }
     }
 }

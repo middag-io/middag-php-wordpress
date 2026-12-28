@@ -17,6 +17,7 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Tests\Architecture\SourceTokens;
 use Middag\WordPress\Tests\Http\ConfigurableRestRequest;
@@ -115,7 +116,7 @@ final class RestNonceTest extends TestCase
         $result = $this->authorize($this->restRequest());
         self::assertInstanceOf(WP_Error::class, $result);
         self::assertSame('forbidden', $result->get_error_code());
-        self::assertSame(['status' => 403, 'error' => 'forbidden'], $result->get_error_data());
+        self::assertSame(['status' => 403, 'error' => 'forbidden', 'request' => WpRequestId::current()], $result->get_error_data());
     }
 
     #[Test]
@@ -248,7 +249,7 @@ final class RestNonceTest extends TestCase
             $result = $this->authorize($request);
             self::assertInstanceOf(WP_Error::class, $result, $method);
             self::assertSame('unauthorized', $result->get_error_code(), $method);
-            self::assertSame(['status' => 401, 'error' => 'unauthorized'], $result->get_error_data(), $method);
+            self::assertSame(['status' => 401, 'error' => 'unauthorized', 'request' => WpRequestId::current()], $result->get_error_data(), $method);
         }
     }
 
@@ -284,7 +285,7 @@ final class RestNonceTest extends TestCase
                 $result = $this->authorize($this->restRequest(nonce: $value));
                 self::assertInstanceOf(WP_Error::class, $result, $case);
                 self::assertSame('csrf_token_mismatch', $result->get_error_code(), $case);
-                self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch'], $result->get_error_data(), $case);
+                self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch', 'request' => WpRequestId::current()], $result->get_error_data(), $case);
             }
 
             $this->physical(applicationPassword: false, loginCookie: true);

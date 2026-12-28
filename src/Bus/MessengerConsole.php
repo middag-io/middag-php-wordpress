@@ -26,6 +26,8 @@ use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Throwable;
 
 /**
@@ -61,14 +63,16 @@ final readonly class MessengerConsole
     private const array ASKS = [self::FAILED_PREFIX . 'retry', self::FAILED_PREFIX . 'remove'];
 
     /**
-     * @param ServiceLocator<Command>      $commands the commands by name; a plugin without a failure transport or a bus has fewer
-     * @param null|SecretRedactorInterface $redactor hides the known secrets in the text of an error; null uses the framework's list
-     * @param null|bool                    $terminal @internal whether a person is at the terminal, for tests; null asks the process
+     * @param ServiceLocator<Command>       $commands   the commands by name; a plugin without a failure transport or a bus has fewer
+     * @param null|SecretRedactorInterface  $redactor   hides the known secrets in the text of an error; null uses the framework's list
+     * @param null|EventDispatcherInterface $dispatcher the one of the worker that a retry runs, so a message that fails again gives 1
+     * @param null|bool                     $terminal   @internal whether a person is at the terminal, for tests; null asks the process
      */
     public function __construct(
         private ServiceLocator $commands,
         private ?SecretRedactorInterface $redactor = null,
         private ?bool $terminal = null,
+        private ?EventDispatcherInterface $dispatcher = null,
     ) {}
 
     /**
@@ -85,7 +89,7 @@ final readonly class MessengerConsole
      * what looks like a secret hidden.
      *
      * - 0: it worked, or the person answered no.
-     * - 1: it ran and failed.
+     * - 1: it ran and failed, a message that `retry` ran and that failed again included.
      * - 2: the call is wrong (an unknown command or option, a missing argument).
      * - 3: it was refused: `retry` and `remove` ask first, nobody is at the
      *   terminal to answer, and `--force` was not given; or
@@ -136,15 +140,29 @@ final readonly class MessengerConsole
             return $this->fail($errors, self::REFUSED, 'Nobody is at the terminal to answer. Confirm with --force.');
         }
 
+        $failed = 0;
+        $count = static function (WorkerMessageFailedEvent $event) use (&$failed): void {
+            ++$failed;
+        };
+        $this->dispatcher?->addListener(WorkerMessageFailedEvent::class, $count);
+
         try {
             if ($name === RunRecurringCommand::NAME) {
                 wp_set_current_user(0);
             }
 
-            return $application->run($input, $output);
+            $code = $application->run($input, $output);
+
+            if ($code === Command::SUCCESS && $failed > 0) {
+                return $this->fail($errors, Command::FAILURE, sprintf('%d message(s) failed again. Each one stays in the failure table, with another id, and `show` lists it when its wait ends.', $failed));
+            }
+
+            return $code;
         } catch (Throwable $throwable) {
             return $this->fail($errors, Command::FAILURE, $throwable->getMessage() === '' ? $throwable::class : $throwable->getMessage());
         } finally {
+            $this->dispatcher?->removeListener(WorkerMessageFailedEvent::class, $count);
+
             if ($name === RunRecurringCommand::NAME) {
                 wp_set_current_user($previous);
             }

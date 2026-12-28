@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Http;
 
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\WordPress\Http\WpRequestId;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -79,7 +80,7 @@ final class WpRestKernelRegisterRouteTest extends TestCase
             $result = $kernel->authorize(RegisterRouteController::class, 'loginOnly', new ConfigurableRestRequest());
 
             self::assertInstanceOf(WP_Error::class, $result);
-            self::assertSame(['status' => 401, 'error' => 'unauthorized'], $result->get_error_data());
+            self::assertSame(['status' => 401, 'error' => 'unauthorized', 'request' => WpRequestId::current()], $result->get_error_data());
         }
     }
 

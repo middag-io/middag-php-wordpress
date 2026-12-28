@@ -12,7 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Response;
 
+use Middag\Framework\Exception\ErrorCode;
+use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\Response\RestResponse;
+use Middag\WordPress\Http\WpRequestId;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WP_REST_Response;
@@ -155,7 +158,7 @@ final class RestResponseTest extends TestCase
         $response = RestResponse::error('SOME_CODE', 'msg', 500);
 
         $errors = $response->get_data()['errors'];
-        self::assertSame(['code' => 'SOME_CODE'], $errors);
+        self::assertSame(['code' => 'SOME_CODE', 'request' => WpRequestId::current()], $errors);
     }
 
     #[Test]
@@ -253,12 +256,34 @@ final class RestResponseTest extends TestCase
     #[Test]
     public function errorCodeConstantsAreDefined(): void
     {
-        self::assertSame('VALIDATION_ERROR', RestResponse::ERR_VALIDATION);
-        self::assertSame('AUTHENTICATION_ERROR', RestResponse::ERR_AUTHENTICATION);
-        self::assertSame('AUTHORIZATION_ERROR', RestResponse::ERR_AUTHORIZATION);
-        self::assertSame('NOT_FOUND', RestResponse::ERR_NOT_FOUND);
-        self::assertSame('CONFLICT', RestResponse::ERR_CONFLICT);
-        self::assertSame('RATE_LIMIT', RestResponse::ERR_RATE_LIMIT);
-        self::assertSame('INTERNAL_ERROR', RestResponse::ERR_INTERNAL);
+        self::assertSame('validation_failed', RestResponse::ERR_VALIDATION);
+        self::assertSame('unauthorized', RestResponse::ERR_AUTHENTICATION);
+        self::assertSame('forbidden', RestResponse::ERR_AUTHORIZATION);
+        self::assertSame('not_found', RestResponse::ERR_NOT_FOUND);
+        self::assertSame('conflict', RestResponse::ERR_CONFLICT);
+        self::assertSame('rate_limited', RestResponse::ERR_RATE_LIMIT);
+        self::assertSame('server_error', RestResponse::ERR_INTERNAL);
+    }
+
+    #[Test]
+    public function eachErrorHasTheCodeOfItsStatusInTheFramework(): void
+    {
+        foreach ([RestResponse::unauthorized(), RestResponse::forbidden(), RestResponse::notFound(), RestResponse::conflict('Taken.'), RestResponse::validationError([]), RestResponse::rateLimit(), RestResponse::internalError()] as $response) {
+            self::assertSame(ErrorCode::resolve($response->get_status()), $response->get_data()['errors']['code']);
+        }
+    }
+
+    #[Test]
+    public function everyErrorSaysTheIdOfTheRequest(): void
+    {
+        $first = RestResponse::notFound();
+        $second = RestResponse::rateLimit();
+        $id = $first->get_data()['errors']['request'];
+
+        self::assertTrue(RequestId::isValid($id));
+        self::assertSame($id, $first->get_headers()['X-Request-Id']);
+        self::assertSame($id, $second->get_data()['errors']['request'], 'one id for the whole request');
+        self::assertSame(['Retry-After', 'X-Request-Id'], [array_key_last($second->get_headers()), array_key_first($second->get_headers())]);
+        self::assertSame($id, RestResponse::error('taken', 'Taken.', 409, ['request' => 'mine'])->get_data()['errors']['request'], 'the context of the caller does not replace it');
     }
 }

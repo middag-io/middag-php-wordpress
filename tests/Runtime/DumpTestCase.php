@@ -45,6 +45,8 @@ abstract class DumpTestCase extends TestCase
 
     protected function setUp(): void
     {
+        // Not a web request, unless the test says so.
+        unset($_SERVER['REQUEST_METHOD']);
         WpKernel::resetAll();
         $GLOBALS['__wp_test_actions'] = [];
         $this->root = self::base() . '/middag-dump-' . bin2hex(random_bytes(6));

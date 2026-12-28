@@ -2,7 +2,7 @@
 title: 'The WordPress entry speaks HttpFoundation, one kernel per plugin, and emits through a host emitter'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, http, security]
 deciders: [leadership]
@@ -249,3 +249,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 
 **Demo's WordPress shell**
 - The shell enters through its own plugin kernel and the same `domain/` controllers as the standalone and Moodle shells. Its end-to-end suite adds a streamed download over REST, an admin POST that redirects, and a second plugin booted in the same request to show that the two share nothing.
+
+## Amendments
+
+- **2026-12-28.** Rule 10: `Http\Response\RestResponse` takes its codes from the framework's `ErrorCode`, as the kernel and the permission callback already did, so an error has one name on every host. The old names left without a transition, and `UPGRADING.md` has the list. Every error says the id of the request: the kernel in `X-Request-Id`; `RestResponse` there and in `errors.request`; the `WP_Error` of the permission callback in its data, because WordPress builds that answer. Outside the kernel the id is one for the web request (`Http\WpRequestId`), and the log says it. Tests: `tests/Http/Response/RestResponseTest`, `tests/Http/WpRequestIdTest`, `tests/Integration/Http/WpRestKernelAuthorizeTest`.

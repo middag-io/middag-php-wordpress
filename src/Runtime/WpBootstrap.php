@@ -114,6 +114,7 @@ use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Http\WpInputTimeZoneProvider;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
@@ -300,6 +301,10 @@ final readonly class WpBootstrap implements BootstrapInterface
             ]);
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
+
+        // What WordPress answers outside the kernel, and its lines of the log, have an id too.
+        $builder->register(RequestId::class, RequestId::class)
+            ->setFactory([WpRequestId::class, 'service']);
 
         // HTTP (WP-012 rule 14): the framework's GuardedHttpClient with the
         // WordPress destination guard, built at run time so the dump holds the
@@ -675,7 +680,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 MessengerConsole::FAILED_PREFIX . 'retry' => new Reference(MessengerConsoleCommands::FAILED_RETRY, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
-            ]), new Reference(SecretRedactorInterface::class)]);
+            ]), new Reference(SecretRedactorInterface::class), null, new Reference('event_dispatcher')]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }

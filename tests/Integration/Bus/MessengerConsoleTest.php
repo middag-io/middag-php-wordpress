@@ -105,8 +105,10 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
         $this->bus()->dispatch(new UserProbeCommand('always-fails', true), [new UserContextStamp($this->user)]);
         self::runAction(self::actions()[0]);
         self::assertSame(1, $this->rows());
+        $output = new BufferedOutput();
 
-        self::assertSame(0, $this->console()->run(['retry', '--force'], new BufferedOutput()));
+        self::assertSame(1, $this->console()->run(['retry', '--force'], $output), 'it ran and failed');
+        self::assertStringContainsString('1 message(s) failed again.', $output->fetch());
 
         self::assertCount(3, UserProbeHandler::$runs);
         self::assertSame(1, $this->rows(), 'only a person removes a failed message');

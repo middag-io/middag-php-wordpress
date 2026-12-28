@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Database;
 
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
@@ -104,6 +105,67 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
         self::assertSame($failure, $returned);
         self::assertSame(0, $this->connection->transactionDepth());
+        self::assertSame([], $this->labels());
+    }
+
+    #[Test]
+    #[DataProvider('refusedStatements')]
+    public function aStatementThatTheDatabaseRefusedEndsTheTransactionWhenTheCodeCatchesIt(string $column): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $caught = null;
+        $suppressed = $GLOBALS['wpdb']->suppress_errors(true);
+
+        try {
+            $returned = $manager->executeGraceful(function () use ($column, &$caught): string {
+                $id = $this->connection->insert('items', ['label' => 'row 1']);
+
+                try {
+                    $this->connection->insert('items', [$column => $id]);
+                } catch (MiddagPersistenceException $exception) {
+                    $caught = $exception;
+                }
+
+                $this->connection->insert('items', ['label' => 'row 2']);
+
+                return 'done';
+            });
+        } finally {
+            $GLOBALS['wpdb']->suppress_errors($suppressed);
+        }
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $caught);
+        self::assertSame($caught, $returned, 'the first failure is the answer');
+        self::assertSame([], $this->labels());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refusedStatements(): iterable
+    {
+        yield 'a repeated key' => ['id'];
+
+        yield 'a column that does not exist' => ['nope'];
+    }
+
+    #[Test]
+    public function whatTheOuterCodeThrowsByItselfReachesTheCaller(): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $own = new RuntimeException('The order was refused.');
+
+        $returned = $manager->executeGraceful(function () use ($manager, $own): never {
+            $this->connection->insert('items', ['label' => 'row 1']);
+
+            try {
+                $manager->executeAtomic(static fn (): never => throw new RuntimeException('inner'));
+            } catch (RuntimeException) {
+                throw $own;
+            }
+        });
+
+        self::assertSame($own, $returned);
         self::assertSame([], $this->labels());
     }
 

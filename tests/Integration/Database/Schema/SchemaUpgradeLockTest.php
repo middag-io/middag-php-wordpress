@@ -219,6 +219,26 @@ final class SchemaUpgradeLockTest extends TestCase
     }
 
     #[Test]
+    public function aServerThatKeepsTheNameInLowerCaseHasTheTable(): void
+    {
+        // As with lower_case_table_names = 1 and a prefix in capital letters.
+        $table = 'middaglib_lock_messenger_failures';
+        $prefix = $this->wpdb->prefix;
+        $this->wpdb->prefix = 'WPCASE_';
+        $lower = static fn (string $query): string => str_replace('WPCASE_', 'wpcase_', str_replace('WPCASE\_', 'wpcase\_', $query));
+        add_filter('query', $lower);
+
+        try {
+            $this->upgrader(wpdb: $this->wpdb, failureTable: $table)->run();
+            self::assertSame('2', $this->stored(self::VERSION));
+        } finally {
+            $this->wpdb->query("DROP TABLE IF EXISTS `{$this->wpdb->prefix}{$table}`");
+            remove_filter('query', $lower);
+            $this->wpdb->prefix = $prefix;
+        }
+    }
+
+    #[Test]
     public function anUpgradeAnotherRequestFinishedIsNotRunAgain(): void
     {
         // This request loaded version 1 in setUp(); the other one ends its upgrade now.

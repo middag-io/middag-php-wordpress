@@ -19,6 +19,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
@@ -57,6 +58,7 @@ use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\GlobalsSupport;
@@ -413,6 +415,7 @@ abstract class WpKernel implements HostKernelInterface
         self::$serving = null;
         self::$mainHandled = false;
         self::$shutdownGuard = false;
+        WpRequestId::reset();
     }
 
     /**
@@ -1052,7 +1055,13 @@ abstract class WpKernel implements HostKernelInterface
 
         $sessionHooks->register();
 
-        // 8. Entries.
+        // 8. Entries. Where the framework checks the capabilities that the
+        //    routes require, building the kernel is the check: done here, a
+        //    wrong one fails the boot, and not a hook of WordPress later.
+        if (\in_array(Environment::getEnvironment(), ['dev', 'test'], true)) {
+            $container->get(HttpKernelFactory::KERNEL_ID);
+        }
+
         $this->wire();
 
         // A plugin without a dump says so once, after a good boot.

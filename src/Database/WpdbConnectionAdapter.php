@@ -353,8 +353,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     /**
      * Runs the work in a transaction, or in a savepoint when one is open: a
-     * failure rolls back its own work and is rethrown, and an outer
-     * transaction is not doomed by it. A write to a table whose engine has no
+     * failure rolls back its own work and is rethrown. The first failure of a
+     * plugin, a nested call or a statement that the database refused, ends
+     * every boundary of that plugin: nothing of it is saved, also when the work
+     * catches it. The boundary of another plugin goes on. A write to a table whose engine has no
      * transactions (MyISAM, on old installs) is not undone by the rollback.
      * The transaction belongs to the connection: a call on another adapter
      * over the same `$wpdb`, such as another plugin's, nests in it.
@@ -405,7 +407,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($depth > 0 && $state->ended) {
-            throw new WordPressDatabaseException('The transaction was ended by the server; no boundary opens in it.');
+            throw $this->refusal('The transaction was ended by the server; no boundary opens in it.');
         }
 
         if ($depth === 0) {
@@ -450,13 +452,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 throw $first;
             }
         } catch (Throwable $throwable) {
-            $throwable = $this->firstFailure($depth) ?? $throwable;
+            $first = $this->firstFailure($depth) ?? $throwable;
             unset($boundaries->owners[$depth]);
             $state->depth = $depth;
 
             foreach (array_keys($boundaries->owners, $this->tables->pluginPrefix(), true) as $outer) {
                 if ($outer < $depth) {
-                    $boundaries->failures[$outer] ??= $throwable;
+                    $boundaries->failures[$outer] ??= $first;
                 }
             }
 
@@ -1432,6 +1434,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * The refusal of a call that came after the server ended the transaction,
+     * with the first failure as its previous.
+     */
+    private function refusal(string $message): WordPressDatabaseException
+    {
+        return new WordPressDatabaseException($message, 0, $this->firstFailure($this->transactionState->depth - 1));
+    }
+
+    /**
      * The first failure of a part of this plugin inside the boundary at `$depth`.
      */
     private function firstFailure(int $depth): ?Throwable
@@ -1453,7 +1464,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($this->transactionState->ended) {
-            throw new WordPressDatabaseException('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
+            throw $this->refusal('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
         }
 
         $this->assertSession();
@@ -1634,7 +1645,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         // ER_DUP_ENTRY, and the same failure with the name of the key.
         if ($errno === 1062 || $errno === 1586) {
-            return new MiddagDuplicateRecordException('A record with this key is already there.', 0, $exception);
+            $exception = new MiddagDuplicateRecordException('A record with this key is already there.', 0, $exception);
+        }
+
+        // A statement that the database refused ends the boundary too, also
+        // when the work catches it. In a boundary of another plugin it does not.
+        if ($state->depth > 0 && ($this->boundaries()->owners[$state->depth - 1] ?? null) === $this->tables->pluginPrefix()) {
+            $this->boundaries()->failures[$state->depth - 1] ??= $exception;
         }
 
         if ($state->depth > 0) {

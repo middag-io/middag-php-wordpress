@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Http\WpSurface;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Admin\AdminEntryTestCase;
@@ -72,7 +73,7 @@ final class AccessDefaultMatrixTest extends AdminEntryTestCase
         // REST: an action with no #[Auth].
         $rest = RestKernelHarness::kernel()->authorize(UndeclaredRestController::class, 'index', new ConfigurableRestRequest());
         self::assertInstanceOf(WP_Error::class, $rest);
-        self::assertSame(['status' => 401, 'error' => 'unauthorized'], $rest->get_error_data());
+        self::assertSame(['status' => 401, 'error' => 'unauthorized', 'request' => WpRequestId::current()], $rest->get_error_data());
 
         self::assertSame([], ThingsController::$ran);
 

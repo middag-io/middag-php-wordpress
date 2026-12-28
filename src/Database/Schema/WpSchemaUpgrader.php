@@ -205,7 +205,8 @@ final readonly class WpSchemaUpgrader
         $error = $this->wpdb->last_error;
 
         // dbDelta() reports no failure: the table itself is the answer.
-        if ($this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name))) !== $name) {
+        // A server with lower_case_table_names keeps the name in lower case.
+        if (strtolower((string) $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name)))) !== strtolower($name)) {
             throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error === '' ? '.' : ': ' . $error));
         }
     }
