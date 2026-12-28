@@ -2,7 +2,7 @@
 title: 'Runtime, container, events and facades: one plugin kernel class per plugin over the adapter base kernel'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-07
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, container, runtime, security]
 deciders: [leadership]
@@ -576,3 +576,7 @@ Test classes live under `tests/` of `middag-io/wordpress`. The tests of a fixtur
   - keep every middag-io library at the version, and every Symfony package at the minor, of the other plugins on the site.
 - **The WordPress boilerplate:** ships the plugin `Kernel`, `PluginFacade`, `PluginHookFacade`, `PluginModel`, the registration of `InertiaRequestListener` through `WpBootstrap`, a main file with the `ABSPATH` guard, an `uninstall.php` of three lines, the nginx rule for the dump directory, and the tests of this record for its own kernel; it shows one user callback through `WpCallbackGate` and one system callback.
 - **The demo's WordPress shell:** is a plugin with its own plugin kernel, installed beside a second fixture plugin in one site, and shows both plugins serving a page and a REST route in one request without crossing containers, slots, nonces or sessions.
+
+## Amendments
+
+- **2026-12-28.** "Lifecycle" and "Multisite": on a network, a site whose uninstall throws is logged through `ErrorLogFallbackLogger`, with its number, and the next sites are cleaned; the session sweep goes also on a site whose `onUninstall()` throws. Before, the first failure stopped the uninstall of the sites after it. A single install still lets the exception reach WordPress.

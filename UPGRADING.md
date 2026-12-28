@@ -25,6 +25,11 @@ The 2.0 line is not stable yet, and a release candidate may change the
   of a plugin that did not call `unregister()` stayed in WP-Cron after the
   plugin was deleted. The schema version stays with the plugin's data, as
   before. Nothing to change in a plugin.
+- **On a network, the uninstall goes on after a site that fails.** The failure
+  is logged with the number of the site, and the next sites are cleaned.
+  Before, an exception of `onUninstall()` stopped the uninstall, and the sites
+  after it kept their tables and events. On a single install the exception
+  still reaches WordPress.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

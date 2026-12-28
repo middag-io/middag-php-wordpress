@@ -195,6 +195,36 @@ final class MultisiteLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function aSiteWhoseUninstallThrowsIsLoggedAndTheNextOnesAreCleaned(): void
+    {
+        LifecycleKernel::$throwOnUninstallOfSite = 2;
+
+        LifecycleKernel::uninstall();
+
+        self::assertSame(['uninstall@1', 'uninstall@2', 'uninstall@3'], LifecycleKernel::$sites);
+        self::assertSame(1, get_current_blog_id(), 'switched back');
+        self::assertStringContainsString('site 2', $this->log());
+        self::assertStringContainsString('The uninstall failed on this site.', $this->log());
+        self::assertSame(array_fill(0, 3, WpSessionGarbageCollector::hookFor('lifecycle')), $GLOBALS['__wp_test_cleared_hooks'], 'the sweep goes on every site');
+    }
+
+    #[Test]
+    public function theFailureOfTheUninstallOfASingleSiteReachesWordPress(): void
+    {
+        $GLOBALS['__wp_test_multisite'] = false;
+        LifecycleKernel::$throwOnUninstallOfSite = 1;
+
+        try {
+            LifecycleKernel::uninstall();
+            self::fail('The failure is not hidden.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('The uninstall failed on this site.', $exception->getMessage());
+        }
+
+        self::assertSame([WpSessionGarbageCollector::hookFor('lifecycle')], $GLOBALS['__wp_test_cleared_hooks']);
+    }
+
+    #[Test]
     public function theUninstallOfASingleSiteRunsOnce(): void
     {
         $GLOBALS['__wp_test_multisite'] = false;

@@ -355,7 +355,8 @@ abstract class WpKernel implements HostKernelInterface
      * install), it runs the cleanup that needs no container (the messenger's
      * actions, events, options and failure table, and the dump directory),
      * the plugin's {@see onUninstall()} and the clearing of the session
-     * sweep. It keeps the protected store (`WpPrivateFilesystem`): the files
+     * sweep. On a network, a site that fails is logged and the next one runs;
+     * on a single install the failure reaches WordPress. It keeps the protected store (`WpPrivateFilesystem`): the files
      * are the plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
@@ -370,11 +371,28 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         // The plugin's files are shared by every network of the install.
-        self::forEachSite(NetworkSupport::EVERY_NETWORK, static function () use ($options): void {
-            self::removeWithoutContainer($options);
-            static::onUninstall();
-            CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
-        });
+        $sites = self::sitesOf(NetworkSupport::EVERY_NETWORK);
+
+        if ($sites === []) {
+            self::uninstallSite($options);
+
+            return;
+        }
+
+        foreach ($sites as $siteId) {
+            // WordPress deletes the plugin after this request, so a site that
+            // is not cleaned now never is: one that fails does not keep the
+            // others from it.
+            try {
+                NetworkSupport::onSite($siteId, static fn () => self::uninstallSite($options));
+            } catch (Throwable $throwable) {
+                (new ErrorLogFallbackLogger())->error('The uninstall of the plugin {plugin} failed on the site {site}; the next sites go on: {exception}', [
+                    'plugin' => $options->componentName,
+                    'site' => $siteId,
+                    'exception' => $throwable,
+                ]);
+            }
+        }
     }
 
     /**
@@ -695,6 +713,22 @@ abstract class WpKernel implements HostKernelInterface
 
         if (CronSupport::nextScheduled($sweep) === false) {
             CronSupport::scheduleEvent(time(), 'daily', $sweep);
+        }
+    }
+
+    /**
+     * The uninstall of the current site: the cleanup that needs no container,
+     * the plugin's step, and the session sweep, which goes also when the
+     * plugin's step throws.
+     */
+    private static function uninstallSite(WpPluginOptions $options): void
+    {
+        self::removeWithoutContainer($options);
+
+        try {
+            static::onUninstall();
+        } finally {
+            CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
         }
     }
 
