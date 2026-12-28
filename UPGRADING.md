@@ -73,6 +73,11 @@ The 2.0 line is not stable yet, and a release candidate may change the
   the default, as before. With it, a variable or an option saved as blank is
   the answer. A class of yours that implements `ConfigResolverInterface` adds
   the argument and the method.
+- **One call ends every login of a person.**
+  `WpAuthenticator::endAllSessions($userId, $keepCurrent)` ends the WordPress
+  sessions of the person on every device, for example when an account is
+  blocked. With `keepCurrent: true` the login that asks stays, only when it is
+  of that same person. Application passwords are not sessions and stay.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

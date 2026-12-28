@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Http\Auth;
 
+use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\WordPress\Exception\WordPressAdapterException;
@@ -128,6 +129,19 @@ final class WpAuthenticatorTest extends TestCase
                 $call();
                 self::fail('WordPress owns the session.');
             } catch (LogicException) {
+            }
+        }
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function endAllSessionsRefusesWhatIsNotAUserId(): void
+    {
+        foreach ([0, -7, '', '0', '7abc', 'ada', "7\n"] as $id) {
+            try {
+                (new WpAuthenticator(new NullLogger()))->endAllSessions($id);
+                self::fail('Accepted ' . var_export($id, true));
+            } catch (InvalidArgumentException) {
             }
         }
     }

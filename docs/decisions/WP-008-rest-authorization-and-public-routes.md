@@ -95,6 +95,7 @@ Rejected alternatives:
    public function id(): ?int;
    public function user(): ?array;
    public function loginPath(): string;
+   public function endAllSessions(int|string $userId, bool $keepCurrent = false): void;
    public function isStateless(Request $request): bool;                      // @internal
    ```
 
@@ -481,3 +482,4 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 ## Amendments
 
 - **2026-12-28.** Rule 7: `loginPath()` carries the page that was asked, as a path and query with no host, by the framework's `TargetPath::targetOf()`: only a read that a browser can open again. Before, it was the bare `wp_login_url()`, and the target that the framework keeps in the session was read by nobody after a WordPress login.
+- **2026-12-28.** Rule 7: `WpAuthenticator` has `endAllSessions(int|string $userId, bool $keepCurrent = false)`, over `WP_Session_Tokens`: `destroy_all()`, or `destroy_others()` with the token of the request when the person is the one of the request. An id that is not a positive integer is refused. An application password is not a session and stays.
