@@ -16,14 +16,17 @@ use Closure;
 use DateTimeImmutable;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
+use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
+use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Scheduler\Trigger\PeriodicalTrigger;
 use Throwable;
+use wpdb;
 
 /**
  * Runs the compiled recurring plan (WP-010, rules 28 and 29).
@@ -34,6 +37,11 @@ use Throwable;
  * of the request in a `finally`, so an inline handler never runs as whoever
  * loaded the runner request. It logs a failure once, with the exception object, and never
  * rethrows. A chain tick schedules the next run first.
+ *
+ * One run at a time for each schedule: a tick that finds the run before it
+ * still going is skipped, with a `warning`, and does not wait in line. The turn
+ * covers what runs in the tick. A command that the routing sends to a queue is
+ * out of it as soon as it is sent. Time lost, with the site off, gives one run.
  *
  * The reconcile writes the plan to Action Scheduler and WP-Cron when the
  * state option or the schedule differs from it. It runs on the hourly WP-Cron
@@ -138,7 +146,19 @@ final class WpRecurringScheduler
                 }
             }
 
-            ($this->bus)()->dispatch($declaration->createCommand());
+            $turn = $this->turnOf((string) $fingerprint);
+
+            if ($turn?->take() === false) {
+                $this->logger->warning('A run of the recurring command {command} of {component} was skipped: the one before did not end.', ['command' => $declaration->commandClass, 'component' => $this->component]);
+
+                return;
+            }
+
+            try {
+                ($this->bus)()->dispatch($declaration->createCommand());
+            } finally {
+                $turn?->release();
+            }
         } catch (Throwable $throwable) {
             if ($throwable instanceof HandlerFailedException && \count($throwable->getWrappedExceptions()) === 1) {
                 $throwable = array_values($throwable->getWrappedExceptions())[0];
@@ -237,6 +257,17 @@ final class WpRecurringScheduler
         }
 
         return false;
+    }
+
+    /**
+     * The turn of one schedule: a named lock of the database, which the server
+     * frees when the process dies. Null without `$wpdb`.
+     */
+    private function turnOf(string $fingerprint): ?WpNamedLock
+    {
+        $wpdb = GlobalsSupport::wpdb();
+
+        return $wpdb instanceof wpdb ? new WpNamedLock($wpdb, $this->component . self::INFIX . $fingerprint) : null;
     }
 
     /**

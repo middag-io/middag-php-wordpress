@@ -19,12 +19,14 @@ use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpRecurringProjection;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpScheduledCommand;
+use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
+use wpdb;
 
 /**
  * WP-010, rules 28 and 29, against the real Action Scheduler and WP-Cron.
@@ -33,11 +35,19 @@ use Symfony\Component\Messenger\MessageBusInterface;
  */
 final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTestCase
 {
+    private RecordingLogger $logger;
+
     /** @var list<object> */
     private array $dispatched = [];
 
     /** @var list<int> the current user at each dispatch */
     private array $dispatchedAs = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->logger = new RecordingLogger();
+    }
 
     protected function tearDown(): void
     {
@@ -125,6 +135,34 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
     }
 
     #[Test]
+    public function aTickIsSkippedWhileTheRunBeforeItStillGoes(): void
+    {
+        global $wpdb;
+
+        $scheduler = $this->scheduler($this->chain(), $this->interval());
+        [$chain, $interval] = $scheduler->plan();
+        // Another process, with its own connection, is in the middle of a run.
+        $process = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $process->set_prefix($wpdb->prefix);
+        self::assertTrue((new WpNamedLock($process, self::GROUP . WpRecurringScheduler::INFIX . $chain->fingerprint))->take());
+
+        $scheduler->tick($chain->fingerprint);
+        self::assertSame([], $this->dispatched);
+        self::assertCount(1, $this->logger->lines('warning'));
+        self::assertCount(1, self::actions(), 'the next run of the chain is scheduled all the same');
+
+        $scheduler->tick($interval->fingerprint);
+        self::assertCount(1, $this->dispatched, 'each schedule has its own turn');
+
+        // The process dies: the server frees the turn, and nothing expires.
+        $process->close();
+        $scheduler->tick($chain->fingerprint);
+        self::assertCount(2, $this->dispatched);
+        $scheduler->tick($chain->fingerprint);
+        self::assertCount(3, $this->dispatched, 'the turn was given back');
+    }
+
+    #[Test]
     public function aTickRunsWithNoUserWhoeverLoadedTheRunnerRequest(): void
     {
         $scheduler = $this->scheduler($this->interval());
@@ -199,7 +237,7 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
             array_map(static fn (WpScheduledCommand $command): array => $command->toArray(), $plan),
             static fn (): RecurringCommandCatalog => $catalog,
             static fn (): MessageBusInterface => $bus,
-            new RecordingLogger(),
+            $this->logger,
         );
     }
 

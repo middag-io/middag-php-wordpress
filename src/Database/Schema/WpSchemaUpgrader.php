@@ -19,6 +19,7 @@ use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
+use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpKernel;
@@ -45,13 +46,6 @@ use wpdb;
 final readonly class WpSchemaUpgrader
 {
     private const int LOCK_TIMEOUT = 120;
-
-    /**
-     * A named lock is of the whole server and has 64 characters at most, so
-     * its name is a hash of the database, as the server names it, the options
-     * table with its prefix, and the option.
-     */
-    private const string LOCK_NAME = "CONCAT('middaglib_', LEFT(SHA2(CONCAT(DATABASE(), '.', %s), 256), 40))";
 
     /**
      * @param int                          $targetVersion schema version to reach, 1 or more
@@ -274,30 +268,12 @@ final readonly class WpSchemaUpgrader
      */
     private function markRunning(wpdb $wpdb, string $lock): bool
     {
-        return $this->namedLock($wpdb, 'SELECT GET_LOCK(' . self::LOCK_NAME . ', 0)', $lock) !== '0';
+        return (new WpNamedLock($wpdb, $lock))->take() !== false;
     }
 
     private function markEnded(wpdb $wpdb, string $lock): void
     {
-        $this->namedLock($wpdb, 'SELECT RELEASE_LOCK(' . self::LOCK_NAME . ')', $lock);
-    }
-
-    /**
-     * The server's answer; null when it has no named locks.
-     *
-     * @param literal-string $statement
-     */
-    private function namedLock(wpdb $wpdb, string $statement, string $lock): ?string
-    {
-        $suppressed = $wpdb->suppress_errors(true);
-
-        try {
-            $answer = $wpdb->get_var($wpdb->prepare($statement, $wpdb->options . '.' . $lock));
-        } finally {
-            $wpdb->suppress_errors($suppressed);
-        }
-
-        return $answer;
+        (new WpNamedLock($wpdb, $lock))->release();
     }
 
     /**
