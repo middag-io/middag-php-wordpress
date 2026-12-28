@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Database;
 
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\AcmeTransactionKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\OtherTransactionKernel;
@@ -89,6 +90,55 @@ final class TwoPluginsOneTransactionTest extends TestCase
 
         self::assertSame(0, $seenOutside, 'Work of the first plugin was committed before its boundary ended.');
         self::assertSame(['acme 1', 'acme 2'], $this->labels());
+    }
+
+    /**
+     * The code of the first plugin runs inside the boundary of the other one, as
+     * in a hook, and the database refuses a statement of the first.
+     */
+    #[Test]
+    public function aStatementRefusedInsideTheBoundaryOfTheOtherEndsOnlyTheOneOfItsPlugin(): void
+    {
+        $suppressed = $this->wpdb->suppress_errors(true);
+        $failure = null;
+        $this->listen(function () use (&$failure): void {
+            try {
+                AcmeTransactionKernel::get(ConnectionAdapterInterface::class)->execute("INSERT INTO {$this->table()} (nope) VALUES (1)");
+            } catch (MiddagPersistenceException $exception) {
+                $failure = $exception;
+            }
+        });
+
+        try {
+            $returned = $this->manager(AcmeTransactionKernel::class)->executeGraceful(function (): string {
+                $this->write(AcmeTransactionKernel::class, 'acme 1');
+                do_action(self::HOOK);
+
+                return 'done';
+            });
+        } finally {
+            $this->wpdb->suppress_errors($suppressed);
+        }
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $failure);
+        self::assertSame($failure, $returned);
+        self::assertSame([], $this->labels());
+
+        // The other plugin around: its rows stay.
+        $this->manager(OtherTransactionKernel::class)->executeAtomic(function (): void {
+            $this->write(OtherTransactionKernel::class, 'other 2');
+
+            $this->wpdb->suppress_errors(true);
+
+            try {
+                AcmeTransactionKernel::get(ConnectionAdapterInterface::class)->execute("INSERT INTO {$this->table()} (nope) VALUES (1)");
+            } catch (MiddagPersistenceException) {
+                // Of the first plugin, which has no boundary here.
+            } finally {
+                $this->wpdb->suppress_errors(false);
+            }
+        });
+        self::assertSame(['other 2'], $this->labels());
     }
 
     #[Test]

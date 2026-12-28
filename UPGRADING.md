@@ -211,11 +211,13 @@ The 2.0 line is not stable yet, and a release candidate may change the
   that implements the framework's `PersonalDataPlaceInterface` says one place
   where a module keeps data of a person. Each one is now an exporter and an
   eraser of the tool, with no code in the plugin. The place is asked by the id
-  of the account that has the e-mail. A place that fails stops the request with
+  of the account of the request. A place that fails stops the request with
   an error, so it never looks complete. The export of WordPress carries only
   text: a place that gives a file is an error too, and needs a provider of
   yours with a link. The providers that you register in `PrivacyRegistrar` go
-  on as they are. A plugin that declares no place sees no change.
+  on as they are. A plugin that does not start answers an error to the tool
+  too. A module that is switched off is not reached, and its data stays: turn
+  it on before you answer a request.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

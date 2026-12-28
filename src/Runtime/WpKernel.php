@@ -1363,7 +1363,9 @@ abstract class WpKernel implements HostKernelInterface
         (new WpBootFailureNotice($this->options->componentName ?? static::class))->register();
 
         if ($this->options instanceof WpPluginOptions) {
-            $this->keepQueuedMessages($this->options->componentName, $failure);
+            $component = $this->options->componentName;
+            $this->keepQueuedMessages($component, $failure);
+            (new WpBootFailurePrivacy($component))->register();
         }
 
         return $failure;

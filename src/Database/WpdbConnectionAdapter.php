@@ -1648,10 +1648,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $exception = new MiddagDuplicateRecordException('A record with this key is already there.', 0, $exception);
         }
 
-        // A statement that the database refused ends the boundary too, also
-        // when the work catches it. In a boundary of another plugin it does not.
-        if ($state->depth > 0 && ($this->boundaries()->owners[$state->depth - 1] ?? null) === $this->tables->pluginPrefix()) {
-            $this->boundaries()->failures[$state->depth - 1] ??= $exception;
+        // A statement that the database refused ends the boundaries of this
+        // plugin too, also when the work catches it, and never the ones of
+        // another plugin around or inside them.
+        foreach (array_keys($this->boundaries()->owners, $this->tables->pluginPrefix(), true) as $own) {
+            if ($own < $state->depth) {
+                $this->boundaries()->failures[$own] ??= $exception;
+            }
         }
 
         if ($state->depth > 0) {

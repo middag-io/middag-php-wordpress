@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Privacy;
 
+use Closure;
 use Middag\Framework\Filesystem\LocalFilesystem;
+use Middag\WordPress\Runtime\WpBootFailurePrivacy;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Database\Fixture\AcmeTransactionKernel;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\NotesPlace;
@@ -52,6 +54,8 @@ final class PersonalDataPlacesTest extends TestCase
         $this->filters = array_map(static fn (object $hook): object => clone $hook, $GLOBALS['wp_filter']);
         remove_all_filters('wp_privacy_personal_data_exporters');
         remove_all_filters('wp_privacy_personal_data_erasers');
+        // What marks a request as complete, which WordPress adds in the admin.
+        add_filter('wp_privacy_personal_data_erasure_page', 'wp_privacy_process_personal_data_erasure_page', 10, 5);
         add_filter('wp_doing_ajax', '__return_true');
         add_filter('wp_die_ajax_handler', static fn (): callable => static function (): never {
             throw new RuntimeException('the end of the answer');
@@ -91,8 +95,8 @@ final class PersonalDataPlacesTest extends TestCase
         $exporters = apply_filters('wp_privacy_personal_data_exporters', []);
         $erasers = apply_filters('wp_privacy_personal_data_erasers', []);
 
-        self::assertEqualsCanonicalizing(['places-shop.notes', 'places-shop.orders'], array_keys($exporters));
-        self::assertEqualsCanonicalizing(['places-shop.notes', 'places-shop.orders'], array_keys($erasers));
+        self::assertEqualsCanonicalizing(['places:shop.notes', 'places:shop.orders'], array_keys($exporters));
+        self::assertEqualsCanonicalizing(['places:shop.notes', 'places:shop.orders'], array_keys($erasers));
     }
 
     #[Test]
@@ -113,9 +117,9 @@ final class PersonalDataPlacesTest extends TestCase
         self::assertTrue($success);
         self::assertTrue($answer['done']);
         self::assertSame([[
-            'group_id' => 'shop.orders',
-            'group_label' => 'shop.orders',
-            'item_id' => 'shop.orders-1',
+            'group_id' => 'places:shop.orders',
+            'group_label' => 'places:shop.orders',
+            'item_id' => 'places:shop.orders-1',
             'data' => [['name' => 'number', 'value' => '7'], ['name' => 'paid', 'value' => 'true'], ['name' => 'items', 'value' => '["é","b"]'], ['name' => 'note', 'value' => '']],
         ]], $answer['data']);
     }
@@ -147,6 +151,68 @@ final class PersonalDataPlacesTest extends TestCase
         self::assertTrue($success);
         self::assertSame([true, true, ['"shop.orders" kept 2 item(s): tax_law.'], true], [$answer['items_removed'], $answer['items_retained'], $answer['messages'], $answer['done']]);
         self::assertSame([$this->other], array_keys(OrdersPlace::$orders));
+    }
+
+    #[Test]
+    public function theRequestIsCompleteOnlyWithTheLastEraser(): void
+    {
+        $this->ask('erase', 'shop.notes');
+        $first = get_post_status($this->request);
+        $this->ask('erase', 'shop.orders');
+
+        self::assertEqualsCanonicalizing(['request-confirmed', 'request-completed'], [$first, get_post_status($this->request)]);
+    }
+
+    /**
+     * A place that was erased before may have changed the e-mail of the account.
+     */
+    #[Test]
+    public function thePersonIsTheOneOfTheRequestAlsoWithoutTheEmail(): void
+    {
+        $before = function (): void {
+            wp_update_user(['ID' => $this->jane, 'user_email' => 'gone@example.org']);
+        };
+
+        [$success, $answer] = $this->ask('erase', 'shop.orders', before: $before);
+
+        self::assertTrue($success);
+        self::assertTrue($answer['items_removed']);
+        self::assertSame([$this->other], array_keys(OrdersPlace::$orders));
+    }
+
+    #[Test]
+    public function anEmailThatSomebodyElseHasNowErasesNobody(): void
+    {
+        $before = function (): void {
+            wp_update_user(['ID' => $this->jane, 'user_email' => 'new@example.org']);
+            wp_update_user(['ID' => $this->other, 'user_email' => self::EMAIL]);
+        };
+
+        foreach (['export', 'erase'] as $operation) {
+            wp_update_user(['ID' => $this->other, 'user_email' => 'other@example.org']);
+            wp_update_user(['ID' => $this->jane, 'user_email' => self::EMAIL]);
+            [$success, $answer] = $this->ask($operation, 'shop.orders', before: $before);
+
+            self::assertFalse($success);
+            self::assertSame('personal_data_other_account', $answer[0]['code']);
+        }
+
+        self::assertCount(2, OrdersPlace::$orders);
+    }
+
+    #[Test]
+    public function aPluginThatDidNotBootStopsTheRequest(): void
+    {
+        WpKernel::resetAll();
+        remove_all_filters('wp_privacy_personal_data_erasers');
+        remove_all_filters('wp_privacy_personal_data_exporters');
+        (new WpBootFailurePrivacy('places'))->register();
+
+        foreach (['wp_privacy_personal_data_exporters', 'wp_privacy_personal_data_erasers'] as $hook) {
+            $answer = apply_filters($hook, [])['places:']['callback'](self::EMAIL, 1);
+            self::assertInstanceOf(WP_Error::class, $answer);
+            self::assertSame('plugin_inactive', $answer->get_error_code());
+        }
     }
 
     /**
@@ -195,8 +261,8 @@ final class PersonalDataPlacesTest extends TestCase
         $exporters = apply_filters('wp_privacy_personal_data_exporters', []);
         $erasers = apply_filters('wp_privacy_personal_data_erasers', []);
 
-        self::assertSame(['data' => [], 'done' => true], $exporters['places-shop.orders']['callback']('nobody@example.org', 1));
-        $answer = $erasers['places-shop.orders']['callback']('nobody@example.org', 1);
+        self::assertSame(['data' => [], 'done' => true], $exporters['places:shop.orders']['callback']('nobody@example.org', 1));
+        $answer = $erasers['places:shop.orders']['callback']('nobody@example.org', 1);
         self::assertSame(['No account has this e-mail, so "shop.orders" was not searched.'], $answer['messages']);
         self::assertFalse($answer['items_removed']);
         self::assertSame($before, OrdersPlace::$orders);
@@ -208,7 +274,7 @@ final class PersonalDataPlacesTest extends TestCase
         wp_set_current_user($this->other);
 
         foreach (['wp_privacy_personal_data_exporters', 'wp_privacy_personal_data_erasers'] as $hook) {
-            $answer = apply_filters($hook, [])['places-shop.orders']['callback'](self::EMAIL, 1);
+            $answer = apply_filters($hook, [])['places:shop.orders']['callback'](self::EMAIL, 1);
             self::assertInstanceOf(WP_Error::class, $answer);
             self::assertSame('forbidden', $answer->get_error_code());
         }
@@ -221,10 +287,10 @@ final class PersonalDataPlacesTest extends TestCase
      *
      * @return array{bool, mixed}
      */
-    private function ask(string $operation, string $place, int $page = 1): array
+    private function ask(string $operation, string $place, int $page = 1, ?Closure $before = null): array
     {
         $filter = $operation === 'export' ? 'wp_privacy_personal_data_exporters' : 'wp_privacy_personal_data_erasers';
-        $index = (int) array_search('places-' . $place, array_keys(apply_filters($filter, [])), true) + 1;
+        $index = (int) array_search('places:' . $place, array_keys(apply_filters($filter, [])), true) + 1;
 
         if ($this->request > 0) {
             wp_delete_post($this->request, true);
@@ -233,6 +299,10 @@ final class PersonalDataPlacesTest extends TestCase
         $request = wp_create_user_request(self::EMAIL, $operation === 'export' ? 'export_personal_data' : 'remove_personal_data', [], 'confirmed');
         self::assertIsInt($request);
         $this->request = $request;
+
+        if ($before instanceof Closure) {
+            $before();
+        }
         $_POST = [
             'id' => $request,
             $operation === 'export' ? 'exporter' : 'eraser' => $index,

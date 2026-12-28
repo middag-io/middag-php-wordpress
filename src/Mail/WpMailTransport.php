@@ -208,18 +208,19 @@ final class WpMailTransport extends AbstractHostTransport
     {
         // The addresses first: a name or the subject may be a piece of one.
         $reason = (string) preg_replace(self::ADDRESS, '[address]', $reason);
-        $hidden = [trim((string) $email->getSubject()) => '[subject]'];
+        $hidden = [[trim((string) $email->getSubject()), '[subject]']];
 
         foreach ([...$email->getFrom(), ...$email->getTo(), ...$email->getCc(), ...$email->getBcc(), ...$email->getReplyTo()] as $address) {
-            $hidden[trim($address->getName())] ??= '[name]';
+            $hidden[] = [trim($address->getName()), '[name]'];
         }
 
-        unset($hidden['']);
         // The longest first, so a short one does not leave a piece of another.
-        uksort($hidden, static fn (int|string $a, int|string $b): int => \strlen((string) $b) <=> \strlen((string) $a));
+        usort($hidden, static fn (array $a, array $b): int => \strlen($b[0]) <=> \strlen($a[0]));
 
-        foreach ($hidden as $text => $label) {
-            $reason = preg_replace('/(?<![\p{L}\p{N}])' . preg_quote($text, '/') . '(?![\p{L}\p{N}])/iu', $label, $reason) ?? str_ireplace($text, $label, $reason);
+        foreach ($hidden as [$text, $label]) {
+            if ($text !== '') {
+                $reason = preg_replace('/(?<![\p{L}\p{N}])' . preg_quote($text, '/') . '(?![\p{L}\p{N}])/iu', $label, $reason) ?? str_ireplace($text, $label, $reason);
+            }
         }
 
         return $reason;

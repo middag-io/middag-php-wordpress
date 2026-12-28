@@ -2142,6 +2142,24 @@ if (!function_exists('get_user_by')) {
     }
 }
 
+// Stubbed WP_User_Request and wp_get_user_request() — reads $__wp_test_user_requests[id].
+if (!class_exists('WP_User_Request')) {
+    class WP_User_Request
+    {
+        public string $email = '';
+
+        // A string, as WordPress keeps it.
+        public string $user_id = '0';
+    }
+}
+
+if (!function_exists('wp_get_user_request')) {
+    function wp_get_user_request(int $request_id): false|WP_User_Request
+    {
+        return $GLOBALS['__wp_test_user_requests'][$request_id] ?? false;
+    }
+}
+
 // Stubbed WP_User_Query — records query vars in $__wp_test_user_queries;
 // results/total configurable via $__wp_test_user_query_results / _total.
 if (!class_exists('WP_User_Query')) {

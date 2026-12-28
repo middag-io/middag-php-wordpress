@@ -111,6 +111,20 @@ final class WpMailTransportFailureTest extends TestCase
     }
 
     #[Test]
+    public function aSubjectOrANameThatIsANumberIsHiddenToo(): void
+    {
+        $GLOBALS['__wp_test_mail_result'] = false;
+        $GLOBALS['__wp_test_mail_error'] = 'Message 123456 to 42 was refused.';
+
+        try {
+            $this->transport()->send($this->email()->subject('123456')->cc(new Address('cc@example.com', '42')));
+            self::fail('A false return must throw.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertStringContainsString('Message [subject] to [name] was refused.', $refusedRecipientsException->getMessage());
+        }
+    }
+
+    #[Test]
     public function aNameThatTheErrorRepeatsIsHidden(): void
     {
         $GLOBALS['__wp_test_mail_result'] = false;

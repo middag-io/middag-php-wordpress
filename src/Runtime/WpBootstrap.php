@@ -116,6 +116,7 @@ use Middag\WordPress\Http\WpExceptionRenderer;
 use Middag\WordPress\Http\WpInputTimeZoneProvider;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Http\WpRequestIdListener;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
 use Middag\WordPress\Http\WpRestRequestValueResolver;
@@ -307,6 +308,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         // What WordPress answers outside the kernel, and its lines of the log, have an id too.
         $builder->register(RequestId::class, RequestId::class)
             ->setFactory([WpRequestId::class, 'service']);
+        // Right after the listener of the framework (1024), which gives a new one.
+        $builder->register(WpRequestIdListener::class, WpRequestIdListener::class)
+            ->setArguments([new Reference(RequestId::class)])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'keep', 'priority' => 1023]);
 
         // HTTP (WP-012 rule 14): the framework's GuardedHttpClient with the
         // WordPress destination guard, built at run time so the dump holds the
@@ -500,8 +505,7 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([
                 new Reference(WpCallbackGate::class),
                 new Reference(LoggerInterface::class),
-                new Definition(PersonalDataPlaces::class, [new Reference(PersonalData::class)]),
-                $this->component->componentName(),
+                new Definition(PersonalDataPlaces::class, [new Reference(PersonalData::class), new Reference(WpRequestFactory::class), $this->component->componentName()]),
             ]);
         $builder->register(SettingsPageRegistrar::class, SettingsPageRegistrar::class)
             ->setArguments([new Reference(WpCapabilityMap::class), new Reference(WpCallbackGate::class)]);

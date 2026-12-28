@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Privacy;
 
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Middag\Framework\Privacy\PersonalData;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\NotesPlace;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\OrdersPlace;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use WP_Error;
 use WP_User;
+use WP_User_Request;
 
 /**
  * The answer that the privacy tool of WordPress gets for a place. The tool
@@ -42,6 +44,8 @@ final class PersonalDataPlacesTest extends TestCase
         $user->ID = 5;
         $GLOBALS['__wp_test_users_by'] = ['email' => [self::EMAIL => $user]];
         $GLOBALS['__wp_test_caps'] = ['export_others_personal_data' => true, 'erase_others_personal_data' => true];
+        $GLOBALS['__wp_test_did_action'] = ['init' => 1];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://site.test', 'siteurl' => 'https://site.test'];
         OrdersPlace::$orders = [5 => [['number' => 7]], 6 => [['number' => 8]]];
         OrdersPlace::$invoices = 0;
         NotesPlace::$fails = false;
@@ -49,12 +53,12 @@ final class PersonalDataPlacesTest extends TestCase
         $this->places = new PersonalDataPlaces(new PersonalData(new ServiceLocator([
             'shop.orders' => static fn (): OrdersPlace => new OrdersPlace(),
             'shop.notes' => static fn (): NotesPlace => new NotesPlace(),
-        ])));
+        ])), new WpRequestFactory(), 'shop');
     }
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps']);
+        unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_user_requests'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $_POST['id']);
         OrdersPlace::$orders = [];
         NotesPlace::$notes = [];
         NotesPlace::$fails = false;
@@ -75,7 +79,7 @@ final class PersonalDataPlacesTest extends TestCase
         } while (!$answer['done']);
 
         self::assertSame($pages, $page);
-        self::assertSame(array_map(static fn (int $number): string => 'shop.orders-' . $number, range(1, $items)), $ids);
+        self::assertSame(array_map(static fn (int $number): string => 'shop:shop.orders-' . $number, range(1, $items)), $ids);
     }
 
     /**
@@ -93,12 +97,52 @@ final class PersonalDataPlacesTest extends TestCase
     #[Test]
     public function aValueThatIsNotTextIsWrittenAsText(): void
     {
-        NotesPlace::$notes = [['text' => 'olá', 'price' => 10.0, 'sent' => false, 'none' => null, 'tags' => ['a/b', 'é'], 3 => "\xff"]];
+        NotesPlace::$notes = [['text' => 'olá', 'price' => 10.0, 'sent' => false, 'none' => null, 'tags' => ['a/b', 'é'], 3 => "Jos\xe9"]];
 
         $answer = $this->places->export('shop.notes', self::EMAIL, 1);
 
         self::assertIsArray($answer);
-        self::assertSame(['text' => 'olá', 'price' => '10.0', 'sent' => 'false', 'none' => '', 'tags' => '["a/b","é"]', '3' => "\xff"], array_column($answer['data'][0]['data'], 'value', 'name'));
+        self::assertSame(['text' => 'olá', 'price' => '10.0', 'sent' => 'false', 'none' => '', 'tags' => '["a/b","é"]', '3' => 'Jos?'], array_column($answer['data'][0]['data'], 'value', 'name'));
+    }
+
+    #[Test]
+    public function aValueWithNoTextIsAnError(): void
+    {
+        NotesPlace::$notes = [['ratio' => NAN]];
+
+        $answer = $this->places->export('shop.notes', self::EMAIL, 1);
+
+        self::assertInstanceOf(WP_Error::class, $answer);
+        self::assertSame('personal_data_unreadable', $answer->get_error_code());
+    }
+
+    #[Test]
+    public function thePersonIsTheOneOfTheRequest(): void
+    {
+        $_POST['id'] = '31';
+        $request = new WP_User_Request();
+        $request->email = self::EMAIL;
+        $request->user_id = '5';
+        $GLOBALS['__wp_test_user_requests'] = [31 => $request];
+
+        // The account has another e-mail now, or none.
+        $GLOBALS['__wp_test_users_by'] = [];
+        $answer = $this->places->export('shop.orders', self::EMAIL, 1);
+        self::assertIsArray($answer);
+        self::assertSame('7', $answer['data'][0]['data'][0]['value']);
+
+        // Somebody else has the e-mail now.
+        $request->user_id = '6';
+        $user = new WP_User();
+        $user->ID = 5;
+        $GLOBALS['__wp_test_users_by'] = ['email' => [self::EMAIL => $user]];
+
+        foreach ([$this->places->export('shop.orders', self::EMAIL, 1), $this->places->erase('shop.orders', self::EMAIL)] as $answer) {
+            self::assertInstanceOf(WP_Error::class, $answer);
+            self::assertSame('personal_data_other_account', $answer->get_error_code());
+        }
+
+        self::assertCount(2, OrdersPlace::$orders);
     }
 
     #[Test]

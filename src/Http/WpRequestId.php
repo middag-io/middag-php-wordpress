@@ -17,10 +17,9 @@ use Middag\Framework\Observability\RequestId;
 /**
  * The id of the web request that WordPress serves, for what answers outside the
  * kernel of the framework: a refusal of the REST API, and a callback that the
- * plugin registers by itself. The kernel gives an id of its own to each request
- * that it handles.
- *
- * It is one for the whole request, whatever plugin asks, and the log says it.
+ * plugin registers by itself. It is one for the whole request, whatever plugin
+ * asks, and the kernel keeps it ({@see WpRequestIdListener}), so the answer and
+ * the log say the same.
  *
  * @internal
  */
@@ -41,11 +40,19 @@ final class WpRequestId
     {
         $requestId = new RequestId();
 
-        if (isset($_SERVER['REQUEST_METHOD']) && !wp_doing_cron() && (!\defined('WP_CLI') || \constant('WP_CLI') !== true)) {
+        if (self::ofAWebRequest()) {
             $requestId->set(self::current());
         }
 
         return $requestId;
+    }
+
+    /**
+     * Whether somebody's browser or program is waiting for the answer.
+     */
+    public static function ofAWebRequest(): bool
+    {
+        return isset($_SERVER['REQUEST_METHOD']) && !wp_doing_cron() && (!\defined('WP_CLI') || \constant('WP_CLI') !== true);
     }
 
     /**

@@ -70,7 +70,6 @@ final class PrivacyRegistrar
         private readonly WpCallbackGate $gate,
         private readonly LoggerInterface $logger,
         private readonly ?PersonalDataPlaces $places = null,
-        private readonly string $component = '',
     ) {}
 
     /**
@@ -178,9 +177,9 @@ final class PrivacyRegistrar
             ];
         }
 
-        foreach ($this->places?->names() ?? [] as $place) {
-            $exporters[$this->component . '-' . $place] = [
-                'exporter_friendly_name' => $this->component . ': ' . $place,
+        foreach ($this->places?->names() ?? [] as $key => $place) {
+            $exporters[$key] = [
+                'exporter_friendly_name' => $key,
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->places->export($place, $email, $page),
             ];
         }
@@ -223,9 +222,9 @@ final class PrivacyRegistrar
             ];
         }
 
-        foreach ($this->places?->names() ?? [] as $place) {
-            $erasers[$this->component . '-' . $place] = [
-                'eraser_friendly_name' => $this->component . ': ' . $place,
+        foreach ($this->places?->names() ?? [] as $key => $place) {
+            $erasers[$key] = [
+                'eraser_friendly_name' => $key,
                 'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->places->erase($place, $email),
             ];
         }

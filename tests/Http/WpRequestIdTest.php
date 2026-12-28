@@ -15,12 +15,15 @@ namespace Middag\WordPress\Tests\Http;
 use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\WpBootstrap;
+use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * The id of a web request outside the kernel: the log and the answer say the
@@ -59,6 +62,28 @@ final class WpRequestIdTest extends DumpTestCase
     {
         self::assertNull(WpRequestId::service()->current());
         self::assertNull($this->idInTheLog());
+    }
+
+    #[Test]
+    public function theKernelKeepsTheIdOfAWebRequestAndGivesOneInACommand(): void
+    {
+        $serve = function (): ?string {
+            WpKernel::resetAll();
+            DumpKernel::init();
+            $kernel = DumpKernel::container()->get('http_kernel');
+            self::assertInstanceOf(HttpKernelInterface::class, $kernel);
+            $id = WpRequestId::current();
+            $answer = $kernel->handle(Request::create('https://site.test/nothing'))->headers->get(RequestId::HEADER);
+            self::assertTrue(RequestId::isValid($answer));
+
+            return $answer === $id ? $answer : null;
+        };
+
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        self::assertNotNull($serve());
+
+        unset($_SERVER['REQUEST_METHOD']);
+        self::assertNull($serve());
     }
 
     #[Test]
