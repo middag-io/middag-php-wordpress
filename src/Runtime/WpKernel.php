@@ -36,7 +36,6 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
@@ -61,6 +60,7 @@ use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Logging\LoggerWithoutContainer;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Support\CronSupport;
@@ -394,7 +394,7 @@ abstract class WpKernel implements HostKernelInterface
             try {
                 NetworkSupport::onSite($siteId, static fn () => self::uninstallSite($options));
             } catch (Throwable $throwable) {
-                (new ErrorLogFallbackLogger())->error('The uninstall of the plugin {plugin} failed on the site {site}; the next sites go on: {exception}', [
+                LoggerWithoutContainer::create()->error('The uninstall of the plugin {plugin} failed on the site {site}; the next sites go on: {exception}', [
                     'plugin' => $options->componentName,
                     'site' => $siteId,
                     'exception' => $throwable,
@@ -795,7 +795,7 @@ abstract class WpKernel implements HostKernelInterface
                 NetworkSupport::onSite($siteId, self::activateSite(...));
                 $failures->clear([$siteId]);
             } catch (Throwable $throwable) {
-                (new ErrorLogFallbackLogger())->critical('The plugin {plugin} could not activate the new site {site}: {exception}: {message}', [
+                LoggerWithoutContainer::create()->critical('The plugin {plugin} could not activate the new site {site}: {exception}: {message}', [
                     'plugin' => static::class,
                     'site' => $siteId,
                     'exception' => $throwable::class,
@@ -844,7 +844,7 @@ abstract class WpKernel implements HostKernelInterface
             $failures->clear([$siteId]);
             $failures->releaseRetry();
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->critical('The plugin {plugin} could not repair the activation of the site {site}: {exception}: {message}', [
+            LoggerWithoutContainer::create()->critical('The plugin {plugin} could not repair the activation of the site {site}: {exception}: {message}', [
                 'plugin' => static::class,
                 'site' => $siteId,
                 'exception' => $throwable::class,
@@ -913,7 +913,7 @@ abstract class WpKernel implements HostKernelInterface
         } catch (ServiceNotFoundException) {
             return;
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
+            LoggerWithoutContainer::create()->error('The plugin {plugin} did not boot on uninstall; its uninstall entry did not run: {message}', [
                 'plugin' => $options->componentName,
                 'message' => $throwable->getMessage(),
             ]);
@@ -926,7 +926,7 @@ abstract class WpKernel implements HostKernelInterface
                 $entry->uninstall();
             }
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->error('The uninstall entry of the plugin {plugin} failed: {exception}', [
+            LoggerWithoutContainer::create()->error('The uninstall entry of the plugin {plugin} failed: {exception}', [
                 'plugin' => $options->componentName,
                 'exception' => $throwable,
             ]);
@@ -968,7 +968,7 @@ abstract class WpKernel implements HostKernelInterface
         //    so a failed boot still shows it. The guard never throws.
         $notice = new WpLibraryVersionNotice($options->componentName, $this->vendorDirectory($options));
         $notice->register();
-        $notice->reconcile((new LibraryVersionGuard(new ErrorLogFallbackLogger(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
+        $notice->reconcile((new LibraryVersionGuard(LoggerWithoutContainer::create(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
         // 3. Schema upgrade, before any hook is added.
         self::upgradeSchema($options);
@@ -1207,7 +1207,7 @@ abstract class WpKernel implements HostKernelInterface
             return;
         }
 
-        (new ErrorLogFallbackLogger())->warning('The plugin {plugin} gave its settings no name of its own and reads the names every such plugin shares, {environment}* and {option}*: register {interface} as WpConfigResolver with the prefixes of the plugin.', [
+        LoggerWithoutContainer::create()->warning('The plugin {plugin} gave its settings no name of its own and reads the names every such plugin shares, {environment}* and {option}*: register {interface} as WpConfigResolver with the prefixes of the plugin.', [
             'plugin' => static::class,
             'environment' => 'MIDDAGLIB_',
             'option' => 'middaglib_',
@@ -1249,7 +1249,7 @@ abstract class WpKernel implements HostKernelInterface
             $cache->write(\is_string($code) ? $code : '', $builder->getResources());
             $cache->prune();
         } catch (Throwable $throwable) {
-            (new ErrorLogFallbackLogger())->warning('The plugin {plugin} could not dump its container and compiles it on every request: {exception}', [
+            LoggerWithoutContainer::create()->warning('The plugin {plugin} could not dump its container and compiles it on every request: {exception}', [
                 'plugin' => static::class,
                 'exception' => $throwable::class,
             ]);
@@ -1262,7 +1262,7 @@ abstract class WpKernel implements HostKernelInterface
      */
     private function warnInMemory(WpPluginOptions $options): void
     {
-        (new ErrorLogFallbackLogger())->warning('The plugin {plugin} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
+        LoggerWithoutContainer::create()->warning('The plugin {plugin} has no usable container dump directory or library fingerprint and compiles its container on every request.', [
             'plugin' => static::class,
         ]);
 
@@ -1376,7 +1376,7 @@ abstract class WpKernel implements HostKernelInterface
         $this->snapshot = null;
         $this->container = null;
 
-        (new ErrorLogFallbackLogger())->critical('The plugin {plugin} failed to boot and is inactive: {exception}: {message}', [
+        LoggerWithoutContainer::create()->critical('The plugin {plugin} failed to boot and is inactive: {exception}: {message}', [
             'plugin' => static::class,
             'exception' => $cause::class,
             'message' => $cause->getMessage(),

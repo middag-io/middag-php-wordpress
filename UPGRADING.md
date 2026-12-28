@@ -237,6 +237,10 @@ The 2.0 line is not stable yet, and a release candidate may change the
   A test that reads the whole message of a kernel with two problems sees more
   lines. The boot that compiles also writes one line with the classes that
   production leaves out by `#[When]` or `#[WhenNot]`.
+- **A line written before the container hides secrets too.** The line of a boot
+  that failed, of an activation or of an uninstall hides what the framework and
+  this library hide by themselves. The names that your plugin adds to the filter
+  are in its container, so they are not known there. Nothing to do.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)
