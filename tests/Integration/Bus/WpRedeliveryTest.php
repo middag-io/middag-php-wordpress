@@ -22,6 +22,7 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
 use Middag\Framework\Bus\Context\FirstDispatchStamp;
+use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
 use Middag\WordPress\Bus\WpFailureRoute;
@@ -35,6 +36,7 @@ use Middag\WordPress\Tests\Integration\Bus\Fixture\LongWorkCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
@@ -340,6 +342,40 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         self::assertCount(1, $kept);
         self::assertInstanceOf(HeldCommand::class, $kept[0]->getMessage());
         self::assertSame(WpFailureRoute::HELD, $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
+    }
+
+    /**
+     * Past the total time of its type (3 days), the message no longer starts by
+     * itself, and the person who looked at it still runs it.
+     */
+    #[Test]
+    public function aHeldMessageRunsWhenAPersonRepeatsItAlsoPastItsTotalTime(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new LongWorkCommand(7200), [new FirstDispatchStamp(time() - 4 * 86_400)]);
+        [$action] = self::actions();
+        ActionScheduler::store()->mark_failure((string) $action);
+        do_action('action_scheduler_failed_action', $action, 300);
+        self::assertSame([], self::actions());
+
+        $table = $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE;
+        $held = [];
+        $GLOBALS['__long_work_then'] = static function () use (&$held, $table): void {
+            $held[] = (int) $GLOBALS['wpdb']->get_var('SELECT claimed_until FROM ' . $table) - time();
+        };
+
+        try {
+            $console = QueueFixtureKernel::get(MessengerConsole::class);
+            self::assertInstanceOf(MessengerConsole::class, $console);
+            $output = new BufferedOutput();
+            self::assertSame(0, $console->run(['retry', '--force'], $output), $output->fetch());
+        } finally {
+            unset($GLOBALS['__long_work_then']);
+        }
+
+        self::assertCount(1, $held, 'it ran once');
+        self::assertEqualsWithDelta(7200, $held[0], 5, 'and kept its message for the time that the work asked for');
+        self::assertSame(0, (int) $GLOBALS['wpdb']->get_var('SELECT COUNT(*) FROM ' . $table));
     }
 
     #[Test]
