@@ -64,8 +64,8 @@ final class WpRestCorsTest extends TestCase
             ['Access-Control-Allow-Origin' => 'https://good.example', 'Access-Control-Allow-Credentials' => 'true'],
             WpRestCors::actual($with, 'https://good.example'),
         );
-        self::assertSame(['Access-Control-Allow-Origin' => '*'], WpRestCors::actual(new Cors(), 'https://any.example'));
-        self::assertSame([], WpRestCors::actual(new Cors(), null));
+        self::assertSame(['Access-Control-Allow-Origin' => '*'], WpRestCors::actual(new Cors(['*']), 'https://any.example'));
+        self::assertSame([], WpRestCors::actual(new Cors(['*']), null));
     }
 
     #[Test]
@@ -84,7 +84,7 @@ final class WpRestCorsTest extends TestCase
         ], WpRestCors::preflight($cors, 'https://good.example', 'POST'));
         self::assertSame(
             ['Access-Control-Allow-Origin' => '*', 'Access-Control-Allow-Methods' => 'PATCH'],
-            WpRestCors::preflight(new Cors(), 'https://any.example', 'PATCH'),
+            WpRestCors::preflight(new Cors(['*']), 'https://any.example', 'PATCH'),
         );
     }
 }
