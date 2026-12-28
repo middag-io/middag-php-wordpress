@@ -241,6 +241,12 @@ The 2.0 line is not stable yet, and a release candidate may change the
   that failed, of an activation or of an uninstall hides what the framework and
   this library hide by themselves. The names that your plugin adds to the filter
   are in its container, so they are not known there. Nothing to do.
+- **The cache keeps nothing of a transaction that may be undone.** Inside
+  `executeAtomic()`, also of another plugin, `cache.app` and `AreaCache` compute
+  the value and do not store it, and what the code forgets is forgotten again
+  after the commit. Before, a value computed in a transaction that was undone
+  stayed. A transaction opened straight through `$wpdb` is not seen. What to do:
+  nothing; a value read often inside a transaction is computed each time.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

@@ -443,6 +443,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $pending->works = $works;
         }
 
+        $queue = AfterCommit::queue($this->wpdb);
+        $queue->open();
+
         try {
             $result = $work($this);
             $first = $this->firstFailure($depth);
@@ -463,6 +466,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             }
 
             // What the failed work registered goes with its rollback.
+            $queue->rollback();
+
             if ($pending instanceof stdClass) {
                 $pending->open = $open;
                 $pending->works = $works;
@@ -481,7 +486,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($depth > 0) {
-            $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            try {
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            } catch (Throwable $throwable) {
+                $queue->rollback();
+
+                throw $throwable;
+            }
+
+            $queue->commit();
 
             return $result;
         }
@@ -508,6 +521,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($state->ended) {
+            $queue->rollback();
+
             if (!$released instanceof WordPressDatabaseException) {
                 $this->control('ROLLBACK');
             }
@@ -520,11 +535,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         try {
             $this->control('COMMIT', null, true);
         } catch (Throwable $throwable) {
+            $queue->rollback();
             $this->settle($works, false);
 
             throw $throwable;
         }
 
+        // The cache first: a work that runs now may read it.
+        $queue->commit();
         $this->settle($works, true);
 
         return $result;

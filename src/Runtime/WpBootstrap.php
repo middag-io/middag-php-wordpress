@@ -23,6 +23,7 @@ use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
@@ -86,6 +87,7 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Config\WpConfigResolver;
+use Middag\WordPress\Database\AfterCommit;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpdbSqlDialect;
 use Middag\WordPress\Database\WpTableNames;
@@ -249,6 +251,10 @@ final readonly class WpBootstrap implements BootstrapInterface
             ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
+        // With it the cache of the framework stays out of an open transaction.
+        $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
+            ->setFactory([AfterCommit::class, 'queue'])
+            ->setArguments([new Reference(self::WPDB_ID)]);
         $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
             ->setArguments([new Reference(ConnectionAdapterInterface::class), new Reference(LoggerInterface::class)]);
 
