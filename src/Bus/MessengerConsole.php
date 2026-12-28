@@ -12,13 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus;
 
-use InvalidArgumentException;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Input\InputDefinition;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Throwable;
 
 /**
  * The messenger commands of a plugin for an operator shell (WP-010, rules 19
@@ -41,13 +46,26 @@ final readonly class MessengerConsole
 {
     public const string FAILED_PREFIX = 'messenger:failed:';
 
+    /** The exit code of a wrong call. */
+    public const int USAGE = Command::INVALID;
+
+    /** The exit code of a command that was refused and did nothing. */
+    public const int REFUSED = 3;
+
     private const array FAILED = ['show', 'retry', 'remove'];
+
+    /** The commands that ask before they act. */
+    private const array ASKS = [self::FAILED_PREFIX . 'retry', self::FAILED_PREFIX . 'remove'];
 
     /**
      * @param ServiceLocator<Command> $commands the commands by name; a plugin without a failure transport or a bus has fewer
+     * @param null|SecretTextRedactor $redactor hides the known secrets in the text of an error; null uses the framework's list
+     * @param null|bool               $terminal @internal whether a person is at the terminal, for tests; null asks the process
      */
     public function __construct(
         private ServiceLocator $commands,
+        private ?SecretTextRedactor $redactor = null,
+        private ?bool $terminal = null,
     ) {}
 
     /**
@@ -59,39 +77,84 @@ final readonly class MessengerConsole
     }
 
     /**
+     * Runs one command and answers its exit code. It throws nothing that the
+     * command or the call caused: the text goes to the error output, with only
+     * what looks like a secret hidden.
+     *
+     * - 0: it worked, or the person answered no.
+     * - 1: it ran and failed.
+     * - 2: the call is wrong (an unknown command or option, a missing argument).
+     * - 3: it was refused: `retry` and `remove` ask first, nobody is at the
+     *   terminal to answer, and `--force` was not given.
+     *
      * @param list<string> $argv the command (a name of {@see names()}, or `show`, `retry` or `remove` for `messenger:failed:*`) and its arguments
      *
      * @return int the exit code
-     *
-     * @throws InvalidArgumentException for a command the plugin does not have
      */
     public function run(array $argv, OutputInterface $output): int
     {
+        $errors = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $name = array_shift($argv) ?? 'show';
         $name = \in_array($name, self::FAILED, true) ? self::FAILED_PREFIX . $name : $name;
 
         if (!\in_array($name, $this->names(), true)) {
-            throw new InvalidArgumentException(sprintf('The messenger console of the plugin runs %s; "%s" given.', implode(', ', $this->names()) ?: 'no command', $name));
+            return $this->fail($errors, self::USAGE, sprintf('Unknown command: %s. The plugin has %s.', $name, implode(', ', $this->names()) ?: 'no command'));
         }
 
         $application = new Application();
         $application->setAutoExit(false);
         $application->setCatchExceptions(false);
-        $application->addCommands([$this->commands->get($name)]);
-
+        $command = $this->commands->get($name);
+        $application->addCommands([$command]);
         $input = new ArgvInput(['console', $name, ...$argv]);
 
-        if ($name !== RunRecurringCommand::NAME) {
-            return $application->run($input, $output);
+        // The call is read before anything runs, so an error of the call is
+        // never taken for an error of the command.
+        try {
+            $general = $application->getDefinition();
+            $own = $command->getNativeDefinition();
+            $input->bind(new InputDefinition([...$general->getArguments(), ...$own->getArguments(), ...$general->getOptions(), ...$own->getOptions()]));
+            $input->validate();
+        } catch (ExceptionInterface $exception) {
+            return $this->fail($errors, self::USAGE, $exception->getMessage());
+        }
+
+        $asks = !$input->getOption('help') && !$input->getOption('version') && \in_array($name, self::ASKS, true) && $input->hasOption('force') && !$input->getOption('force');
+
+        if ($asks && ($input->getOption('no-interaction') || !($this->terminal ?? self::hasTerminal()))) {
+            return $this->fail($errors, self::REFUSED, 'Nobody is at the terminal to answer. Confirm with --force.');
         }
 
         $previous = wp_get_current_user()->ID;
-        wp_set_current_user(0);
 
         try {
+            if ($name === RunRecurringCommand::NAME) {
+                wp_set_current_user(0);
+            }
+
             return $application->run($input, $output);
+        } catch (Throwable $throwable) {
+            return $this->fail($errors, Command::FAILURE, $throwable->getMessage() === '' ? $throwable::class : $throwable->getMessage());
         } finally {
-            wp_set_current_user($previous);
+            if ($name === RunRecurringCommand::NAME) {
+                wp_set_current_user($previous);
+            }
         }
+    }
+
+    private static function hasTerminal(): bool
+    {
+        return \defined('STDIN') && \is_resource(STDIN) && stream_isatty(STDIN);
+    }
+
+    /**
+     * Writes why, as it is: the text of an error is never read as a format.
+     */
+    private function fail(OutputInterface $errors, int $code, string $why): int
+    {
+        $redactor = $this->redactor ?? new SecretTextRedactor(new DefaultSecretRedactor());
+        $errors->writeln($redactor->redact($why), OutputInterface::OUTPUT_RAW);
+
+        return $code;
     }
 }
