@@ -258,8 +258,6 @@ if (!class_exists('wpdb')) {
         /** The options table, as wpdb::set_prefix() names it. */
         public string $options = 'wp_options';
 
-        public string $dbname = 'wordpress';
-
         /** The connection charset, as wpdb::init_charset() sets it. */
         public string $charset = 'utf8mb4';
 
@@ -503,9 +501,10 @@ if (!class_exists('wpdb')) {
          */
         protected function optionStatement(string $query, mixed &$result): bool
         {
-            // A named lock is always free here: there is one connection.
+            // A named lock is free here, as there is one connection, unless a
+            // test gives the answer: '0' for held by another, null for none.
             if (preg_match('/^SELECT (GET|RELEASE)_LOCK\(/', $query) === 1) {
-                $result = '1';
+                $result = array_key_exists('__wp_test_named_lock', $GLOBALS) ? $GLOBALS['__wp_test_named_lock'] : '1';
 
                 return true;
             }

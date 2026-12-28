@@ -34,8 +34,10 @@ The 2.0 line is not stable yet, and a release candidate may change the
   of an upgrade could be taken after 120 seconds even while its request still
   ran, for example on an `ALTER TABLE` of a large table. The request now also
   holds a named lock of the database (`GET_LOCK()`), which the server frees
-  when the request ends or dies: only an abandoned upgrade is taken over. On a
-  database with no named locks the 120 seconds decide alone, as before.
+  when the request ends or dies: only an abandoned upgrade is taken over. The
+  120 seconds are now the reserve: they decide alone, as before, on a database
+  with no named locks (SQLite), on another node of a cluster, and after a
+  dropped connection.
 - **A failure table that could not be created is an error.** `dbDelta()`
   reports no failure, so the schema version was stored without the table, and
   the failed messages of the plugin were lost. The activation or the boot now

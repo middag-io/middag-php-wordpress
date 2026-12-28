@@ -47,6 +47,13 @@ final readonly class WpSchemaUpgrader
     private const int LOCK_TIMEOUT = 120;
 
     /**
+     * A named lock is of the whole server and has 64 characters at most, so
+     * its name is a hash of the database, as the server names it, the options
+     * table with its prefix, and the option.
+     */
+    private const string LOCK_NAME = "CONCAT('middaglib_', LEFT(SHA2(CONCAT(DATABASE(), '.', %s), 256), 40))";
+
+    /**
      * @param int                          $targetVersion schema version to reach, 1 or more
      * @param null|string                  $failureTable  the plugin's failure table, created with the schema (WP-010)
      * @param null|wpdb                    $wpdb          the connection that creates the failure table; required with `$failureTable`
@@ -267,27 +274,25 @@ final readonly class WpSchemaUpgrader
      */
     private function markRunning(wpdb $wpdb, string $lock): bool
     {
-        return $this->namedLock($wpdb, 'SELECT GET_LOCK(%s, 0)', $lock) !== '0';
+        return $this->namedLock($wpdb, 'SELECT GET_LOCK(' . self::LOCK_NAME . ', 0)', $lock) !== '0';
     }
 
     private function markEnded(wpdb $wpdb, string $lock): void
     {
-        $this->namedLock($wpdb, 'SELECT RELEASE_LOCK(%s)', $lock);
+        $this->namedLock($wpdb, 'SELECT RELEASE_LOCK(' . self::LOCK_NAME . ')', $lock);
     }
 
     /**
-     * A named lock is of the whole server and has 64 characters at most, so
-     * its name is a hash of the database, the options table and the option.
+     * The server's answer; null when it has no named locks.
      *
      * @param literal-string $statement
      */
     private function namedLock(wpdb $wpdb, string $statement, string $lock): ?string
     {
-        $name = 'middaglib_' . substr(hash('sha256', $wpdb->dbname . "\0" . $wpdb->options . "\0" . $lock), 0, 40);
         $suppressed = $wpdb->suppress_errors(true);
 
         try {
-            $answer = $wpdb->get_var($wpdb->prepare($statement, $name));
+            $answer = $wpdb->get_var($wpdb->prepare($statement, $wpdb->options . '.' . $lock));
         } finally {
             $wpdb->suppress_errors($suppressed);
         }

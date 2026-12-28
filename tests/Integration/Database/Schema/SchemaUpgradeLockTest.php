@@ -133,6 +133,23 @@ final class SchemaUpgradeLockTest extends TestCase
     }
 
     #[Test]
+    public function theNamedLockCarriesTheDatabaseAndTheTablePrefix(): void
+    {
+        $lock = fn (string $table): string => 'middaglib_' . substr(hash('sha256', DB_NAME . '.' . $table . '.' . self::LOCK), 0, 40);
+        $held = null;
+
+        $this->upgrader(function () use ($lock, &$held): void {
+            $held = [
+                $this->other->get_var($this->other->prepare('SELECT IS_FREE_LOCK(%s)', $lock($this->wpdb->options))),
+                $this->other->get_var($this->other->prepare('SELECT IS_FREE_LOCK(%s)', $lock('other_' . $this->wpdb->options))),
+            ];
+        })->run();
+
+        self::assertSame(['0', '1'], $held, 'held for this site, free for another one of the same server');
+        self::assertSame('1', $this->other->get_var($this->other->prepare('SELECT IS_FREE_LOCK(%s)', $lock($this->wpdb->options))), 'released after the run');
+    }
+
+    #[Test]
     public function aRowDeletedByHandDoesNotLetASecondRequestIn(): void
     {
         $running = $this->upgrader(function (): void {
