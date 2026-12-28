@@ -14,6 +14,12 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.20
 
+Needs `middag-io/framework` 2.0.0-rc.41. Read
+[its guide](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md)
+first, from the version that you have to this one: some entries ask for an
+action before the update. What is there and is the same in WordPress is not
+repeated here.
+
 - **An interval changed in the code reaches an installed site.** `CronRegistrar`
   moves an event that is already scheduled to the interval that `addEvent()`
   names now, once, at the next boot. Before, the site kept the old one for
@@ -90,8 +96,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **A mail that fails leaves no address in the log.** The text of the
   exception of `WpMailTransport` no longer has an address, a display name or
   the subject, also when WordPress repeats them in its own error. It says how
-  many recipients the message had and what went wrong. Code that read an
-  address from that text reads it from its own message.
+  many recipients the message had and what went wrong. What to do: code that read
+  an address from that text reads the lists of the exception, `refused` and
+  `unknown`: see "The sending of an e-mail says who was refused".
 - **Who acts in the name of another.** `WpUserContext::getImpersonation()`
   answers null: WordPress has no "act as another user". A class of yours
   that implements `UserContextResolverInterface` adds the method.
@@ -101,9 +108,12 @@ The 2.0 line is not stable yet, and a release candidate may change the
   What to do: a type that may take longer declares its own `deadlineSeconds`.
 - **A message sent by a person who acted as another, within a limit, does not run.** WordPress cannot rebuild such a limit, so the message goes to the failure table.
   What to do: look at the failure table, and send the work again as yourself.
-- **A failed message waits longer before each new attempt:** 30 seconds, 2 minutes and 10 minutes, each with a random part. It was 1, 2 and 4 seconds, and Action Scheduler looks at its queue once a minute, so the attempts were not so close as that. A transport that names `delay`, `multiplier` or `max_delay` in its `retryStrategy` does not change.
+- **A failed message waits longer before each new attempt:** 30 seconds, 2 minutes and 10 minutes, each with a random part. It was 1, 2 and 4 seconds, and Action Scheduler looks at its queue once a minute, so the attempts were not so close as that. A transport that names `delay`, `multiplier` or `max_delay` in its `retryStrategy` does not change. What to do: nothing; to keep the old waits, name them: `retryStrategy: ['delay' => 1000, 'multiplier' => 2]`.
 - **A schedule has one run at a time.** When the time of a recurring command comes and the run before it did not end, the new one is skipped, with a warning in the log, and does not wait in line. The turn is a lock of the database that the server frees when the process dies. It covers a command that runs in the tick; one that the routing sends to a queue leaves the turn when it is sent. A command that you want to run over itself needs its own way to do it, such as one message for each part of the work.
-- **The console of the queue answers with one code for each result:** 0 it worked, 1 it ran and failed, 2 the call is wrong, 3 it was refused. `MessengerConsole::run()` no longer throws: the reason goes to the error output, with only what looks like a secret hidden. **`failed retry` and `failed remove` with nobody at the terminal need `--force`.** Without it they answer 3 and do nothing; before, `-n` counted as a yes for `retry`. A scheduled script that calls them adds `--force`, and code that caught the exception of `run()` reads the code.
+- **The console of the queue answers with one code for each result:** 0 it worked, 1 it ran and failed, 2 the call is wrong, 3 it was refused. `MessengerConsole::run()` no longer throws: the reason goes to the error output, with only what looks like a secret hidden. **`failed retry` and `failed remove` with nobody at the terminal need `--force`.** Without it they answer 3 and do nothing; before, `-n` counted as a yes for `retry`. What to do:
+  - A scheduled script that calls them adds `--force`, and one that reads the code learns 2 and 3: with 3 nothing was done.
+  - Code that caught the exception of `run()` reads the code.
+  - Code that builds `MessengerConsole` by hand takes the service of the container: its constructor changed.
 - **A file is no longer written over another in silence.**
   `WpPrivateFilesystem::write()` refuses a path that already has a file, also
   with the same content, with the framework's `MiddagConflictException`
@@ -147,8 +157,8 @@ The 2.0 line is not stable yet, and a release candidate may change the
   passes a `RecurringTurnInterface` as the sixth argument.
 - **A retry that fails for good keeps the failed message.** Before, a message
   retried from the failure table that failed with an unrecoverable error was
-  deleted. It now stays until somebody removes it, so the retention of the
-  table that your plugin sets covers it too. It has another id, `show` lists
+  deleted. It now stays until somebody removes it, with `wp <root> failed remove
+  <id>`, so the retention of the table that your plugin sets covers it too. It has another id, `show` lists
   it when its wait ends, and the command ends with 1.
 - **A capability that no map declares is found before the page is asked.** In
   the `local`, `development` and `test` environments the boot fails when a route
@@ -195,7 +205,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
   or charges for real.
 - **Events that call each other stop at 16,** with a warning in the log. The
   dispatcher that your code receives by its interface has this limit, and is no
-  longer the same object as the service `event_dispatcher`.
+  longer the same object as the service `event_dispatcher`. What to do: when the
+  warning shows, look for a listener that dispatches the event that called it, or
+  two that call each other.
 - **The errors of `RestResponse` have the names of the framework,** all at once.
   The constants `ERR_*` keep their names, and their values change. A program
   that reads `errors.code` compares with the new one:
