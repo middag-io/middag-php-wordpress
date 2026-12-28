@@ -65,6 +65,14 @@ The 2.0 line is not stable yet, and a release candidate may change the
   that copy opened the transaction, the work does not run and the log says so:
   update every plugin of the site. A transaction opened straight through
   `$wpdb`, past the adapter, is not seen.
+- **A setting says where its value came from.** `WpConfigResolver::origin()`
+  names the variable or the option that answered, and which other source also
+  had a value, and never the value itself.
+- **A setting may accept a blank.** `get()` has a fourth argument,
+  `$allowEmpty`. Without it a blank value goes to the next source and then to
+  the default, as before. With it, a variable or an option saved as blank is
+  the answer. A class of yours that implements `ConfigResolverInterface` adds
+  the argument and the method.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

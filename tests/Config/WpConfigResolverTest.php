@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Config;
 
+use Middag\Framework\Kernel\ConfigOrigin;
+use Middag\Framework\Kernel\Enum\ConfigSource;
 use Middag\WordPress\Config\WpConfigResolver;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -110,6 +112,45 @@ final class WpConfigResolverTest extends TestCase
 
         self::assertTrue($resolver->has('present'));
         self::assertFalse($resolver->has('absent'));
+    }
+
+    #[Test]
+    public function aBlankValueGoesToTheNextSourceUnlessTheSettingAcceptsIt(): void
+    {
+        $resolver = new WpConfigResolver('ACME_', 'acme_');
+        $this->setEnv('ACME_SENDER', '');
+        self::assertSame('fallback', $resolver->get('sender', null, 'fallback'));
+        self::assertSame('', $resolver->get('sender', null, 'fallback', true));
+
+        $GLOBALS['__wp_test_options']['acme_sender'] = 'saved';
+        self::assertSame('saved', $resolver->get('sender', null, 'fallback'));
+        self::assertSame('', $resolver->get('sender', null, 'fallback', true), 'the blank variable is the answer of who accepts a blank');
+
+        $GLOBALS['__wp_test_options']['acme_sender_br'] = '';
+        self::assertSame('saved', $resolver->get('sender', 'br', 'fallback'));
+        self::assertSame('', $resolver->get('sender', 'br', 'fallback', true));
+        self::assertSame('fallback', $resolver->get('missing', null, 'fallback', true), 'nothing saved is not a blank');
+    }
+
+    #[Test]
+    public function originNamesTheSourceThatAnsweredAndTheOnesThatLost(): void
+    {
+        $resolver = new WpConfigResolver('ACME_', 'acme_');
+        self::assertEquals(new ConfigOrigin(ConfigSource::Default), $resolver->origin('token'));
+
+        $GLOBALS['__wp_test_options']['acme_token'] = 'saved';
+        self::assertEquals(new ConfigOrigin(ConfigSource::Screen, 'acme_token'), $resolver->origin('token'));
+
+        $this->setEnv('ACME_TOKEN', 'forced');
+        self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'ACME_TOKEN', [ConfigSource::Screen]), $resolver->origin('token'));
+
+        $GLOBALS['__wp_test_options']['acme_token_br'] = 'of br';
+        self::assertEquals(new ConfigOrigin(ConfigSource::Screen, 'acme_token_br', [ConfigSource::Environment]), $resolver->origin('token', 'br'));
+        self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'ACME_TOKEN', [ConfigSource::Screen]), $resolver->origin('token', 'pt'));
+
+        $this->setEnv('ACME_TOKEN', '');
+        self::assertEquals(new ConfigOrigin(ConfigSource::Screen, 'acme_token'), $resolver->origin('token'), 'a blank value answers for nothing');
+        self::assertStringNotContainsString('saved', var_export($resolver->origin('token'), true));
     }
 
     private function setEnv(string $name, string $value): void
