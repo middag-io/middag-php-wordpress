@@ -21,6 +21,7 @@ use Middag\WordPress\Diagnostics\Enum\CheckScope;
 use Middag\WordPress\Diagnostics\PackageProbe;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 
 /**
  * @internal
@@ -112,6 +113,30 @@ final class DoctorCommandTest extends TestCase
     {
         self::assertSame(DoctorCommand::EXIT_USAGE, $this->command()->run(['format' => 'yaml']));
         self::assertSame(['Invalid --format; use one of: text, json.'], $this->lines);
+    }
+
+    #[Test]
+    public function anUnknownOptionOrArgumentIsAUsageError(): void
+    {
+        self::assertSame(DoctorCommand::EXIT_USAGE, $this->command()->run(['expected' => 'acme-shop']));
+        self::assertSame(['Unknown option: --expected. The command has --expect, --strict, --format.'], $this->lines);
+
+        $this->command()->__invoke(['acme-shop'], []);
+        self::assertSame(DoctorCommand::EXIT_USAGE, $GLOBALS['__wp_test_cli_halt'] ?? null);
+    }
+
+    /**
+     * WP-CLI reads the text of the command and ends a call that does not match
+     * it with 1, before the command sees it.
+     */
+    #[Test]
+    public function theTextLetsAWrongCallReachTheCommand(): void
+    {
+        $text = (string) (new ReflectionMethod(DoctorCommand::class, '__invoke'))->getDocComment();
+
+        self::assertStringContainsString('[<unknown>...]', $text);
+        self::assertStringContainsString('[--<field>=<value>]', $text);
+        self::assertStringNotContainsString('options:', $text);
     }
 
     #[Test]

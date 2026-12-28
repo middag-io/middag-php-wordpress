@@ -255,6 +255,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **A new recurring command leaves the others as they are.** Before, any change in
   the list wrote every schedule again, and a time that somebody had changed on the
   site was lost. Now only what is new, or was removed, is written.
+- **`doctor` answers 2 to a wrong call.** An unknown option, format or argument
+  ended with 1, the code of a broken package. What to do: a script that reads the
+  code accepts 2 as an error of the call.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

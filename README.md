@@ -459,8 +459,9 @@ so every plugin that shares the filter name meets in one report.
 `DoctorCommandRegistrar` adds `wp <root> doctor`, which prints a `BootReport`
 (autoloader resolved and from which file, kernel booted, version, the package's
 own checks). It exits `1` when a check fails or an expected package never
-registered (`--expect=a,b`) and `0` otherwise; `--strict` also fails on
-warnings and `--format=json` prints one JSON document.
+registered (`--expect=a,b`), `2` when the call is wrong, such as an unknown
+option, and `0` otherwise; `--strict` also fails on warnings and `--format=json`
+prints one JSON document.
 
 ```php
 $registry = new DiagnosticsRegistry('acme_diagnostics');
