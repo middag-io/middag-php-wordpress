@@ -36,6 +36,7 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
@@ -1190,6 +1191,12 @@ abstract class WpKernel implements HostKernelInterface
 
         if ($logger instanceof LoggerInterface && $off !== []) {
             $logger->warning('[boot] Modules that are off: {modules}', ['modules' => implode('; ', array_map(static fn (int|string $name, string $why): string => $name . ' (' . $why . ')', array_keys($off), $off))]);
+        }
+
+        $reports = $builder->hasDefinition(ErrorReports::class) ? $builder->get(ErrorReports::class) : null;
+
+        if ($reports instanceof ErrorReports) {
+            $reports->warnWithoutDestination();
         }
 
         return $builder;

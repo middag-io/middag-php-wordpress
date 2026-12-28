@@ -116,6 +116,13 @@ final readonly class MessengerConsole
         $application = new Application();
         $application->setAutoExit(false);
         $application->setCatchExceptions(false);
+
+        // The events of Symfony's console reach the listeners of the plugin, and the
+        // report of an unexpected error is one of them.
+        if ($this->dispatcher instanceof EventDispatcherInterface) {
+            $application->setDispatcher($this->dispatcher);
+        }
+
         $command = $this->commands->get($name);
         $application->addCommands([$command]);
         $previous = wp_get_current_user()->ID;

@@ -15,6 +15,12 @@ namespace Middag\WordPress\Tests\Bus;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
+use Middag\Framework\Logging\LogTrace;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\ErrorReports;
+use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Bus\WpRecurringProjection;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRecurringTurn;
@@ -23,6 +29,7 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
@@ -71,9 +78,21 @@ final class WpRecurringSchedulerTest extends TestCase
     {
         $cause = new RuntimeException('prune failed');
         $logger = new RecordingLogger();
-        [$scheduler, $fingerprint] = $this->scheduler(new HandlerFailedException(new Envelope(new PruneCommand()), [$cause]), $logger);
+        $reporter = new class implements ErrorReporterInterface {
+            /** @var list<array{string, mixed}> */
+            public array $reports = [];
+
+            public function report(Throwable $throwable, array $context = []): void
+            {
+                $this->reports[] = [$throwable->getMessage(), $context['error']['code'] ?? null];
+            }
+        };
+        $reports = new ErrorReports(static fn (): ErrorReporterInterface => $reporter, new LogTrace(new RequestId()), new ThrowableTextRedactor(new DefaultSecretRedactor()), new NullLogger());
+        [$scheduler, $fingerprint] = $this->scheduler(new HandlerFailedException(new Envelope(new PruneCommand()), [$cause]), $logger, $reports);
 
         $scheduler->tick($fingerprint);
+
+        self::assertSame([['prune failed', 'work_failed']], $reporter->reports);
 
         self::assertCount(1, $logger->records);
         self::assertSame('error', $logger->records[0]['level']);
@@ -121,7 +140,7 @@ final class WpRecurringSchedulerTest extends TestCase
     /**
      * @return array{WpRecurringScheduler, string}
      */
-    private function scheduler(?Throwable $failure, ?RecordingLogger $logger = null): array
+    private function scheduler(?Throwable $failure, ?RecordingLogger $logger = null, ?ErrorReports $reports = null): array
     {
         $catalog = new RecurringCommandCatalog([$this->declaration()]);
         $plan = WpRecurringProjection::plan($catalog, 'acme');
@@ -150,6 +169,7 @@ final class WpRecurringSchedulerTest extends TestCase
             static fn (): MessageBusInterface => $bus,
             $logger ?? new RecordingLogger(),
             new WpRecurringTurn('acme'),
+            $reports,
         );
 
         return [$scheduler, $plan[0]->fingerprint];

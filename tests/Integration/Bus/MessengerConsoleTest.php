@@ -23,6 +23,7 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeHandler;
+use Middag\WordPress\Tests\Integration\Fixtures\RecordingErrorReporter;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -45,6 +46,7 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
         self::assertNotFalse($admin);
         $this->user = $admin->ID;
 
+        RecordingErrorReporter::take();
         $this->bus()->dispatch(new UserProbeCommand('failed-once', true), [new UserContextStamp($this->user)]);
         self::runAction(self::actions()[0]);
         self::assertSame(1, $this->rows());
@@ -115,6 +117,18 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
 
         self::assertCount(3, UserProbeHandler::$runs);
         self::assertSame(1, $this->rows(), 'only a person removes a failed message');
+    }
+
+    #[Test]
+    public function aWorkThatFailedForGoodIsReportedAndAWrongCallIsNot(): void
+    {
+        $reports = RecordingErrorReporter::take();
+        self::assertSame(['work_failed'], array_map(static fn (array $report): string => $report[2]['code'], $reports), 'the one of setUp()');
+        self::assertSame('probe: fails once', $reports[0][1]);
+
+        self::assertSame(1, $this->console()->run(['retry', '999', '--force'], new BufferedOutput()));
+        self::assertSame(2, $this->console()->run(['retry', '--nothing'], new BufferedOutput()));
+        self::assertSame([], RecordingErrorReporter::take(), 'a wrong call is no error of the plugin');
     }
 
     #[Test]

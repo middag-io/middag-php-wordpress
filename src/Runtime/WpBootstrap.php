@@ -66,6 +66,7 @@ use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\TraceLogger;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
@@ -687,6 +688,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new ServiceClosureArgument(new Reference('messenger.default_bus')),
                 $logger,
                 new Reference(RecurringTurnInterface::class),
+                new Reference(ErrorReports::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
         // One turn for the tick and for a run by hand.
         $builder->register(RecurringTurnInterface::class, WpRecurringTurn::class)

@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Support\HookSupport;
@@ -75,6 +76,7 @@ final class WpRecurringScheduler
         private readonly Closure $bus,
         private readonly LoggerInterface $logger,
         private readonly RecurringTurnInterface $turn,
+        private readonly ?ErrorReports $reports = null,
     ) {
         $this->plan = array_map(WpScheduledCommand::fromArray(...), $plan);
     }
@@ -163,6 +165,8 @@ final class WpRecurringScheduler
                 'exception_class' => $throwable::class,
                 'exception' => $throwable,
             ]);
+            // No worker runs a tick, so no event of a failed work says it.
+            $this->reports?->ofWorkWithNoWorker($throwable);
         } finally {
             wp_set_current_user($previous);
         }

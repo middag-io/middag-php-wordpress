@@ -18,12 +18,15 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\Console\Event\ConsoleErrorEvent;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
  * WP-010, rule 19: the exit codes of the console, and who confirms.
@@ -102,6 +105,28 @@ final class MessengerConsoleExitCodeTest extends TestCase
         self::assertStringContainsString('The server <mail.example> refused message 7', $text);
         self::assertStringContainsString('password=', $text);
         self::assertStringNotContainsString('k-111', $text);
+    }
+
+    #[Test]
+    public function anErrorOfACommandReachesTheListenersOfThePluginAndAWrongCallDoesNot(): void
+    {
+        $command = new class('messenger:failed:show') extends Command {
+            protected function execute(InputInterface $input, OutputInterface $output): int
+            {
+                throw new RuntimeException('the table is gone');
+            }
+        };
+        $errors = [];
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(ConsoleEvents::ERROR, static function (ConsoleErrorEvent $event) use (&$errors): void {
+            $errors[] = $event->getError()->getMessage();
+        });
+        $console = new MessengerConsole(new ServiceLocator(['messenger:failed:show' => static fn (): Command => $command]), dispatcher: $dispatcher);
+
+        self::assertSame(2, $console->run(['show', '--nothing'], new BufferedOutput()));
+        self::assertSame([], $errors);
+        self::assertSame(1, $console->run(['show'], new BufferedOutput()));
+        self::assertSame(['the table is gone'], $errors);
     }
 
     /**

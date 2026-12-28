@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http;
 
+use Middag\WordPress\Tests\Integration\Fixtures\RecordingErrorReporter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\RestFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -134,6 +135,24 @@ final class RestCorsOverHttpTest extends TestCase
         [, $theirs, $body] = $this->request('GET', '/wp/v2/nowhere', []);
         self::assertArrayNotHasKey('x-request-id', $theirs, 'an error of another plugin is left as it is');
         self::assertStringNotContainsString('"request"', $body);
+    }
+
+    #[Test]
+    public function onlyAnUnexpectedErrorIsReportedAndOnce(): void
+    {
+        RecordingErrorReporter::take();
+        [$refused] = $this->request('GET', self::NS . '/items/1', []);
+        self::assertSame(401, $refused);
+        self::assertSame([], RecordingErrorReporter::take());
+
+        [$status, $headers] = $this->request('GET', self::NS . '/explode', []);
+        self::assertSame(500, $status);
+        $reports = RecordingErrorReporter::take();
+
+        self::assertCount(1, $reports);
+        self::assertSame([RuntimeException::class, 'The item store is down.'], \array_slice($reports[0], 0, 2));
+        self::assertSame('server_error', $reports[0][2]['code']);
+        self::assertSame($headers['x-request-id'], $reports[0][2]['requestId']);
     }
 
     #[Test]

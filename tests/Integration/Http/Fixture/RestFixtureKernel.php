@@ -12,11 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Fixture;
 
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\WordPress\Http\Routing\RestRouteAttributeRegistrar;
 use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Security\WpCapabilityMap;
+use Middag\WordPress\Tests\Integration\Fixtures\RecordingErrorReporter;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ContainerItemsController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ItemsController;
 use Middag\WordPress\Tests\Integration\Http\Fixture\Rest\ListedItemsController;
@@ -86,6 +88,7 @@ final class RestFixtureKernel extends FixturePluginKernel
     protected static function services(ContainerBuilder $builder): void
     {
         $builder->getDefinition(ItemsController::class)->addTag(WpBootstrap::REST_CONTROLLER_TAG);
+        $builder->register(ErrorReporterInterface::class, RecordingErrorReporter::class);
         $builder->register(self::LOGGER_ID, RecordingLogger::class);
         $builder->setAlias(LoggerInterface::class, self::LOGGER_ID);
     }
