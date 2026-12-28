@@ -1141,7 +1141,8 @@ abstract class WpKernel implements HostKernelInterface
         //    discovered module is written too, enabled or not, so the HOOKS
         //    of a module left out never register.
         $modules = WpModules::discovered($discovered);
-        $enabled = (new ModuleLoader($modules))->applyTo($builder);
+        $loader = new ModuleLoader($modules);
+        $enabled = $loader->applyTo($builder);
         WpModules::removeLeftOut($builder, $discovered, $modules, array_map(static fn (AbstractModule $module): string => $module::class, $enabled));
         $builder->setParameter(WpModules::DISCOVERED_PARAMETER, $modules);
 
@@ -1180,10 +1181,15 @@ abstract class WpKernel implements HostKernelInterface
         WpAccessCheck::verify($builder);
 
         // Once per compile: a boot from the dump repeats nothing.
-        $logger = $leftOut === [] ? null : $builder->get(LoggerInterface::class);
+        $off = $loader->off();
+        $logger = $leftOut === [] && $off === [] ? null : $builder->get(LoggerInterface::class);
 
-        if ($logger instanceof LoggerInterface) {
+        if ($logger instanceof LoggerInterface && $leftOut !== []) {
             $logger->warning('[boot] Left out in production, by #[When] or #[WhenNot]: {classes}', ['classes' => implode(', ', $leftOut)]);
+        }
+
+        if ($logger instanceof LoggerInterface && $off !== []) {
+            $logger->warning('[boot] Modules that are off: {modules}', ['modules' => implode('; ', array_map(static fn (int|string $name, string $why): string => $name . ' (' . $why . ')', array_keys($off), $off))]);
         }
 
         return $builder;

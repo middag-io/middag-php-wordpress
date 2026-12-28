@@ -418,6 +418,18 @@ final class WpModulesTest extends TestCase
     }
 
     #[Test]
+    public function theLogSaysOnceWhichModulesAreOffAndWhy(): void
+    {
+        ModulesKernel::$set = 'Ordered';
+
+        ModulesKernel::init();
+        ModulesKernel::container();
+
+        self::assertSame(1, substr_count((string) file_get_contents($this->log), 'Modules that are off: '));
+        self::assertStringContainsString('delta (the shop has 0% of its settings)', (string) file_get_contents($this->log));
+    }
+
+    #[Test]
     public function aClassThatIsNotAModuleIsRefused(): void
     {
         $this->expectException(LogicException::class);

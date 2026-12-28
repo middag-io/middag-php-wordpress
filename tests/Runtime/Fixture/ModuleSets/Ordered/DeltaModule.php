@@ -35,6 +35,11 @@ final class DeltaModule extends RecordingModule
         return new DeltaExtension();
     }
 
+    public function whyDisabled(): string
+    {
+        return 'the shop has 0% of its settings';
+    }
+
     public function isEnabled(): bool
     {
         return false;

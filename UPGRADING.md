@@ -293,6 +293,21 @@ repeated here.
   framework's `LoggerFactory` that has the plugin's `DebugSwitch`; the default
   logger still follows `WP_DEBUG`. What to do: nothing. A process that is already
   running may see it only in its next start.
+- **An unexpected error reaches the `ErrorReporterInterface` that you bind,** once,
+  with what looks like a secret hidden: the one of a request that was answered
+  with 500 or more, of a queued work or of a recurring command that failed for
+  good, and of a command of `wp <root>`. See the guide of the framework for what
+  the tool receives. A plugin that does not start has no container, so that one
+  is only in the log. What to do: when your own code also tells the tool, remove
+  yours, or each error arrives twice.
+- **The commands of `wp <root>` send the events of Symfony's console** to the
+  listeners of the plugin (`console.command`, `console.error`,
+  `console.terminate`). What to do: nothing, or look at a listener of yours that
+  did not run before.
+- **The log says which modules are off, and why.** The start that compiles the
+  container writes one `warning` with the name and the reason of each one. What to
+  do: say the reason in the module, with `whyDisabled(): string`. Do not put a
+  secret or the value of a setting there.
 - **The protected store can compare what it wrote.** `compareAfterWrite: true` of
   `WpPrivateFilesystem` reads each file back, and fails the write when it differs
   from what was given. It is off by default.
