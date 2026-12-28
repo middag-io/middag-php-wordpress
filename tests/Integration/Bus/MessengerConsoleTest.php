@@ -14,8 +14,11 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Logging\Console\DebugLogCommand;
+use Middag\Framework\Logging\DebugSwitch;
 use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpFailureTransport;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\UserProbeCommand;
@@ -72,7 +75,7 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
     #[Test]
     public function theCommandsAreTheFrameworksServices(): void
     {
-        self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run'], $this->console()->names());
+        self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run', DebugLogCommand::NAME], $this->console()->names());
     }
 
     #[Test]
@@ -112,6 +115,33 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
 
         self::assertCount(3, UserProbeHandler::$runs);
         self::assertSame(1, $this->rows(), 'only a person removes a failed message');
+    }
+
+    #[Test]
+    public function theDetailedLogOfOnePartIsOnForTheOtherProcesses(): void
+    {
+        $output = new BufferedOutput();
+        self::assertSame(0, $this->console()->run([DebugLogCommand::NAME, 'orders', '--minutes=30'], $output));
+        self::assertStringContainsString('"orders" is on until', $output->fetch());
+        self::assertSame([true, false], self::asAnotherProcessSees());
+
+        self::assertSame(0, $this->console()->run([DebugLogCommand::NAME, 'orders', '--off'], new BufferedOutput()));
+        self::assertSame([false, false], self::asAnotherProcessSees());
+        self::assertSame(2, $this->console()->run([DebugLogCommand::NAME, 'orders', '--minutes=61'], new BufferedOutput()));
+        self::assertSame(2, $this->console()->run([DebugLogCommand::NAME], new BufferedOutput()));
+    }
+
+    /**
+     * What a process that starts now, with nothing in memory, reads.
+     *
+     * @return array{bool, bool} the parts `orders` and `invoices`
+     */
+    private static function asAnotherProcessSees(): array
+    {
+        wp_cache_flush();
+        $switch = new DebugSwitch(new WpObjectCacheAdapter(QueueFixtureKernel::COMPONENT));
+
+        return [$switch->isOn('orders'), $switch->isOn('invoices')];
     }
 
     private function console(): MessengerConsole

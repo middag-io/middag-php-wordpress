@@ -56,6 +56,7 @@ use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ShutdownCleanup;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
@@ -710,6 +711,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 MessengerConsole::FAILED_PREFIX . 'retry' => new Reference(MessengerConsoleCommands::FAILED_RETRY, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
+                DebugLogCommand::NAME => new Reference('middag.command.log_debug', ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
             ]), new Reference(SecretRedactorInterface::class), null, new Reference('event_dispatcher')]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);

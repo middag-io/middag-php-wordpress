@@ -245,9 +245,10 @@ repeated here.
   line names it. The folder decides: when two plugins bring the same library
   without renaming its classes, PHP loads the copy of the first one, and a module
   of that library counts as of another plugin in the second. What to do: rename
-  the classes of the libraries that your plugin brings. To choose another rule, register a
-  `BootFailurePolicyInterface` in `services()`: `BootIsolateFailurePolicy` with
-  a logger and `isolateOurs: true` keeps the plugin up in every case.
+  the classes of the libraries that your plugin brings. To choose another rule,
+  register a `BootFailurePolicyInterface` in `services()`:
+  `BootIsolateFailurePolicy` with a logger and `isolateOurs: true` keeps the
+  plugin up in every case.
 - **The start tells every error at once.** With more than one problem, the
   message of the boot failure lists all of them, the ones of this library too.
   A test that reads the whole message of a kernel with two problems sees more
