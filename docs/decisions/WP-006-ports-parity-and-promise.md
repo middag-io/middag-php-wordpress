@@ -446,6 +446,8 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 
 ## Amendments
 
+- **2026-12-28.** Row 6: a failed statement raises `WordPressDatabaseException`, which now extends the framework's `MiddagPersistenceException`, as `ConnectionInterface` asks. Error 1062 or 1586 raises `MiddagDuplicateRecordException`, with the other one as its previous and no text of the server in its message.
+- **2026-12-28.** Row 21: what a work asks for while the list of after the commit runs goes to the end of that list: the state keeps it in `running`. `WpTransactionManagerConformanceTest` runs the kit of the framework on a real server.
 - **2026-12-28.** Row 21: `WpTransactionManager::afterCommit()` runs a work after the outermost commit of the connection. The list lives on the `$wpdb` object in `middaglib_after_commit`, a `stdClass` with `version` (1), `open` and `works`, apart from `middaglib_transaction_state`, whose version stays 1: a new version there would stop every boundary next to an older copy of this package. `open` counts the boundaries that keep the list; when it differs from the depth of the transaction, an older copy opened one of them, its end cannot be seen, and the work does not run, with a log line.
 - **2026-12-28.** Row 3: `WpConfigResolver` answers `origin()`: a variable is `Environment`, an option is `Screen`, none is `Default`, and the value never goes in the answer. `get()` takes `$allowEmpty`: a blank value answers only for a setting that accepts it.
 - **2026-12-28.** Row 48: `WpBootstrap::configure()` binds `Http\WpInputTimeZoneProvider`, so an hour typed with no offset is the hour of the site. Before, the plugin had to bind it, and without that the hour was read in UTC.

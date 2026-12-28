@@ -69,7 +69,7 @@ The 2.0 line is not stable yet, and a release candidate may change the
   names the variable or the option that answered, and which other source also
   had a value, and never the value itself.
 - **A setting may accept a blank.** `get()` has a fourth argument,
-  `$allowEmpty`. Without it a blank value goes to the next source and then to
+  `$allowEmpty`, and `origin()` a third one. Without it a blank value goes to the next source and then to
   the default, as before. With it, a variable or an option saved as blank is
   the answer. A class of yours that implements `ConfigResolverInterface` adds
   the argument and the method.
@@ -97,6 +97,16 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **A type of message can say that a lost delivery waits for a person.** With `#[Delivery(onLost: OnLost::Hold)]` on its class, a message whose process died, or that went past its time, goes to the failure table and is not run again by itself. The table then says "the work may have run": look before you repeat it with `messenger:failed:retry`. A message that failed before it ran, because the plugin was inactive or did not boot, is held too. **A type that declares nothing runs again, as before,** and the log now has one warning for each such type in each process. Declare `OnLost::Repeat` to end the warning.
 - **A schedule has one run at a time.** When the time of a recurring command comes and the run before it did not end, the new one is skipped, with a warning in the log, and does not wait in line. The turn is a lock of the database that the server frees when the process dies. It covers a command that runs in the tick; one that the routing sends to a queue leaves the turn when it is sent. A command that you want to run over itself needs its own way to do it, such as one message for each part of the work.
 - **The console of the queue answers with one code for each result:** 0 it worked, 1 it ran and failed, 2 the call is wrong, 3 it was refused. `MessengerConsole::run()` no longer throws: the reason goes to the error output, with only what looks like a secret hidden. **`failed retry` and `failed remove` with nobody at the terminal need `--force`.** Without it they answer 3 and do nothing; before, `-n` counted as a yes for `retry`. A scheduled script that calls them adds `--force`, and code that caught the exception of `run()` reads the code.
+- **A repeated key has its own error.** A write that repeats a primary or a
+  unique key raises the framework's `MiddagDuplicateRecordException`, whose
+  message has no text of the database. `WordPressDatabaseException` is its
+  `previous`. Code that caught `WordPressDatabaseException` and read
+  "Duplicate entry" catches the new class.
+- **`WordPressDatabaseException` extends the framework's
+  `MiddagPersistenceException`,** and no longer `WordPressAdapterException`.
+  Code that works on every host now catches one class. Code that caught
+  `WordPressAdapterException` to get a database failure catches
+  `MiddagPersistenceException`.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

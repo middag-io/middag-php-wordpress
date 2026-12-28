@@ -123,20 +123,20 @@ final class WpAfterCommitTest extends TestCase
     }
 
     #[Test]
-    public function aWorkMayRegisterAnotherAndOpenATransaction(): void
+    public function whatAWorkAsksForRunsAtTheEndOfTheList(): void
     {
         $this->acme->executeAtomic(function (): void {
             $this->acme->afterCommit(function (): void {
                 $this->ran[] = 'first';
-                $this->acme->executeAtomic(function (): void {
-                    $this->acme->afterCommit($this->work('of its own transaction'));
+                $this->other->executeAtomic(function (): void {
+                    $this->other->afterCommit($this->work('of its own transaction'));
                 });
-                $this->acme->afterCommit($this->work('at once'));
+                $this->acme->afterCommit($this->work('outside a transaction'));
             });
             $this->acme->afterCommit($this->work('second'));
         });
 
-        self::assertSame(['first', 'of its own transaction', 'at once', 'second'], $this->ran);
+        self::assertSame(['first', 'second', 'of its own transaction', 'outside a transaction'], $this->ran);
     }
 
     /**

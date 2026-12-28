@@ -18,6 +18,7 @@ use InvalidArgumentException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use mysqli;
@@ -110,7 +111,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     /**
      * The property of the `$wpdb` object that holds the work to run after the
      * commit (see {@see afterCommit()}): a `stdClass` with `version` (int),
-     * `open` (int) and `works` (a list of closures). It is apart from the
+     * `open` (int), `works` (a list of closures) and `running` (the list that
+     * runs now, or null). It is apart from the
      * transaction state, so a copy of this package from before it keeps its
      * boundaries working.
      */
@@ -247,7 +249,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
 
@@ -324,7 +326,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $depth = $this->transactionState->depth;
 
         if ($depth === 0) {
-            $work(true);
+            $this->settle([$work], true);
 
             return true;
         }
@@ -480,7 +482,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 $this->control('ROLLBACK');
             }
 
-            self::settle($works, false);
+            $this->settle($works, false);
 
             throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
         }
@@ -488,12 +490,12 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         try {
             $this->control('COMMIT', null, true);
         } catch (Throwable $throwable) {
-            self::settle($works, false);
+            $this->settle($works, false);
 
             throw $throwable;
         }
 
-        self::settle($works, true);
+        $this->settle($works, true);
 
         return $result;
     }
@@ -508,7 +510,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
 
@@ -532,7 +534,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
     }
@@ -553,7 +555,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $failure = $result === false ? $this->failure(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
         $this->afterWrite();
 
-        if ($failure instanceof WordPressDatabaseException) {
+        if ($failure instanceof MiddagPersistenceException) {
             throw $failure;
         }
     }
@@ -1257,14 +1259,45 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Runs the works of a transaction that ended, in the order of
+     * registration, and tells each one whether it was committed. What a work
+     * asks for while the list runs, in a transaction of its own or outside
+     * one, goes to the end of the same list, also when another plugin's
+     * adapter asks.
+     *
      * @param array<mixed> $works
      */
-    private static function settle(array $works, bool $committed): void
+    private function settle(array $works, bool $committed): void
     {
+        $next = [];
+
         foreach ($works as $work) {
             if ($work instanceof Closure) {
-                $work($committed);
+                $next[] = [$work, $committed];
             }
+        }
+
+        $pending = $this->afterCommitState();
+
+        if (!$pending instanceof stdClass) {
+            $pending = new stdClass();
+        }
+
+        if (\is_array($pending->running ?? null)) {
+            $pending->running = [...$pending->running, ...$next];
+
+            return;
+        }
+
+        $pending->running = $next;
+
+        try {
+            while ($pending->running !== []) {
+                [$work, $ended] = array_shift($pending->running);
+                $work($ended);
+            }
+        } finally {
+            $pending->running = null;
         }
     }
 
@@ -1285,6 +1318,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             $state->version = self::AFTER_COMMIT_VERSION;
             $state->open = 0;
             $state->works = [];
+            $state->running = null;
             // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the list lives on the connection)
             $this->wpdb->{self::AFTER_COMMIT} = $state;
 
@@ -1535,14 +1569,18 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * on. So a failure the work catches cannot let the outermost boundary
      * report a commit.
      */
-    private function failure(string $message): WordPressDatabaseException
+    private function failure(string $message): MiddagPersistenceException
     {
         $exception = new WordPressDatabaseException($message);
         $state = $this->transactionState;
+        $errno = $this->errno();
+
+        // ER_DUP_ENTRY, and the same failure with the name of the key.
+        if ($errno === 1062 || $errno === 1586) {
+            return new MiddagDuplicateRecordException('A record with this key is already there.', 0, $exception);
+        }
 
         if ($state->depth > 0) {
-            $errno = $this->errno();
-
             if (in_array($errno, [1213, 1206, 1020], true) || ($errno === 1205 && $this->rollsBackOnTimeout())) {
                 $state->ended = true;
             }
@@ -1569,6 +1607,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         return match (true) {
+            str_starts_with($this->wpdb->last_error, 'Duplicate entry ') => 1062,
             str_starts_with($this->wpdb->last_error, 'Deadlock found when trying to get lock') => 1213,
             str_starts_with($this->wpdb->last_error, 'Lock wait timeout exceeded') => 1205,
             str_starts_with($this->wpdb->last_error, 'The total number of locks exceeds the lock table size') => 1206,
