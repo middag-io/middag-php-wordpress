@@ -78,6 +78,16 @@ final class WpRecurringProjectionTest extends TestCase
     }
 
     #[Test]
+    public function anHourWithNoZoneIsTheSameAsOneInUtc(): void
+    {
+        [$none] = $this->plan($this->cron('15 3 * * *'));
+        [$utc] = $this->plan($this->cron('15 3 * * *', timezone: 'UTC'));
+
+        self::assertSame($none->cron, $utc->cron);
+        self::assertSame($none->fingerprint, $utc->fingerprint, 'to write the zone does not schedule it again');
+    }
+
+    #[Test]
     public function refusesAForeignTimezone(): void
     {
         $this->assertRefused($this->cron('0 3 * * *', timezone: 'America/Sao_Paulo'), 'timezone');
