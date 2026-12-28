@@ -1,5 +1,68 @@
 # Changelog
 
+## [2.0.0-rc.20](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.19...v2.0.0-rc.20) (2026-12-28)
+
+
+### Features
+
+* **bus:** answer one exit code for each result of the console ([b5f1005](https://github.com/middag-io/middag-php-wordpress/commit/b5f1005951020a4d7f201678c5e320be741eaf7d))
+* **bus:** answer who acts in the name of another ([6d5c432](https://github.com/middag-io/middag-php-wordpress/commit/6d5c43278dec29fe6a3a283906b4a6042930698d))
+* **bus:** follow the total time and what the application declares ([27f0eda](https://github.com/middag-io/middag-php-wordpress/commit/27f0eda9c0650e0af8d22421d1ec45a05c6ae04b))
+* **bus:** give each schedule one run at a time ([3bec0ce](https://github.com/middag-io/middag-php-wordpress/commit/3bec0ceb63324f593ac2f5cc4555508c8b167bc3))
+* **bus:** hold a lost delivery when its type asks for it ([162f66e](https://github.com/middag-io/middag-php-wordpress/commit/162f66ef893a85babde1ec9d77824a9c22ae4c86))
+* **bus:** let work in the queue ask for more time ([e55fa9b](https://github.com/middag-io/middag-php-wordpress/commit/e55fa9bd485958c139d703bdd02443e26fd6c84d))
+* **bus:** run a schedule in the zone of the application, and leave the others alone ([e3a2170](https://github.com/middag-io/middag-php-wordpress/commit/e3a217079378f438a8ac52a4aaef26c61b594afd))
+* **bus:** take the longer waits and the UTC hour of the framework ([0643391](https://github.com/middag-io/middag-php-wordpress/commit/064339107bcaad3e9a9a33d9022f5424dc7f6090))
+* **config:** a plugin with no settings name of its own is told in the log ([2f5e046](https://github.com/middag-io/middag-php-wordpress/commit/2f5e0468db85de4b383113d51a39c2b8d94b4514))
+* **config:** a setting says where its value came from ([72db6ba](https://github.com/middag-io/middag-php-wordpress/commit/72db6ba86872aa27268382794d717cb047c0ed89))
+* **config:** say the origin of a setting where a blank is an answer ([5767654](https://github.com/middag-io/middag-php-wordpress/commit/57676544a160f9430ee56e1e3064be3d3a5d6998))
+* **database:** name the repeated key and follow the order after a commit ([13ced9c](https://github.com/middag-io/middag-php-wordpress/commit/13ced9cdd17233819acc0747aff5d6541e0c90a0))
+* **database:** run work after the outermost commit ([3f6ff5c](https://github.com/middag-io/middag-php-wordpress/commit/3f6ff5c4f4720f05816ddcbc6b9395e29e7ede40))
+* **filesystem:** compare a written file with what was given, when the plugin asks ([b7c8723](https://github.com/middag-io/middag-php-wordpress/commit/b7c8723581989b0e9fd299e96de701ce78d57dda))
+* **filesystem:** refuse to write over a file unless the call asks to ([a8a8729](https://github.com/middag-io/middag-php-wordpress/commit/a8a8729d7a8a1cb73a29ca3a480be1a61b23c471))
+* follow the contracts of the framework ([8815e86](https://github.com/middag-io/middag-php-wordpress/commit/8815e86c9f63ceaf6ba66c78053271cc42b8cf73))
+* follow the queue, transaction and access contracts of the framework ([4928f0f](https://github.com/middag-io/middag-php-wordpress/commit/4928f0fc40b121c527f52049d9c9ed33fd7f6969))
+* **http:** name the errors as the framework does, with the id of the request ([a35b131](https://github.com/middag-io/middag-php-wordpress/commit/a35b131683424122e4ed68341f12448d179fb527))
+* **http:** read a typed date and time in the zone of the site ([1a00ed5](https://github.com/middag-io/middag-php-wordpress/commit/1a00ed559d5609ba5f0249ce7c8b9b29ec480eef))
+* **logging:** follow a request by one id in the log, the queue and the calls ([29fce7a](https://github.com/middag-io/middag-php-wordpress/commit/29fce7a27fa3fa4691ea4ffd9e7f18c44a2ff12b))
+* **logging:** report an unexpected error of a command and of a recurring tick ([0fed9a2](https://github.com/middag-io/middag-php-wordpress/commit/0fed9a25f8bbec0eb8169f045e279c5c2abfafc0))
+* **logging:** turn on the detailed log of one part with a command ([7527ca1](https://github.com/middag-io/middag-php-wordpress/commit/7527ca1273a3d03219faf9d54fe46a3b4d560b95))
+* **modules:** say in the log which modules are off, and why ([8090b4b](https://github.com/middag-io/middag-php-wordpress/commit/8090b4bebe9716482eb795ec5708526234d5447f))
+* **privacy:** give the places of the modules to the privacy tool of WordPress ([50a425c](https://github.com/middag-io/middag-php-wordpress/commit/50a425c016c324f56d98d649de7e38090d52ce19))
+* **runtime:** leave out a module of another plugin that fails ([af86df9](https://github.com/middag-io/middag-php-wordpress/commit/af86df93c3e63a220b887b6078156a643ef8d709))
+* **security:** one call ends every login of a person ([7f6b554](https://github.com/middag-io/middag-php-wordpress/commit/7f6b5540b8a3deea2c959a4428c110b3b6c6fdb2))
+
+
+### Bug Fixes
+
+* **cache:** keep nothing of a transaction that may be undone ([179bee3](https://github.com/middag-io/middag-php-wordpress/commit/179bee372ba06b6d22eaa004d1c8e84a8b38a2b8))
+* corrections of the 2.0 line ([6f4347f](https://github.com/middag-io/middag-php-wordpress/commit/6f4347f0203db4a2e784b9aaee0307da162928db))
+* **cron:** an interval changed in the code reaches the installed sites ([06ffc62](https://github.com/middag-io/middag-php-wordpress/commit/06ffc626c4e68a820e6c1474fac43817f59dd16b))
+* **cron:** the uninstall removes the events of the cron registrar ([e395946](https://github.com/middag-io/middag-php-wordpress/commit/e395946c33ccfa53d8777d80a6b5b517141ae0b8))
+* **diagnostics:** answer 2 to a wrong call of the doctor ([833ced2](https://github.com/middag-io/middag-php-wordpress/commit/833ced2ba389e365a4ec67d0ba226f61b8122264))
+* **domain:** list of the meta of a user ([843dc2e](https://github.com/middag-io/middag-php-wordpress/commit/843dc2ee8a38cc7458e2127fa135c83fc97ead05))
+* **http:** keep the policy of a parent class and of a trait on a route ([0f22d17](https://github.com/middag-io/middag-php-wordpress/commit/0f22d1754858f4ff8a8929040b3503c4f349b28c))
+* **http:** method of a REST request ([668a729](https://github.com/middag-io/middag-php-wordpress/commit/668a729ebc1ceb814e97f3d1c75e5989a99e0b2f))
+* **http:** say the id of the request in every error, and answer no JSONP ([a80ab14](https://github.com/middag-io/middag-php-wordpress/commit/a80ab146a0831a687f6bf5d666c12f5b93a3e977))
+* **http:** the login brings the user back to the page that was asked ([05a0f64](https://github.com/middag-io/middag-php-wordpress/commit/05a0f649645e2ce5b77c58e871192cead3bd9253))
+* **logging:** format of a log line ([7575724](https://github.com/middag-io/middag-php-wordpress/commit/7575724e8817a4c8fb31522c84c08380bdfaa0ca))
+* **logging:** hide secrets in the lines written before the container ([b6dffec](https://github.com/middag-io/middag-php-wordpress/commit/b6dffecd7a6ee7ac6a23601cb4a089c75e091941))
+* **mail:** a mail that fails leaves no address in the log ([544319c](https://github.com/middag-io/middag-php-wordpress/commit/544319ca49a6c7481b79b5458f5abef680aa50c6))
+* **privacy:** never let a request look complete when something was left out ([50e2a67](https://github.com/middag-io/middag-php-wordpress/commit/50e2a67d374c97333d2ebc903cfb4446eb62dae8))
+* **runtime:** the uninstall of a network goes on after a site that fails ([4a0764f](https://github.com/middag-io/middag-php-wordpress/commit/4a0764f32a71903ac735764823f4c64e7aea4ead))
+* **schema:** a failure table that was not created is an error ([3c274ca](https://github.com/middag-io/middag-php-wordpress/commit/3c274caa742e26b9ea39190ae4bb2b282564c5a8))
+* **schema:** an upgrade that takes long is not run by a second request ([840a62d](https://github.com/middag-io/middag-php-wordpress/commit/840a62d99ee4e5590481bec7ea7e003aaf1358d9))
+* **settings:** password field ([1579237](https://github.com/middag-io/middag-php-wordpress/commit/1579237c9c435a9f7818fddedd80891a2bcedc62))
+
+
+### Documentation
+
+* **api:** link the promise to its public page ([440b978](https://github.com/middag-io/middag-php-wordpress/commit/440b9789febbfa0b7b52d13b4238873e251417a9)), closes [#217](https://github.com/middag-io/middag-php-wordpress/issues/217)
+* **logging:** say that the detailed log needs a factory of the plugin ([f54f9f9](https://github.com/middag-io/middag-php-wordpress/commit/f54f9f912d8d5f56fdb4c937067f22677ce8ab29))
+* **runtime:** never keep a hookfile in the uploads folder ([ce60234](https://github.com/middag-io/middag-php-wordpress/commit/ce602343e66589b0b0771f7553ee846c48b3c379))
+* say what to do in five entries of the upgrade guide ([9e8d58a](https://github.com/middag-io/middag-php-wordpress/commit/9e8d58a37170732eea2bc0afa0a6fd1d0a56e6a7))
+* **upgrading:** say what to do where an entry only said what changed ([149be89](https://github.com/middag-io/middag-php-wordpress/commit/149be89db0a0a405e233ca375b40b1a02745ff1d))
+
 ## [2.0.0-rc.19](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.18...v2.0.0-rc.19) (2026-12-23)
 
 
