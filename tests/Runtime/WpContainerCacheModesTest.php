@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Psr\Container\ContainerInterface;
 use ReflectionMethod;
 use ReflectionParameter;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -382,7 +383,7 @@ final class WpContainerCacheModesTest extends DumpTestCase
         self::assertFileExists($safe . '/container/' . $cache->className() . '.php');
 
         $planted = $evil . '/container/' . $cache->className() . '.php';
-        file_put_contents($planted, '<?php return new \Symfony\Component\DependencyInjection\Container();');
+        file_put_contents($planted, '<?php return new \\' . Container::class . '();');
         chmod($planted, 0o640);
 
         // The link is swapped once every check has passed, right before the

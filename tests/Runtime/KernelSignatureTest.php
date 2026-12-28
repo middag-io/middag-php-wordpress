@@ -12,14 +12,20 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
+use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Runtime\WpKernel;
+use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * @internal
@@ -32,7 +38,7 @@ final class KernelSignatureTest extends TestCase
     private const array SIGNATURES = [
         'init' => 'final public static init(): void',
         'handle' => 'final public static handle(): void',
-        'container' => 'final public static container(): Psr\Container\ContainerInterface',
+        'container' => 'final public static container(): ' . ContainerInterface::class,
         'dispatch' => 'final public static dispatch(object $event, ?string $eventName = NULL): object',
         'get' => 'final public static get(string $id): object',
         'swap' => 'final public static swap(string $id, object $instance): void',
@@ -44,23 +50,23 @@ final class KernelSignatureTest extends TestCase
         'claimShutdownGuard' => 'final public static claimShutdownGuard(): bool',
         'uninstall' => 'final public static uninstall(): void',
         'resetAll' => 'final public static resetAll(): void',
-        'plugin' => 'abstract protected static plugin(): Middag\WordPress\Runtime\WpPluginOptions',
+        'plugin' => 'abstract protected static plugin(): ' . WpPluginOptions::class,
         'facadeBase' => 'abstract protected static facadeBase(): string',
         'hookFacade' => 'abstract protected static hookFacade(): string',
         'modelBase' => 'abstract protected static modelBase(): string',
-        'messengerOptions' => 'abstract protected static messengerOptions(): Middag\Framework\Bus\DependencyInjection\MessengerOptions',
+        'messengerOptions' => 'abstract protected static messengerOptions(): ' . MessengerOptions::class,
         'moduleDirectories' => 'abstract protected static moduleDirectories(): array',
         'wire' => 'abstract protected wire(): void',
         'schemaClasses' => 'protected static schemaClasses(): array',
         'hostEntries' => 'protected static hostEntries(): array',
-        'services' => 'protected static services(Symfony\Component\DependencyInjection\ContainerBuilder $builder): void',
+        'services' => 'protected static services(' . ContainerBuilder::class . ' $builder): void',
         'onActivate' => 'protected static onActivate(): void',
-        'beforeSchemaUpgrade' => 'protected static beforeSchemaUpgrade(int $fromVersion, int $toVersion, Middag\WordPress\Database\WpdbConnectionAdapter $connection): void',
+        'beforeSchemaUpgrade' => 'protected static beforeSchemaUpgrade(int $fromVersion, int $toVersion, ' . WpdbConnectionAdapter::class . ' $connection): void',
         'onDeactivate' => 'protected static onDeactivate(): void',
         'onUninstall' => 'protected static onUninstall(): void',
         'on' => 'final protected on(string $hook, Closure $callback, int $priority = 10, int $acceptedArgs = 1): void',
         'shortcode' => 'final protected shortcode(string $tag, Closure $callback): void',
-        'component' => 'final public component(): Middag\Framework\Kernel\Contract\HostComponentContextInterface',
+        'component' => 'final public component(): ' . HostComponentContextInterface::class,
     ];
 
     #[Test]

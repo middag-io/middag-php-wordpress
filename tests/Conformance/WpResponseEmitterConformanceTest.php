@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Conformance;
 
 use Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase;
 use Middag\WordPress\Http\WpResponseEmitter;
+use Psr\Log\NullLogger;
 
 /**
  * The framework's emitter kit (FW-024) over a child web server: the replace
@@ -31,6 +32,6 @@ final class WpResponseEmitterConformanceTest extends ResponseEmitterConformanceT
 
     protected function emitterExpression(): string
     {
-        return 'new \\' . WpResponseEmitter::class . '(new \Psr\Log\NullLogger())';
+        return 'new \\' . WpResponseEmitter::class . ('(new \\' . NullLogger::class . '())');
     }
 }
