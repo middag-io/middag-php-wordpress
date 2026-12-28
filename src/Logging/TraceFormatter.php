@@ -83,7 +83,7 @@ final class TraceFormatter
                 $line,
                 isset($frame['class']) ? self::oneLine($frame['class']) : '',
                 $frame['type'] ?? '',
-                $frame['function'],
+                self::oneLine($frame['function']),
             );
         }
 

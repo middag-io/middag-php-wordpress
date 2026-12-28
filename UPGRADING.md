@@ -227,6 +227,10 @@ repeated here.
   `data.request` of what the REST API of WordPress refuses, in `request` of the
   other JSON errors, and under the message of an error page. The log of the plugin
   has the same id. A test that compares the whole error sees one more field.
+- **A `|` inside a text is written as `\x7C` in a line of the log,** and as
+  `\u007C` in the context, which still reads back as it was. What to do:
+  nothing to split a line at ` | `; to search the log for a text with a `|`,
+  search for the new form.
 - **The privacy tool of WordPress reaches what the modules declare.** A class
   that implements the framework's `PersonalDataPlaceInterface` says one place
   where a module keeps data of a person. Each one is now an exporter and an
