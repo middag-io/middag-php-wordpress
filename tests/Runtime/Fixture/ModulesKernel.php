@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Closure;
 use Middag\WordPress\Runtime\WpPluginOptions;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * A plugin whose one module row is the module set a test chooses.
@@ -33,9 +35,17 @@ final class ModulesKernel extends FixturePluginKernel
 
     public static string $set = self::ORDERED;
 
+    /** @var null|Closure(ContainerBuilder): void */
+    public static ?Closure $services = null;
+
     protected static function plugin(): WpPluginOptions
     {
         return new WpPluginOptions(pluginFile: self::PLUGIN_FILE, componentName: 'modules', tablePrefix: 'modules_');
+    }
+
+    protected static function services(ContainerBuilder $builder): void
+    {
+        (self::$services ?? static fn (): null => null)($builder);
     }
 
     protected static function moduleDirectories(): array

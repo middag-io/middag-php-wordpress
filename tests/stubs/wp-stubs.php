@@ -2591,10 +2591,27 @@ if (!function_exists('delete_site_option')) {
     }
 }
 
+if (!function_exists('wp_normalize_path')) {
+    function wp_normalize_path(string $path): string
+    {
+        return (string) preg_replace('|(?<=.)/+|', '/', str_replace('\\', '/', $path));
+    }
+}
+
 if (!function_exists('plugin_basename')) {
+    // As WordPress: the path below a folder of plugins, or the whole path
+    // without its first slash. `__wp_test_plugin_folders` lists the folders.
     function plugin_basename(string $file): string
     {
-        return basename(dirname($file)) . '/' . basename($file);
+        $file = wp_normalize_path($file);
+
+        foreach ($GLOBALS['__wp_test_plugin_folders'] ?? [] as $folder) {
+            if (str_starts_with($file, $folder . '/')) {
+                return substr($file, strlen($folder) + 1);
+            }
+        }
+
+        return trim($file, '/');
     }
 }
 

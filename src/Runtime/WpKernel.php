@@ -23,6 +23,7 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
@@ -68,6 +69,7 @@ use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -1027,7 +1029,13 @@ abstract class WpKernel implements HostKernelInterface
             throw new LogicException(sprintf('The service "%s" of %s is not a %s.', WpModules::class, static::class, WpModules::class));
         }
 
-        $modules->run($container);
+        $failurePolicy = $container->get(BootFailurePolicyInterface::class);
+
+        if (!$failurePolicy instanceof BootFailurePolicyInterface) {
+            throw new LogicException(sprintf('The service "%s" of %s is not a %s.', BootFailurePolicyInterface::class, static::class, BootFailurePolicyInterface::class));
+        }
+
+        $modules->run($container, $failurePolicy);
 
         $hookRegisters = $container->get(WpHookRegisters::class);
 
@@ -1145,6 +1153,10 @@ abstract class WpKernel implements HostKernelInterface
         // 7. The framework defaults, each guarded so a binding above wins.
         array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
 
+        // The boot reads the policy of a module that fails, the plugin's when it
+        // registers one. An alias carries no tag.
+        $builder->setDefinition(BootFailurePolicyInterface::class, (clone $builder->findDefinition(BootFailurePolicyInterface::class))->addTag(HostVisibilityPass::HOST_ENTRY_TAG));
+
         // 8. The plugin's host entries.
         foreach (static::hostEntries() as $id) {
             $builder->getDefinition($id)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
@@ -1157,12 +1169,22 @@ abstract class WpKernel implements HostKernelInterface
         KernelPasses::register($builder, $facades);
         WpAccessCheck::publish($builder);
 
+        // The marks do not survive the compile.
+        $leftOut = ServiceDiscovery::leftOut($builder);
+
         // 11. Compile; the dump follows (WP-011, "Compiled container and its dump").
         $builder->compile();
 
         // 12. The access check reads the compiled container, after every
         //     compiler pass: no plugin pass can rewrite the gate after it.
         WpAccessCheck::verify($builder);
+
+        // Once per compile: a boot from the dump repeats nothing.
+        $logger = $leftOut === [] ? null : $builder->get(LoggerInterface::class);
+
+        if ($logger instanceof LoggerInterface) {
+            $logger->warning('[boot] Left out in production, by #[When] or #[WhenNot]: {classes}', ['classes' => implode(', ', $leftOut)]);
+        }
 
         return $builder;
     }

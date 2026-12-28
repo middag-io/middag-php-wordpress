@@ -41,6 +41,7 @@ use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
@@ -535,6 +536,9 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->setParameter(WpModules::DISCOVERED_PARAMETER, []);
         $builder->register(WpModules::class, WpModules::class)
             ->setArguments(['%' . ModuleLoader::ENABLED_PARAMETER . '%', '%' . WpModules::DISCOVERED_PARAMETER . '%']);
+        $builder->register(BootFailurePolicyInterface::class, BootFailurePolicyInterface::class)
+            ->setFactory([new Reference(WpModules::class), 'failurePolicy'])
+            ->setArguments([new Reference(LoggerInterface::class), new Reference(HostComponentContextInterface::class)]);
         $builder->register(WpHookRegisters::class, WpHookRegisters::class)->setAutowired(true);
 
         // Lookups by id go through locators built from these tags.
@@ -557,6 +561,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // Every REST route that is not public declares a capability (WP-008, rule 4).
         $builder->addCompilerPass(new WpAccessPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $builder->addCompilerPass(new WpRouteAccessCommandPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $builder->addCompilerPass(new WpDumpParametersPass(early: true), PassConfig::TYPE_BEFORE_REMOVING, WpDumpParametersPass::PRIORITY);
         $builder->addCompilerPass(new WpDumpParametersPass(), PassConfig::TYPE_AFTER_REMOVING, WpDumpParametersPass::PRIORITY);
     }
 

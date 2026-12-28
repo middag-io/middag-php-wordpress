@@ -23,6 +23,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
@@ -132,6 +133,18 @@ final readonly class WpAccessCheck
             throw new LogicException('The WordPress access check reads a compiled container only.');
         }
 
+        // Each check runs, and what is wrong is told at once.
+        $errors = new StartErrors();
+
+        foreach ([self::verifyGate(...), self::verifyListener(...), self::verifyAdminEntry(...), self::verifyRestEntry(...), self::verifyFrontEntry(...), self::verifyCallbackGate(...)] as $check) {
+            $errors->attempt(static fn () => $check($container));
+        }
+
+        $errors->stop();
+    }
+
+    private static function verifyGate(ContainerBuilder $container): void
+    {
         $gate = self::publicDefinition($container, HttpKernelFactory::ACCESS_GATE_ID, 'access gate');
 
         if (AccessGate::class !== self::classOf($container, $gate)) {
@@ -159,12 +172,6 @@ final readonly class WpAccessCheck
         if (AccessDefault::RequireLogin !== self::argument(AccessGate::class, $gate, '$default')) {
             throw new LogicException(sprintf('The access default of the access gate must be %s::RequireLogin in a WordPress container.', AccessDefault::class));
         }
-
-        self::verifyListener($container);
-        self::verifyAdminEntry($container);
-        self::verifyRestEntry($container);
-        self::verifyFrontEntry($container);
-        self::verifyCallbackGate($container);
     }
 
     /**

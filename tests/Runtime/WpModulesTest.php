@@ -12,15 +12,21 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use ArrayObject;
 use LogicException;
+use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Runtime\WpHookRegisters;
 use Middag\WordPress\Runtime\WpHookSnapshot;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpModules;
+use Middag\WordPress\Tests\Runtime\Fixture\FirstUncheckedAction;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleRecorder;
+use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\DevOnly\OnlyToDevelop;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\AlphaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\BetaModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Ordered\DeltaHooks;
@@ -40,12 +46,16 @@ use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Dropped\DroppedModu
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Dropped\SharedHooks;
 use Middag\WordPress\Tests\Runtime\Fixture\ModuleSets\Shared\Kept\KeptModule;
 use Middag\WordPress\Tests\Runtime\Fixture\ModulesKernel;
+use Middag\WordPress\Tests\Runtime\Fixture\SecondUncheckedAction;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * WP-011, "Boot sequence" step 6 and "Build order" step 5: the modules that
@@ -82,7 +92,9 @@ final class WpModulesTest extends TestCase
         WpKernel::resetAll();
         ModuleRecorder::reset();
         ModulesKernel::$set = ModulesKernel::ORDERED;
-        unset($GLOBALS['__wp_test_actions'], $GLOBALS['wp_filter']);
+        ModulesKernel::$services = null;
+        unset($GLOBALS['__wp_test_actions'], $GLOBALS['wp_filter'], $GLOBALS['__wp_test_plugin_folders'], $GLOBALS['__wp_test_environment_type']);
+        Environment::reset();
     }
 
     #[Test]
@@ -329,11 +341,108 @@ final class WpModulesTest extends TestCase
     }
 
     #[Test]
+    public function aModuleOfAnotherPluginThatFailsIsLeftOutWithItsHooks(): void
+    {
+        ModulesKernel::$set = ModulesKernel::THROWING;
+        // The folder of the sets is a folder of plugins, and each set a plugin.
+        $GLOBALS['__wp_test_plugin_folders'] = [__DIR__ . '/Fixture/ModuleSets'];
+
+        ModulesKernel::init();
+        ModulesKernel::container();
+
+        self::assertSame(['build:throwing', 'register:throwing', 'boot:throwing'], ModuleRecorder::$events);
+        self::assertSame([], $this->hooksBelow(__DIR__ . '/Fixture/ModuleSets/Throwing'));
+        self::assertMatchesRegularExpression('/CRITICAL \[boot\] Module "[^"]*" \(third party\) failed to boot and was isolated: the module failed to boot/', (string) file_get_contents($this->log));
+    }
+
+    #[Test]
+    public function thePluginChoosesWhatHappensToAModuleThatFails(): void
+    {
+        ModulesKernel::$set = ModulesKernel::THROWING;
+        ModulesKernel::$services = static function (ContainerBuilder $builder): void {
+            $builder->register('modules.policy', BootIsolateFailurePolicy::class)->setArguments([new Reference(LoggerInterface::class), [], true]);
+            $builder->setAlias(BootFailurePolicyInterface::class, 'modules.policy');
+        };
+
+        ModulesKernel::init();
+        ModulesKernel::container();
+
+        self::assertStringContainsString('(application) failed to boot and was isolated', (string) file_get_contents($this->log));
+    }
+
+    #[Test]
+    public function aModuleOfALibraryIsOfThisPlugin(): void
+    {
+        $GLOBALS['__wp_test_plugin_folders'] = ['/srv/wp-content/plugins'];
+
+        self::assertSame([], (new WpModules([AlphaModule::class]))->ofOthers('/srv/wp-content/plugins/acme/acme.php'));
+
+        $GLOBALS['__wp_test_plugin_folders'] = [__DIR__ . '/Fixture/ModuleSets'];
+        $own = __DIR__ . '/Fixture/ModuleSets/Ordered/ordered.php';
+
+        self::assertSame([KeptModule::class], (new WpModules([AlphaModule::class, KeptModule::class]))->ofOthers($own));
+    }
+
+    #[Test]
+    public function everyErrorOfTheStartIsToldAtOnce(): void
+    {
+        ModulesKernel::$services = static function (ContainerBuilder $builder): void {
+            $builder->setParameter('site.secret', 'x');
+            $builder->register('needs.one', ArrayObject::class)->setPublic(true)->setArguments([new Reference('missing.one')]);
+            $builder->register('timer', ArrayObject::class)->addTag('scheduler.task');
+            $builder->register(FirstUncheckedAction::class, FirstUncheckedAction::class)->addTag('middag.host_entry');
+            $builder->register(SecondUncheckedAction::class, SecondUncheckedAction::class)->addTag('middag.host_entry');
+        };
+
+        $message = (string) $this->failedBoot()->getPrevious()?->getMessage();
+
+        self::assertStringContainsString('The configuration has 5 errors:', $message);
+
+        foreach (['"site.secret"', '"missing.one"', 'No process consumes a Symfony schedule', 'FirstUncheckedAction::act()', 'SecondUncheckedAction::act()'] as $part) {
+            self::assertStringContainsString($part, $message);
+        }
+    }
+
+    #[Test]
+    #[TestWith(['production', true])]
+    #[TestWith(['development', false])]
+    public function whatProductionLeavesOutIsSaidOnce(string $environment, bool $said): void
+    {
+        $GLOBALS['__wp_test_environment_type'] = $environment;
+        ModulesKernel::$set = 'DevOnly';
+
+        ModulesKernel::init();
+        ModulesKernel::container();
+
+        self::assertSame($said ? 1 : 0, substr_count((string) file_get_contents($this->log), 'Left out in production, by #[When] or #[WhenNot]: ' . OnlyToDevelop::class));
+    }
+
+    #[Test]
     public function aClassThatIsNotAModuleIsRefused(): void
     {
         $this->expectException(LogicException::class);
 
         (new WpModules(['Not\A\Module']))->run(new ContainerBuilder());
+    }
+
+    /**
+     * @return list<string> the hooks with a callback from a file of the folder
+     */
+    private function hooksBelow(string $folder): array
+    {
+        $names = [];
+
+        foreach ($GLOBALS['wp_filter'] as $name => $wpHook) {
+            foreach (array_merge(...array_values($wpHook->callbacks)) as $entry) {
+                $file = WpHookSnapshot::fileOf($entry['function']);
+
+                if ($file !== null && WpHookSnapshot::isUnder($file, $folder)) {
+                    $names[] = (string) $name;
+                }
+            }
+        }
+
+        return $names;
     }
 
     private function failedBoot(): KernelBootException

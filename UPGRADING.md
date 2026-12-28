@@ -225,6 +225,18 @@ The 2.0 line is not stable yet, and a release candidate may change the
   on as they are. A plugin that does not start answers an error to the tool
   too. A module that is switched off is not reached, and its data stays: turn
   it on before you answer a request.
+- **A module of another plugin that fails no longer stops yours.** A module of
+  your plugin that throws in `register()` or `boot()` still stops it. One whose
+  class is in the folder of another plugin is left out, with the ones that need
+  it and with the hooks it had already added from its folder, and a `critical`
+  line names it. To choose another rule, register a
+  `BootFailurePolicyInterface` in `services()`: `BootIsolateFailurePolicy` with
+  a logger and `isolateOurs: true` keeps the plugin up in every case.
+- **The start tells every error at once.** With more than one problem, the
+  message of the boot failure lists all of them, the ones of this library too.
+  A test that reads the whole message of a kernel with two problems sees more
+  lines. The boot that compiles also writes one line with the classes that
+  production leaves out by `#[When]` or `#[WhenNot]`.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

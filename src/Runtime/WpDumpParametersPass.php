@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Runtime;
 
 use LogicException;
+use Middag\Framework\Kernel\StartErrors;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -67,17 +68,37 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
     ];
 
     /**
+     * @param bool $early whether it runs before the end of the compile, where it tells its error with the others; a name that starts with a dot is left for the last run
+     */
+    public function __construct(private bool $early = false) {}
+
+    /**
      * @throws LogicException when a parameter outside the list exists
      */
     public function process(ContainerBuilder $container): void
     {
-        foreach (array_keys($container->getParameterBag()->all()) as $name) {
-            if (!\in_array($name, self::ALLOWED, true)) {
-                throw new LogicException(sprintf(
-                    'The container parameter "%s" is not allowed: the dumped container holds no site value. Read configuration at run time through ConfigResolverInterface.',
-                    $name,
-                ));
-            }
+        $refused = array_values(array_filter(
+            array_map(strval(...), array_keys($container->getParameterBag()->all())),
+            fn (string $name): bool => !\in_array($name, self::ALLOWED, true) && !($this->early && str_starts_with($name, '.')),
+        ));
+
+        if ($refused === []) {
+            return;
         }
+
+        $error = new LogicException(sprintf(
+            \count($refused) === 1
+                ? 'The container parameter "%s" is not allowed: the dumped container holds no site value. Read configuration at run time through ConfigResolverInterface.'
+                : 'The container parameters "%s" are not allowed: the dumped container holds no site value. Read configuration at run time through ConfigResolverInterface.',
+            implode('", "', $refused),
+        ));
+
+        if (!$this->early) {
+            throw $error;
+        }
+
+        $errors = StartErrors::of($container);
+        $errors->add($error);
+        $errors->settle();
     }
 }
