@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Http;
 use Middag\Framework\Observability\RequestId;
 use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\WpBootstrap;
-use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\DumpTestCase;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
@@ -67,23 +66,19 @@ final class WpRequestIdTest extends DumpTestCase
     #[Test]
     public function theKernelKeepsTheIdOfAWebRequestAndGivesOneInACommand(): void
     {
-        $serve = function (): ?string {
-            WpKernel::resetAll();
-            DumpKernel::init();
-            $kernel = DumpKernel::container()->get('http_kernel');
-            self::assertInstanceOf(HttpKernelInterface::class, $kernel);
-            $id = WpRequestId::current();
-            $answer = $kernel->handle(Request::create('https://site.test/nothing'))->headers->get(RequestId::HEADER);
-            self::assertTrue(RequestId::isValid($answer));
-
-            return $answer === $id ? $answer : null;
-        };
+        // One boot: a second one in this process would load the saved container.
+        DumpKernel::init();
+        $kernel = DumpKernel::container()->get('http_kernel');
+        self::assertInstanceOf(HttpKernelInterface::class, $kernel);
+        $serve = static fn (): ?string => $kernel->handle(Request::create('https://site.test/nothing'))->headers->get(RequestId::HEADER);
 
         $_SERVER['REQUEST_METHOD'] = 'GET';
-        self::assertNotNull($serve());
+        self::assertSame(WpRequestId::current(), $serve());
 
         unset($_SERVER['REQUEST_METHOD']);
-        self::assertNull($serve());
+        $id = $serve();
+        self::assertTrue(RequestId::isValid($id));
+        self::assertNotSame(WpRequestId::current(), $id);
     }
 
     #[Test]

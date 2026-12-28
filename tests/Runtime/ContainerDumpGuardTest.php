@@ -23,10 +23,12 @@ use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Security\WpCapabilityChecker;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Fixture\Orders\Widget;
+use Middag\WordPress\Tests\Runtime\Fixture\DumpedPlacesKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * WP-011, "Compiled container and its dump", control a: the dump starts with
@@ -45,6 +47,30 @@ final class ContainerDumpGuardTest extends DumpTestCase
         $files = $this->dumpFiles();
         self::assertCount(1, $files);
         self::assertStringStartsWith("<?php\n\n" . WpContainerCache::ABSPATH_GUARD . "\n", (string) file_get_contents($files[0]));
+    }
+
+    /**
+     * The places of the modules, and the id of the request, are in the dump: a
+     * page of such a plugin builds nothing.
+     */
+    #[Test]
+    public function aPluginWithPlacesOfPersonalDataAlsoRunsTheDumpedClass(): void
+    {
+        DumpedPlacesKernel::init();
+        self::assertInstanceOf(ContainerBuilder::class, DumpedPlacesKernel::container());
+
+        WpKernel::resetAll();
+        $GLOBALS['__wp_test_filters'] = [];
+        DumpedPlacesKernel::init();
+
+        self::assertNotInstanceOf(ContainerBuilder::class, DumpedPlacesKernel::container());
+        self::assertInstanceOf(HttpKernelInterface::class, DumpedPlacesKernel::container()->get('http_kernel'));
+
+        // What the second boot gave to WordPress.
+        $added = $GLOBALS['__wp_test_filters']['wp_privacy_personal_data_erasers'] ?? [];
+        self::assertCount(1, $added);
+        self::assertEqualsCanonicalizing(['dumped-places:shop.notes', 'dumped-places:shop.orders'], array_keys($added[0]['callback']([])));
+        self::assertStringNotContainsString('compiles it on every request', $this->log());
     }
 
     #[Test]
