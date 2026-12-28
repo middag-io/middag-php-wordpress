@@ -356,6 +356,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 (new Definition(Closure::class))
                     ->setFactory([Closure::class, 'fromCallable'])
                     ->setArguments([new Reference(WpBearerTokenCheck::class)]),
+                new Reference(HttpKernelFactory::REQUEST_STACK_ID),
             ]);
         $builder->setAlias(AuthenticatorInterface::class, WpAuthenticator::class);
         $builder->register(CsrfTokenVerifierInterface::class, WpNonceVerifier::class)

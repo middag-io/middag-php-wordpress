@@ -41,6 +41,11 @@ The 2.0 line is not stable yet, and a release candidate may change the
   the failed messages of the plugin were lost. The activation or the boot now
   fails with the text of the database, the version is not stored, and the next
   request tries again.
+- **The login brings the user back to the page that was asked.** A page that
+  needs a login sent the visitor to `wp-login.php` with no return address, so
+  the visitor ended in the admin. `WpAuthenticator::loginPath()` now carries
+  the path and query of the request. A plugin that builds `WpAuthenticator` by
+  hand passes its `RequestStack` as the third argument to get the same.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

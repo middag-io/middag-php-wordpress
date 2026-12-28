@@ -19,11 +19,14 @@ use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use PhpToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use ReflectionMethod;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use WP_Error;
 use WP_User;
 
@@ -133,6 +136,33 @@ final class WpAuthenticatorTest extends TestCase
     public function loginPathIsTheLoginUrl(): void
     {
         self::assertSame(wp_login_url(), (new WpAuthenticator(new NullLogger()))->loginPath());
+        self::assertSame(wp_login_url(), (new WpAuthenticator(new NullLogger(), requests: new RequestStack()))->loginPath(), 'no request');
+    }
+
+    #[Test]
+    #[DataProvider('requestedPages')]
+    public function loginPathBringsTheUserBackToThePageThatWasAsked(Request $request, ?string $target): void
+    {
+        $requests = new RequestStack();
+        $requests->push($request);
+
+        self::assertSame(wp_login_url($target ?? ''), (new WpAuthenticator(new NullLogger(), requests: $requests))->loginPath());
+    }
+
+    /**
+     * @return iterable<string, array{Request, ?string}>
+     */
+    public static function requestedPages(): iterable
+    {
+        yield 'a page, with its query and without its host' => [Request::create('https://evil.test/orders/42?tab=items'), '/orders/42?tab=items'];
+
+        yield 'an Inertia visit' => [Request::create('/orders/42', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']), '/orders/42'];
+
+        yield 'a form' => [Request::create('/orders/42', 'POST'), null];
+
+        yield 'a script' => [Request::create('/orders/42', server: ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']), null];
+
+        yield 'an address that would leave the site' => [new Request(server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '//evil.test/orders']), null];
     }
 
     #[Test]

@@ -2,7 +2,7 @@
 title: 'Access by default on WordPress: one gate for pages, REST and public routes, with the nonce as the host CSRF token'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, http, security]
 deciders: [leadership]
@@ -101,7 +101,7 @@ Rejected alternatives:
    - **`check()` is true only for a real logged-in user.** It is `is_user_logged_in()` (`wp-includes/pluggable.php:1258`) with a user id above 0 (`get_current_user_id()`, `wp-includes/user.php:726`). On multisite it is also false for a user who is not a member of the current site and is not a network super admin (`is_user_member_of_blog()`, `wp-includes/user.php:1162`). The logged-out user (`ID` 0) is never authenticated.
    - **The user is the one WordPress resolved.** `check()` reads the current user after WordPress authenticated the request: on REST, after `check_authentication()` (`class-wp-rest-server.php:436`), which includes the cookie, the nonce demotion of `rest_cookie_check_errors()` (`rest-api.php:1130-1137` sets the user to 0 when a cookie request carries no nonce) and an application password (`wp-includes/user.php:521-540`). The authenticator never calls `wp_set_current_user()`.
    - **`id()`** is `?int`: `null` for anonymous. **`user()`** is `array{id: int, login: string, display_name: string, email: string, roles: list<string>}` or `null`; it never carries `user_pass`, `user_activation_key` or a session token.
-   - **`loginPath()`** is `wp_login_url()` (`wp-includes/general-template.php:446`), a full URL.
+   - **`loginPath()`** is `wp_login_url($target)` (`wp-includes/general-template.php:446`), a full URL. `$target` is the path and query of the main request, by `TargetPath::targetOf()`, and is absent for a form, a script or an address that is not local.
    - **Only the authenticator says which request is stateless, and only after WordPress validated the credential.** The verdict is a fact of the physical request, not of a `Request` object. The authenticator computes it once per process, at the first `isStateless()` call, after `is_user_logged_in()` has run `determine_current_user`, from WordPress's state and the superglobals of the physical request. It is true only when every condition holds:
      - the request is a REST request (`wp_is_serving_rest_request()`); an admin or front request is never stateless;
      - a user is logged in; an anonymous request is never stateless;
@@ -477,3 +477,7 @@ Test classes live under `tests/` of `middag-io/wordpress`.
 
 **Demo's WordPress shell**
 - The shared `domain/` controllers declare access with attributes only, and the shell supplies the map, the registrar and the strategies. Its end-to-end suite adds a cookie REST call with and without the `wp_rest` nonce, an application-password call, a forced query variable on a public route, and two plugins in one request that reject each other's nonces.
+
+## Amendments
+
+- **2026-12-28.** Rule 7: `loginPath()` carries the page that was asked, as a path and query with no host, by the framework's `TargetPath::targetOf()`: only a read that a browser can open again. Before, it was the bare `wp_login_url()`, and the target that the framework keeps in the session was read by nobody after a WordPress login.

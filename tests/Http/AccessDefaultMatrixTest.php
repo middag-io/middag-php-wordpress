@@ -67,7 +67,7 @@ final class AccessDefaultMatrixTest extends AdminEntryTestCase
         self::assertSame(401, $kernel->handle($this->front(['HTTP_ACCEPT' => 'application/json']))->getStatusCode());
         $browser = $kernel->handle($this->front());
         self::assertSame(303, $browser->getStatusCode());
-        self::assertSame(wp_login_url(), $browser->headers->get('Location'));
+        self::assertSame(wp_login_url('/things/open'), $browser->headers->get('Location'));
 
         // REST: an action with no #[Auth].
         $rest = RestKernelHarness::kernel()->authorize(UndeclaredRestController::class, 'index', new ConfigurableRestRequest());

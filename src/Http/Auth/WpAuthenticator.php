@@ -16,9 +16,11 @@ use ArrayObject;
 use Closure;
 use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Security\TargetPath;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 use WeakMap;
 use WP_Error;
@@ -76,6 +78,7 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
     public function __construct(
         private LoggerInterface $logger,
         private ?Closure $bearerTokenCheck = null,
+        private ?RequestStack $requests = null,
     ) {
         $this->adopted = new WeakMap();
 
@@ -192,9 +195,17 @@ final readonly class WpAuthenticator implements AuthenticatorInterface
         return true;
     }
 
+    /**
+     * The login page of WordPress, which brings the user back to the page of
+     * the request. The page is the path and query the browser asked for, with
+     * no host, and only when it can be opened again: a read, never the target
+     * of a form.
+     */
     public function loginPath(): string
     {
-        return wp_login_url();
+        $request = $this->requests?->getMainRequest();
+
+        return wp_login_url($request instanceof Request ? TargetPath::targetOf($request) ?? '' : '');
     }
 
     /**
