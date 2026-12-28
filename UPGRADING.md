@@ -43,6 +43,8 @@ The 2.0 line is not stable yet, and a release candidate may change the
   the failed messages of the plugin were lost. The activation or the boot now
   fails with the text of the database, the version is not stored, and the next
   request tries again.
+  What to do: when the activation fails, give the database user the right to
+  create tables.
 - **The login brings the user back to the page that was asked.** A page that
   needs a login sent the visitor to `wp-login.php` with no return address, so
   the visitor ended in the admin. `WpAuthenticator::loginPath()` now carries
@@ -96,7 +98,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **Work in the queue can ask for more time.** The five minutes after which a message is delivered again do not change. A receiver of this library now answers Symfony's `Worker::keepalive($seconds)`: on Action Scheduler, on WP-Cron and in a retry from the failure table, the message is not delivered again for at least that long from now. A shorter request changes nothing. **It is not a promise of one process at a time:** work that goes past the time it asked for can still run twice, and when the process dies the message waits for that time before it runs again. The time limit of PHP is not changed.
 - **A type of message can say that a lost delivery waits for a person.** With `#[Delivery(onLost: OnLost::Hold)]` on its class, a message whose process died, or that went past its time, goes to the failure table and is not run again by itself. The table then says "the work may have run": look before you repeat it with `messenger:failed:retry`. A message that failed before it ran, because the plugin was inactive or did not boot, is held too. **A type that declares nothing runs again, as before,** and the log now has one warning for each such type in each process. Declare `OnLost::Repeat` to end the warning. For a type of another package, declare it in the `delivery` of your `MessengerOptions`.
 - **Work in the queue has a total time,** 3 days from its first dispatch, or the `deadlineSeconds` that its type declares. Past it, the message does not start and goes to the failure table, where `messenger:failed:retry` runs it. A message already in the queue counts from its first reading.
+  What to do: a type that may take longer declares its own `deadlineSeconds`.
 - **A message sent by a person who acted as another, within a limit, does not run.** WordPress cannot rebuild such a limit, so the message goes to the failure table.
+  What to do: look at the failure table, and send the work again as yourself.
 - **A failed message waits longer before each new attempt:** 30 seconds, 2 minutes and 10 minutes, each with a random part. It was 1, 2 and 4 seconds, and Action Scheduler looks at its queue once a minute, so the attempts were not so close as that. A transport that names `delay`, `multiplier` or `max_delay` in its `retryStrategy` does not change.
 - **A schedule has one run at a time.** When the time of a recurring command comes and the run before it did not end, the new one is skipped, with a warning in the log, and does not wait in line. The turn is a lock of the database that the server frees when the process dies. It covers a command that runs in the tick; one that the routing sends to a queue leaves the turn when it is sent. A command that you want to run over itself needs its own way to do it, such as one message for each part of the work.
 - **The console of the queue answers with one code for each result:** 0 it worked, 1 it ran and failed, 2 the call is wrong, 3 it was refused. `MessengerConsole::run()` no longer throws: the reason goes to the error output, with only what looks like a secret hidden. **`failed retry` and `failed remove` with nobody at the terminal need `--force`.** Without it they answer 3 and do nothing; before, `-n` counted as a yes for `retry`. A scheduled script that calls them adds `--force`, and code that caught the exception of `run()` reads the code.
@@ -183,9 +187,12 @@ The 2.0 line is not stable yet, and a release candidate may change the
   `actorId` in the field `_trace`, also in the work of a message. Review for how
   long the log is kept.
 - **A recurring command with a wrong name ends with 2,** and no longer with 1.
+  What to do: a script that compares the code expects 2.
 - **A site marked as `staging` is not the production.** The framework's
   `Environment::isProduction()` answers false there, and `isStaging()` true.
   What is loaded does not change.
+  What to do: review the code that asks `isProduction()`, such as one that sends
+  or charges for real.
 - **Events that call each other stop at 16,** with a warning in the log. The
   dispatcher that your code receives by its interface has this limit, and is no
   longer the same object as the service `event_dispatcher`.
