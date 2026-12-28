@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Bus;
 
 use ActionScheduler;
+use DateTimeImmutable;
+use DateTimeZone;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
@@ -96,12 +98,59 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
         [$cron, $interval] = $scheduler->plan();
 
         // Action Scheduler stopped a recurring action that kept failing; a site owner deleted an event.
-        as_unschedule_all_actions($cron->hook, [], self::GROUP);
+        as_unschedule_all_actions($cron->hook, [$cron->fingerprint], self::GROUP);
         wp_clear_scheduled_hook($interval->hook, [$interval->fingerprint]);
         $scheduler->reconcile();
 
         self::assertTrue(as_has_scheduled_action($cron->hook, null, self::GROUP));
         self::assertNotFalse(wp_next_scheduled($interval->hook, [$interval->fingerprint]));
+    }
+
+    /**
+     * Somebody moved the event to another interval, and an action to another
+     * time. A new command in the plugin writes only what is new.
+     */
+    #[Test]
+    public function aNewCommandLeavesWhatWasMovedByHandAsItIs(): void
+    {
+        $before = $this->scheduler($this->interval(), $this->chain());
+        $before->register();
+        $before->reconcile();
+        [$interval, $chain] = $before->plan();
+
+        wp_clear_scheduled_hook($interval->hook, [$interval->fingerprint]);
+        wp_schedule_event(time() + 60, 'daily', $interval->hook, [$interval->fingerprint]);
+        as_unschedule_all_actions($chain->hook, [$chain->fingerprint], self::GROUP);
+        $moved = as_schedule_single_action(time() + 120, $chain->hook, [$chain->fingerprint], self::GROUP);
+
+        $after = $this->scheduler($this->interval(), $this->chain(), $this->cron());
+        $after->register();
+        $after->reconcile();
+
+        self::assertSame('daily', wp_get_schedule($interval->hook, [$interval->fingerprint]));
+        self::assertSame([$moved], array_values(array_map(intval(...), as_get_scheduled_actions(['hook' => $chain->hook, 'group' => self::GROUP, 'status' => 'pending'], 'ids'))));
+        self::assertTrue(as_has_scheduled_action($after->plan()[2]->hook, null, self::GROUP), 'the new command is scheduled');
+    }
+
+    #[Test]
+    public function anHourInTheZoneOfTheApplicationRunsAtThatHourThere(): void
+    {
+        $scheduler = $this->scheduler(new RecurringCommandDeclaration(PruneCommand::class, 'default', RecurrenceKind::Cron, cron: '0 3 * * *', timezone: 'America/Sao_Paulo'));
+        [$command] = $scheduler->plan();
+        $scheduler->reconcile();
+        $hour = static function () use ($command): string {
+            [$id] = array_values(as_get_scheduled_actions(['hook' => $command->hook, 'group' => self::GROUP, 'status' => 'pending'], 'ids'));
+
+            return (new DateTimeImmutable('@' . ActionScheduler::store()->get_date((string) $id)->getTimestamp()))->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('H:i');
+        };
+
+        self::assertSame('03:00', $hour());
+
+        as_unschedule_all_actions($command->hook, [$command->fingerprint], self::GROUP);
+        $scheduler->tick($command->fingerprint);
+
+        self::assertSame('03:00', $hour(), 'the run schedules the next one');
+        self::assertCount(1, $this->dispatched);
     }
 
     #[Test]

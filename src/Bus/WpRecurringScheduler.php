@@ -142,7 +142,7 @@ final class WpRecurringScheduler
 
             foreach ($this->plan as $command) {
                 if ($command->fingerprint === $fingerprint && $command->target === WpScheduleTarget::ActionSchedulerChain) {
-                    ActionSchedulerSupport::scheduleSingle($this->nextRun((string) $command->every), $command->hook, [$command->fingerprint], $this->component);
+                    ActionSchedulerSupport::scheduleSingle($this->nextRun($command), $command->hook, [$command->fingerprint], $this->component);
                 }
             }
 
@@ -188,12 +188,18 @@ final class WpRecurringScheduler
         }
 
         foreach ($this->plan as $command) {
+            // The name of a hook has what it declares, so one that the plugin
+            // wrote and that is still there is right, also when somebody moved it.
+            if (\in_array($command->hook, $recorded, true) && $this->isScheduled($command)) {
+                continue;
+            }
+
             self::unscheduleHook($command->hook, $this->component);
 
             try {
                 match ($command->target) {
                     WpScheduleTarget::ActionSchedulerCron => ActionSchedulerSupport::scheduleCron(time(), (string) $command->cron, $command->hook, [$command->fingerprint], $this->component),
-                    WpScheduleTarget::ActionSchedulerChain => ActionSchedulerSupport::scheduleSingle($this->nextRun((string) $command->every), $command->hook, [$command->fingerprint], $this->component),
+                    WpScheduleTarget::ActionSchedulerChain => ActionSchedulerSupport::scheduleSingle($this->nextRun($command), $command->hook, [$command->fingerprint], $this->component),
                     WpScheduleTarget::WpCronInterval => wp_schedule_event(time() + (int) $command->intervalSeconds, (string) $command->intervalKey, $command->hook, [$command->fingerprint]),
                 };
             } catch (WpTransportException $wpTransportException) {
@@ -241,16 +247,19 @@ final class WpRecurringScheduler
     private function anyVanished(): bool
     {
         foreach ($this->plan as $command) {
-            $scheduled = $command->target->needsActionScheduler()
-                ? ActionSchedulerSupport::hasScheduled($command->hook, $this->component)
-                : wp_next_scheduled($command->hook, [$command->fingerprint]) !== false;
-
-            if (!$scheduled) {
+            if (!$this->isScheduled($command)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private function isScheduled(WpScheduledCommand $command): bool
+    {
+        return $command->target->needsActionScheduler()
+            ? ActionSchedulerSupport::hasScheduled($command->hook, $this->component)
+            : wp_next_scheduled($command->hook, [$command->fingerprint]) !== false;
     }
 
     /**
@@ -269,10 +278,12 @@ final class WpRecurringScheduler
         return $this->declarations ?? [];
     }
 
-    private function nextRun(string $every): int
+    private function nextRun(WpScheduledCommand $command): int
     {
         $now = new DateTimeImmutable();
-        $next = (new PeriodicalTrigger($every, $now))->getNextRunDate($now);
+        $next = $command->cron === null
+            ? (new PeriodicalTrigger((string) $command->every, $now))->getNextRunDate($now)
+            : ($this->declarations()[$command->fingerprint] ?? null)?->nextRunInItsZone($now);
 
         return $next instanceof DateTimeImmutable ? $next->getTimestamp() : $now->getTimestamp() + 86400;
     }

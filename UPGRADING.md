@@ -247,6 +247,14 @@ The 2.0 line is not stable yet, and a release candidate may change the
   after the commit. Before, a value computed in a transaction that was undone
   stayed. A transaction opened straight through `$wpdb` is not seen. What to do:
   nothing; a value read often inside a transaction is computed each time.
+- **An hour of a recurring command follows the zone that you say.** A
+  `#[RecurringCommand]` cron with a `timezone` other than UTC stopped the boot.
+  It now runs at that hour there, also when the clock of the place changes.
+  `scheduleTimezone` of `WpPluginOptions` is the zone of the ones that name none.
+  What to do: nothing to keep UTC; the zone of the site is never used by itself.
+- **A new recurring command leaves the others as they are.** Before, any change in
+  the list wrote every schedule again, and a time that somebody had changed on the
+  site was lost. Now only what is new, or was removed, is written.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

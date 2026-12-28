@@ -238,6 +238,10 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
             ->setArguments([new Reference(LoggerInterface::class)]);
 
+        if ($this->options->scheduleTimezone !== null) {
+            $builder->setParameter(RecurringCommandPass::TIMEZONE_PARAMETER, $this->options->scheduleTimezone);
+        }
+
         // A date and time that a person types is read in the zone of the site.
         $builder->register(InputTimeZoneProviderInterface::class, WpInputTimeZoneProvider::class);
 

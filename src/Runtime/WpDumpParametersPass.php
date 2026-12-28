@@ -57,6 +57,7 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.modules',
         'middag.modules.discovered',
         'middag.request_id.trusted_callers',
+        'middag.schedule.timezone',
         'middag.session.attributes_key',
         'middag.session.bound',
         'middag.session.csrf_namespace',

@@ -69,6 +69,13 @@ final class WpRecurringProjection
             $hashes[$hash] = true;
             $hook = $component . WpRecurringScheduler::INFIX . $hash;
 
+            if ($declaration->kind === RecurrenceKind::Cron && !self::isUtc($declaration->timezone)) {
+                // Action Scheduler reads an expression in UTC: each run schedules the next one, on the clock of the zone.
+                $plan[] = new WpScheduledCommand($hook, $hash, WpScheduleTarget::ActionSchedulerChain, $declaration->commandClass, $fingerprint, cron: self::cron($declaration, $cronProbe));
+
+                continue;
+            }
+
             if ($declaration->kind === RecurrenceKind::Cron) {
                 $plan[] = new WpScheduledCommand($hook, $hash, WpScheduleTarget::ActionSchedulerCron, $declaration->commandClass, $fingerprint, cron: self::cron($declaration, $cronProbe));
 
@@ -96,16 +103,24 @@ final class WpRecurringProjection
     /**
      * The full sha1 of the class, the kind, the expression or interval and the
      * arguments: a repeated attribute with another schedule or other arguments
-     * is another declaration.
+     * is another declaration. A cron in a zone other than UTC has the zone too.
      */
     public static function fingerprint(RecurringCommandDeclaration $declaration): string
     {
+        $isCron = $declaration->kind === RecurrenceKind::Cron;
+
         return sha1(implode('|', [
             $declaration->commandClass,
             $declaration->kind->value,
-            $declaration->kind === RecurrenceKind::Cron ? (string) $declaration->cron : (string) $declaration->frequency,
+            $isCron ? (string) $declaration->cron : (string) $declaration->frequency,
             (string) json_encode($declaration->arguments),
+            ...($isCron && !self::isUtc($declaration->timezone) ? [(string) $declaration->timezone] : []),
         ]));
+    }
+
+    private static function isUtc(?string $timezone): bool
+    {
+        return $timezone === null || $timezone === 'UTC';
     }
 
     private static function refuseUnsupported(RecurringCommandDeclaration $declaration): void
@@ -131,10 +146,6 @@ final class WpRecurringProjection
     private static function cron(RecurringCommandDeclaration $declaration, ?Closure $probe): string
     {
         $expression = trim((string) $declaration->cron);
-
-        if ($declaration->timezone !== null && $declaration->timezone !== 'UTC') {
-            throw self::refusal($declaration, 'timezone', 'Action Scheduler evaluates a cron expression in UTC');
-        }
 
         if (str_contains($expression, '#')) {
             throw self::refusal($declaration, 'cron', 'a hashed expression has no Action Scheduler form');
