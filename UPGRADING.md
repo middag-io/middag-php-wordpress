@@ -85,6 +85,11 @@ The 2.0 line is not stable yet, and a release candidate may change the
   change. A plugin that sends an offset changes nothing. To keep UTC, bind
   `InputTimeZoneProviderInterface` to the framework's
   `UtcInputTimeZoneProvider` in `services()`.
+- **A mail that fails leaves no address in the log.** The text of the
+  exception of `WpMailTransport` no longer has an address, a display name or
+  the subject, also when WordPress repeats them in its own error. It says how
+  many recipients the message had and what went wrong. Code that read an
+  address from that text reads it from its own message.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

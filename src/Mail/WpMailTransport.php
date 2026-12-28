@@ -37,6 +37,9 @@ use WP_Error;
  * sender that differs from the From address, because `wp_mail()` cannot
  * honour any of them on every supported core.
  *
+ * The text of a failure says what went wrong and never an address, a display
+ * name or the subject: it ends in a log.
+ *
  * Nothing is partly sent, and every hook it adds for the call is removed in a
  * `finally`.
  *
@@ -128,10 +131,9 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         if (!$sent) {
-            $recipients = implode(', ', array_map(static fn (Address $address): string => $address->getAddress(), $envelope->getRecipients()));
             $reason = $failure instanceof WP_Error ? $failure->get_error_message() : 'wp_mail() returned false';
 
-            throw new TransportException(sprintf('wp_mail() could not send the message to %s: %s', $recipients, $reason));
+            throw new TransportException(sprintf('wp_mail() could not send the message, with %d recipient(s): %s', \count($envelope->getRecipients()), $this->withoutPersonalData($reason, $email)));
         }
     }
 
@@ -155,10 +157,25 @@ final class WpMailTransport extends AbstractHostTransport
         foreach (['From' => $email->getFrom(), 'To' => $email->getTo(), 'Cc' => $email->getCc(), 'Bcc' => $email->getBcc(), 'Reply-To' => $email->getReplyTo()] as $header => $addresses) {
             foreach ($addresses as $address) {
                 if (preg_match(self::UNSAFE_ADDRESS, $address->getAddress()) !== 0) {
-                    throw new TransportException(sprintf('The %s address "%s" contains a character that wp_mail() would read as a second address or cannot parse.', $header, addcslashes($address->getAddress(), "\0..\37\177")));
+                    throw new TransportException(sprintf('An address of %s contains a character that wp_mail() would read as a second address or cannot parse.', $header));
                 }
             }
         }
+    }
+
+    /**
+     * What WordPress or the mailer says about a failure may repeat an address
+     * or the subject, and the text of an exception ends in a log.
+     */
+    private function withoutPersonalData(string $reason, Email $email): string
+    {
+        $subject = trim((string) $email->getSubject());
+
+        if ($subject !== '') {
+            $reason = str_replace($subject, '[subject]', $reason);
+        }
+
+        return (string) preg_replace('/[^\s<>()\[\],;:"\']+@[^\s<>()\[\],;:"\']+/', '[address]', $reason);
     }
 
     private function assertSender(Email $email, Envelope $envelope, ?Address $from): void
@@ -167,7 +184,7 @@ final class WpMailTransport extends AbstractHostTransport
 
         foreach ([$email->getSender(), $envelope->getSender()] as $sender) {
             if ($sender instanceof Address && strtolower($sender->getAddress()) !== $fromAddress) {
-                throw new TransportException(sprintf('wp_mail() has no return-path: the sender "%s" must be the From address.', $sender->getAddress()));
+                throw new TransportException('wp_mail() has no return-path: the sender must be the From address.');
             }
         }
     }
@@ -332,11 +349,11 @@ final class WpMailTransport extends AbstractHostTransport
         }
 
         if ($header === 'From' && strpbrk($displayName, '<>"') !== false) {
-            throw new TransportException(sprintf('The From display name "%s" contains <, > or ", which wp_mail() cannot parse in the From header.', $displayName));
+            throw new TransportException('The From display name contains <, > or ", which wp_mail() cannot parse in the From header.');
         }
 
         if ($header !== 'From' && str_contains($displayName, ',')) {
-            throw new TransportException(sprintf('The %s display name "%s" contains a comma, which wp_mail() would read as a second address.', $header, $displayName));
+            throw new TransportException(sprintf('A display name of %s contains a comma, which wp_mail() would read as a second address.', $header));
         }
 
         return '"' . addcslashes($displayName, '"\\') . '" <' . $address->getAddress() . '>';
