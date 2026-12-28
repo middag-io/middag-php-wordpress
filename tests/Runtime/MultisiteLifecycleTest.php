@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
@@ -451,11 +452,29 @@ final class MultisiteLifecycleTest extends DumpTestCase
         LifecycleKernel::$withFailureTable = true;
         $GLOBALS['__wp_test_multisite'] = false;
         $GLOBALS['__wp_test_options'] = ['lifecycle_schema_version' => 1];
+        $GLOBALS['wpdb']->tables['wp_lifecycle_messenger_failures'] = ['columns' => ['id'], 'indexes' => []];
 
         LifecycleKernel::activate();
 
         $statements = implode("\n", array_map(static fn (array $call): string => \is_array($call['sql']) ? implode("\n", $call['sql']) : (string) $call['sql'], $GLOBALS['__wp_test_dbdelta']));
         self::assertStringContainsString('lifecycle_messenger_failures', $statements);
+    }
+
+    #[Test]
+    public function anActivationWhoseFailureTableIsNotCreatedSaysSoAndKeepsTheVersion(): void
+    {
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$withFailureTable = true;
+        $GLOBALS['__wp_test_multisite'] = false;
+
+        try {
+            LifecycleKernel::activate();
+            self::fail('dbDelta() reports no failure, so the activation has to.');
+        } catch (MiddagPersistenceException $exception) {
+            self::assertStringContainsString('wp_lifecycle_messenger_failures was not created', $exception->getMessage());
+        }
+
+        self::assertArrayNotHasKey('lifecycle_schema_version', $GLOBALS['__wp_test_options'], 'the next request tries again');
     }
 
     #[Test]

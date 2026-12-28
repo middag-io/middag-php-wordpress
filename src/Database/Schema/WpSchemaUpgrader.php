@@ -16,6 +16,7 @@ use Closure;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
@@ -170,6 +171,8 @@ final readonly class WpSchemaUpgrader
      * plugin's data stays unless the plugin purges it), so a reinstall that
      * is not behind still gets it. `dbDelta()` is idempotent. The activation
      * calls it; the boot does not.
+     *
+     * @throws MiddagPersistenceException when the table could not be created
      */
     public function ensureFailureTable(): void
     {
@@ -179,6 +182,8 @@ final readonly class WpSchemaUpgrader
     /**
      * The failure table of the messenger, with the schema: `dbDelta()` is
      * idempotent, so an upgrade runs it again.
+     *
+     * @throws MiddagPersistenceException when the table is not there afterwards: the version is then not stored, and the next request tries again
      */
     private function createFailureTable(): void
     {
@@ -194,7 +199,14 @@ final readonly class WpSchemaUpgrader
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         }
 
+        $name = WpFailureTable::name($this->wpdb, $this->failureTable);
         dbDelta(WpFailureTable::createSql($this->wpdb, $this->failureTable));
+        $error = $this->wpdb->last_error;
+
+        // dbDelta() reports no failure: the table itself is the answer.
+        if ($this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name))) !== $name) {
+            throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error === '' ? '.' : ': ' . $error));
+        }
     }
 
     /**

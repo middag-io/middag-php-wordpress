@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Database\Schema;
 
 use Closure;
 use Middag\Framework\Database\Schema\SchemaBuilder;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
@@ -172,6 +173,35 @@ final class SchemaUpgradeLockTest extends TestCase
     }
 
     #[Test]
+    public function aFailureTableTheDatabaseRefusesFailsTheUpgradeAndTheNextOneCreatesIt(): void
+    {
+        $table = 'middaglib_lock_messenger_failures';
+        $refuse = static fn (string $query): string => str_contains($query, 'CREATE TABLE') && str_contains($query, $table) ? 'CREATE TABLE refused (' : $query;
+        add_filter('query', $refuse);
+        $suppressed = $this->wpdb->suppress_errors(true);
+
+        try {
+            $this->upgrader(wpdb: $this->wpdb, failureTable: $table)->run();
+            self::fail('dbDelta() reports no failure, so the upgrade has to.');
+        } catch (MiddagPersistenceException $exception) {
+            self::assertStringContainsString($table . ' was not created: ', $exception->getMessage());
+        } finally {
+            remove_filter('query', $refuse);
+            $this->wpdb->suppress_errors($suppressed);
+        }
+
+        self::assertSame('1', $this->stored(self::VERSION), 'the version stays');
+        self::assertNull($this->storedLock());
+
+        try {
+            $this->upgrader(wpdb: $this->wpdb, failureTable: $table)->run();
+            self::assertSame('2', $this->stored(self::VERSION));
+        } finally {
+            $this->wpdb->query("DROP TABLE IF EXISTS `{$this->wpdb->prefix}{$table}`");
+        }
+    }
+
+    #[Test]
     public function anUpgradeAnotherRequestFinishedIsNotRunAgain(): void
     {
         // This request loaded version 1 in setUp(); the other one ends its upgrade now.
@@ -185,7 +215,7 @@ final class SchemaUpgradeLockTest extends TestCase
         self::assertSame('2', $this->stored(self::VERSION));
     }
 
-    private function upgrader(?Closure $step = null, ?wpdb $wpdb = null): WpSchemaUpgrader
+    private function upgrader(?Closure $step = null, ?wpdb $wpdb = null, ?string $failureTable = null): WpSchemaUpgrader
     {
         $builder = new SchemaBuilder();
         $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'middaglib_lock_'), $builder);
@@ -193,6 +223,7 @@ final class SchemaUpgradeLockTest extends TestCase
         return new WpSchemaUpgrader(
             WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION)),
             2,
+            failureTable: $failureTable,
             wpdb: $wpdb,
             beforeUpgrade: $step ?? function (): void {
                 ++$this->runs;
