@@ -83,6 +83,42 @@ final class WpdbSharedTransactionStateTest extends TestCase
     }
 
     #[Test]
+    public function aFailureInsideTheOtherPluginEndsTheTransactionOfThePluginThatFailed(): void
+    {
+        $wpdb = new wpdb();
+        $acme = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
+        $other = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_'));
+        $failure = new RuntimeException('acme');
+        $thrown = null;
+        $otherEnded = false;
+
+        try {
+            $acme->transaction(static function () use ($acme, $other, $failure, &$otherEnded): void {
+                $other->transaction(static function () use ($acme, $failure): void {
+                    try {
+                        $acme->transaction(static function () use ($failure): never {
+                            throw $failure;
+                        });
+                    } catch (RuntimeException) {
+                    }
+                });
+                $otherEnded = true;
+            });
+        } catch (RuntimeException $runtimeException) {
+            $thrown = $runtimeException;
+        }
+
+        self::assertTrue($otherEnded, 'The boundary of the other plugin is not ended by a failure that is not its own.');
+        self::assertSame($failure, $thrown);
+        self::assertSame('ROLLBACK', $wpdb->sent[array_key_last($wpdb->sent)]);
+
+        // The next transaction on the connection has nothing of this one.
+        $wpdb->sent = [];
+        $acme->transaction(static fn (): null => null);
+        self::assertSame('COMMIT', $wpdb->sent[array_key_last($wpdb->sent)]);
+    }
+
+    #[Test]
     public function aTransactionTheServerEndedIsEndedForEveryAdapterOnTheConnection(): void
     {
         $wpdb = new class extends wpdb {

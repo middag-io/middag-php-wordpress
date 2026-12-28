@@ -52,7 +52,7 @@ final readonly class MessengerConsole
     /** The exit code of a wrong call. */
     public const int USAGE = Command::INVALID;
 
-    /** The exit code of a command that was refused and did nothing. */
+    /** The exit code of a command that was refused and did nothing, also over a run that did not end. */
     public const int REFUSED = 3;
 
     private const array FAILED = ['show', 'retry', 'remove'];
@@ -88,7 +88,12 @@ final readonly class MessengerConsole
      * - 1: it ran and failed.
      * - 2: the call is wrong (an unknown command or option, a missing argument).
      * - 3: it was refused: `retry` and `remove` ask first, nobody is at the
-     *   terminal to answer, and `--force` was not given.
+     *   terminal to answer, and `--force` was not given; or
+     *   the recurring command that was asked for has a run that did not end.
+     *
+     * The log of a recurring command run by hand says who asked: what `--by` gives,
+     * else the id of the WordPress user of the shell (`wp --user`), else the
+     * system account.
      *
      * @param list<string> $argv the command (a name of {@see names()}, or `show`, `retry` or `remove` for `messenger:failed:*`) and its arguments
      *
@@ -109,7 +114,10 @@ final readonly class MessengerConsole
         $application->setCatchExceptions(false);
         $command = $this->commands->get($name);
         $application->addCommands([$command]);
-        $input = new ArgvInput(['console', $name, ...$argv]);
+        $previous = wp_get_current_user()->ID;
+        // First, so a `--by` of the call wins.
+        $by = $name === RunRecurringCommand::NAME && $previous > 0 ? ['--' . RunRecurringCommand::BY . '=user ' . $previous] : [];
+        $input = new ArgvInput(['console', $name, ...$by, ...$argv]);
 
         // The call is read before anything runs, so an error of the call is
         // never taken for an error of the command.
@@ -127,8 +135,6 @@ final readonly class MessengerConsole
         if ($asks && ($input->getOption('no-interaction') || !($this->terminal ?? self::hasTerminal()))) {
             return $this->fail($errors, self::REFUSED, 'Nobody is at the terminal to answer. Confirm with --force.');
         }
-
-        $previous = wp_get_current_user()->ID;
 
         try {
             if ($name === RunRecurringCommand::NAME) {

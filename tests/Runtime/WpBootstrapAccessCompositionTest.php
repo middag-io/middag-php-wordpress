@@ -432,6 +432,32 @@ final class WpBootstrapAccessCompositionTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('foreignConfigurators')]
+    public function aPluginPassAfterRemovingCannotConfigureTheHttpKernel(mixed $configurator): void
+    {
+        $this->assertTheBootFails(
+            $this->afterRemoving(static function (ContainerBuilder $container) use ($configurator): void {
+                $container->getDefinition(HttpKernelFactory::KERNEL_ID)->setConfigurator($configurator);
+            }),
+            'with no factory and no configurator but the one of the framework',
+        );
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function foreignConfigurators(): iterable
+    {
+        yield 'a class of the plugin' => [[new Definition(PluginHttpKernel::class), 'handle']];
+
+        yield 'a static method' => [[PluginEventDispatcher::class, 'create']];
+
+        yield 'a function' => ['trim'];
+
+        yield 'a framework class that a factory builds' => [[(new Definition(HttpKernelFactory::class))->setFactory('trim'), 'verify']];
+    }
+
+    #[Test]
     public function aPluginPassAfterRemovingCannotGiveTheHttpKernelAnotherDispatcher(): void
     {
         $this->assertTheBootFails(

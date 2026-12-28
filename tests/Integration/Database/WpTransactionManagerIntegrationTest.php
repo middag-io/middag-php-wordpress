@@ -54,7 +54,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
     }
 
     #[Test]
-    public function aFailedBoundaryLeavesNoRowAndANestedOneOnlyItsOwn(): void
+    public function aFailedBoundaryLeavesNoRow(): void
     {
         $manager = new WpTransactionManager($this->connection, new NullLogger());
         $failure = new RuntimeException('stop');
@@ -78,50 +78,33 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         }
 
         self::assertSame([], $this->labels());
-
-        $manager->executeAtomic(function () use ($manager, $failure): void {
-            $this->connection->insert('items', ['label' => 'outer']);
-
-            try {
-                $manager->executeGraceful(function () use ($failure): never {
-                    $this->connection->insert('items', ['label' => 'nested']);
-
-                    throw $failure;
-                });
-                self::fail('The nested graceful boundary returned the failure.');
-            } catch (RuntimeException $runtimeException) {
-                // The nested graceful boundary rethrows; the outer one goes on.
-                self::assertSame($failure, $runtimeException);
-            }
-        });
-
-        self::assertSame(['outer'], $this->labels());
     }
 
     #[Test]
-    public function anInnerFailureIsUndoneAloneAndTheOuterBoundaryDecides(): void
+    public function anInnerFailureThatTheCodeCaughtLeavesNoRowOfTheWholeTransaction(): void
     {
         $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $failure = new RuntimeException('inner');
 
-        $manager->executeAtomic(function () use ($manager): void {
+        $returned = $manager->executeGraceful(function () use ($manager, $failure): void {
             $this->connection->insert('items', ['label' => 'row 1']);
 
             try {
-                $manager->executeAtomic(function (): never {
+                $manager->executeAtomic(function () use ($failure): never {
                     $this->connection->insert('items', ['label' => 'row 2']);
 
-                    throw new RuntimeException('inner');
+                    throw $failure;
                 });
             } catch (RuntimeException) {
-                // The outer boundary is not doomed: it goes on and commits.
+                // The code goes on, and nothing of it is saved.
             }
 
-            self::assertSame(1, $this->rowCount(), 'The inner rollback undid more than its own work.');
+            $this->connection->insert('items', ['label' => 'row 3']);
         });
 
+        self::assertSame($failure, $returned);
         self::assertSame(0, $this->connection->transactionDepth());
-        self::assertSame(1, $this->rowCount());
-        self::assertSame(['row 1'], $this->labels());
+        self::assertSame([], $this->labels());
     }
 
     #[Test]
@@ -165,15 +148,17 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
                 self::assertSame(0, $this->countOnASecondConnection(), 'Work was committed before the outer boundary ended.');
             });
+            self::fail('The refusal did not end the outer boundary.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            // The outer boundary answers with the refusal, its first failure.
+            self::assertSame($refused, $wordPressDatabaseException);
+            self::assertStringContainsString('DDL', $wordPressDatabaseException->getMessage());
         } finally {
             $this->wpdb->query("DROP TABLE IF EXISTS {$ddl}");
         }
 
-        self::assertInstanceOf(WordPressDatabaseException::class, $refused);
-        self::assertStringContainsString('DDL', $refused->getMessage());
-        // The refusal rolled back the nested savepoint alone; the outer
-        // boundary committed its own row.
-        self::assertSame(['outer'], $this->labels());
+        // The server never saw the statement, so nothing was committed.
+        self::assertSame([], $this->labels());
     }
 
     #[Test]

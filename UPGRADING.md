@@ -124,6 +124,30 @@ The 2.0 line is not stable yet, and a release candidate may change the
   Code that works on every host now catches one class. Code that caught
   `WordPressAdapterException` to get a database failure catches
   `MiddagPersistenceException`.
+- **The first failure ends the whole transaction of the plugin.** When a part
+  of a transaction fails and the code catches the failure, nothing of that
+  transaction is saved, and the outer `executeAtomic()` throws that first
+  failure (`executeGraceful()` returns it). Before, the outer part went on and
+  saved the rest. Review each `try` around an inner `executeAtomic()` or
+  `WpdbConnectionAdapter::transaction()`: do the work that may fail before the
+  transaction or in `afterCommit()`. A failure of another plugin that runs
+  inside yours still undoes only the work of that plugin.
+- **A recurring command run by hand respects the run of the schedule.** The
+  WP-CLI command `recurring run` and the tick ask the same lock: over a run
+  that did not end, the command does nothing and answers 3. The log says who
+  asked: `--by=<text>`, else the number of the WordPress user, else the system
+  account. A command declared more than once is named with its id, and the
+  error lists the ids. A plugin that builds `WpRecurringScheduler` by hand
+  passes a `RecurringTurnInterface` as the sixth argument.
+- **A retry that fails for good keeps the failed message.** Before, a message
+  retried from the failure table that failed with an unrecoverable error was
+  deleted. It now stays until somebody removes it, so the retention of the
+  table that your plugin sets covers it too.
+- **A capability that no map declares is found before the page is asked.** In
+  the `local`, `development` and `test` environments the boot fails when a route
+  requires a key that is not in the plugin's `WpCapabilityMap`, and names the
+  route. In production only that page is refused, as before. Correct the key or
+  add it to the map.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

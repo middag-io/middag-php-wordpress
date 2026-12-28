@@ -15,6 +15,7 @@ namespace Middag\WordPress\Runtime;
 use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
@@ -74,6 +75,7 @@ use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -635,7 +637,11 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new ServiceClosureArgument(new Reference(RecurringCommandCatalog::class)),
                 new ServiceClosureArgument(new Reference('messenger.default_bus')),
                 $logger,
+                new Reference(RecurringTurnInterface::class),
             ]);
+        // One turn for the tick and for a run by hand.
+        $builder->register(RecurringTurnInterface::class, WpRecurringTurn::class)
+            ->setArguments([$component]);
         $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
             ->setArguments([
                 $component,

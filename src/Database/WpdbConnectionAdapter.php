@@ -120,6 +120,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     private const int AFTER_COMMIT_VERSION = 1;
 
+    /**
+     * The property of the `$wpdb` object that says, by depth, which plugin
+     * opened each boundary and the first failure that ends it (see
+     * {@see transaction()}): a `stdClass` with `owners` and `failures`. A copy
+     * of this package from before it neither writes nor reads it, and its
+     * boundaries are savepoints, as before.
+     */
+    private const string BOUNDARIES = 'middaglib_transaction_boundaries';
+
     private SqlDialectInterface $dialect;
 
     /**
@@ -384,9 +393,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function transaction(callable $work): mixed
     {
         // The outermost call owns the real transaction; a nested call runs in a
-        // SAVEPOINT, so its failure rolls back only its own work.
+        // SAVEPOINT, so the failure of another plugin rolls back only its own
+        // work. A failure of this plugin ends every boundary of this plugin.
         $state = $this->transactionState;
         $depth = $state->depth;
+        $boundaries = $this->boundaries();
         $savepoint = 'wp_adapter_sp_' . $depth;
 
         if ($state->version !== self::STATE_VERSION) {
@@ -419,6 +430,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         ++$state->depth;
+        $boundaries->owners[$depth] = $this->tables->pluginPrefix();
+        $boundaries->failures[$depth] = null;
         $pending = $this->afterCommitState();
         $open = $depth === 0 ? 0 : (int) ($pending->open ?? 0);
         $works = $depth === 0 ? [] : (array) ($pending->works ?? []);
@@ -430,8 +443,22 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         try {
             $result = $work($this);
+            $first = $this->firstFailure($depth);
+
+            if ($first instanceof Throwable && !$state->ended) {
+                // An inner part failed and the work caught it: nothing is saved.
+                throw $first;
+            }
         } catch (Throwable $throwable) {
+            $throwable = $this->firstFailure($depth) ?? $throwable;
+            unset($boundaries->owners[$depth]);
             $state->depth = $depth;
+
+            foreach (array_keys($boundaries->owners, $this->tables->pluginPrefix(), true) as $outer) {
+                if ($outer < $depth) {
+                    $boundaries->failures[$outer] ??= $throwable;
+                }
+            }
 
             // What the failed work registered goes with its rollback.
             if ($pending instanceof stdClass) {
@@ -445,6 +472,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         $state->depth = $depth;
+        unset($boundaries->owners[$depth]);
 
         if ($pending instanceof stdClass) {
             $pending->open = $open;
@@ -484,7 +512,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
             $this->settle($works, false);
 
-            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
+            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released ?? $this->firstFailure($depth));
         }
 
         try {
@@ -1382,6 +1410,35 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $local->ended = false;
 
         return $local;
+    }
+
+    /**
+     * Who opened each boundary of this connection, and the failure that ends
+     * it, by depth (see {@see self::BOUNDARIES}).
+     */
+    private function boundaries(): stdClass
+    {
+        $boundaries = $this->wpdb->{self::BOUNDARIES} ?? null;
+
+        if (!$boundaries instanceof stdClass || !\is_array($boundaries->owners ?? null) || !\is_array($boundaries->failures ?? null)) {
+            $boundaries = new stdClass();
+            $boundaries->owners = [];
+            $boundaries->failures = [];
+            // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the state lives on the connection)
+            $this->wpdb->{self::BOUNDARIES} = $boundaries;
+        }
+
+        return $boundaries;
+    }
+
+    /**
+     * The first failure of a part of this plugin inside the boundary at `$depth`.
+     */
+    private function firstFailure(int $depth): ?Throwable
+    {
+        $failure = $this->boundaries()->failures[$depth] ?? null;
+
+        return $failure instanceof Throwable ? $failure : null;
     }
 
     /**

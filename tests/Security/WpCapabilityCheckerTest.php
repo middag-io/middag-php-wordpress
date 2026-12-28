@@ -55,6 +55,17 @@ final class WpCapabilityCheckerTest extends TestCase
     }
 
     #[Test]
+    public function onlyAKeyOfTheMapIsDeclaredWhoeverHasIt(): void
+    {
+        $GLOBALS['__wp_test_caps'] = [];
+
+        self::assertTrue($this->checker()->declares('acme.manage'));
+        self::assertFalse($this->checker()->declares('acme.mangae'), 'a typo is known as one before anybody asks for the page');
+        self::assertFalse($this->checker()->declares('manage_options'), 'a WordPress capability is not a key');
+        self::assertSame([], $GLOBALS['__wp_test_cap_calls'], 'it needs no user');
+    }
+
+    #[Test]
     public function anUnmappedKeyIsDeniedWithAWarningThatNamesTheKey(): void
     {
         $logger = new class extends AbstractLogger {

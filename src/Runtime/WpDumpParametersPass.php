@@ -45,6 +45,7 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'kernel.debug',
         'event_dispatcher.event_aliases',
         'middag.auth_challenge',
+        'middag.cache.failure_pause',
         'middag.controller_classes',
         'middag.event_dispatcher.registered',
         'middag.facade_base',

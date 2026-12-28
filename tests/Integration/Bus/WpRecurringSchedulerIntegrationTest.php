@@ -18,6 +18,7 @@ use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpRecurringProjection;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Bus\WpScheduledCommand;
 use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
@@ -156,6 +157,7 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
 
         // The process dies: the server frees the turn, and nothing expires.
         $process->close();
+        remove_filter('query', [$process, 'remove_placeholder_escape'], 0);
         $scheduler->tick($chain->fingerprint);
         self::assertCount(2, $this->dispatched);
         $scheduler->tick($chain->fingerprint);
@@ -238,6 +240,7 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
             static fn (): RecurringCommandCatalog => $catalog,
             static fn (): MessageBusInterface => $bus,
             $this->logger,
+            new WpRecurringTurn(self::GROUP),
         );
     }
 

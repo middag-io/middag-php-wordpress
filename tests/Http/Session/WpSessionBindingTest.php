@@ -97,8 +97,8 @@ final class WpSessionBindingTest extends TestCase
         $storageFactory = $factory[0] instanceof Reference ? $builder->findDefinition((string) $factory[0]) : $factory[0];
         self::assertInstanceOf(Definition::class, $storageFactory);
         self::assertSame(SessionStorageFactory::class, $storageFactory->getClass());
-        self::assertSame(SessionTarget::Host, $storageFactory->getArgument(0));
-        self::assertSame(WpSessionStorage::class, (string) $storageFactory->getArgument(4));
+        self::assertSame(SessionTarget::Host, $storageFactory->getArgument('target'));
+        self::assertSame(WpSessionStorage::class, (string) $storageFactory->getArgument('hostStorage'));
 
         self::assertFalse($builder->initialized(WpSessionStorage::class), 'the boot (the login hooks included) built no storage');
         self::assertFalse($builder->initialized(HttpKernelFactory::SESSION_ID));

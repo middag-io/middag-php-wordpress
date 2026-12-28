@@ -17,6 +17,7 @@ use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpRecurringProjection;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Bus\WpScheduledCommand;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
@@ -148,6 +149,7 @@ final class WpRecurringSchedulerTest extends TestCase
             static fn (): RecurringCommandCatalog => $catalog,
             static fn (): MessageBusInterface => $bus,
             $logger ?? new RecordingLogger(),
+            new WpRecurringTurn('acme'),
         );
 
         return [$scheduler, $plan[0]->fingerprint];

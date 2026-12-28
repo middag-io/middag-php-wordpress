@@ -352,22 +352,39 @@ final readonly class WpAccessCheck
      * The kernel is Symfony's `HttpKernel`, built by its class, and dispatches
      * through the checked event dispatcher; its interface id is an alias that
      * names it, never a definition of its own or missing, so code autowired
-     * on the interface dispatches through the access listener.
+     * on the interface dispatches through the access listener. The framework
+     * hangs one configurator on it outside production, its check of the
+     * capabilities the routes require; any other one is refused.
      */
     private static function verifyKernel(ContainerBuilder $container): void
     {
         $kernel = self::publicDefinition($container, HttpKernelFactory::KERNEL_ID, 'HTTP kernel');
-        $dispatcher = HttpKernel::class === self::classOf($container, $kernel) && null === $kernel->getConfigurator()
+        $dispatcher = HttpKernel::class === self::classOf($container, $kernel) && self::isConfiguredOnlyByTheFramework($container, $kernel)
             ? self::argument(HttpKernel::class, $kernel, '$dispatcher')
             : null;
 
         if (!$dispatcher instanceof Reference || EventDispatcherRegistrar::SERVICE_ID !== (string) $dispatcher) {
-            throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator, and dispatch through the event dispatcher "%s"; a plugin replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
+            throw new LogicException(sprintf('The HTTP kernel "%s" must be built as %s, with no factory and no configurator but the one of the framework, and dispatch through the event dispatcher "%s"; a plugin replaced it.', HttpKernelFactory::KERNEL_ID, HttpKernel::class, EventDispatcherRegistrar::SERVICE_ID));
         }
 
         if (!$container->hasAlias(HttpKernelInterface::class) || HttpKernelFactory::KERNEL_ID !== (string) $container->getAlias(HttpKernelInterface::class)) {
             throw new LogicException(sprintf('The id %s must be an alias of the HTTP kernel "%s"; a plugin removed it, pointed it at another kernel or registered another service under it.', HttpKernelInterface::class, HttpKernelFactory::KERNEL_ID));
         }
+    }
+
+    private static function isConfiguredOnlyByTheFramework(ContainerBuilder $container, Definition $kernel): bool
+    {
+        $configurator = $kernel->getConfigurator();
+
+        if ($configurator === null) {
+            return true;
+        }
+
+        $check = \is_array($configurator) ? ($configurator[0] ?? null) : null;
+
+        return $check instanceof Definition
+            && null === $check->getConfigurator()
+            && str_starts_with((string) self::classOf($container, $check), self::FRAMEWORK_NAMESPACE);
     }
 
     /**

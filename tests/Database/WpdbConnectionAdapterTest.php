@@ -466,19 +466,28 @@ final class WpdbConnectionAdapterTest extends TestCase
     }
 
     #[Test]
-    public function aFailingNestedTransactionRollsBackToItsSavepointOnly(): void
+    public function aFailingNestedTransactionEndsTheOuterOneAlsoWhenCaught(): void
     {
-        $this->adapter->transaction(function (WpdbConnectionAdapter $connection): void {
-            try {
-                $connection->transaction(static function (): never {
-                    throw new RuntimeException('inner');
-                });
-            } catch (RuntimeException) {
-            }
-        });
+        $failure = new RuntimeException('inner');
+        $thrown = null;
+
+        try {
+            $this->adapter->transaction(static function (WpdbConnectionAdapter $connection) use ($failure): void {
+                try {
+                    $connection->transaction(static function () use ($failure): never {
+                        throw $failure;
+                    });
+                } catch (RuntimeException) {
+                }
+            });
+        } catch (RuntimeException $runtimeException) {
+            $thrown = $runtimeException;
+        }
+
+        self::assertSame($failure, $thrown);
 
         self::assertSame(
-            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['RELEASE SAVEPOINT wp_adapter_sp_0'], ['COMMIT']],
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK']],
             array_column($this->wpdb->calls, 'args'),
         );
     }
@@ -798,24 +807,29 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertSame(0, $this->adapter->transactionDepth());
         $seen = [];
 
-        $this->adapter->transaction(function () use (&$seen): void {
-            $seen[] = $this->adapter->transactionDepth();
-
+        try {
             $this->adapter->transaction(function () use (&$seen): void {
                 $seen[] = $this->adapter->transactionDepth();
-            });
 
-            try {
-                $this->adapter->transaction(static function (): never {
-                    throw new RuntimeException('inner');
+                $this->adapter->transaction(function () use (&$seen): void {
+                    $seen[] = $this->adapter->transactionDepth();
                 });
-            } catch (RuntimeException) {
-                $seen[] = $this->adapter->transactionDepth();
-            }
-        });
+
+                try {
+                    $this->adapter->transaction(static function (): never {
+                        throw new RuntimeException('inner');
+                    });
+                } catch (RuntimeException) {
+                    $seen[] = $this->adapter->transactionDepth();
+                }
+            });
+            self::fail('The inner failure did not end the outer transaction.');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame('inner', $runtimeException->getMessage());
+        }
 
         self::assertSame([1, 2, 1], $seen);
         self::assertSame(0, $this->adapter->transactionDepth());
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
     }
 }

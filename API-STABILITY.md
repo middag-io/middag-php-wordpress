@@ -1060,6 +1060,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 14 | Symfony `TranslatorInterface` with `TranslationProbeInterface` | `Translation\WpTranslator` | full | `WpTranslatorConformanceTest` | WP-012 |
 | 15 | Symfony cache `AdapterInterface` | `Cache\WpObjectCacheAdapter` | full | `WpObjectCacheAdapterConformanceTest` and `WpTransientCacheAdapterConformanceTest` (one per backend) | WP-012 |
 | 16 | Symfony `HttpClientInterface` as a guarded decorator | the framework's `GuardedHttpClient` with `Http\Client\WpDestinationGuard` (`@internal`) | full | `WpHttpClientDecoratorConformanceTest` | WP-012 |
+| 49 | `RecurringTurnInterface` | `Bus\WpRecurringTurn` (`@internal`), a named lock of the database | full (port) | `WpRecurringTurnConformanceTest` (`whileAnotherProcessRuns()` takes the lock on a second connection) | WP-010 |
 
 **Class B: host ports**
 
@@ -1114,6 +1115,7 @@ Row 32 is a class C port that FW-024 leaves out of its table: the framework bind
 | 44 | `HostKernelInterface` | `Runtime\WpKernel`, the abstract base of each plugin's `final class Kernel`, with the static entries keyed by `static::class` | `@api` (framework) | `KernelSignatureTest::theBaseImplementsTheStaticContract` and `KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance` | WP-011 |
 | 45 | `ModuleLoaderInterface` | the framework's `ModuleLoader`, driven by the module rows that the consumer's composition passes; the package ships no loader class | `@api` (framework) | `BuildOrderTest::theStepsRunInTheDocumentedOrder` | WP-011 |
 | 46 | `ServiceLoaderInterface` | refused: `ServiceDiscovery` (FW-022) is the one discovery and reads a plugin directory like any other, so a host loader adds a second scan | `@api` (framework) | `NoSecondDiscoveryTest::noClassImplementsServiceLoaderInterface` | WP-006 |
+| 50 | `DeclaresCapabilitiesInterface` | `Security\WpCapabilityChecker`, which answers from the plugin's `WpCapabilityMap`: a key outside the map is denied to everybody, so the answer is certain | `@api` (framework) | `WpCapabilityCheckerTest::onlyAKeyOfTheMapIsDeclaredWhoeverHasIt` | WP-008 |
 
 ## The contracts this adapter fulfils
 

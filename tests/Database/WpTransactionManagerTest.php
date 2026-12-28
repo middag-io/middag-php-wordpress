@@ -81,7 +81,7 @@ final class WpTransactionManagerTest extends TestCase
         self::assertSame(7, $this->manager->executeGraceful(static fn (): int => 7));
 
         // Nested, it is rethrown after its savepoint is rolled back, and the
-        // outer boundary decides.
+        // outer boundary answers with that first failure, not with a later one.
         $this->wpdb->sent = [];
         $outer = $this->manager->executeGraceful(function () use ($thrower): string {
             try {
@@ -93,8 +93,7 @@ final class WpTransactionManagerTest extends TestCase
             return 'unreachable';
         });
 
-        self::assertInstanceOf(LogicException::class, $outer);
-        self::assertSame('outer saw: graceful', $outer->getMessage());
+        self::assertSame($failure, $outer);
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(0, $this->connection->transactionDepth());
     }
@@ -112,19 +111,21 @@ final class WpTransactionManagerTest extends TestCase
         self::assertSame($value, $returned->getPrevious());
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
 
-        // Nested, the refusal is rethrown after its savepoint is rolled back.
+        // Nested, the refusal is rethrown after its savepoint is rolled back,
+        // and it ends the outer boundary although the code caught it.
         $this->wpdb->sent = [];
-        $outer = $this->manager->executeGraceful(function () use ($operation): string {
+        $refusal = null;
+        $outer = $this->manager->executeGraceful(function () use ($operation, &$refusal): void {
             try {
                 $this->manager->executeGraceful($operation);
             } catch (LogicException $logicException) {
-                return $logicException->getMessage();
+                $refusal = $logicException;
             }
-
-            return 'not refused';
         });
 
-        self::assertStringContainsString('returned a Throwable', $outer);
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_0', 'COMMIT'], $this->wpdb->sent);
+        self::assertInstanceOf(LogicException::class, $refusal);
+        self::assertStringContainsString('returned a Throwable', $refusal->getMessage());
+        self::assertSame($refusal, $outer);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
     }
 }
