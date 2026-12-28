@@ -287,6 +287,10 @@ What the host must still do at boot:
 
   `$hookfileName` comes after `$logger`, so set it with a named argument:
   `new WpHookfileLoader(filterName: 'acme_hookfiles', hookfileName: 'acme_hooks.php')`.
+- **Keep hookfiles out of the uploads folder.** A path that a plugin or a
+  theme adds to the hookfile filter is PHP that runs on every request. Point
+  it to the folder of the plugin or of the theme, never to the uploads folder
+  or to another folder that the site writes to. The loader does not check it.
 - **Choose the input time zone.** A date-time a person types without an
   offset (`2026-12-11T10:00`), and a calendar date, are read in the
   framework's input time zone, UTC by default; the adapter does not change it.

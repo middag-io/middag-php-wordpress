@@ -28,6 +28,12 @@ use Psr\Log\LoggerInterface;
  *   3. Plugins/themes responding to the `{filterName}` filter and returning a
  *      list of absolute paths.
  *
+ * A hookfile is PHP that runs on every request with all the rights of the
+ * site. Never name one in the uploads folder, or in any other folder that
+ * the site writes to: whoever can send a file there would run code. The
+ * loader does not refuse such a path; the choice is of who adds it to the
+ * filter.
+ *
  * The file name and the filter name are constructor arguments. Their defaults
  * are the neutral library marker (`middaglib_hooks.php`, `middaglib_hookfiles`),
  * which names no plugin: a consumer passes its own pair.
