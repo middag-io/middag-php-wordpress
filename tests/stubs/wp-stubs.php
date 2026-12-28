@@ -1837,6 +1837,43 @@ if (!function_exists('doing_action')) {
     }
 }
 
+// Stubbed WP_Session_Tokens: the tokens of each user in $__wp_test_sessions.
+if (!class_exists('WP_Session_Tokens')) {
+    final class WP_Session_Tokens
+    {
+        private function __construct(private readonly int $user_id) {}
+
+        public static function get_instance(int $user_id): self
+        {
+            return new self($user_id);
+        }
+
+        public function create(int $expiration): string
+        {
+            $token = bin2hex(random_bytes(21));
+            $GLOBALS['__wp_test_sessions'][$this->user_id][$token] = $expiration;
+
+            return $token;
+        }
+
+        public function verify(string $token): bool
+        {
+            return isset($GLOBALS['__wp_test_sessions'][$this->user_id][$token]);
+        }
+
+        public function destroy_others(string $token_to_keep): void
+        {
+            // As WordPress does: a token that is not one of the user keeps nothing.
+            $GLOBALS['__wp_test_sessions'][$this->user_id] = array_intersect_key($GLOBALS['__wp_test_sessions'][$this->user_id] ?? [], [$token_to_keep => true]);
+        }
+
+        public function destroy_all(): void
+        {
+            unset($GLOBALS['__wp_test_sessions'][$this->user_id]);
+        }
+    }
+}
+
 if (!function_exists('wp_get_session_token')) {
     function wp_get_session_token(): string
     {

@@ -67,16 +67,17 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
 
     /**
      * The source that {@see get()} uses for this setting, and never its value.
-     * A variable is `Environment`, an option is `Screen`, and a blank value
-     * counts as none.
+     * A variable is `Environment`, an option is `Screen`. A blank value counts
+     * as none, unless `$allowEmpty` says, as in {@see get()}, that it is an
+     * answer for this setting.
      */
-    public function origin(string $key, ?string $entitySlug = null): ConfigOrigin
+    public function origin(string $key, ?string $entitySlug = null, bool $allowEmpty = false): ConfigOrigin
     {
         $winner = null;
         $overridden = [];
 
         foreach ($this->values($key, $entitySlug) as [$source, $name, $value]) {
-            if ($value === '') {
+            if ($value === '' && !$allowEmpty) {
                 continue;
             }
 

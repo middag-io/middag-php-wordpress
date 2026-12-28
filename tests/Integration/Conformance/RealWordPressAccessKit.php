@@ -16,6 +16,7 @@ use LogicException;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Conformance\WpAccessKit;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
+use WP_Session_Tokens;
 use WP_User;
 
 /**
@@ -61,7 +62,7 @@ trait RealWordPressAccessKit
         wp_set_current_user(0);
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/';
-        unset($_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_ORIGIN']);
+        unset($_SERVER['HTTP_X_WP_NONCE'], $_SERVER['HTTP_ORIGIN'], $_COOKIE[LOGGED_IN_COOKIE]);
         $_GET = [];
         $_POST = [];
     }
@@ -99,6 +100,23 @@ trait RealWordPressAccessKit
         // wp_set_current_user() keeps the current object for the same id.
         wp_set_current_user(0);
         wp_set_current_user($id);
+    }
+
+    protected function openSession(int|string $id): string
+    {
+        $user = $this->user((int) $id);
+        $expiration = time() + HOUR_IN_SECONDS;
+        $token = WP_Session_Tokens::get_instance($user->ID)->create($expiration);
+
+        return wp_generate_auth_cookie($user->ID, $expiration, 'logged_in', $token);
+    }
+
+    protected function actWithSession(string $session): void
+    {
+        $_COOKIE[LOGGED_IN_COOKIE] = $session;
+        // As at the start of a request: WordPress asks the cookie who it is.
+        $GLOBALS['current_user'] = null;
+        wp_get_current_user();
     }
 
     /**

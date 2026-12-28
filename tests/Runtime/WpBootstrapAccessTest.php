@@ -189,6 +189,8 @@ final class PluginAuthenticator implements AuthenticatorInterface
 {
     public function login(int|string $userId, array $attributes = []): void {}
 
+    public function endAllSessions(int|string $userId, bool $keepCurrent = false): void {}
+
     public function logout(): void {}
 
     public function check(): bool

@@ -28,6 +28,7 @@ use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Security\WpNonceVerifier;
 use Middag\WordPress\Tests\Runtime\Fixture\AccessKitKernel;
+use WP_Session_Tokens;
 
 require_once __DIR__ . '/../stubs/wp-request-stubs.php';
 
@@ -62,6 +63,8 @@ trait WpAccessKit
             $GLOBALS['__wp_test_user_id'],
             $GLOBALS['__wp_test_caps'],
             $GLOBALS['__wp_test_serving_rest'],
+            $GLOBALS['__wp_test_session_token'],
+            $GLOBALS['__wp_test_sessions'],
             $_SERVER['HTTP_X_WP_NONCE'],
             $_SERVER['HTTP_ORIGIN'],
         );
@@ -131,6 +134,30 @@ trait WpAccessKit
 
         foreach ($grantedKeys as $key) {
             $GLOBALS['__wp_test_caps'][AccessKitKernel::CAPABILITIES[$key]] = true;
+        }
+    }
+
+    /**
+     * A login as WordPress keeps it: a session token of the user, and the
+     * cookie that names both.
+     */
+    protected function openSession(int|string $id): string
+    {
+        return $id . '|' . WP_Session_Tokens::get_instance((int) $id)->create(time() + 3600);
+    }
+
+    /**
+     * WordPress reads the cookie of the request and takes nobody in when the
+     * token is no longer one of the user.
+     */
+    protected function actWithSession(string $session): void
+    {
+        [$id, $token] = explode('|', $session);
+        $this->actAsAnonymous();
+        $GLOBALS['__wp_test_session_token'] = $token;
+
+        if (WP_Session_Tokens::get_instance((int) $id)->verify($token)) {
+            $this->actAsUser((int) $id);
         }
     }
 
