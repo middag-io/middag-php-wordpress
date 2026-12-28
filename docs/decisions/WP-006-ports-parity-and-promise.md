@@ -2,7 +2,7 @@
 title: 'Ports parity and the promise of each port'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-15
+last-updated: 2026-12-28
 lang: en
 domains: [wordpress, adapters, ports, stability]
 deciders: [leadership]
@@ -374,6 +374,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 | Row 19: `#[Table]` descriptors are applied through `dbDelta()` | tests/Database/Schema/WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration | coded |
 | Row 20: host session storage kit | tests/Integration/Http/Session/WpSessionStorageConformanceTest, tests/Integration/Http/Session/WpAnonymousSessionStorageConformanceTest (the kit's final methods, on a real WordPress) | coded |
 | Row 21: the atomic boundary rolls back and rethrows | tests/Database/WpTransactionManagerTest::executeAtomicRollsBackAndRethrows, tests/Integration/Database/WpTransactionManagerIntegrationTest::aFailedBoundaryLeavesNoRowAndANestedOneOnlyItsOwn | coded |
+| Row 21: a work of after the commit runs in order after the outermost commit of any plugin, is dropped with the part that is rolled back, and never runs next to an older copy, after a transaction the server ended or over an unknown list | tests/Database/WpAfterCommitTest, tests/Integration/Database/TwoPluginsOneTransactionTest::theWorkOfBothPluginsRunsWhenTheRowsAreSeenByEverybody | coded |
 | Row 21: the graceful boundary returns the failure at depth 0 and rethrows when nested | tests/Database/WpTransactionManagerTest::executeGracefulReturnsAtDepthZeroAndRethrowsWhenNested | coded |
 | Row 21: a graceful operation that returns a `Throwable` is refused with a rollback, returned at depth 0 and rethrown when nested | tests/Database/WpTransactionManagerTest::executeGracefulRefusesAnOperationThatReturnsAThrowable | coded |
 | Row 21, on MySQL and MariaDB: a failed nested boundary undoes only its own row and the outer boundary that catches it commits; an outer failure after a nested success leaves no row | tests/Integration/Database/WpTransactionManagerIntegrationTest::anInnerFailureIsUndoneAloneAndTheOuterBoundaryDecides, ::anOuterFailureAfterASuccessfulInnerRollsBackBoth | coded |
@@ -442,3 +443,7 @@ All tests live under `tests/` of `middag-io/wordpress`. A row that names a kit s
 - **Demo's WordPress shell:**
   - uses the same ends through `configure()` and runs the shared `domain/` code, which type-hints the framework ports and Symfony contracts only;
   - shows the refusals that each end gives (a `cid:` mail part, a private destination, a capability that the map does not name).
+
+## Amendments
+
+- **2026-12-28.** Row 21: `WpTransactionManager::afterCommit()` runs a work after the outermost commit of the connection. The list lives on the `$wpdb` object in `middaglib_after_commit`, a `stdClass` with `version` (1), `open` and `works`, apart from `middaglib_transaction_state`, whose version stays 1: a new version there would stop every boundary next to an older copy of this package. `open` counts the boundaries that keep the list; when it differs from the depth of the transaction, an older copy opened one of them, its end cannot be seen, and the work does not run, with a log line.

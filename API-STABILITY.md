@@ -891,7 +891,8 @@ What a plugin built on this adapter does when it moves to the kernel:
   the connection adapter. Inside an open boundary a failure rethrows and
   undoes only the inner work; the outer boundary decides. The transaction
   belongs to the `$wpdb` connection: a boundary another plugin opens inside
-  yours is a savepoint and commits with yours. The copies of this package
+  yours is a savepoint and commits with yours. `afterCommit()` keeps a work
+  for after the outermost commit, whichever plugin opened it. The copies of this package
   that the plugins on a site bundle share that state through the
   `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with
   `version` (1), `depth`, `ended`, `session` and `rollbackOnTimeout`; this

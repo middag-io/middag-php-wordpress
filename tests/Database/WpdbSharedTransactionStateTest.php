@@ -19,6 +19,7 @@ use Middag\WordPress\Exception\WordPressDatabaseException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use stdClass;
 use wpdb;
@@ -63,8 +64,8 @@ final class WpdbSharedTransactionStateTest extends TestCase
     public function aGracefulBoundaryOfAnotherPluginInsideAnOpenOneRethrows(): void
     {
         $wpdb = new wpdb();
-        $acme = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_')));
-        $other = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_')));
+        $acme = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_')), new NullLogger());
+        $other = new WpTransactionManager(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'other_')), new NullLogger());
         $failure = new RuntimeException('other');
 
         $acme->executeAtomic(static function () use ($other, $failure): void {

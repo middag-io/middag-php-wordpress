@@ -107,6 +107,17 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private const int STATE_VERSION = 1;
 
+    /**
+     * The property of the `$wpdb` object that holds the work to run after the
+     * commit (see {@see afterCommit()}): a `stdClass` with `version` (int),
+     * `open` (int) and `works` (a list of closures). It is apart from the
+     * transaction state, so a copy of this package from before it keeps its
+     * boundaries working.
+     */
+    private const string AFTER_COMMIT = 'middaglib_after_commit';
+
+    private const int AFTER_COMMIT_VERSION = 1;
+
     private SqlDialectInterface $dialect;
 
     /**
@@ -291,6 +302,45 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * Keeps a work for after the outermost commit, or runs it now when no
+     * transaction is open.
+     *
+     * The work gets `true` after the commit, and `false` when the transaction
+     * ended with no answer from the server that it was committed; it is not
+     * called at all when the part of the transaction that registered it was
+     * rolled back. It must not throw.
+     *
+     * The answer is `false`, and the work is not kept, when a boundary around
+     * this call belongs to a copy of this package that does not know the list
+     * (before 2.0.0-rc.20), or when the server already ended the transaction:
+     * the end of that transaction cannot be seen from here.
+     *
+     * @internal called by {@see WpTransactionManager::afterCommit()}
+     *
+     * @param Closure(bool): void $work
+     */
+    public function afterCommit(Closure $work): bool
+    {
+        $depth = $this->transactionState->depth;
+
+        if ($depth === 0) {
+            $work(true);
+
+            return true;
+        }
+
+        $pending = $this->afterCommitState();
+
+        if (!$pending instanceof stdClass || $pending->open !== $depth || $this->transactionState->ended) {
+            return false;
+        }
+
+        $pending->works[] = $work;
+
+        return true;
+    }
+
+    /**
      * Runs the work in a transaction, or in a savepoint when one is open: a
      * failure rolls back its own work and is rethrown, and an outer
      * transaction is not doomed by it. A write to a table whose engine has no
@@ -367,11 +417,26 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         ++$state->depth;
+        $pending = $this->afterCommitState();
+        $open = $depth === 0 ? 0 : (int) ($pending->open ?? 0);
+        $works = $depth === 0 ? [] : (array) ($pending->works ?? []);
+
+        if ($pending instanceof stdClass) {
+            $pending->open = $open + 1;
+            $pending->works = $works;
+        }
 
         try {
             $result = $work($this);
         } catch (Throwable $throwable) {
             $state->depth = $depth;
+
+            // What the failed work registered goes with its rollback.
+            if ($pending instanceof stdClass) {
+                $pending->open = $open;
+                $pending->works = $works;
+            }
+
             $this->control($depth === 0 ? 'ROLLBACK' : 'ROLLBACK TO SAVEPOINT ' . $savepoint, $throwable, true);
 
             throw $throwable;
@@ -379,10 +444,21 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $state->depth = $depth;
 
+        if ($pending instanceof stdClass) {
+            $pending->open = $open;
+        }
+
         if ($depth > 0) {
             $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
 
             return $result;
+        }
+
+        $works = [];
+
+        if ($pending instanceof stdClass) {
+            $works = $pending->works;
+            $pending->works = [];
         }
 
         $released = null;
@@ -404,10 +480,20 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 $this->control('ROLLBACK');
             }
 
+            self::settle($works, false);
+
             throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released);
         }
 
-        $this->control('COMMIT', null, true);
+        try {
+            $this->control('COMMIT', null, true);
+        } catch (Throwable $throwable) {
+            self::settle($works, false);
+
+            throw $throwable;
+        }
+
+        self::settle($works, true);
 
         return $result;
     }
@@ -1168,6 +1254,44 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 throw new InvalidArgumentException(sprintf('Column name "%s" must match [A-Za-z_][A-Za-z0-9_]{0,63}.', WpSqlIdentifier::excerpt((string) $column)));
             }
         }
+    }
+
+    /**
+     * @param array<mixed> $works
+     */
+    private static function settle(array $works, bool $committed): void
+    {
+        foreach ($works as $work) {
+            if ($work instanceof Closure) {
+                $work($committed);
+            }
+        }
+    }
+
+    /**
+     * The list of the work to run after the commit, shared like the
+     * transaction state; null when the property holds a shape this copy does
+     * not know, which is left as it is.
+     *
+     * `open` counts the boundaries that keep the list. It equals the depth of
+     * the transaction, unless a copy from before the list opened one of them.
+     */
+    private function afterCommitState(): ?stdClass
+    {
+        $state = $this->wpdb->{self::AFTER_COMMIT} ?? null;
+
+        if ($state === null) {
+            $state = new stdClass();
+            $state->version = self::AFTER_COMMIT_VERSION;
+            $state->open = 0;
+            $state->works = [];
+            // @phpstan-ignore property.notFound (wpdb is #[AllowDynamicProperties]: the list lives on the connection)
+            $this->wpdb->{self::AFTER_COMMIT} = $state;
+
+            return $state;
+        }
+
+        return $state instanceof stdClass && ($state->version ?? null) === self::AFTER_COMMIT_VERSION && \is_int($state->open ?? null) && \is_array($state->works ?? null) ? $state : null;
     }
 
     /**

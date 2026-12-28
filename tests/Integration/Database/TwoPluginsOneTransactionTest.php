@@ -111,6 +111,29 @@ final class TwoPluginsOneTransactionTest extends TestCase
     }
 
     #[Test]
+    public function theWorkOfBothPluginsRunsWhenTheRowsAreSeenByEverybody(): void
+    {
+        $seen = [];
+        $this->listen(function () use (&$seen): void {
+            $this->manager(OtherTransactionKernel::class)->afterCommit(function () use (&$seen): void {
+                $seen[] = $this->countOnASecondConnection();
+            });
+        });
+
+        $this->manager(AcmeTransactionKernel::class)->executeAtomic(function () use (&$seen): void {
+            $this->write(AcmeTransactionKernel::class, 'acme');
+            do_action(self::HOOK);
+            $this->manager(AcmeTransactionKernel::class)->afterCommit(function () use (&$seen): void {
+                $seen[] = $this->countOnASecondConnection();
+            });
+            self::assertSame([], $seen);
+            self::assertSame(0, $this->countOnASecondConnection());
+        });
+
+        self::assertSame([2, 2], $seen, 'each work ran after the commit of the outermost boundary');
+    }
+
+    #[Test]
     public function theOtherPluginSucceedsAndCommitsWithTheFirst(): void
     {
         $this->listen(null);

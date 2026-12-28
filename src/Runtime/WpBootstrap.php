@@ -233,7 +233,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
         $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
-            ->setArguments([new Reference(ConnectionAdapterInterface::class)]);
+            ->setArguments([new Reference(ConnectionAdapterInterface::class), new Reference(LoggerInterface::class)]);
 
         // Infrastructure ends that already exist. Each takes the identity of the
         // plugin from its options, so two plugins never share a prefix, a group,

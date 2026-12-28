@@ -55,6 +55,16 @@ The 2.0 line is not stable yet, and a release candidate may change the
   yours, register `ConfigResolverInterface` as `WpConfigResolver` with
   `['ACME_', 'acme_']` in `services()`, and move the stored options to the new
   names.
+- **Work for after the commit.** `WpTransactionManager::afterCommit(callable
+  $work)` runs the work after the outermost commit, also when another plugin
+  opened that transaction, or now when none is open. A rollback drops the work
+  of the part it undoes, and a work that fails is told in the log and undoes
+  nothing. The constructor takes a `LoggerInterface` as its second argument:
+  a plugin that builds the class by hand passes its own.
+  While a plugin on the site still bundles an older copy of this package and
+  that copy opened the transaction, the work does not run and the log says so:
+  update every plugin of the site. A transaction opened straight through
+  `$wpdb`, past the adapter, is not seen.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

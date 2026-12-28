@@ -19,6 +19,7 @@ use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Throwable;
 use wpdb;
@@ -40,7 +41,7 @@ final class WpTransactionManagerTest extends TestCase
     {
         $this->wpdb = new wpdb();
         $this->connection = new WpdbConnectionAdapter($this->wpdb, new WpTableNames($this->wpdb, ''));
-        $this->manager = new WpTransactionManager($this->connection);
+        $this->manager = new WpTransactionManager($this->connection, new NullLogger());
     }
 
     #[Test]
