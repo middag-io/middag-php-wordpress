@@ -59,6 +59,7 @@ use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
@@ -104,6 +105,7 @@ use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpExceptionRenderer;
+use Middag\WordPress\Http\WpInputTimeZoneProvider;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpResponseEmitter;
 use Middag\WordPress\Http\WpRestKernel;
@@ -221,6 +223,9 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class);
         $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
             ->setArguments([new Reference(LoggerInterface::class)]);
+
+        // A date and time that a person types is read in the zone of the site.
+        $builder->register(InputTimeZoneProviderInterface::class, WpInputTimeZoneProvider::class);
 
         // Database seam: $wpdb behind ConnectionAdapterInterface and its dialect.
         // WpTableNames is the one place that maps a logical table to its physical

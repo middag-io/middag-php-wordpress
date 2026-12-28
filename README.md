@@ -291,17 +291,16 @@ What the host must still do at boot:
   theme adds to the hookfile filter is PHP that runs on every request. Point
   it to the folder of the plugin or of the theme, never to the uploads folder
   or to another folder that the site writes to. The loader does not check it.
-- **Choose the input time zone.** A date-time a person types without an
-  offset (`2026-12-11T10:00`), and a calendar date, are read in the
-  framework's input time zone, UTC by default; the adapter does not change it.
-  To read them in the site time zone (`wp_timezone()`, Settings > General),
-  bind `WpInputTimeZoneProvider` in your container, before or after the
-  framework defaults (WP-006, row 48):
+- **Know the input time zone.** A date-time a person types without an
+  offset (`2026-12-11T10:00`), and a calendar date, are read in the time zone
+  of the site (`wp_timezone()`, Settings > General; WP-006, row 48). A value
+  with an offset keeps its own. To read them in UTC, bind the framework's
+  provider in `services()`:
 
   ```php
   $builder->register(
       \Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface::class,
-      \Middag\WordPress\Http\WpInputTimeZoneProvider::class,
+      \Middag\Framework\Shared\Date\UtcInputTimeZoneProvider::class,
   );
   ```
 - **Keep the protected store and the container dump out of the web.** Both

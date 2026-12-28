@@ -1089,7 +1089,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
 | 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
 | 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
-| 48 | `InputTimeZoneProviderInterface` | `Http\WpInputTimeZoneProvider`, the site time zone (`wp_timezone()`: the `timezone_string` option, or `gmt_offset` as a fixed offset; WordPress has no time zone per user). A consumer binding: `configure()` binds nothing, so the framework's UTC default stays until the plugin binds this end | full | `WpInputTimeZoneProviderTest::thePluginBindsItByTheInterfaceIdBeforeOrAfterTheDefaults` and `WpInputTimeZoneProviderTest::theBootstrapLeavesTheFrameworkDefaultInPlace` | WP-006 |
+| 48 | `InputTimeZoneProviderInterface` | `Http\WpInputTimeZoneProvider`, the site time zone (`wp_timezone()`: the `timezone_string` option, or `gmt_offset` as a fixed offset; WordPress has no time zone per user). `configure()` binds it; a plugin binds another end in `services()` | full | `WpInputTimeZoneProviderTest::thePluginBindsItByTheInterfaceIdBeforeOrAfterTheDefaults` and `WpInputTimeZoneProviderTest::theBootstrapReadsInTheSiteZoneAndAPluginMayChooseAnother` | WP-006 |
 
 Row 32 is a class C port that FW-024 leaves out of its table: the framework binds `DefaultExceptionRenderer` and a host overrides it (FW-010). This record classifies it. `PortMatrixTest` carries the row until the framework table has it.
 
@@ -1131,7 +1131,7 @@ declared in `middag-io/framework`. Depend on the **framework**
 | Symfony `TranslatorInterface` and `TranslationProbeInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
 | `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
-| `InputTimeZoneProviderInterface` (bound by the plugin, not by `configure()`) | `Middag\WordPress\Http\WpInputTimeZoneProvider` | `@api` |
+| `InputTimeZoneProviderInterface` | `Middag\WordPress\Http\WpInputTimeZoneProvider` | `@api` |
 
 The adapter also implements the framework's host-context, event-bridge and
 component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are

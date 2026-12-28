@@ -112,15 +112,18 @@ final class WpInputTimeZoneProviderTest extends TestCase
     }
 
     #[Test]
-    public function theBootstrapLeavesTheFrameworkDefaultInPlace(): void
+    public function theBootstrapReadsInTheSiteZoneAndAPluginMayChooseAnother(): void
     {
         $builder = new ContainerBuilder();
         self::bootstrap()->configure($builder);
-
-        self::assertFalse($builder->has(InputTimeZoneProviderInterface::class));
-
         FrameworkDefaults::register($builder);
+        self::assertSame(WpInputTimeZoneProvider::class, $builder->findDefinition(InputTimeZoneProviderInterface::class)->getClass());
 
+        // services() of the plugin runs after configure() and before the defaults.
+        $builder = new ContainerBuilder();
+        self::bootstrap()->configure($builder);
+        $builder->register(InputTimeZoneProviderInterface::class, UtcInputTimeZoneProvider::class);
+        FrameworkDefaults::register($builder);
         self::assertSame(UtcInputTimeZoneProvider::class, $builder->findDefinition(InputTimeZoneProviderInterface::class)->getClass());
     }
 

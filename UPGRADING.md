@@ -78,6 +78,13 @@ The 2.0 line is not stable yet, and a release candidate may change the
   sessions of the person on every device, for example when an account is
   blocked. With `keepCurrent: true` the login that asks stays, only when it is
   of that same person. Application passwords are not sessions and stay.
+- **A date and time that a person types is read in the time zone of the
+  site.** `WpBootstrap` now binds `WpInputTimeZoneProvider`. Before, a value
+  with no offset (`2026-12-11T10:00`) and a calendar date were read in UTC
+  unless the plugin bound the class itself. Dates already stored do not
+  change. A plugin that sends an offset changes nothing. To keep UTC, bind
+  `InputTimeZoneProviderInterface` to the framework's
+  `UtcInputTimeZoneProvider` in `services()`.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)
