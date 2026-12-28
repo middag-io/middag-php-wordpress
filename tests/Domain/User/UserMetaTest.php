@@ -50,6 +50,20 @@ final class UserMetaTest extends TestCase
     }
 
     #[Test]
+    public function getAllLeavesOutWhatWordPressKeepsForItself(): void
+    {
+        $this->meta->set(7, 'nickname', 'ana');
+        $this->meta->set(7, 'session_tokens', serialize(['x' => ['ip' => '192.0.2.1']]));
+        $this->meta->set(7, 'community-events-location', serialize(['ip' => '192.0.2.0']));
+        $this->meta->set(7, 'site2_capabilities', serialize(['administrator' => true]));
+        $this->meta->set(7, 'site2_user_level', '10');
+        $this->meta->set(7, 'acme_capabilities_note', 'kept');
+
+        self::assertSame(['nickname' => 'ana', 'acme_capabilities_note' => 'kept'], $this->meta->getAll(7));
+        self::assertNotNull($this->meta->get(7, 'session_tokens'), 'A key is still read by its name.');
+    }
+
+    #[Test]
     public function getAllFiltersInternalKeysAndUnserializesValues(): void
     {
         $this->meta->set(7, 'plain', 'v1');

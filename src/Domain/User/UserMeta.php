@@ -17,6 +17,9 @@ namespace Middag\WordPress\Domain\User;
  */
 final class UserMeta
 {
+    /** The logins of the user, and the network the user was last seen in. */
+    private const array OF_WORDPRESS = ['session_tokens', 'community-events-location'];
+
     /**
      * Get a single user meta value.
      */
@@ -28,7 +31,11 @@ final class UserMeta
     }
 
     /**
-     * Get all meta for a user.
+     * Every meta of a user, without what WordPress keeps there for itself:
+     * the keys that start with `_` or `wp_`, the logins of the user with their
+     * tokens and addresses, the network the user was last seen in, and the
+     * roles of the user on a site with another table prefix. Read one of those
+     * by its name with {@see get()}.
      */
     public function getAll(int $userId): array
     {
@@ -43,6 +50,9 @@ final class UserMeta
                 continue;
             }
             if (str_starts_with($key, '_')) {
+                continue;
+            }
+            if (\in_array($key, self::OF_WORDPRESS, true) || preg_match('/_(?:capabilities|user_level)$/D', $key) === 1) {
                 continue;
             }
             $result[$key] = maybe_unserialize($values[0] ?? '');

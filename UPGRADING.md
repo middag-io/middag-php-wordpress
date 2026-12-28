@@ -231,6 +231,9 @@ repeated here.
   `\u007C` in the context, which still reads back as it was. What to do:
   nothing to split a line at ` | `; to search the log for a text with a `|`,
   search for the new form.
+- **`UserMeta::getAll()` leaves out more of what WordPress keeps for itself:**
+  `session_tokens`, `community-events-location`, and the keys that end with
+  `_capabilities` or `_user_level`. Read one of them by its name with `get()`.
 - **The privacy tool of WordPress reaches what the modules declare.** A class
   that implements the framework's `PersonalDataPlaceInterface` says one place
   where a module keeps data of a person. Each one is now an exporter and an
