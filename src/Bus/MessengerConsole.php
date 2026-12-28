@@ -13,8 +13,11 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
-use Middag\Framework\Logging\Redactor\SecretTextRedactor;
+use Psr\Log\AbstractLogger;
+use Stringable;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\ExceptionInterface;
@@ -58,13 +61,13 @@ final readonly class MessengerConsole
     private const array ASKS = [self::FAILED_PREFIX . 'retry', self::FAILED_PREFIX . 'remove'];
 
     /**
-     * @param ServiceLocator<Command> $commands the commands by name; a plugin without a failure transport or a bus has fewer
-     * @param null|SecretTextRedactor $redactor hides the known secrets in the text of an error; null uses the framework's list
-     * @param null|bool               $terminal @internal whether a person is at the terminal, for tests; null asks the process
+     * @param ServiceLocator<Command>      $commands the commands by name; a plugin without a failure transport or a bus has fewer
+     * @param null|SecretRedactorInterface $redactor hides the known secrets in the text of an error; null uses the framework's list
+     * @param null|bool                    $terminal @internal whether a person is at the terminal, for tests; null asks the process
      */
     public function __construct(
         private ServiceLocator $commands,
-        private ?SecretTextRedactor $redactor = null,
+        private ?SecretRedactorInterface $redactor = null,
         private ?bool $terminal = null,
     ) {}
 
@@ -152,8 +155,16 @@ final readonly class MessengerConsole
      */
     private function fail(OutputInterface $errors, int $code, string $why): int
     {
-        $redactor = $this->redactor ?? new SecretTextRedactor(new DefaultSecretRedactor());
-        $errors->writeln($redactor->redact($why), OutputInterface::OUTPUT_RAW);
+        $line = new class($errors) extends AbstractLogger {
+            public function __construct(private readonly OutputInterface $output) {}
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->output->writeln((string) $message, OutputInterface::OUTPUT_RAW);
+            }
+        };
+        // The text loses its secrets on the way, as a line of the log does.
+        (new RedactingLogger($line, $this->redactor ?? new DefaultSecretRedactor()))->error($why);
 
         return $code;
     }

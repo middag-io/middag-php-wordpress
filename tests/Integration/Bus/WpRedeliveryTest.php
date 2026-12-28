@@ -21,6 +21,7 @@ use Exception;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
+use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpCronLease;
 use Middag\WordPress\Bus\WpFailureRoute;
@@ -30,6 +31,7 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\HeldCommand;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\LongWorkCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
@@ -243,6 +245,61 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         self::assertSame([], $copies, 'no copy while the time asked for lasts');
         self::assertSame([$action], self::actions('complete'));
         self::assertSame(['long'], ConformanceCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function aHandlerKeepsItsMessageThroughTheServiceOfTheFramework(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new LongWorkCommand(900));
+        [$action] = self::actions();
+        $seen = [];
+        $GLOBALS['__long_work_then'] = function () use ($action, &$seen): void {
+            $seen[] = $this->lastAttempt($action);
+            (new ActionScheduler_QueueCleaner(ActionScheduler::store()))->mark_failures(300);
+            $seen[] = self::actions();
+        };
+
+        try {
+            self::runAction($action);
+        } finally {
+            unset($GLOBALS['__long_work_then']);
+        }
+
+        self::assertCount(2, $seen);
+        self::assertEqualsWithDelta(time() + 900, $seen[0], 3);
+        self::assertSame([], $seen[1]);
+        self::assertSame([$action], self::actions('complete'));
+    }
+
+    #[Test]
+    public function aTypeThatTheApplicationHoldsWaitsForAPerson(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new LongWorkCommand(900));
+        [$action] = self::actions();
+        ActionScheduler::store()->mark_failure((string) $action);
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertSame([], self::actions(), 'no copy');
+        self::assertCount(1, $this->failures());
+    }
+
+    #[Test]
+    public function workPastItsTotalTimeDoesNotStart(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new ConformanceCommand('old'), [new FirstDispatchStamp(time() - 259_200)]);
+        [$action] = self::actions();
+
+        self::runAction($action);
+
+        self::assertSame([], ConformanceCommandHandler::$handled);
+        self::assertSame([], self::actions(), 'and it is not tried again');
+        $kept = $this->failures();
+        self::assertCount(1, $kept);
+        self::assertStringContainsString('DeliveryDeadline', (string) $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionClass());
     }
 
     #[Test]
@@ -659,5 +716,13 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         global $wpdb;
 
         return (int) strtotime($wpdb->get_var($wpdb->prepare("SELECT last_attempt_gmt FROM {$wpdb->prefix}actionscheduler_actions WHERE action_id = %d", $action)) . ' UTC');
+    }
+
+    /**
+     * @return list<Envelope>
+     */
+    private function failures(): array
+    {
+        return array_values([...(new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger()))->all()]);
     }
 }

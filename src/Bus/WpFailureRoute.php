@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use ArrayObject;
-use Middag\Framework\Bus\DeliveryPolicy;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Enum\OnLost;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
@@ -44,12 +44,14 @@ final readonly class WpFailureRoute
     /**
      * @param ServiceLocator<WpFailureTransport> $failures the failure transport of each host transport, by host transport name
      * @param ArrayObject<class-string, true>    $told     the types whose lost delivery this process already wrote in the log
+     * @param DeliveryPolicies                   $policies what the application and each type say about a lost delivery
      */
-    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger, private ArrayObject $told = new ArrayObject()) {}
+    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger, private ArrayObject $told = new ArrayObject(), private DeliveryPolicies $policies = new DeliveryPolicies()) {}
 
     /**
      * Whether a lost delivery waits for a person instead of running again
-     * ({@see DeliveryPolicy}). The type that holds says so in its `#[Delivery]`.
+     * ({@see DeliveryPolicies}). The type that holds says so in its
+     * `#[Delivery]`, or the application says it in its messenger options.
      * One that declares nothing runs again, and the log says so once for each
      * type. A delivery that does not decode has no type: it answers false.
      *
@@ -63,7 +65,7 @@ final readonly class WpFailureRoute
             return false;
         }
 
-        $policy = DeliveryPolicy::of($message);
+        $policy = $this->policies->of($message);
 
         if ($policy->onLost === OnLost::Hold) {
             return true;

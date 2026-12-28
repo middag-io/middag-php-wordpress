@@ -16,6 +16,7 @@ use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
@@ -58,7 +59,6 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
-use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
@@ -622,7 +622,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         // The pass replaces the empty locator with the failure transport of
         // each host transport, and the null transport list with their names.
         $builder->register(WpFailureRoute::class, WpFailureRoute::class)
-            ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger]);
+            ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger])
+            ->setArgument('$policies', new Reference(DeliveryPolicies::class));
         $builder->register(WpMessengerTask::class, WpMessengerTask::class)
             ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
@@ -655,7 +656,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 MessengerConsole::FAILED_PREFIX . 'retry' => new Reference(MessengerConsoleCommands::FAILED_RETRY, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
-            ]), new Definition(SecretTextRedactor::class, [new Reference(SecretRedactorInterface::class)])]);
+            ]), new Reference(SecretRedactorInterface::class)]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }

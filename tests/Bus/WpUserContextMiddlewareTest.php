@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Bus;
 
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\Conformance\ConformanceCommandHandler;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
@@ -106,6 +107,29 @@ final class WpUserContextMiddlewareTest extends TestCase
         self::assertSame(['mine'], ConformanceCommandHandler::$handled);
         self::assertSame([42, 5], $GLOBALS['__wp_test_set_user'], 'set to 42 before the handler, back to 5 after');
         self::assertSame(5, wp_get_current_user()->ID);
+    }
+
+    #[Test]
+    public function aLimitThatWordPressCannotRebuildIsRefused(): void
+    {
+        $wiring = new BusWiring();
+
+        $wiring->task()($wiring->argument(new Envelope(new ConformanceCommand('never'), [new UserContextStamp(42, new Impersonation(7, ['course' => 3]))])));
+
+        self::assertSame([], ConformanceCommandHandler::$handled);
+        self::assertCount(1, $wiring->failure->getSent());
+        self::assertArrayNotHasKey('__wp_test_set_user', $GLOBALS);
+    }
+
+    #[Test]
+    public function aPersonWhoActedAsAnotherWithNoLimitRunsAsTheOther(): void
+    {
+        $wiring = new BusWiring();
+
+        $wiring->task()($wiring->argument(new Envelope(new ConformanceCommand('theirs'), [new UserContextStamp(42, new Impersonation(7, []))])));
+
+        self::assertSame(['theirs'], ConformanceCommandHandler::$handled);
+        self::assertSame([42, 5], $GLOBALS['__wp_test_set_user']);
     }
 
     #[Test]

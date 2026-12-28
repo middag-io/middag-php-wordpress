@@ -16,7 +16,7 @@ use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
-use Middag\Framework\Filesystem\StreamOpenFile;
+use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpPrivateDirectory;
@@ -170,7 +170,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
         $contents = @file_get_contents($file);
 
         if ($contents === false) {
-            throw $this->unreadable($path);
+            throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be read.', $path, $this->pluginSlug));
         }
 
         return $contents;
@@ -183,14 +183,9 @@ final class WpPrivateFilesystem implements FilesystemInterface
     public function open(string $path): OpenFileInterface
     {
         $file = $this->readable($path);
-        $stream = @fopen($file, 'r');
-        $state = $stream === false ? false : fstat($stream);
 
-        if ($stream === false || $state === false) {
-            throw $this->unreadable($path);
-        }
-
-        return new StreamOpenFile($stream, $state['size']);
+        // The rules of this store are checked; the framework's store opens the file.
+        return (new LocalFilesystem(\dirname($file)))->open(basename($file));
     }
 
     /**
@@ -314,11 +309,6 @@ final class WpPrivateFilesystem implements FilesystemInterface
         }
 
         return $file;
-    }
-
-    private function unreadable(string $path): MiddagInfrastructureException
-    {
-        return new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be read.', $path, $this->pluginSlug));
     }
 
     private function unwritten(string $path): MiddagInfrastructureException
