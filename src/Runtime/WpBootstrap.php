@@ -363,7 +363,8 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         // The string-hook registry behind the plugin's hook facade; the
         // framework defaults return the facade once it is bound.
-        $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true);
+        $builder->register(HookManagerInterface::class, HookManager::class)->setAutowired(true)
+            ->setArgument('$debug', '%kernel.debug%');
 
         // The channel of the version guard; the base kernel runs the guard at
         // boot step 2 with its own instances, the container holds the same pair.

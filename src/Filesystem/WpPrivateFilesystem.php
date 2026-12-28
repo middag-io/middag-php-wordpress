@@ -115,6 +115,8 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
     private bool $acceptNotInOneStep;
 
+    private bool $compareAfterWrite;
+
     /** The area of the default directory, which gets the deny files too; null for an override. */
     private ?WpPrivateDirectory $area;
 
@@ -123,10 +125,11 @@ final class WpPrivateFilesystem implements FilesystemInterface
      * @param null|string $directory          the plugin's override; the uploads default when null
      * @param null|string $basePath           the plugin's own directory, never a place for the store
      * @param bool        $acceptNotInOneStep accept that, on a disk with no hard links or a PHP with `link()` disabled, two writes of one new path at the same instant may lose one
+     * @param bool        $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the contents that were given; one that differs fails the write. It costs one more read of the file
      */
-    public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null, bool $acceptNotInOneStep = false)
+    public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null, bool $acceptNotInOneStep = false, bool $compareAfterWrite = false)
     {
-        $this->initialize($pluginSlug, $directory, $basePath, new WpDumpDirectoryProbe(), $acceptNotInOneStep);
+        $this->initialize($pluginSlug, $directory, $basePath, new WpDumpDirectoryProbe(), $acceptNotInOneStep, $compareAfterWrite);
     }
 
     /**
@@ -224,7 +227,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
             try {
                 // A short write returns fewer bytes and no error.
-                if (@file_put_contents($temporary, $contents, LOCK_EX) !== \strlen($contents) || !@chmod($temporary, WpPrivateDirectory::FILE_MODE)) {
+                if (@file_put_contents($temporary, $contents, LOCK_EX) !== \strlen($contents) || !$this->arrived($temporary, $contents) || !@chmod($temporary, WpPrivateDirectory::FILE_MODE)) {
                     throw $this->unwritten($path);
                 }
 
@@ -254,6 +257,16 @@ final class WpPrivateFilesystem implements FilesystemInterface
         if (!@unlink($file)) {
             throw new MiddagInfrastructureException(sprintf('File "%s" of the protected store of "%s" could not be deleted.', $path, $this->pluginSlug));
         }
+    }
+
+    /**
+     * Whether the file holds what was given to write, when the plugin asked to
+     * compare. It proves what the system gives back to a read, which may still
+     * come from its memory and not from the disk.
+     */
+    private function arrived(string $path, string $contents): bool
+    {
+        return !$this->compareAfterWrite || @hash_file('sha256', $path) === hash('sha256', $contents);
     }
 
     /**
@@ -344,8 +357,9 @@ final class WpPrivateFilesystem implements FilesystemInterface
         return \is_string($stored) && preg_match(self::SEGMENT_PATTERN, $stored) === 1 ? $stored : null;
     }
 
-    private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe, bool $acceptNotInOneStep): void
+    private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe, bool $acceptNotInOneStep, bool $compareAfterWrite = false): void
     {
+        $this->compareAfterWrite = $compareAfterWrite;
         $this->acceptNotInOneStep = $acceptNotInOneStep;
         $this->pluginSlug = $pluginSlug;
         $default = $directory === null ? self::defaultDirectory($pluginSlug) : null;

@@ -264,6 +264,15 @@ The 2.0 line is not stable yet, and a release candidate may change the
   past the `#[Cors]` of the route. The answer is now 400. The routes of WordPress
   and of the other plugins do not change. What to do: a page that read your route
   that way calls it with `fetch()`, and the route names the site in `#[Cors]`.
+- **`#[Cors]` that names no site opens the route to none.** It opened it to every
+  site. What to do: look for `#[Cors` without `origins` and name the sites, or
+  write `origins: ['*']` when any site may read the route.
+- **The protected store can compare what it wrote.** `compareAfterWrite: true` of
+  `WpPrivateFilesystem` reads each file back, and fails the write when it differs
+  from what was given. It is off by default.
+- **With `WP_DEBUG`, a filter of the plugin that returns nothing gives a warning,**
+  once, with the name of the callback. The value does not change. Look for a
+  forgotten `return`.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

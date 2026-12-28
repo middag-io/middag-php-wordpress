@@ -21,6 +21,8 @@ use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Runtime\WpPrivateDirectory;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClassConstant;
 
@@ -154,6 +156,31 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         } catch (MiddagInfrastructureException $failure) {
             self::assertNotInstanceOf(UnsafeStoreException::class, $failure);
         }
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function aWriteIsComparedWithWhatWasGivenOnlyWhenAsked(): void
+    {
+        // A disk that gives back something else.
+        eval('namespace Middag\WordPress\Filesystem; function hash_file(): string { return "other"; }');
+
+        $other = new WpPrivateFilesystem('acme', $this->root . '/other', compareAfterWrite: true);
+        $this->assertRefused(static fn () => $other->write('a.txt', 'given'));
+        self::assertFalse($other->exists('a.txt'));
+        self::assertSame([], glob($this->root . '/other/.wp-store-*'), 'no temporary file stays');
+
+        (new WpPrivateFilesystem('acme', $this->root . '/other'))->write('b.txt', 'given');
+        self::assertTrue($other->exists('b.txt'), 'off by default');
+    }
+
+    #[Test]
+    public function aComparedWriteOfAGoodDiskGoesThrough(): void
+    {
+        $comparing = new WpPrivateFilesystem('acme', $this->root . '/store', compareAfterWrite: true);
+        $comparing->write('good.txt', 'given');
+        self::assertSame('given', $comparing->read('good.txt'));
     }
 
     #[Test]

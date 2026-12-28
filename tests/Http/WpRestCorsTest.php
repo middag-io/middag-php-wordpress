@@ -56,6 +56,13 @@ final class WpRestCorsTest extends TestCase
     }
 
     #[Test]
+    public function aPolicyThatNamesNoSiteOpensToNone(): void
+    {
+        self::assertSame([], WpRestCors::actual(new Cors(), 'https://any.example'));
+        self::assertSame([], WpRestCors::preflight(new Cors(), 'https://any.example', 'GET'));
+    }
+
+    #[Test]
     public function credentialsAreAllowedOnlyWhenDeclared(): void
     {
         $with = new Cors(origins: ['https://good.example'], credentials: true);
