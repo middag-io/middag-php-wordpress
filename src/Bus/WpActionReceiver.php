@@ -16,7 +16,7 @@ use Closure;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
-use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Throwable;
 
@@ -30,15 +30,16 @@ use Throwable;
  *
  * @internal
  */
-final class WpActionReceiver implements ReceiverInterface
+final class WpActionReceiver implements KeepaliveReceiverInterface
 {
     private ?Envelope $last = null;
 
     /**
      * @param Closure(): int                                      $clock
      * @param list<array{args: array<string, mixed>, dueAt: int}> $rows
+     * @param null|Closure(int): void                             $moreTime asks the host for at least so many seconds from now; null when the host gives none
      */
-    public function __construct(private readonly string $transport, private readonly SerializerInterface $serializer, private readonly LoggerInterface $logger, private readonly Closure $clock, private array $rows, private readonly ?WpFailureRoute $failures = null) {}
+    public function __construct(private readonly string $transport, private readonly SerializerInterface $serializer, private readonly LoggerInterface $logger, private readonly Closure $clock, private array $rows, private readonly ?WpFailureRoute $failures = null, private readonly ?Closure $moreTime = null) {}
 
     /**
      * @return list<Envelope>
@@ -86,6 +87,17 @@ final class WpActionReceiver implements ReceiverInterface
 
     /** The row left the receiver when it was yielded; the host completes the action. */
     public function reject(Envelope $envelope): void {}
+
+    /**
+     * The work asks for more time: the host redelivers the message no sooner
+     * than `$seconds` from now. It never brings a redelivery closer.
+     */
+    public function keepalive(Envelope $envelope, ?int $seconds = null): void
+    {
+        if ($this->moreTime instanceof Closure) {
+            ($this->moreTime)($seconds ?? WpRedelivery::FAILURE_PERIOD);
+        }
+    }
 
     /**
      * The last envelope yielded, for the task's log line.

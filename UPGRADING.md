@@ -93,6 +93,7 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - **Who acts in the name of another.** `WpUserContext::getImpersonation()`
   answers null: WordPress has no "act as another user". A class of yours
   that implements `UserContextResolverInterface` adds the method.
+- **Work in the queue can ask for more time.** The five minutes after which a message is delivered again do not change. A receiver of this library now answers Symfony's `Worker::keepalive($seconds)`: on Action Scheduler, on WP-Cron and in a retry from the failure table, the message is not delivered again for at least that long from now. A shorter request changes nothing. **It is not a promise of one process at a time:** work that goes past the time it asked for can still run twice, and when the process dies the message waits for that time before it runs again. The time limit of PHP is not changed.
 <!-- end rc.20 -->
 
 ### The failure transport of a host transport (2.0.0-rc.16)

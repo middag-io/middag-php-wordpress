@@ -228,6 +228,23 @@ final class WpFailureTransportTest extends TestCase
     }
 
     #[Test]
+    public function workThatAsksForMoreTimeKeepsItsClaim(): void
+    {
+        $this->transport()->send(new Envelope(new ConformanceCommand('long')));
+        $id = (int) $this->wpdb->get_var('SELECT id FROM ' . $this->wpdb->prefix . self::TABLE);
+        $owner = $this->transport();
+        $held = $owner->find($id);
+        self::assertInstanceOf(Envelope::class, $held);
+
+        $owner->keepalive($held, 900);
+        $owner->keepalive($held, 10);
+        $this->transport()->keepalive($held, 9000);
+
+        self::assertNull($this->transportIn(WpFailureTransport::CLAIM_SECONDS + 1)->find($id), 'the claim lasts past its five minutes');
+        self::assertInstanceOf(Envelope::class, $this->transportIn(905)->find($id), 'and ends when the time asked for ends; only the owner moves it');
+    }
+
+    #[Test]
     public function anExpiredClaimIsTakenAgainAndTheOldOwnerDeletesNothing(): void
     {
         $this->transport()->send(new Envelope(new ConformanceCommand('stuck')));
@@ -311,5 +328,11 @@ final class WpFailureTransportTest extends TestCase
     private function transport(): WpFailureTransport
     {
         return new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger);
+    }
+
+    /** The transport of another process, so many seconds later. */
+    private function transportIn(int $seconds): WpFailureTransport
+    {
+        return new WpFailureTransport($this->wpdb, self::TABLE, new CommandSerializer(), $this->logger, static fn (): int => time() + $seconds);
     }
 }

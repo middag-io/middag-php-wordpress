@@ -29,7 +29,10 @@ use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+use Symfony\Component\Messenger\Event\WorkerStartedEvent;
 use Symfony\Component\Messenger\Transport\TransportInterface;
+use Symfony\Component\Messenger\Worker;
 use WP_Error;
 
 /**
@@ -91,6 +94,37 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertCount(1, $events);
         self::assertSame($original['args'][0]['id'], $events[0]['args'][0]['id']);
         self::assertEqualsWithDelta(time() + WpRedelivery::leaseDelay(0), $events[0]['timestamp'], 2);
+    }
+
+    #[Test]
+    public function moreTimeMovesTheLeaseAndNeverBringsItCloser(): void
+    {
+        [$original] = $this->send();
+        $wiring = new BusWiring();
+        $worker = null;
+        $seen = [];
+        $wiring->dispatcher->addListener(WorkerStartedEvent::class, static function (WorkerStartedEvent $event) use (&$worker): void {
+            $worker = $event->getWorker();
+        });
+        $wiring->dispatcher->addListener(WorkerMessageReceivedEvent::class, function () use (&$worker, &$seen): void {
+            self::assertInstanceOf(Worker::class, $worker);
+
+            foreach ([900, 60, 1800] as $seconds) {
+                $worker->keepalive($seconds);
+                $seen[] = array_column(self::cronEvents($this->hook), 'timestamp');
+            }
+        });
+
+        $this->runCronEventThrough($this->lease(static fn (): WpMessengerTask => $wiring->task()), $original);
+
+        self::assertCount(3, $seen);
+        self::assertCount(1, $seen[0], 'the lease moved, and there is still one');
+        self::assertEqualsWithDelta(time() + 900, $seen[0][0], 3);
+        self::assertSame($seen[0], $seen[1]);
+        self::assertCount(1, $seen[2]);
+        self::assertEqualsWithDelta(time() + 1800, $seen[2][0], 3);
+        self::assertSame(['m'], ConformanceCommandHandler::$handled);
+        self::assertSame([], self::cronEvents($this->hook), 'and the moved lease goes when the task returns');
     }
 
     #[Test]

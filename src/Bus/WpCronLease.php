@@ -91,7 +91,31 @@ final class WpCronLease
 
         $this->unscheduleLeases($hook, $id, $lease);
 
-        if ($this->run($argument)) {
+        // The work may ask for more time: the lease moves to a later moment,
+        // the new one written before the old one goes.
+        $moreTime = function (int $seconds) use (&$at, &$lease, $hook, $argument, $id): void {
+            $until = time() + $seconds;
+
+            if ($until <= $at) {
+                return;
+            }
+
+            $later = self::leaseOf($argument);
+
+            if (is_wp_error(wp_schedule_single_event($until, $hook, [$later], true))) {
+                $this->logger->warning('A WP-Cron message of transport {transport} asked for more time and its lease could not be moved; it may run twice.', [
+                    'transport' => \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?',
+                    'id' => $id,
+                ]);
+
+                return;
+            }
+
+            wp_unschedule_event($at, $hook, [$lease]);
+            [$at, $lease] = [$until, $later];
+        };
+
+        if ($this->run($argument, $moreTime)) {
             wp_unschedule_event($at, $hook, [$lease]);
         }
     }
@@ -156,14 +180,15 @@ final class WpCronLease
     /**
      * Runs the task and keeps its exception inside this callback.
      *
-     * @param array<string, mixed> $argument
+     * @param array<string, mixed>    $argument
+     * @param null|Closure(int): void $moreTime
      *
      * @return bool whether the task returned
      */
-    private function run(array $argument): bool
+    private function run(array $argument, ?Closure $moreTime = null): bool
     {
         try {
-            ($this->task)()($argument);
+            ($this->task)()($argument, $moreTime);
         } catch (Throwable $throwable) {
             $this->logger->critical('A messenger task of transport {transport} on WP-Cron threw; its lease runs it again.', [
                 'transport' => \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?',

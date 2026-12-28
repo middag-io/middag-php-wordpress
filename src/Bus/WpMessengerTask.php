@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus;
 
+use Closure;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
 use Middag\WordPress\Exception\WordPressConfigurationException;
@@ -71,8 +72,9 @@ final readonly class WpMessengerTask
 
     /**
      * @param array<array-key, mixed> $argument
+     * @param null|Closure(int): void $moreTime asks the host for at least so many seconds from now, for work that outlives the failure period
      */
-    public function __invoke(array $argument): void
+    public function __invoke(array $argument, ?Closure $moreTime = null): void
     {
         $transport = $argument['transport'] ?? null;
         $name = \is_string($transport) ? substr($transport, 0, 100) : '?';
@@ -96,7 +98,7 @@ final readonly class WpMessengerTask
         }
 
         /** @var array<string, mixed> $argument */
-        $receiver = new WpActionReceiver($transport, $this->serializer, $this->logger, static fn (): int => time(), [['args' => $argument, 'dueAt' => 0]], $this->failures);
+        $receiver = new WpActionReceiver($transport, $this->serializer, $this->logger, static fn (): int => time(), [['args' => $argument, 'dueAt' => 0]], $this->failures, $moreTime);
 
         try {
             $this->factory->run([$transport => $receiver], new WorkerRunOptions(messageLimit: 1, stopWhenIdle: true, sleepMicroseconds: 0));

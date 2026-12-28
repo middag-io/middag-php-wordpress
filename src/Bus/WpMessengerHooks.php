@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
+use Middag\WordPress\Support\ActionSchedulerSupport;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
 
@@ -38,6 +39,9 @@ final class WpMessengerHooks
     private const int REDELIVERY_PRIORITY = 20;
 
     private ?WpCronLease $lease = null;
+
+    /** The action Action Scheduler is running, of any plugin. */
+    private ?int $actionId = null;
 
     /**
      * @param Closure(): WpMessengerTask           $task
@@ -80,6 +84,9 @@ final class WpMessengerHooks
         HookSupport::addAction($this->component . self::HOOK_SUFFIX, $this->run(...), 10, 1);
 
         if (ActionSchedulerRequirement::isLoaded()) {
+            HookSupport::addAction('action_scheduler_before_execute', function (int|string $actionId): void {
+                $this->actionId = (int) $actionId;
+            }, 10, 1);
             HookSupport::addAction('action_scheduler_failed_execution', function (int|string $actionId): void {
                 ($this->redelivery)()->onFailedExecution($actionId);
             }, self::REDELIVERY_PRIORITY, 1);
@@ -113,6 +120,21 @@ final class WpMessengerHooks
             return;
         }
 
-        ($this->task)()($argument);
+        ($this->task)()($argument, $this->moreTime(...));
+    }
+
+    /**
+     * Moves the time Action Scheduler counts its failure period from, so the
+     * action that runs now is not marked failed for at least `$seconds`.
+     */
+    private function moreTime(int $seconds): void
+    {
+        if ($this->actionId === null || ActionSchedulerSupport::extendRunning($this->actionId, $this->hook(), time() + $seconds)) {
+            return;
+        }
+
+        if (ActionSchedulerSupport::status($this->actionId) !== ActionSchedulerSupport::STATUS_RUNNING) {
+            $this->logger->warning('A messenger action of {component} asked for more time after Action Scheduler gave it up; its message may run twice.', ['component' => $this->component, 'action_id' => $this->actionId]);
+        }
     }
 }

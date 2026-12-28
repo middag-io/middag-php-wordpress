@@ -19,6 +19,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
@@ -37,9 +38,9 @@ use wpdb;
  * `messenger:failed:*` command reads, claims what it reads. A row another
  * runner holds is not returned until its claim expires ({@see CLAIM_SECONDS}),
  * so two concurrent retries of the same id never run its handler twice
- * within one claim. The claim is not renewed while a handler runs: a retried
- * handler that runs longer than {@see CLAIM_SECONDS} can be claimed and run
- * again. `ack()` and `reject()` delete the row under the token; the claims an
+ * within one claim. The claim is renewed only when the work asks for more time
+ * ({@see keepalive()}): a retried handler that runs longer than the claim and
+ * asks for nothing can be claimed and run again. `ack()` and `reject()` delete the row under the token; the claims an
  * instance still holds when it is destroyed (a `show` that only listed rows)
  * are released then, and a process that dies leaves them to expire. While a
  * retry holds a row, a concurrent `show` does not list it.
@@ -51,7 +52,7 @@ use wpdb;
  *
  * @api
  */
-final class WpFailureTransport implements TransportInterface, ListableReceiverInterface, MessageCountAwareInterface
+final class WpFailureTransport implements TransportInterface, KeepaliveReceiverInterface, ListableReceiverInterface, MessageCountAwareInterface
 {
     public const int CLAIM_SECONDS = 300;
 
@@ -256,6 +257,33 @@ final class WpFailureTransport implements TransportInterface, ListableReceiverIn
             $now,
             ...$own,
         ));
+    }
+
+    /**
+     * The retried work asks for more time: the claim of its row lasts at least
+     * `$seconds` from now. It never gets shorter, and a row another retry took
+     * is left alone.
+     */
+    public function keepalive(Envelope $envelope, ?int $seconds = null): void
+    {
+        $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
+
+        if (!\is_scalar($id) || !isset($this->claims[(int) $id])) {
+            return;
+        }
+
+        $until = ($this->clock)() + ($seconds ?? self::CLAIM_SECONDS);
+        $sql = $this->wpdb->prepare(
+            'UPDATE ' . $this->tableName() . ' SET claimed_until = %d WHERE id = %d AND claim_token = %s AND claimed_until < %d',
+            $until,
+            (int) $id,
+            $this->claims[(int) $id],
+            $until,
+        );
+
+        if (\is_string($sql)) {
+            $this->wpdb->query($sql);
+        }
     }
 
     private function tableName(): string

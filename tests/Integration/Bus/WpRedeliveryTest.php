@@ -15,6 +15,8 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 use ActionScheduler;
 use ActionScheduler_LogEntry;
 use ActionScheduler_QueueCleaner;
+use ArrayObject;
+use Closure;
 use Exception;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Conformance\ConformanceCommand;
@@ -29,10 +31,14 @@ use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\NullLogger;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+use Symfony\Component\Messenger\Event\WorkerStartedEvent;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
+use Symfony\Component\Messenger\Worker;
 
 /**
  * WP-010, rules 12 to 14, against the real Action Scheduler and WP-Cron.
@@ -206,6 +212,55 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
 
         [$copy] = self::actions();
         self::assertSame(1, self::argumentOf($copy)['redelivery'], 'a run past the failure period is redelivered while it may still run: at least once');
+    }
+
+    #[Test]
+    public function workThatAsksForMoreTimeIsNotRedeliveredMeanwhile(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new ConformanceCommand('long'));
+        [$action] = self::actions();
+        $seen = $this->whileItRuns(function (Worker $worker) use ($action): array {
+            // Six minutes of work, then the cleaner of another process.
+            $this->dateLastAttempt($action, time() - 360);
+            $worker->keepalive(900);
+            $asked = $this->lastAttempt($action);
+            $worker->keepalive(60);
+            $shorter = $this->lastAttempt($action);
+            (new ActionScheduler_QueueCleaner(ActionScheduler::store()))->mark_failures(300);
+
+            return [$asked, $shorter, self::actions()];
+        });
+
+        self::runAction($action);
+
+        self::assertCount(1, $seen);
+        [$asked, $shorter, $copies] = $seen[0];
+        self::assertEqualsWithDelta(time() + 900, $asked, 3);
+        self::assertSame($asked, $shorter, 'a shorter request never brings the end closer');
+        self::assertSame([], $copies, 'no copy while the time asked for lasts');
+        self::assertSame([$action], self::actions('complete'));
+        self::assertSame(['long'], ConformanceCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function moreTimeAskedTooLateIsLoggedAndTheMessageMayRunTwice(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new ConformanceCommand('late'));
+        [$action] = self::actions();
+        $this->whileItRuns(function (Worker $worker) use ($action): array {
+            $this->dateLastAttempt($action, time() - 360);
+            (new ActionScheduler_QueueCleaner(ActionScheduler::store()))->mark_failures(300);
+            $worker->keepalive(900);
+
+            return [];
+        });
+
+        self::runAction($action);
+
+        self::assertCount(1, self::actions(), 'the copy was made before the work asked');
+        self::assertSame(['late'], ConformanceCommandHandler::$handled);
     }
 
     #[Test]
@@ -541,5 +596,46 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
     private function fallbackTransport(bool $actionScheduler): WpActionSchedulerTransport
     {
         return new WpActionSchedulerTransport('async', WpMessengerHooks::hookFor(self::GROUP), self::GROUP, new CommandSerializer(), $actionScheduler);
+    }
+
+    /**
+     * Runs a callback in the middle of the work of each message, with the
+     * worker that runs it. Its answers come in the list, in order.
+     *
+     * @param Closure(Worker): array<int, mixed> $callback
+     *
+     * @return ArrayObject<int, array<int, mixed>>
+     */
+    private function whileItRuns(Closure $callback): ArrayObject
+    {
+        $dispatcher = QueueFixtureKernel::get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $worker = null;
+
+        /** @var ArrayObject<int, array<int, mixed>> $answers */
+        $answers = new ArrayObject();
+        $dispatcher->addListener(WorkerStartedEvent::class, static function (WorkerStartedEvent $event) use (&$worker): void {
+            $worker = $event->getWorker();
+        });
+        $dispatcher->addListener(WorkerMessageReceivedEvent::class, static function () use (&$worker, $callback, $answers): void {
+            self::assertInstanceOf(Worker::class, $worker);
+            $answers[] = $callback($worker);
+        });
+
+        return $answers;
+    }
+
+    private function dateLastAttempt(int $action, int $at): void
+    {
+        global $wpdb;
+
+        $wpdb->update($wpdb->prefix . 'actionscheduler_actions', ['last_attempt_gmt' => gmdate('Y-m-d H:i:s', $at)], ['action_id' => $action]);
+    }
+
+    private function lastAttempt(int $action): int
+    {
+        global $wpdb;
+
+        return (int) strtotime($wpdb->get_var($wpdb->prepare("SELECT last_attempt_gmt FROM {$wpdb->prefix}actionscheduler_actions WHERE action_id = %d", $action)) . ' UTC');
     }
 }
