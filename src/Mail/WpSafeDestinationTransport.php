@@ -70,10 +70,19 @@ final readonly class WpSafeDestinationTransport implements TransportInterface
             return $this->transport->send($message, $envelope);
         }
 
+        // `environment` is a key that the log keeps for itself.
+        $context = ['marked_as' => $environment];
+
+        if (!$message instanceof Email) {
+            $this->logger->warning('An e-mail was not sent: the site is marked as {marked_as}, and the recipients of a message that is not an Email cannot be changed.', $context);
+
+            return null;
+        }
+
         $team = $this->team();
 
-        if (!$team instanceof Address || !$message instanceof Email) {
-            $this->logger->warning('An e-mail was not sent: the site is marked as {environment}, and the setting ' . self::SETTING . ' has no valid address.', ['environment' => $environment]);
+        if (!$team instanceof Address) {
+            $this->logger->warning('An e-mail was not sent: the site is marked as {marked_as}, and the setting ' . self::SETTING . ' has no valid address.', $context);
 
             return null;
         }
@@ -96,7 +105,8 @@ final readonly class WpSafeDestinationTransport implements TransportInterface
         }
 
         try {
-            return new Address($address);
+            // `Team <team@example.org>` too.
+            return Address::create($address);
         } catch (ExceptionInterface) {
             return null;
         }

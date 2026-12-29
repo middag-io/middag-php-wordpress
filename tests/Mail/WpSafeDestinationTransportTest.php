@@ -80,6 +80,7 @@ final class WpSafeDestinationTransportTest extends TestCase
         self::assertInstanceOf(Email::class, $message);
         self::assertInstanceOf(Envelope::class, $envelope);
         self::assertStringNotContainsString('customer', $message->toString());
+        self::assertSame([[], []], [$message->getCc(), $message->getBcc()], 'toString() leaves the Bcc out, and a transport reads it');
         self::assertSame(['team@example.org'], array_map(static fn (Address $address): string => $address->getAddress(), $envelope->getRecipients()));
         self::assertSame(['team@example.org'], array_map(static fn (Address $address): string => $address->getAddress(), $message->getTo()));
         self::assertSame('customer@example.org', $email->getTo()[0]->getAddress(), 'the message of the caller is not changed');
@@ -94,6 +95,7 @@ final class WpSafeDestinationTransportTest extends TestCase
 
             self::assertNull($this->transport($environment)->send($this->email()));
             self::assertCount($index + 1, $this->logger->lines('warning'));
+            self::assertSame($environment, $this->logger->records[$index]['context']['marked_as'] ?? null);
         }
 
         self::assertSame([], $this->sent);
@@ -109,6 +111,27 @@ final class WpSafeDestinationTransportTest extends TestCase
         yield 'development' => ['development'];
 
         yield 'local' => ['local'];
+    }
+
+    #[Test]
+    public function aMessageWhoseRecipientsCannotBeChangedIsNotSent(): void
+    {
+        $GLOBALS['__wp_test_options']['acme_mail_safe_address'] = 'team@example.org';
+
+        self::assertNull($this->transport('staging')->send(new RawMessage('To: customer@example.org'), new Envelope(new Address('from@example.org'), [new Address('customer@example.org')])));
+
+        self::assertSame([], $this->sent);
+        self::assertStringContainsString('not an Email', $this->logger->lines('warning')[0]);
+    }
+
+    #[Test]
+    public function theAddressOfTheTeamMayHaveAName(): void
+    {
+        $GLOBALS['__wp_test_options']['acme_mail_safe_address'] = 'Team <team@example.org>';
+        $this->transport('staging')->send($this->email());
+
+        self::assertCount(1, $this->sent);
+        self::assertSame('team@example.org', $this->sent[0][1]?->getRecipients()[0]->getAddress());
     }
 
     private function email(): Email
