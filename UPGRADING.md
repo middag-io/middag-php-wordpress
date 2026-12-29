@@ -16,7 +16,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 - **An e-mail after one that failed is sent.** WordPress keeps one SMTP connection for the
   process, and after a server that did not answer the next message failed too. The library
-  now closes that connection after a message of its own that failed. Nothing to do.
+  now closes that connection after a message of its own that failed. Nothing to do. A
+  message of the site itself, or of another plugin, that fails that way still costs the
+  first one of the library after it: the library does not see that failure.
 
 ### 2.0.0-rc.21
 

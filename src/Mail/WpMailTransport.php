@@ -23,6 +23,7 @@ use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Part\DataPart;
 use Symfony\Component\Mime\Part\File;
 use Symfony\Component\Mime\Part\TextPart;
+use Throwable;
 use WP_Error;
 
 /**
@@ -178,10 +179,14 @@ final class WpMailTransport extends AbstractHostTransport
             return;
         }
 
-        $connection = $mailer->getSMTPInstance();
+        try {
+            $connection = $mailer->getSMTPInstance();
 
-        if (\is_object($connection) && method_exists($connection, 'close')) {
-            $connection->close();
+            if (\is_object($connection) && method_exists($connection, 'close')) {
+                $connection->close();
+            }
+        } catch (Throwable) {
+            // The mailer may be a class of the host. Who sent hears why the message failed, and not this.
         }
     }
 

@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Mail;
 
+use Error;
 use Middag\Framework\Mail\RefusedRecipientsException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mime\Address;
 
@@ -96,6 +98,53 @@ final class WpMailTransportFailureTest extends TestCase
         yield 'it goes by the program of the server' => [false, 'mail', true, 0];
 
         yield 'another plugin refused it before PHPMailer' => [false, 'smtp', false, 0];
+    }
+
+    #[Test]
+    #[DataProvider('mailersThatThrow')]
+    public function whoSentHearsWhyTheMessageFailedWhenTheConnectionCannotBeClosed(object $mailer): void
+    {
+        $GLOBALS['phpmailer'] = $mailer;
+        $GLOBALS['__wp_test_mail_result'] = false;
+        $GLOBALS['__wp_test_mail_error'] = 'SMTP Error: data not accepted.';
+
+        try {
+            $this->transport()->send($this->email());
+            self::fail('A false return must throw.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertStringContainsString('data not accepted', $refusedRecipientsException->getMessage());
+        } finally {
+            unset($GLOBALS['phpmailer']);
+        }
+
+        self::assertSame([0, 0], [$this->hooksLeft('phpmailer_init'), $this->hooksLeft('wp_mail_failed')]);
+    }
+
+    /** @return iterable<string, array{object}> */
+    public static function mailersThatThrow(): iterable
+    {
+        yield 'it gives no connection' => [new class {
+            public string $Mailer = 'smtp';
+
+            public function getSMTPInstance(): never
+            {
+                throw new RuntimeException('no connection');
+            }
+        }];
+
+        yield 'the connection does not close' => [new class {
+            public string $Mailer = 'smtp';
+
+            public function getSMTPInstance(): object
+            {
+                return new class {
+                    public function close(): never
+                    {
+                        throw new Error('not closed');
+                    }
+                };
+            }
+        }];
     }
 
     #[Test]
