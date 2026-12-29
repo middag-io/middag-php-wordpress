@@ -980,7 +980,11 @@ if (!function_exists('wp_mail')) {
         $phpmailer->AltBody = '';
 
         $attachmentsExisted = array_map('is_file', $attachments);
-        do_action('phpmailer_init', $phpmailer);
+
+        // A `pre_wp_mail` filter answers before PHPMailer is made.
+        if ($GLOBALS['__wp_test_mail_uses_mailer'] ?? true) {
+            do_action('phpmailer_init', $phpmailer);
+        }
 
         $GLOBALS['__wp_test_mail'][] = [
             'to' => $to,

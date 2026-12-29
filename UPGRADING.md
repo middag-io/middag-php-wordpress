@@ -12,6 +12,12 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.22
+
+- **An e-mail after one that failed is sent.** WordPress keeps one SMTP connection for the
+  process, and after a server that did not answer the next message failed too. The library
+  now closes that connection after a message of its own that failed. Nothing to do.
+
 ### 2.0.0-rc.21
 
 Needs `middag-io/framework` 2.0.0-rc.42. Read

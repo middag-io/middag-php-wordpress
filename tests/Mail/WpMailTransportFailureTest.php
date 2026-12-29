@@ -51,6 +51,69 @@ final class WpMailTransportFailureTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('mailers')]
+    public function theConnectionIsClosedOnlyAfterAFailureOfPhpMailerBySmtp(bool $sent, string $way, bool $isUsed, int $closed): void
+    {
+        $connection = new class {
+            public int $closed = 0;
+
+            public function close(): void
+            {
+                ++$this->closed;
+            }
+        };
+        $mailer = new class($way, $connection) {
+            public function __construct(public string $Mailer, private readonly object $connection) {}
+
+            public function getSMTPInstance(): object
+            {
+                return $this->connection;
+            }
+        };
+        $GLOBALS['phpmailer'] = $mailer;
+        $GLOBALS['__wp_test_mail_result'] = $sent;
+        $GLOBALS['__wp_test_mail_uses_mailer'] = $isUsed;
+
+        try {
+            $this->transport()->send($this->email());
+        } catch (RefusedRecipientsException) {
+            self::assertFalse($sent);
+        } finally {
+            unset($GLOBALS['phpmailer'], $GLOBALS['__wp_test_mail_uses_mailer']);
+        }
+
+        self::assertSame($closed, $connection->closed);
+        self::assertSame(0, $this->hooksLeft('phpmailer_init'));
+    }
+
+    /** @return iterable<string, array{bool, string, bool, int}> */
+    public static function mailers(): iterable
+    {
+        yield 'it failed' => [false, 'smtp', true, 1];
+
+        yield 'it was sent' => [true, 'smtp', true, 0];
+
+        yield 'it goes by the program of the server' => [false, 'mail', true, 0];
+
+        yield 'another plugin refused it before PHPMailer' => [false, 'smtp', false, 0];
+    }
+
+    #[Test]
+    public function aMailerThatIsNoPhpMailerIsLeftAlone(): void
+    {
+        $GLOBALS['phpmailer'] = (object) ['Mailer' => 'smtp'];
+        $GLOBALS['__wp_test_mail_result'] = false;
+
+        $this->expectException(RefusedRecipientsException::class);
+
+        try {
+            $this->transport()->send($this->email());
+        } finally {
+            unset($GLOBALS['phpmailer']);
+        }
+    }
+
+    #[Test]
     #[DataProvider('failures')]
     public function whoWasRefusedIsOnlyWhoWordPressNames(string $failure, array $refused, array $unknown): void
     {

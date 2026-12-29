@@ -45,6 +45,10 @@ use WP_Error;
  * `refused` has the recipients that the text of the failure names, which is all
  * that WordPress says, and `unknown` has the others, who may have received it.
  *
+ * WordPress keeps one PHPMailer for the whole process. When a message of this
+ * transport fails, the SMTP connection of that PHPMailer is closed, so the next
+ * message of the process does not go into one that stopped in the middle.
+ *
  * This transport sends no part of a message, and every hook it adds for the call is removed in a
  * `finally`.
  *
@@ -106,7 +110,11 @@ final class WpMailTransport extends AbstractHostTransport
         $temporary = [];
         $failure = null;
         $sent = false;
+        $isMailerUsed = false;
 
+        $markMailer = static function () use (&$isMailerUsed): void {
+            $isMailerUsed = true;
+        };
         $captureFailure = static function (WP_Error $error) use (&$failure): void {
             $failure = $error;
         };
@@ -120,6 +128,7 @@ final class WpMailTransport extends AbstractHostTransport
             $attachments = $this->attachmentFiles($parts, $temporary);
 
             HookSupport::addAction('wp_mail_failed', $captureFailure);
+            HookSupport::addAction('phpmailer_init', $markMailer);
             if ($html !== null && $text !== null) {
                 HookSupport::addAction('phpmailer_init', $altBody);
             }
@@ -128,6 +137,12 @@ final class WpMailTransport extends AbstractHostTransport
                 $sent = wp_mail($to, (string) $email->getSubject(), $html ?? $text ?? '', $headers, $attachments);
             } finally {
                 HookSupport::removeAction('wp_mail_failed', $captureFailure);
+                HookSupport::removeAction('phpmailer_init', $markMailer);
+
+                // A send that WordPress did not make by PHPMailer has no connection of it.
+                if (!$sent && $isMailerUsed) {
+                    $this->closeConnection($GLOBALS['phpmailer'] ?? null);
+                }
                 HookSupport::removeAction('phpmailer_init', $altBody);
             }
         } finally {
@@ -148,6 +163,25 @@ final class WpMailTransport extends AbstractHostTransport
                 unknown: array_values(array_filter($envelope->getRecipients(), static fn (Address $recipient): bool => !\in_array($recipient, $refused, true))),
                 reason: 'wp_mail() could not send the message: ' . $this->withoutPersonalData($reason, $email),
             );
+        }
+    }
+
+    /**
+     * Closes the SMTP connection of PHPMailer, and changes no setting of it. Not by
+     * its `smtpClose()`, which says goodbye first: a server that does not answer
+     * would make the request wait its whole limit once more. A mailer of the host
+     * that is not a PHPMailer, or one that does not send by SMTP, is left alone.
+     */
+    private function closeConnection(mixed $mailer): void
+    {
+        if (!\is_object($mailer) || ($mailer->Mailer ?? null) !== 'smtp' || !method_exists($mailer, 'getSMTPInstance')) {
+            return;
+        }
+
+        $connection = $mailer->getSMTPInstance();
+
+        if (\is_object($connection) && method_exists($connection, 'close')) {
+            $connection->close();
         }
     }
 
