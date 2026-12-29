@@ -117,7 +117,7 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         self::assertStringContainsString('started with its tables of before', $this->log());
         self::assertSame(60, $GLOBALS['__wp_test_transient_expiry']['lifecycle_upgrade_told'] ?? null);
 
-        LifecycleKernel::reset();
+        WpKernel::resetAll();
         LifecycleKernel::init();
 
         self::assertSame(1, substr_count($this->log(), 'started with its tables of before'), 'once a minute, and not in each page');

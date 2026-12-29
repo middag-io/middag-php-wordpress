@@ -27,6 +27,7 @@ use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\HeldCommand;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
@@ -281,14 +282,20 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
     }
 
     #[Test]
-    public function theLeaseOfATypeThatHoldsGoesToTheFailureTable(): void
+    #[TestWith(['abcd1234', WpFailureRoute::HELD])]
+    #[TestWith([null, WpFailureRoute::HELD_NOT_SEEN])]
+    public function theLeaseOfATypeThatHoldsGoesToTheFailureTable(?string $token, string $reason): void
     {
         (new WpActionSchedulerTransport('async', $this->hook, self::GROUP, new CommandSerializer(), false))->send(new Envelope(new HeldCommand('charge')));
         $events = self::cronEvents($this->hook);
         usort($events, static fn (array $a, array $b): int => $a['timestamp'] <=> $b['timestamp']);
         [$original, $lease] = $events;
-        // The one that its run wrote.
-        $lease['args'][0]['lease'] = 'abcd1234';
+
+        // The one that its run wrote, or the one of the message, which nobody ran.
+        if ($token !== null) {
+            $lease['args'][0]['lease'] = $token;
+        }
+
         // The original left the cron array, and its process died.
         wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
         $wiring = new BusWiring();
@@ -300,7 +307,7 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertSame([], self::cronEvents($this->hook));
         $rows = $wiring->keptRows();
         self::assertCount(1, $rows);
-        self::assertStringContainsString(WpFailureRoute::HELD, (string) $rows[0]['headers']);
+        self::assertStringContainsString($reason, (string) $rows[0]['headers']);
     }
 
     #[Test]
