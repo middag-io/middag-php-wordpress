@@ -973,7 +973,7 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 
 The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR, unless the WordPress rule below says otherwise.
 
-The WordPress support window is the latest major and the previous one. The previous major leaves the window 6 months after the new major ships. A security backport that WordPress ships for an older major as a courtesy does not keep that major in the window.
+The WordPress support window is the latest major and the ones before it that did not leave yet: now 7.0, 7.1 and 7.2. A major leaves the window 6 months after the new major ships. A security backport that WordPress ships for an older major as a courtesy does not keep that major in the window.
 
 One copy of this library is loaded per PHP process. PHP keeps the classes of the first autoloader that resolves them, so on a site with several plugins built on this adapter the version that loads first serves all of them. Every plugin on the site must accept the loaded version, and a plugin that needs a newer MINOR must say so in its own requirements.
 
@@ -1663,8 +1663,10 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
   coerces a non-empty string to `true`, so the table is still the derived
   one.
 - `WpPluginOptions` takes `maxRedeliveries` (1 to 50, 5 by default): the
-  redeliveries of a delivery that never completed before it goes to the
-  failure table.
+  redeliveries of what no retry strategy counts, before it goes to the
+  failure table: a delivery that does not decode, and one that never began
+  because the plugin was inactive or did not boot. The retry strategy of
+  the transport counts every other lost delivery.
 - `WpMessengerTask` and `WpMessengerHooks` are `@internal`, and the
   constructors of `WpActionSchedulerTransport` and `WpFailureTransport` are
   `@internal`: a plugin declares DSNs, the factories build the transports.

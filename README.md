@@ -459,7 +459,9 @@ its four. Where it says `local`, `development` or `staging`:
 
 - every e-mail that the plugin sends by the mailer of the container goes to one
   address, the setting `mail_safe_address` of the plugin
-  (`ACME_MAIL_SAFE_ADDRESS`, or the option `acme_mail_safe_address`), and to
+  (`ACME_MAIL_SAFE_ADDRESS`, or the option `acme_mail_safe_address`, with the
+  prefixes of its `WpConfigResolver`; a plugin that registered none reads
+  `MIDDAGLIB_MAIL_SAFE_ADDRESS` and `middaglib_mail_safe_address`), and to
   nobody else. Without a valid one, nothing is sent, and the log has a line;
 - the administrator sees a notice that says so.
 
@@ -488,10 +490,25 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   Action Scheduler or of WP-Cron, inside a process of the site. What was running
   when that process ended waits for the time of a lost delivery, 5 minutes by
   default, and runs again.
+- **It does not make strict what it does not write.** The writes of the library are
+  strict, and the ones that your code sends straight through `$wpdb` keep the mode of
+  WordPress, where a required column that is missing is saved empty. So do a write read by
+  `fetch()` or `fetchAll()`, a `WITH ... UPDATE` on MySQL, a `LOAD DATA`, a
+  `CREATE TABLE ... SELECT`, and any write on a database that is not MySQL or MariaDB.
+- **The end `held` is only for work that was lost.** A message that waits for a person
+  because its process died is in the failure table as held. When the handler itself decides
+  that a person has to look, it throws the exception of Symfony that is not tried
+  again, and the message is in the same table, as a failure.
+- **A message that a person repeats runs at once.** `messenger:failed:retry` runs it in the
+  process of the command, and does not put it back in the queue. Nobody else takes it
+  meanwhile.
+- **It names a type that declares nothing in each process that loses one.** The warning
+  about a type with no `onLost` comes once for each process, and here each turn is another
+  process, so the same type can be named more than once.
 - **It does not always know that the object cache is off.** WordPress gives one
   answer to "it is not there" and to "the server is off". The pool writes a small
-  entry to know, so the first reading waits twice, and then nobody waits for the
-  pause of the cache. A drop-in that keeps the entries in the memory of the request
+  entry to know, once in each request that reads an entry that is not there. So the first
+  reading waits twice, and then nobody waits for the pause of the cache. A drop-in that keeps the entries in the memory of the request
   while its server is off hides it.
 
 ### Boot diagnostics

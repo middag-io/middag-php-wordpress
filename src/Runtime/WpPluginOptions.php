@@ -61,7 +61,7 @@ final readonly class WpPluginOptions
      * @param null|string  $containerDirectory where the compiled container is dumped; the uploads default when null
      * @param class-string $flashBag           the session's flash bag: FlashBag (a message lives until it is read) or AutoExpireFlashBag (exactly one request)
      * @param null|string  $privateDirectory   the protected store; <uploads basedir>/middaglib-private/<plugin slug>-<segment> when null
-     * @param int          $maxRedeliveries    how many times the host redelivers what no retry strategy counts (a delivery that does not decode, one that waited for a plugin that did not boot) before it goes to the failure table; 1 to 50
+     * @param int          $maxRedeliveries    how many times the host redelivers what no retry strategy counts (a delivery that does not decode, one that never began because the plugin was inactive or did not boot) before it goes to the failure table; 1 to 50
      * @param null|string  $scheduleTimezone   the time zone of a `#[RecurringCommand]` cron that names none, such as `America/Sao_Paulo`; UTC when null
      *
      * @throws InvalidArgumentException when a value does not match its pattern
