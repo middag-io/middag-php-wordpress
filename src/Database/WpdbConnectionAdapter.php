@@ -560,9 +560,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $physical = $this->physicalTable($table);
         $this->assertColumns($record);
+        $values = self::withNumbersForBools($record);
 
         $this->beforeWrite();
-        $result = $this->strict->run(fn (): bool|int => $this->wpdb->insert($physical, $record), $this->mysqli());
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->insert($physical, $values), $this->mysqli());
         $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed.', $table)) : null;
         $this->afterWrite();
 
@@ -584,9 +585,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $id = $record['id'];
         unset($record['id']);
+        $values = self::withNumbersForBools($record);
 
         $this->beforeWrite();
-        $result = $this->strict->run(fn (): bool|int => $this->wpdb->update($physical, $record, ['id' => $id]), $this->mysqli());
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->update($physical, $values, ['id' => $id]), $this->mysqli());
         $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed.', $table)) : null;
         $this->afterWrite();
 
@@ -643,6 +645,19 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         foreach ($this->fetchAll($sql, $params) as $row) {
             yield $row;
         }
+    }
+
+    /**
+     * `$wpdb` writes `false` as an empty text, which a column of numbers refuses in
+     * the strict mode. It goes as `0`, as in {@see execute()}.
+     *
+     * @param array<string, mixed> $record
+     *
+     * @return array<string, mixed>
+     */
+    private static function withNumbersForBools(array $record): array
+    {
+        return array_map(static fn (mixed $value): mixed => is_bool($value) ? (int) $value : $value, $record);
     }
 
     /**
