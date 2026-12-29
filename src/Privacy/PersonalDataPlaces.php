@@ -145,7 +145,11 @@ final readonly class PersonalDataPlaces
             $messages[] = sprintf('"%s" kept %d item(s): %s.', $place, $count, $reason);
         }
 
-        return ['items_removed' => $erasure->erased + $erasure->anonymized > 0, 'items_retained' => $messages !== [], 'messages' => $messages, 'done' => true];
+        foreach ($erasure->expiring as $days => $count) {
+            $messages[] = sprintf('"%s" has %d item(s) that are gone by themselves within %d day(s).', $place, $count, $days);
+        }
+
+        return ['items_removed' => $erasure->erased + $erasure->anonymized + $erasure->detached > 0, 'items_retained' => $messages !== [], 'messages' => $messages, 'done' => true];
     }
 
     /**

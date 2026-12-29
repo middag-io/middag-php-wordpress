@@ -51,6 +51,7 @@ final readonly class WpDumpParametersPass implements CompilerPassInterface
         'middag.environment',
         'middag.event_dispatcher.registered',
         'middag.facade_base',
+        'middag.log.app_part',
         'middag.messenger.failure_transport',
         'middag.messenger.routing',
         'middag.messenger.topology_recorded',

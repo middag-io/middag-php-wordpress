@@ -16,6 +16,7 @@ use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Filesystem\DigestMismatchException;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
@@ -198,12 +199,14 @@ final class WpPrivateFilesystem implements FilesystemInterface
      * hard link, such a write is refused, unless the store was built to accept
      * that risk.
      *
+     * @throws DigestMismatchException       when `$sha256` was given and is not the one of the contents
      * @throws MiddagConflictException       when the path has a file and the call does not ask to replace it
      * @throws UnsafeStoreException          when the store cannot refuse a taken path in one step, or its folder takes no new file
      * @throws MiddagInfrastructureException when the path is refused or the file cannot be written
      */
-    public function write(string $path, string $contents, bool $replace = false): void
+    public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void
     {
+        DigestMismatchException::check($contents, $sha256);
         $file = $this->resolve($path, true);
 
         if (is_link($file) || (file_exists($file) && !is_file($file))) {
