@@ -286,7 +286,7 @@ final class RestNonceOverHttpTest extends TestCase
     {
         $data = json_decode($body, true);
 
-        return \is_array($data) ? ($data['code'] ?? null) : null;
+        return \is_array($data) ? ($data['code'] ?? $data['error'] ?? null) : null;
     }
 
     /**

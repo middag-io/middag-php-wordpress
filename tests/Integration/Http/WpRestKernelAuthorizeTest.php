@@ -44,7 +44,7 @@ final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
 
         self::assertSame(401, $response->get_status());
         self::assertSame('unauthorized', $this->code($response));
-        self::assertSame(['status' => 401, 'error' => 'unauthorized', 'request' => WpRequestId::current()], $response->get_data()['data'] ?? null);
+        self::assertSame(['success' => false, 'error' => 'unauthorized', 'message' => 'Unauthorized', 'request' => WpRequestId::current()], $response->get_data(), 'the envelope of the kernel, and nothing else');
         self::assertSame([], ItemsController::$ran);
     }
 
@@ -69,7 +69,7 @@ final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
 
             self::assertSame(403, $response->get_status(), (string) $index);
             self::assertSame('csrf_token_mismatch', $this->code($response), (string) $index);
-            self::assertSame(['status' => 403, 'error' => 'csrf_token_mismatch', 'request' => WpRequestId::current()], $response->get_data()['data'] ?? null);
+            self::assertSame(['success' => false, 'error' => 'csrf_token_mismatch', 'message' => 'Forbidden', 'request' => WpRequestId::current()], $response->get_data());
         }
 
         self::assertSame([], ItemsController::$ran);

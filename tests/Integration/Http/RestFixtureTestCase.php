@@ -142,7 +142,7 @@ abstract class RestFixtureTestCase extends TestCase
     {
         $data = $response->get_data();
 
-        return \is_array($data) && \is_string($data['code'] ?? null) ? $data['code'] : null;
+        return \is_array($data) && \is_string($data['error'] ?? null) ? $data['error'] : null;
     }
 
     protected function logger(): RecordingLogger
