@@ -26,6 +26,7 @@ use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\QueueFixtureKernel;
+use Middag\WordPress\Tests\Integration\EndsAConnection;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -38,6 +39,8 @@ use wpdb;
  */
 final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTestCase
 {
+    use EndsAConnection;
+
     private RecordingLogger $logger;
 
     /** @var list<object> */
@@ -205,8 +208,7 @@ final class WpRecurringSchedulerIntegrationTest extends MessengerIntegrationTest
         self::assertCount(1, $this->dispatched, 'each schedule has its own turn');
 
         // The process dies: the server frees the turn, and nothing expires.
-        $process->close();
-        remove_filter('query', [$process, 'remove_placeholder_escape'], 0);
+        self::endConnection($process);
         $scheduler->tick($chain->fingerprint);
         self::assertCount(2, $this->dispatched);
         $scheduler->tick($chain->fingerprint);

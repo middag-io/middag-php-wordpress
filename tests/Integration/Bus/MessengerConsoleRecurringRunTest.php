@@ -21,6 +21,7 @@ use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
+use Middag\WordPress\Tests\Integration\EndsAConnection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -40,6 +41,8 @@ use wpdb;
  */
 final class MessengerConsoleRecurringRunTest extends TestCase
 {
+    use EndsAConnection;
+
     /** @var list<array{object, int, bool}> */
     private array $dispatched = [];
 
@@ -102,8 +105,7 @@ final class MessengerConsoleRecurringRunTest extends TestCase
         self::assertSame([], $this->dispatched);
         self::assertStringContainsString('already running', $output->fetch());
 
-        $process->close();
-        remove_filter('query', [$process, 'remove_placeholder_escape'], 0);
+        self::endConnection($process);
         self::assertSame(Command::SUCCESS, $this->console()->run([RunRecurringCommand::NAME, 'PruneCommand'], new BufferedOutput()));
         self::assertCount(1, $this->dispatched);
     }
