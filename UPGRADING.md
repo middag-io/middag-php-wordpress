@@ -94,6 +94,7 @@ WordPress too.
   the table, the column or the key, and no value of the row. It keeps only a sentence of the
   server that the library knows: any other one, such as one in another language or the text
   of a trigger, becomes `The database refused it, with the error 1644 (SQLSTATE 45000).`
+  A repeated key is a `MiddagDuplicateRecordException`, and its cause has the number.
   What to do: code that looks for a text in the message catches
   `MiddagDuplicateRecordException`, or reads `getCode()`.
 - **The console of the queue says the type of an unexpected error, and the log has the
