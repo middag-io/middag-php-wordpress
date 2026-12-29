@@ -52,7 +52,7 @@ final class MailCasesTest extends WordPressTestCase
     protected static function known(): array
     {
         return [
-            'm03' => new Known(Outcome::Fails, 'A server that did not answer is the same exception as one that was not there. WordPress writes the `Message-ID` of each message itself. Its mailer keeps the connection that broke, so the next message of the same process fails too, and the one after that goes.', [1 => ['outcome', 'message_id'], 2 => ['outcome', 'message_id']]),
+            'm03' => new Known(Outcome::Fails, 'A server that did not answer is the same exception as one that was not there. WordPress writes the `Message-ID` of each message itself.', [1 => ['outcome', 'message_id'], 2 => ['message_id']]),
             'm11' => new Known(Outcome::NotHere, 'WordPress and its mailer have no limit of files. What `wp_mail()` cannot do is refused before, such as an inline part or two files with one name.', [1 => ['error', 'sent']]),
             'm17' => new Known(Outcome::NotHere, 'WordPress has no switch of the mail to look at. A plugin that stops it with `pre_wp_mail` answers yes or no by itself, and the library passes it on: with a yes, who sent hears that it was taken.', [1 => ['outcome', 'code', 'again', 'refused']]),
         ];
