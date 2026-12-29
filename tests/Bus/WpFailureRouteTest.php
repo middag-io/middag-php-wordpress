@@ -18,11 +18,15 @@ use Middag\Framework\Bus\Conformance\ConformanceCommand;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Enum\OnLost;
 use Middag\WordPress\Bus\WpFailureRoute;
+use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
  * What happens to a lost delivery: the application decides, then the type,
@@ -68,6 +72,54 @@ final class WpFailureRouteTest extends TestCase
     {
         self::assertFalse($this->route([])->holdsWhenLost('async', ['body' => 'x', 'headers' => ['type' => 'No\Such']]));
         self::assertSame([], $this->logger->records);
+    }
+
+    /**
+     * A lost delivery counts as a failed attempt of its type: each one waits what
+     * the type says, and after the last one there is no other.
+     */
+    #[Test]
+    public function aLostDeliveryHasTheAttemptsAndTheWaitsOfItsType(): void
+    {
+        $wiring = new BusWiring();
+        $route = $wiring->route(new MultiplierRetryStrategy(3, 30_000, 2, 0, 0.0));
+        $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
+        $waits = [];
+
+        while (\is_array($next = $route->nextAttempt(BusWiring::TRANSPORT, $argument))) {
+            $waits[] = $next['seconds'];
+            $argument = $next['argument'];
+        }
+
+        self::assertFalse($next);
+        self::assertSame([30, 60, 120], $waits);
+        self::assertSame(3, RedeliveryStamp::getRetryCountFromEnvelope($wiring->serializer->decode(['body' => $argument['body'], 'headers' => $argument['headers']])));
+    }
+
+    #[Test]
+    public function nothingCountsADeliveryThatDoesNotDecodeOrATransportWithNoStrategy(): void
+    {
+        $wiring = new BusWiring();
+        $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
+
+        self::assertNull($wiring->route()->nextAttempt(BusWiring::TRANSPORT, $argument));
+        self::assertNull($wiring->route($wiring->retry)->nextAttempt('gone', $argument));
+        self::assertNull($wiring->route($wiring->retry)->nextAttempt(BusWiring::TRANSPORT, ['body' => '{', 'headers' => []]));
+    }
+
+    /**
+     * What a copy adds always fits in what the transport leaves free.
+     */
+    #[Test]
+    public function theCountOfTheAttemptsFitsInTheReserveOfACopy(): void
+    {
+        $wiring = new BusWiring();
+        $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
+        $next = $wiring->route($wiring->retry)->nextAttempt(BusWiring::TRANSPORT, $argument);
+        self::assertIsArray($next);
+        $added = \strlen((string) wp_json_encode([WpRedelivery::copy($next['argument'], 10, 9_999_999_999)])) - \strlen((string) wp_json_encode([$argument]));
+
+        self::assertLessThanOrEqual(WpRedelivery::COPY_RESERVE, $added);
     }
 
     /**

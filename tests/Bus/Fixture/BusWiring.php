@@ -32,6 +32,7 @@ use Symfony\Component\Messenger\Handler\HandlerDescriptor;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
+use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -107,11 +108,11 @@ final readonly class BusWiring
     /**
      * The way to the plugin's failure table, over a recording `wpdb`.
      */
-    public function route(): WpFailureRoute
+    public function route(?RetryStrategyInterface $strategy = null): WpFailureRoute
     {
         $table = new WpFailureTransport($this->failureDb, self::FAILURE_TABLE, $this->serializer, $this->logger);
 
-        return new WpFailureRoute(new ServiceLocator([self::TRANSPORT => static fn (): WpFailureTransport => $table]), $this->serializer, $this->logger);
+        return new WpFailureRoute(new ServiceLocator([self::TRANSPORT => static fn (): WpFailureTransport => $table]), $this->serializer, $this->logger, strategies: $strategy instanceof RetryStrategyInterface ? new ServiceLocator([self::TRANSPORT => static fn (): RetryStrategyInterface => $strategy]) : null);
     }
 
     /**

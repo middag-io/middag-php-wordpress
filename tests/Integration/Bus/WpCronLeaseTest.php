@@ -32,6 +32,7 @@ use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerStartedEvent;
+use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\Messenger\Worker;
 use WP_Error;
@@ -193,6 +194,40 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertCount(1, $rows, 'it reached the failure table');
         self::assertSame('async', $rows[0]['transport']);
         self::assertStringContainsString('after 2 redeliveries', (string) $rows[0]['headers']);
+    }
+
+    /**
+     * A lease that runs says that the attempt before it was lost: the strategy of
+     * the transport counts it, whatever the cap of the plugin says.
+     */
+    #[Test]
+    public function aLostAttemptIsOneOfTheAttemptsOfItsType(): void
+    {
+        [$original] = $this->send('dying');
+        wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
+        $wiring = new BusWiring();
+        $ran = 0;
+        $lease = static function () use (&$ran, $wiring): WpCronLease {
+            // Each run of WP-Cron is another process, which dies in the work.
+            return new WpCronLease(self::GROUP, static function () use (&$ran): never {
+                ++$ran;
+
+                throw new RuntimeException('The process died.');
+            }, new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(new MultiplierRetryStrategy(1, 60_000, 1, 0, 0.0)));
+        };
+        $this->runCronEventThrough($lease(), $original);
+
+        for ($turn = 0; $turn < 2; ++$turn) {
+            $events = self::cronEvents($this->hook);
+            self::assertCount(1, $events);
+            wp_unschedule_event($events[0]['timestamp'], $this->hook, $events[0]['args']);
+            $this->runCronEventThrough($lease(), $events[0]);
+        }
+
+        self::assertSame(2, $ran, 'the original, and the one retry of its type');
+        self::assertSame([], self::cronEvents($this->hook));
+        self::assertCount(1, $wiring->keptRows());
+        self::assertStringContainsString(WpFailureRoute::LAST_LOST, (string) $wiring->keptRows()[0]['headers']);
     }
 
     #[Test]

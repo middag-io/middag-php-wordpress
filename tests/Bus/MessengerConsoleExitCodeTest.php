@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Bus;
 
 use Middag\WordPress\Bus\MessengerConsole;
+use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -36,6 +38,13 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 final class MessengerConsoleExitCodeTest extends TestCase
 {
     private int $ran = 0;
+
+    private RecordingLogger $logger;
+
+    protected function setUp(): void
+    {
+        $this->logger = new RecordingLogger();
+    }
 
     /**
      * @param list<string> $argv
@@ -97,14 +106,15 @@ final class MessengerConsoleExitCodeTest extends TestCase
     }
 
     #[Test]
-    public function aCommandThatFailsAnswersOneAndHidesOnlyTheSecret(): void
+    public function ofACommandThatFailsTheTerminalShowsTheTypeAndTheLogHasTheDetail(): void
     {
         [$code, $text] = $this->call(['remove', '7', '--force']);
 
         self::assertSame(1, $code);
-        self::assertStringContainsString('The server <mail.example> refused message 7', $text);
-        self::assertStringContainsString('password=', $text);
-        self::assertStringNotContainsString('k-111', $text);
+        self::assertStringContainsString('RuntimeException', $text);
+        self::assertStringContainsString(WpRequestId::current(), $text);
+        self::assertStringNotContainsString('refused message', $text);
+        self::assertCount(1, $this->logger->lines('error'));
     }
 
     #[Test]
@@ -121,7 +131,7 @@ final class MessengerConsoleExitCodeTest extends TestCase
         $dispatcher->addListener(ConsoleEvents::ERROR, static function (ConsoleErrorEvent $event) use (&$errors): void {
             $errors[] = $event->getError()->getMessage();
         });
-        $console = new MessengerConsole(new ServiceLocator(['messenger:failed:show' => static fn (): Command => $command]), dispatcher: $dispatcher);
+        $console = new MessengerConsole(new ServiceLocator(['messenger:failed:show' => static fn (): Command => $command]), $this->logger, dispatcher: $dispatcher);
 
         self::assertSame(2, $console->run(['show', '--nothing'], new BufferedOutput()));
         self::assertSame([], $errors);
@@ -160,7 +170,7 @@ final class MessengerConsoleExitCodeTest extends TestCase
             }
         };
         $output = new BufferedOutput();
-        $code = (new MessengerConsole(new ServiceLocator([MessengerConsole::FAILED_PREFIX . 'remove' => static fn (): Command => $remove]), terminal: $terminal))->run($argv, $output);
+        $code = (new MessengerConsole(new ServiceLocator([MessengerConsole::FAILED_PREFIX . 'remove' => static fn (): Command => $remove]), $this->logger, terminal: $terminal))->run($argv, $output);
 
         return [$code, $output->fetch()];
     }

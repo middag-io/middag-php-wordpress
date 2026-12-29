@@ -72,15 +72,37 @@ final class WpCronLease
         // A WP-Cron argument carries the number of the attempt it is: the
         // original is 0, its lease 1. It runs while it is at most the last
         // redelivery, so both hosts run `$maxRedeliveries` redeliveries.
-        if ($this->failures instanceof Closure && WpRedelivery::capped($redelivery - 1, $this->maxRedeliveries)) {
-            $this->giveUp($hook, $id, $argument, $redelivery, sprintf('the delivery never completed after %d redeliveries', $redelivery - 1));
+        // It holds for what no retry strategy counts: a delivery that does not
+        // decode, and one that waited for a plugin that did not boot.
+        $capped = WpRedelivery::capped($redelivery - 1, $this->maxRedeliveries);
 
-            return;
+        // A lease that runs says that the attempt before it was lost, which is a
+        // failed attempt of its type. Its wait has passed already.
+        if ($this->failures instanceof Closure && isset($argument['lease'])) {
+            $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
+
+            if (($this->failures)()->holdsWhenLost($transport, $argument)) {
+                $this->giveUp($hook, $id, $argument, $redelivery, WpFailureRoute::HELD);
+
+                return;
+            }
+
+            $next = ($this->failures)()->nextAttempt($transport, $argument);
+
+            if ($next === false) {
+                $this->giveUp($hook, $id, $argument, $redelivery, WpFailureRoute::LAST_LOST);
+
+                return;
+            }
+
+            if ($next !== null) {
+                $argument = $next['argument'];
+                $capped = false;
+            }
         }
 
-        // A lease that runs says that the attempt before it was lost.
-        if ($this->failures instanceof Closure && isset($argument['lease']) && ($this->failures)()->holdsWhenLost(\is_string($argument['transport'] ?? null) ? $argument['transport'] : '?', $argument)) {
-            $this->giveUp($hook, $id, $argument, $redelivery, WpFailureRoute::HELD);
+        if ($this->failures instanceof Closure && $capped) {
+            $this->giveUp($hook, $id, $argument, $redelivery, sprintf('the delivery never completed after %d redeliveries', $redelivery - 1));
 
             return;
         }

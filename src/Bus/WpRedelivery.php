@@ -62,6 +62,12 @@ use Throwable;
  * {@see WpFailureRoute}, and the failed action is retired. When the table
  * refuses it, the claim is released and the next reconcile tries again.
  *
+ * **A lost delivery is a failed attempt of its type.** The retry strategy of the
+ * transport says how many there are and how long each waits
+ * ({@see WpFailureRoute::nextAttempt()}); after the last one the message goes to
+ * the failure table the same way. The cap above holds only for what no strategy
+ * counts, such as a delivery that does not decode.
+ *
  * **A type that holds.** The first lost delivery of a message whose type
  * declares `#[Delivery(onLost: OnLost::Hold)]` goes to the failure table the
  * same way, and waits there for a person: nobody knows whether the work ran.
@@ -93,8 +99,8 @@ final readonly class WpRedelivery
     /** The start of the log line of an action that went to the failure table. */
     public const string NOTE_FAILURE_TABLE = 'Sent to the failure table';
 
-    /** The characters a copy adds to the argument the transport wrote: `redelivery` and `supersedes`. */
-    public const int COPY_RESERVE = 64;
+    /** The characters a copy adds to the argument the transport wrote: `redelivery`, `supersedes` and the stamp with the count of the attempts. */
+    public const int COPY_RESERVE = 320;
 
     /**
      * @param null|Closure(): WpFailureRoute $failures        the way to the failure table; null keeps redelivering past the cap
@@ -295,12 +301,25 @@ final readonly class WpRedelivery
 
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
 
-        if ($this->failures instanceof Closure && self::capped($redelivery, $this->maxRedeliveries)) {
-            return $this->giveUp($actionId, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
-        }
+        $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
+        $seconds = self::delay($redelivery);
 
-        if ($this->failures instanceof Closure && ($this->failures)()->holdsWhenLost(\is_string($argument['transport'] ?? null) ? $argument['transport'] : '?', $argument)) {
-            return $this->giveUp($actionId, $argument, WpFailureRoute::HELD);
+        if ($this->failures instanceof Closure) {
+            if (($this->failures)()->holdsWhenLost($transport, $argument)) {
+                return $this->giveUp($actionId, $argument, WpFailureRoute::HELD);
+            }
+
+            $next = ($this->failures)()->nextAttempt($transport, $argument);
+
+            if ($next === false) {
+                return $this->giveUp($actionId, $argument, WpFailureRoute::LAST_LOST);
+            }
+
+            if ($next !== null) {
+                ['argument' => $argument, 'seconds' => $seconds] = $next;
+            } elseif (self::capped($redelivery, $this->maxRedeliveries)) {
+                return $this->giveUp($actionId, $argument, sprintf('the delivery never completed after %d redeliveries', $redelivery));
+            }
         }
 
         $copy = self::copy($argument, $redelivery + 1, $actionId);
@@ -310,7 +329,7 @@ final readonly class WpRedelivery
         }
 
         try {
-            $copyId = ActionSchedulerSupport::scheduleSingle(time() + self::delay($redelivery), $hook, [$copy], $this->component);
+            $copyId = ActionSchedulerSupport::scheduleSingle(time() + $seconds, $hook, [$copy], $this->component);
         } catch (WpTransportException $wpTransportException) {
             $this->logger->critical('The redelivery of a failed messenger action of {component} was not scheduled; the next reconcile tries again.', [
                 'component' => $this->component,

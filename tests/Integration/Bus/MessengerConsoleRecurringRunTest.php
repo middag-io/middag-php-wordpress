@@ -24,6 +24,7 @@ use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -136,6 +137,6 @@ final class MessengerConsoleRecurringRunTest extends TestCase
 
         return new MessengerConsole(new ServiceLocator([
             RunRecurringCommand::NAME => static fn (): Command => new RunRecurringCommand($catalog, $bus, new WpRecurringTurn('acme'), $logger),
-        ]));
+        ]), new NullLogger());
     }
 }

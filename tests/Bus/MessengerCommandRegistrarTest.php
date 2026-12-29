@@ -19,6 +19,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -142,6 +143,6 @@ final class MessengerCommandRegistrarTest extends TestCase
         return new MessengerCommandRegistrar(new MessengerConsole(new ServiceLocator([
             'messenger:failed:retry' => static fn (): Command => $retry,
             RunRecurringCommand::NAME => static fn (): Command => $run,
-        ])), 'acme');
+        ]), new NullLogger()), 'acme');
     }
 }
