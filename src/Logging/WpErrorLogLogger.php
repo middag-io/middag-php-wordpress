@@ -109,8 +109,9 @@ final class WpErrorLogLogger extends AbstractLogger
                 continue;
             }
 
+            // PHP 8.5 warns when it makes the text of NAN by itself.
             if ($value === null || \is_scalar($value) || $value instanceof Stringable) {
-                $text = str_replace($placeholder, (string) $value, $text);
+                $text = str_replace($placeholder, \is_float($value) && is_nan($value) ? 'NAN' : (string) $value, $text);
                 unset($leftover[$key]);
             }
         }
