@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 use Middag\WordPress\Tests\Cases\Host\FrameworkCases;
 
-// A new WordPress for each process: its database and its uploads, which go away at the end.
+// A new WordPress for each process: its database, its uploads and its temporary folder, which go away at the end.
 
 require_once __DIR__ . '/autoload.php';
 
@@ -29,13 +29,20 @@ foreach (['WORDPRESS_DIR', 'WORDPRESS_DB_HOST', 'WORDPRESS_DB_USER', 'WORDPRESS_
     $server = new PDO("mysql:host={$host};port={$port}", (string) getenv('WORDPRESS_DB_USER'), (string) getenv('WORDPRESS_DB_PASSWORD'));
     $server->exec("CREATE DATABASE {$name} CHARACTER SET utf8mb4");
     mkdir($uploads);
+    // The library leaves marks in the temporary folder, and other processes read them.
+    $temporary = dirname((string) getenv('WORDPRESS_DIR')) . "/temporary-{$name}";
+    mkdir($temporary);
+    putenv("TMPDIR={$temporary}");
+    if (sys_get_temp_dir() !== $temporary) {
+        throw new RuntimeException('PHP had already chosen the temporary folder of the system.');
+    }
     putenv("CASES_DB_NAME={$name}");
     putenv("CASES_UPLOADS={$uploads}");
     $process = getmypid();
-    register_shutdown_function(static function () use ($server, $name, $uploads, $process): void {
+    register_shutdown_function(static function () use ($server, $name, $uploads, $temporary, $process): void {
         if (getmypid() === $process) {
             $server->exec("DROP DATABASE {$name}");
-            exec('rm -rf ' . escapeshellarg($uploads));
+            exec('rm -rf ' . escapeshellarg($uploads) . ' ' . escapeshellarg($temporary));
         }
     });
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/install.php') . ' 2>&1', $output, $code);

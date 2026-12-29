@@ -84,7 +84,7 @@ final class CacheAdapter
     {
         $text = (string) json_encode($case['steps']);
         CaseClock::$now = CaseClock::START;
-        // What another case said about the server that was off.
+        // What another case said about the server that was off, in the temporary folder of this process (Host/bootstrap.php).
         array_map(unlink(...), glob(sys_get_temp_dir() . '/cache-pause-*') ?: []);
         Store::reset(str_contains($text, '"area":"list"'));
         $this->entries = new Entries($server);

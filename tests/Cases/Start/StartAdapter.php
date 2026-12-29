@@ -13,17 +13,17 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Cases\Start;
 
 use FilesystemIterator;
+use LogicException;
 use Middag\Framework\Tests\Cases\Access\WebServer;
 use Middag\Framework\Tests\Cases\Injection\Parts;
 use Middag\Framework\Tests\Cases\TemporaryProject;
-use Middag\WordPress\Tests\Cases\Host\CaseKernel;
 use Middag\WordPress\Tests\Cases\Host\FrameworkCases;
 use Middag\WordPress\Tests\Cases\Host\HostedApplication;
 use Middag\WordPress\Tests\Cases\Host\Site;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use ReflectionMethod;
 use SplFileInfo;
+use stdClass;
 use Symfony\Component\DependencyInjection\Attribute\When;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -94,7 +94,7 @@ final class StartAdapter
     }
 
     /**
-     * What a plugin has after the start is the container that it reads.
+     * Asks the container that a plugin has after the start, and not its declared type.
      *
      * @param array<string, mixed> $step
      *
@@ -102,10 +102,25 @@ final class StartAdapter
      */
     public function bind(array $step): array
     {
-        // It is said to be one that is only read, and has nothing to add a part with.
-        $type = (string) (new ReflectionMethod(CaseKernel::class, 'container'))->getReturnType();
+        try {
+            $container = (new HostedApplication($this->sites[$step['app'] ?? '']['project']->directory, []))->container();
 
-        return ['error' => array_diff(get_class_methods($type), ['get', 'has']) === [] ? 'already_started' : null];
+            if (!method_exists($container, 'set')) {
+                return ['error' => 'already_started'];
+            }
+
+            $part = new stdClass();
+
+            try {
+                $container->set($step['name'], $part);
+            } catch (LogicException) {
+                return ['error' => 'already_started'];
+            }
+
+            return ['error' => $container->get($step['name']) === $part ? null : 'not_kept'];
+        } finally {
+            Site::forget();
+        }
     }
 
     /**
