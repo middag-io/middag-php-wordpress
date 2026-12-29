@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Mail;
 
+use Error;
 use Middag\Framework\Mail\RefusedRecipientsException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mime\Address;
 
@@ -48,6 +50,116 @@ final class WpMailTransportFailureTest extends TestCase
 
         self::assertSame(0, $this->hooksLeft('wp_mail_failed'));
         self::assertCount(1, $this->sent(), 'one wp_mail() call carries the whole message');
+    }
+
+    #[Test]
+    #[DataProvider('mailers')]
+    public function theConnectionIsClosedOnlyAfterAFailureOfPhpMailerBySmtp(bool $sent, string $way, bool $isUsed, int $closed): void
+    {
+        $connection = new class {
+            public int $closed = 0;
+
+            public function close(): void
+            {
+                ++$this->closed;
+            }
+        };
+        $mailer = new class($way, $connection) {
+            public function __construct(public string $Mailer, private readonly object $connection) {}
+
+            public function getSMTPInstance(): object
+            {
+                return $this->connection;
+            }
+        };
+        $GLOBALS['phpmailer'] = $mailer;
+        $GLOBALS['__wp_test_mail_result'] = $sent;
+        $GLOBALS['__wp_test_mail_uses_mailer'] = $isUsed;
+
+        try {
+            $this->transport()->send($this->email());
+        } catch (RefusedRecipientsException) {
+            self::assertFalse($sent);
+        } finally {
+            unset($GLOBALS['phpmailer'], $GLOBALS['__wp_test_mail_uses_mailer']);
+        }
+
+        self::assertSame($closed, $connection->closed);
+        self::assertSame(0, $this->hooksLeft('phpmailer_init'));
+    }
+
+    /** @return iterable<string, array{bool, string, bool, int}> */
+    public static function mailers(): iterable
+    {
+        yield 'it failed' => [false, 'smtp', true, 1];
+
+        yield 'it was sent' => [true, 'smtp', true, 0];
+
+        yield 'it goes by the program of the server' => [false, 'mail', true, 0];
+
+        yield 'another plugin refused it before PHPMailer' => [false, 'smtp', false, 0];
+    }
+
+    #[Test]
+    #[DataProvider('mailersThatThrow')]
+    public function whoSentHearsWhyTheMessageFailedWhenTheConnectionCannotBeClosed(object $mailer): void
+    {
+        $GLOBALS['phpmailer'] = $mailer;
+        $GLOBALS['__wp_test_mail_result'] = false;
+        $GLOBALS['__wp_test_mail_error'] = 'SMTP Error: data not accepted.';
+
+        try {
+            $this->transport()->send($this->email());
+            self::fail('A false return must throw.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertStringContainsString('data not accepted', $refusedRecipientsException->getMessage());
+        } finally {
+            unset($GLOBALS['phpmailer']);
+        }
+
+        self::assertSame([0, 0], [$this->hooksLeft('phpmailer_init'), $this->hooksLeft('wp_mail_failed')]);
+    }
+
+    /** @return iterable<string, array{object}> */
+    public static function mailersThatThrow(): iterable
+    {
+        yield 'it gives no connection' => [new class {
+            public string $Mailer = 'smtp';
+
+            public function getSMTPInstance(): never
+            {
+                throw new RuntimeException('no connection');
+            }
+        }];
+
+        yield 'the connection does not close' => [new class {
+            public string $Mailer = 'smtp';
+
+            public function getSMTPInstance(): object
+            {
+                return new class {
+                    public function close(): never
+                    {
+                        throw new Error('not closed');
+                    }
+                };
+            }
+        }];
+    }
+
+    #[Test]
+    public function aMailerThatIsNoPhpMailerIsLeftAlone(): void
+    {
+        $GLOBALS['phpmailer'] = (object) ['Mailer' => 'smtp'];
+        $GLOBALS['__wp_test_mail_result'] = false;
+
+        $this->expectException(RefusedRecipientsException::class);
+
+        try {
+            $this->transport()->send($this->email());
+        } finally {
+            unset($GLOBALS['phpmailer']);
+        }
     }
 
     #[Test]
