@@ -1218,8 +1218,8 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * One `warning` per build when the plugin left the settings reader with the
-     * library's own names (WP-002): every plugin that names none reads the same
+     * One `warning` per build when the plugin registered the settings reader with
+     * no prefix (WP-002): every plugin that does it reads the same
      * `middaglib_` options and `MIDDAGLIB_` variables, so one gets the values
      * of another.
      */

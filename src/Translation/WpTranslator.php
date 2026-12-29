@@ -116,7 +116,7 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
 
         if ($translated === null) {
             // A locale that is not installed has no text, and the current one may have it.
-            if ($this->missing instanceof MissingTexts && !$this->has($id, $domain)) {
+            if ($this->missing instanceof MissingTexts && !$this->isKnown($id, $domain)) {
                 $this->missing->nowhere($id, $domain ?? 'messages', $locale ?? $this->getLocale());
             }
 
@@ -132,6 +132,11 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
     }
 
     public function has(string $id, ?string $domain = null, ?string $locale = null): bool
+    {
+        return $this->isKnown($id, $domain, $locale);
+    }
+
+    private function isKnown(string $id, ?string $domain, ?string $locale = null): bool
     {
         $textDomain = $this->textDomainOf($domain);
 

@@ -238,7 +238,8 @@ final readonly class WpBootstrap implements BootstrapInterface
     public function configure(ContainerBuilder $builder): void
     {
         // Platform adapters for the framework's host-bridge contracts.
-        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class);
+        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)
+            ->setArguments(WpConfigResolver::argumentsOf($this->component->componentName()));
         $builder->register(UserContextResolverInterface::class, WpUserContext::class);
         $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class);
         $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)

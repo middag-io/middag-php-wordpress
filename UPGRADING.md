@@ -26,6 +26,18 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
   the request, and the detail is in the log under that id. Before, the report had the text
   of the error. What a check answers with `CheckResult::fail()` is shown as before. What
   to do: a check that throws to explain itself answers with `CheckResult::fail()`.
+- **The settings of a plugin have the name of its component.** A plugin that gave no
+  prefix read `MIDDAGLIB_*` and `middaglib_*`, the same names as every other plugin that
+  gave none. The component `acme-shop` now reads `ACME_SHOP_*` and `acme_shop_*`. What
+  is only under the old name still answers, so no site loses what it has saved, and the
+  log has one `warning` a day for each setting, with the old and the new name. An empty
+  value under the new name counts: the old one does not come back. When two plugins have
+  settings under the old names, both read the same value, as before, until each one has
+  its own; do not remove an old one while another plugin still reads it.
+  What to do: save the new options with the values of the old ones, change the option
+  name of your settings screen and rename the variables of the server. A plugin that
+  passes its own prefixes changes nothing. One that registers `WpConfigResolver` with no
+  argument keeps the old names and the warning: take that registration out.
 
 ### 2.0.0-rc.22
 

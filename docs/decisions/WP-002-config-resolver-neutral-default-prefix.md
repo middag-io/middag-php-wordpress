@@ -39,7 +39,7 @@ This record uses no Symfony component of its own. The container that carries the
 ## Deliberate exceptions
 
 - **The base kernel keeps static state.** `HostKernelInterface` has static entries, so `WpKernel` keeps a closed list of static points, keyed by plugin class where they hold plugin state: today the instance map, with the serving-plugin record and the shutdown-guard flag to join it (WP-011).
-- **The config resolver and the hookfile names default to a library marker.** A plugin that configures nothing reads `MIDDAGLIB_` / `middaglib_` keys, with one `warning` per build of its container; an unconfigured key is recognisable as such, and no plugin name reaches a third-party consumer.
+- **The hookfile names default to a library marker,** and so does a config resolver made by hand with no prefix. No plugin name reaches a third-party consumer. Amendment of 2026-12-29: the config resolver of the kernel has the prefixes of the component name, and reads the marker only for a setting that has no value of its own, with a `warning`, so that a site keeps what it saved.
 - **The Inertia configuration is process-wide.** Only the serving plugin's `InertiaRequestListener` writes it, on the main request (WP-011).
 
 ## Tests that prove it
@@ -49,7 +49,8 @@ This record uses no Symfony component of its own. The container that carries the
 | The adapter's static points are the closed list of WP-011 | tests/Architecture/WpStaticSurfaceListTest::theStaticPointsAreTheClosedList | coded |
 | The base kernel keeps one instance per plugin kernel class, and boot is per plugin | tests/Runtime/KernelSlotPerPluginTest::twoPluginKernelsKeepTheirOwnInstance, ::aStaticEntryNeverReadsAnotherPluginsKernel | coded |
 | Config prefixes default to the neutral marker and are injectable | test `tests/Config/WpConfigResolverTest.php` | coded |
-| A plugin that names no settings is told in the log when its container is built | tests/Runtime/SharedSettingsWarningTest::aPluginThatNamesNoSettingsIsToldWhenItsContainerIsBuilt, ::aPluginWithItsOwnNamesIsNotWarned | coded |
+| The settings of a plugin have the names of its component, and the shared ones answer behind them with a warning | tests/Config/WpConfigResolverTest::aComponentReadsItsOwnNamesAndThenTheSharedOnesAndSaysSo; tests/Runtime/SharedSettingsWarningTest::thePluginThatSaysNothingReadsTheNamesOfItsComponentAndThenTheSharedOnes | coded |
+| A plugin that registers the reader with no name is told in the log when its container is built | tests/Runtime/SharedSettingsWarningTest::aPluginThatRegistersTheReaderWithNoNameIsToldWhenItsContainerIsBuilt, ::aPluginWithItsOwnNamesIsNotWarned | coded |
 | Routing namespaces derive from the injected component name | test `tests/Architecture/RoutingBrandLiteralTest.php` | coded |
 | No plugin-named default anywhere in `src/`, comments and docblocks included | test `tests/Architecture/NoPluginNamedDefaultTest.php` | coded |
 | Kernel, identity injection, config resolution and defaults | doc `docs-middag-dev:docs/framework/reference/adapters/wordpress/configuration.md` | coded |
