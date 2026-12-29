@@ -116,7 +116,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         };
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('syntax error');
+        $this->expectExceptionMessage('wpdb query failed.');
 
         (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->execute('UPDATE wp_t SET a = 1');
     }
@@ -430,7 +430,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         };
 
         $this->expectException(WordPressDatabaseException::class);
-        $this->expectExceptionMessage('Unknown column');
+        $this->expectExceptionMessage('wpdb query failed.');
 
         (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->fetch('SELECT nope FROM wp_t');
     }
@@ -526,7 +526,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         } catch (WordPressDatabaseException $wordPressDatabaseException) {
             self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
             self::assertStringContainsString('may be committed', $wordPressDatabaseException->getMessage());
-            self::assertStringContainsString('does not exist', (string) $wordPressDatabaseException->getPrevious()?->getMessage());
+            self::assertStringContainsString('does not exist', (string) $wordPressDatabaseException->getPrevious()?->getPrevious()?->getMessage());
         }
 
         self::assertSame(0, $adapter->transactionDepth());
@@ -576,8 +576,8 @@ final class WpdbConnectionAdapterTest extends TestCase
         }
 
         self::assertInstanceOf(WordPressDatabaseException::class, $inner);
-        self::assertStringContainsString('does not exist', $inner->getMessage());
-        self::assertSame('deadlock', $inner->getPrevious()?->getMessage());
+        self::assertStringContainsString('does not exist', (string) $inner->getPrevious()?->getMessage());
+        self::assertSame('deadlock', $inner->getPrevious()?->getPrevious()?->getMessage());
         self::assertSame(0, $adapter->transactionDepth());
         // The failed ROLLBACK TO escalates to a full ROLLBACK at once; the
         // outermost boundary rolls back again when it ends.
@@ -689,7 +689,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         };
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('duplicate entry');
+        $this->expectExceptionMessage('wpdb insert into [t] failed.');
 
         (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->insert('t', ['title' => 'x']);
     }
@@ -716,7 +716,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         };
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('lock timeout');
+        $this->expectExceptionMessage('wpdb update of [t] failed.');
 
         (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->update('t', ['id' => 7, 'title' => 'x']);
     }
@@ -745,7 +745,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         };
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('lock timeout');
+        $this->expectExceptionMessage('wpdb delete from [wp_t] failed.');
 
         (new WpdbConnectionAdapter($failing, new WpTableNames($failing, '')))->delete('wp_t', ['id' => 1]);
     }

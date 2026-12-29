@@ -20,6 +20,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpPluginOptions;
@@ -93,11 +94,11 @@ final class WpSchemaUpgraderTest extends TestCase
 
         $this->wpdb->tables = [];
 
-        // A fresh lock held by another request: this run does nothing and leaves the lock alone.
+        // A fresh lock held by another request: this run says so, does nothing and leaves the lock alone.
         $GLOBALS['__wp_test_options'][self::VERSION] = 0;
         $GLOBALS['__wp_test_options'][self::LOCK] = time();
         $GLOBALS['__wp_test_dbdelta'] = [];
-        $this->upgrader->run();
+        $this->assertAnotherRuns($this->upgrader);
         self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
         self::assertSame(0, $GLOBALS['__wp_test_options'][self::VERSION]);
         self::assertArrayHasKey(self::LOCK, $GLOBALS['__wp_test_options']);
@@ -215,7 +216,7 @@ final class WpSchemaUpgraderTest extends TestCase
         $GLOBALS['__wp_test_options'][self::LOCK] = $old;
         $GLOBALS['__wp_test_named_lock'] = '0';
 
-        $this->upgraderWith(static fn (): never => self::fail('Its request still runs.'))->run();
+        $this->assertAnotherRuns($this->upgraderWith(static fn (): never => self::fail('Its request still runs.')));
 
         self::assertSame($old, $GLOBALS['__wp_test_options'][self::LOCK]);
         self::assertSame(1, $GLOBALS['__wp_test_options'][self::VERSION]);
@@ -236,7 +237,7 @@ final class WpSchemaUpgraderTest extends TestCase
             ++$runs;
         });
 
-        $upgrader->run();
+        $this->assertAnotherRuns($upgrader);
         self::assertSame(0, $runs);
 
         $GLOBALS['__wp_test_options'][self::LOCK] = (time() - 121) . '|dead';
@@ -307,7 +308,7 @@ final class WpSchemaUpgraderTest extends TestCase
     {
         $GLOBALS['__wp_test_options'][self::LOCK] = time() - 119;
 
-        $this->upgrader->run();
+        $this->assertAnotherRuns($this->upgrader);
 
         self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
         self::assertTrue($this->upgrader->isBehind());
@@ -381,5 +382,15 @@ final class WpSchemaUpgraderTest extends TestCase
         $adapter = new WpDbDeltaSchemaBuilderAdapter($this->wpdb, new WpTableNames($this->wpdb, 'acme_'), $builder);
 
         return new WpSchemaUpgrader(WpMigrationRunner::make($builder, $adapter, new VersionTracker(self::VERSION)), 3, beforeUpgrade: $step);
+    }
+
+    private function assertAnotherRuns(WpSchemaUpgrader $upgrader): void
+    {
+        try {
+            $upgrader->run();
+            self::fail('Nobody was told that another one runs.');
+        } catch (WpSchemaUpgradeRunningException $wpSchemaUpgradeRunningException) {
+            self::assertStringContainsString('Nothing was applied', $wpSchemaUpgradeRunningException->getMessage());
+        }
     }
 }

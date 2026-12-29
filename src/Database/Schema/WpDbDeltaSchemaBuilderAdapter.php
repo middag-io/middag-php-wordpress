@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Support\HookSupport;
@@ -309,7 +310,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
             return null;
         }
 
-        return [$query, $error];
+        return [$query, WpDatabaseError::withoutValues($error)];
     }
 
     /**
@@ -655,7 +656,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $this->wpdb->query($sql);
 
         if ($this->wpdb->last_error !== '') {
-            throw new MiddagPersistenceException(sprintf('Schema statement failed: %s', $this->wpdb->last_error));
+            throw new MiddagPersistenceException(sprintf('Schema statement failed: %s', WpDatabaseError::withoutValues($this->wpdb->last_error)));
         }
     }
 

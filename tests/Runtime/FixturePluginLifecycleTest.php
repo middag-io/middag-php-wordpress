@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Runtime;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
@@ -25,6 +26,7 @@ use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Container\ContainerInterface;
 
 /**
  * WP-011, lifecycle: `activate()` builds plain objects and never boots: it
@@ -85,6 +87,31 @@ final class FixturePluginLifecycleTest extends DumpTestCase
             $GLOBALS['__wp_test_cleared_hooks'],
         );
         parent::tearDown();
+    }
+
+    /**
+     * A page does not wait for the upgrade of another request, and does not stop
+     * for it; whoever activates the plugin is told.
+     */
+    #[Test]
+    public function aPageStartsWhileAnotherRequestUpgradesTheTablesAndAnActivationIsTold(): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        $GLOBALS['__wp_test_options']['lifecycle_schema_version_lock'] = time() . '|other';
+
+        try {
+            LifecycleKernel::activate();
+            self::fail('The activation said nothing.');
+        } catch (WpSchemaUpgradeRunningException) {
+            self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+        }
+
+        LifecycleKernel::init();
+
+        self::assertInstanceOf(ContainerInterface::class, LifecycleKernel::container());
+        self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+        self::assertStringContainsString('started with its tables of before', $this->log());
     }
 
     #[Test]

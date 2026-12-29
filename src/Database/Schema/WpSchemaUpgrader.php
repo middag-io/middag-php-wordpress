@@ -18,6 +18,7 @@ use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Bus\WpFailureTable;
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Database\WpTableNames;
@@ -117,7 +118,8 @@ final readonly class WpSchemaUpgrader
     }
 
     /**
-     * @throws LogicException when `$wpdb` is not loaded: without it no lock can be taken
+     * @throws WpSchemaUpgradeRunningException when another request or command runs this upgrade now: nothing was applied
+     * @throws LogicException                  when `$wpdb` is not loaded: without it no lock can be taken
      */
     public function run(): void
     {
@@ -131,7 +133,12 @@ final readonly class WpSchemaUpgrader
         $held = $this->acquire($wpdb, $lock);
 
         if ($held === null) {
-            return;
+            // The other one may have finished meanwhile.
+            if ($this->runner->freshInstalledVersion() >= $this->targetVersion) {
+                return;
+            }
+
+            throw new WpSchemaUpgradeRunningException();
         }
 
         try {
@@ -207,7 +214,7 @@ final readonly class WpSchemaUpgrader
         // dbDelta() reports no failure: the table itself is the answer.
         // A server with lower_case_table_names keeps the name in lower case.
         if (strtolower((string) $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name)))) !== strtolower($name)) {
-            throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error === '' ? '.' : ': ' . $error));
+            throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error === '' ? '.' : ': ' . WpDatabaseError::withoutValues($error)));
         }
     }
 

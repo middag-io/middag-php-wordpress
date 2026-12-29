@@ -269,7 +269,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         }
 
         self::assertInstanceOf(WordPressDatabaseException::class, $inner);
-        self::assertSame('nested', $inner->getPrevious()?->getMessage());
+        self::assertSame('nested', $inner->getPrevious()?->getPrevious()?->getMessage());
         self::assertSame(0, $this->connection->transactionDepth());
         self::assertSame(['outer', 'nested'], $this->labels());
     }
@@ -400,7 +400,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         }
 
         self::assertInstanceOf(WordPressDatabaseException::class, $deadlock);
-        self::assertStringContainsString('Deadlock', $deadlock->getMessage());
+        self::assertStringContainsString('Deadlock', (string) $deadlock->getPrevious()?->getMessage());
         self::assertSame(['one', 'two'], $this->labels());
     }
 
