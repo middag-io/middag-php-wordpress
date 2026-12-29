@@ -17,6 +17,7 @@ use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\ContentsChangedException;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Filesystem\DigestMismatchException;
 use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
@@ -156,6 +157,20 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
             self::fail('A name longer than the disk takes was accepted.');
         } catch (MiddagInfrastructureException $failure) {
             self::assertNotInstanceOf(UnsafeStoreException::class, $failure);
+        }
+    }
+
+    #[Test]
+    public function otherContentsThanTheOnesThatTheSenderSaidAreNotWritten(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/sent');
+        $store->write('a.txt', 'first', sha256: hash('sha256', 'first'));
+
+        try {
+            $store->write('a.txt', 'cut', replace: true, sha256: hash('sha256', 'the whole'));
+            self::fail('The write was not refused.');
+        } catch (DigestMismatchException) {
+            self::assertSame('first', $store->read('a.txt'));
         }
     }
 
