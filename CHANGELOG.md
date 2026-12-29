@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.0-rc.22](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.21...v2.0.0-rc.22) (2026-12-29)
+
+
+### Bug Fixes
+
+* **kernel:** require the framework that explains a service given ready ([31450f6](https://github.com/middag-io/middag-php-wordpress/commit/31450f6d51deb0216aeea4d1827657a7850ed8ae))
+* **mail:** close the SMTP connection after a message that failed ([9ccb32c](https://github.com/middag-io/middag-php-wordpress/commit/9ccb32cd78424ddc613a5eca296918fa516f545e))
+* **mail:** keep the failure of the message when the connection cannot be closed ([d090f58](https://github.com/middag-io/middag-php-wordpress/commit/d090f58d3fb06e276276893d5698c943d14a6e87))
+
 ## [2.0.0-rc.21](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.20...v2.0.0-rc.21) (2026-12-29)
 
 
