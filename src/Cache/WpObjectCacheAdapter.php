@@ -79,6 +79,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
     private ?bool $persistent = null;
 
+    /** Whether the server took an entry in this request: a reading that finds nothing does not ask again. */
+    private bool $answered = false;
+
     private readonly DefaultMarshaller $marshaller;
 
     /**
@@ -226,6 +229,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
             if ($persistent) {
                 $saved = wp_cache_set($id, [$value], $this->group, $lifetime);
+                $this->answered = $saved;
             } else {
                 $wrapped = $this->encode($value);
 
@@ -279,6 +283,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      * exception, as the pools of Symfony do, so whoever guards it stops asking
      * for a while and clears later what was not cleared now.
      *
+     * A clear always asks. A reading asks until the server answered once in this
+     * request: after that, an entry that is not there is computed, which is right
+     * either way, and saving it tells when the server is off.
+     *
      * A drop-in that keeps the entries in the memory of the request when its
      * server is off takes this one too, and nothing tells that it is off.
      *
@@ -286,7 +294,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     private function assertAnswers(): void
     {
-        if (!wp_cache_set(self::PROBE, 1, $this->group, self::PROBE_LIFETIME)) {
+        $this->answered = wp_cache_set(self::PROBE, 1, $this->group, self::PROBE_LIFETIME);
+
+        if (!$this->answered) {
             throw new WordPressAdapterException('The object cache does not answer.');
         }
     }
@@ -313,7 +323,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             $found = false;
             $stored = wp_cache_get($id, $this->group, false, $found);
 
-            if (!$found) {
+            if (!$found && !$this->answered) {
                 $this->assertAnswers();
             }
 

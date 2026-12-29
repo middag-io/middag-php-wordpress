@@ -13,9 +13,11 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Cache;
 
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
+use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionMethod;
 
 /**
  * @internal
@@ -101,5 +103,76 @@ final class WpObjectCacheAdapterBackendTest extends WpCacheTestCase
         } finally {
             unset($GLOBALS['__wp_test_object_cache_off']);
         }
+    }
+
+    #[Test]
+    public function aReadingWithTheServerOffIsAFailureAndNotAnEntryThatIsNotThere(): void
+    {
+        $this->useDropIn(true);
+        $logger = new RecordingLogger();
+        $pool = new WpObjectCacheAdapter('acme');
+        $pool->setLogger($logger);
+        $GLOBALS['__wp_test_object_cache_off'] = true;
+
+        try {
+            self::assertFalse($pool->getItem('k')->isHit());
+            $causes = array_map(static fn (array $record): string => ($record['context']['exception'] ?? null) instanceof WordPressAdapterException ? $record['context']['exception']->getMessage() : '', $logger->records);
+            self::assertContains('The object cache does not answer.', $causes);
+        } finally {
+            unset($GLOBALS['__wp_test_object_cache_off']);
+        }
+    }
+
+    #[Test]
+    public function aClearWithTheServerOffIsAFailure(): void
+    {
+        $this->useDropIn(true);
+        $pool = new WpObjectCacheAdapter('acme');
+        $GLOBALS['__wp_test_object_cache_off'] = true;
+        $this->expectException(WordPressAdapterException::class);
+
+        try {
+            $pool->clear();
+        } finally {
+            unset($GLOBALS['__wp_test_object_cache_off']);
+        }
+    }
+
+    #[Test]
+    public function aReadingThatFindsNothingAsksTheServerOnceInTheRequest(): void
+    {
+        $this->useDropIn(true);
+        $pool = new WpObjectCacheAdapter('acme');
+        $pool->hasItem('first');
+        $kept = $GLOBALS['__wp_test_object_cache']['acme'] ?? [];
+        self::assertNotSame([], $kept);
+        $GLOBALS['__wp_test_object_cache']['acme'] = [];
+
+        for ($i = 0; $i < 50; ++$i) {
+            self::assertFalse($pool->hasItem('k' . $i));
+        }
+
+        self::assertArrayNotHasKey('~answers', $GLOBALS['__wp_test_object_cache']['acme']);
+    }
+
+    /** WordPress remembers what was not there, and another request may have written it since. */
+    #[Test]
+    public function aTransientThatWasMissingIsLookedForAgain(): void
+    {
+        $this->useDropIn(false);
+        $pool = new WpObjectCacheAdapter('acme');
+
+        foreach (['_transient_', '_transient_timeout_'] as $prefix) {
+            $GLOBALS['__wp_test_object_cache']['options']['notoptions'] = [$prefix . 'acme_' . $this->idOf($pool, 'k') => true, 'other' => true];
+
+            self::assertFalse($pool->hasItem('k'));
+
+            self::assertSame(['other' => true], $GLOBALS['__wp_test_object_cache']['options']['notoptions'], $prefix);
+        }
+    }
+
+    private function idOf(WpObjectCacheAdapter $pool, string $key): string
+    {
+        return (string) (new ReflectionMethod($pool, 'getId'))->invoke($pool, $key);
     }
 }
