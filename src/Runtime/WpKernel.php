@@ -367,7 +367,7 @@ abstract class WpKernel implements HostKernelInterface
      * actions, events, options and failure table, and the dump directory),
      * the plugin's {@see onUninstall()} and the clearing of the session
      * sweep. On a network, a site that fails is logged and the next one runs;
-     * on a single install the failure reaches WordPress. It keeps the protected store (`WpPrivateFilesystem`): the files
+     * on a single install the failure reaches WordPress. It removes the version of the tables and the sessions of the plugin. It keeps the protected store (`WpPrivateFilesystem`): the files
      * are the plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
@@ -730,8 +730,9 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The uninstall of the current site: the cleanup that needs no container,
-     * the plugin's step, and the session sweep, which goes also when the
-     * plugin's step throws.
+     * the plugin's step, and then what a boot during it may have written, which
+     * goes also when that step throws: the session sweep, the sessions and the
+     * version of the tables.
      */
     private static function uninstallSite(WpPluginOptions $options): void
     {
@@ -741,6 +742,11 @@ abstract class WpKernel implements HostKernelInterface
             static::onUninstall();
         } finally {
             CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+            delete_option($options->versionOption());
+
+            if (GlobalsSupport::wpdb() instanceof wpdb) {
+                (new WpSessionGarbageCollector(new WpComponentContext($options->componentName, '')))->removeAll();
+            }
         }
     }
 

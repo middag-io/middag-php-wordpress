@@ -24,6 +24,8 @@ use wpdb;
  */
 class FakeSchemaWpdb extends wpdb
 {
+    public string $usermeta = 'wp_usermeta';
+
     /** @var array<string, array{columns: list<string>, indexes: array<string, list<string>>}> */
     public array $tables = [];
 

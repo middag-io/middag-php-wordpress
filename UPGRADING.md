@@ -46,6 +46,12 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
   as before, and with `acceptNotWhole: true` it writes straight into the file that is
   there. A write that stops halfway then leaves half of the file. A new file is still
   refused there.
+- **The uninstall takes the version of the tables and the sessions too,** on every site
+  of the network: only the ones of the plugin, some at a time. The tables of the plugin
+  stay, as before, unless `onUninstall()` drops them. What to do: when your plugin keeps
+  its tables, know that a reinstall is an install over them, and
+  `beforeSchemaUpgrade()` receives 0 as the version. Code in `onUninstall()` that
+  deleted these rows can go.
 
 ### 2.0.0-rc.22
 

@@ -68,14 +68,29 @@ final readonly class WpSessionGarbageCollector
             throw new InvalidArgumentException('The batch size is at least 1.');
         }
 
-        return $this->collectLoggedIn($batch) + (wp_using_ext_object_cache() ? 0 : $this->collectAnonymous($batch));
+        return $this->remove($batch, time());
     }
 
-    private function collectLoggedIn(int $batch): int
+    /**
+     * Deletes every session record of the component, expired or not, and returns
+     * how many: the uninstall of the plugin. The anonymous ones are of the current
+     * site, and the logged-in ones of the whole network, where the user meta is.
+     * Under an external object cache the anonymous ones expire by themselves.
+     */
+    public function removeAll(int $batch = 500): int
+    {
+        return $this->remove(max(1, $batch), PHP_INT_MAX);
+    }
+
+    private function remove(int $batch, int $until): int
+    {
+        return $this->collectLoggedIn($batch, $until) + (wp_using_ext_object_cache() ? 0 : $this->collectAnonymous($batch, $until));
+    }
+
+    private function collectLoggedIn(int $batch, int $until): int
     {
         $wpdb = WpGlobals::wpdb();
         $like = $wpdb->esc_like(WpSessionStorage::META_PREFIX . WpSessionStorage::componentHash($this->component->componentName()) . '_') . '%';
-        $now = time();
         $after = 0;
         $deleted = 0;
 
@@ -88,7 +103,7 @@ final readonly class WpSessionGarbageCollector
                 $id = (int) ($row['umeta_id'] ?? 0);
                 $after = max($after, $id);
 
-                if ($this->expired($row['meta_value'] ?? null, $now) && delete_metadata_by_mid('user', $id)) {
+                if ($this->expired($row['meta_value'] ?? null, $until) && delete_metadata_by_mid('user', $id)) {
                     ++$deleted;
                 }
             }
@@ -97,17 +112,16 @@ final readonly class WpSessionGarbageCollector
         return $deleted;
     }
 
-    private function collectAnonymous(int $batch): int
+    private function collectAnonymous(int $batch, int $until): int
     {
         $wpdb = WpGlobals::wpdb();
         $prefix = '_transient_timeout_';
         $like = $wpdb->esc_like($prefix . WpSessionStorage::TRANSIENT_PREFIX . WpSessionStorage::componentHash($this->component->componentName()) . '_') . '%';
-        $now = time();
         $after = 0;
         $deleted = 0;
 
         do {
-            $sql = $wpdb->prepare("SELECT option_id, option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_value < %d AND option_id > %d ORDER BY option_id ASC LIMIT %d", $like, $now, $after, $batch);
+            $sql = $wpdb->prepare("SELECT option_id, option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_value < %d AND option_id > %d ORDER BY option_id ASC LIMIT %d", $like, $until, $after, $batch);
             $rows = \is_string($sql) ? $wpdb->get_results($sql, ARRAY_A) : [];
             $rows = \is_array($rows) ? $rows : [];
 
