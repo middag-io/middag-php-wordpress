@@ -17,7 +17,6 @@ use Symfony\Component\Cache\Adapter\AbstractAdapter;
 use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
 use Throwable;
-use wpdb;
 
 /**
  * PSR-6 cache pool over the WordPress object cache or, without a persistent
@@ -32,7 +31,7 @@ use wpdb;
  * never falls back to memory.
  *
  * `clear()` bumps a namespace version, so entries of the old version are never
- * read again; it never flushes a group or the whole object cache, which would
+ * read again and go when they expire; it lists no key and never flushes a group or the whole object cache, which would
  * clear other namespaces or other plugins. The TTL is per item. A stored
  * `false` is a hit: values are wrapped in a one-element array. On the
  * transient backend the value inside the array is marshalled by Symfony's
@@ -63,19 +62,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     private const int OBJECT_CACHE_KEY_RESERVE = 64;
 
-    /**
-     * A namespace version as Symfony writes it: five characters of base64
-     * (with `/` as `_`) and the separator, or `1:` when saving it failed.
-     */
-    private const string VERSION_PATTERN = '/^(?:[A-Za-z0-9+_]{5}|1):$/D';
-
     /** What is written to know whether the server answers. No id of the pool begins like it. */
     private const string PROBE = '~answers';
 
     private const int PROBE_LIFETIME = 60;
-
-    /** The pool namespace with its separator, `''` for the root namespace. */
-    private readonly string $poolNamespace;
 
     /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
     private ?bool $persistent = null;
@@ -109,7 +99,6 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
         $this->marshaller = new DefaultMarshaller();
         parent::__construct($namespace, $defaultLifetime);
-        $this->poolNamespace = $namespace === '' ? '' : $namespace . self::NS_SEPARATOR;
         $this->enableVersioning();
     }
 
@@ -188,48 +177,16 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         return true;
     }
 
+    /**
+     * Symfony changed the version of the namespace before this call, so no entry
+     * of the old one is read again. They go when they expire: a transient by the
+     * daily task of WordPress.
+     */
     protected function doClear(string $namespace): bool
     {
         if ($this->usesObjectCache()) {
-            // Entries of the old version expire by their TTL. A server that is
-            // off did not take the new version.
+            // A server that is off did not take the new version.
             $this->assertAnswers();
-
-            return true;
-        }
-
-        if (
-            !str_starts_with($namespace, $this->poolNamespace)
-            || preg_match(self::VERSION_PATTERN, substr($namespace, strlen($this->poolNamespace))) !== 1
-        ) {
-            return true;
-        }
-
-        global $wpdb;
-
-        if (!$wpdb instanceof wpdb) {
-            return true;
-        }
-
-        $group = $this->group . '_';
-        $prefix = $wpdb->esc_like($group . $namespace) . '%';
-        $names = $wpdb->get_col($wpdb->prepare(
-            sprintf('SELECT option_name FROM %s WHERE option_name LIKE %%s OR option_name LIKE %%s', $wpdb->options),
-            $wpdb->esc_like('_transient_') . $prefix,
-            $wpdb->esc_like('_transient_timeout_') . $prefix,
-        ));
-
-        foreach ($names as $name) {
-            $name = (string) $name;
-
-            if (
-                str_starts_with($name, '_transient_' . $group . self::NS_SEPARATOR)
-                || str_starts_with($name, '_transient_timeout_' . $group . self::NS_SEPARATOR)
-            ) {
-                continue;
-            }
-
-            delete_option($name);
         }
 
         return true;

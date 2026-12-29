@@ -52,6 +52,13 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
   its tables, know that a reinstall is an install over them, and
   `beforeSchemaUpgrade()` receives 0 as the version. Code in `onUninstall()` that
   deleted these rows can go.
+- **The log of a plugin says when another version started.** The line `version_started`
+  is a `warning`, so the default log has it. Nothing to do.
+- **`clear()` of the cache reads no list of keys.** With no object cache on the site, it
+  only changes the number that every key of the group has, as it did with one. The old
+  entries are never read again, and WordPress removes them after they expire: 30 days at
+  most for one with no lifetime. What to do: give a lifetime to what you save, when the
+  site has no object cache and you clear often.
 
 ### 2.0.0-rc.22
 

@@ -45,7 +45,7 @@ final class WpTransientCacheAdapterClearOnWordPressTest extends TestCase
     #[Test]
     public function aFirstClearKeepsTheVersionItSaved(): void
     {
-        // No version stored yet: clear() saves one and collects nothing.
+        // No version stored yet: clear() saves one.
         self::assertTrue((new WpObjectCacheAdapter(self::GROUP))->clear());
 
         self::assertNotFalse(get_transient(self::GROUP . '_:'), 'clear() deleted the namespace version it saved.');
@@ -69,28 +69,21 @@ final class WpTransientCacheAdapterClearOnWordPressTest extends TestCase
     }
 
     #[Test]
-    public function theClearedRowsLeaveTheDatabaseAndTheOptionsCache(): void
+    public function whatWasClearedHasALifetimeAndGoesWithTheDailyTaskOfWordPress(): void
     {
         $pool = new WpObjectCacheAdapter(self::GROUP);
         self::assertTrue($pool->save($pool->getItem('k')->set('old')));
-
-        $before = $this->storedNames();
-        $value = array_values(array_filter(
-            $before,
-            static fn (string $name): bool => !str_starts_with($name, '_transient_' . self::GROUP . '_:')
-                && !str_starts_with($name, '_transient_timeout_'),
-        ));
-        self::assertCount(1, $value);
-        $transient = substr($value[0], strlen('_transient_'));
-        // Load the row into the options cache, as a read in the same request does.
-        self::assertNotFalse(get_option($value[0]));
+        $old = array_values(array_filter($this->storedNames(), static fn (string $name): bool => !str_contains($name, self::GROUP . '_:')));
+        self::assertCount(2, $old, 'the value and its timeout');
 
         self::assertTrue($pool->clear());
+        self::assertFalse($pool->hasItem('k'));
 
-        self::assertNotContains($value[0], $this->storedNames());
-        self::assertNotContains('_transient_timeout_' . $transient, $this->storedNames());
-        self::assertFalse(get_option($value[0]), 'The options cache still serves a cleared row.');
-        self::assertFalse(get_transient($transient));
+        // The day comes.
+        $this->db()->query($this->db()->prepare(sprintf('UPDATE %s SET option_value = %%d WHERE option_name IN (%%s, %%s) AND option_name LIKE %%s', $this->db()->options), time() - 1, $old[0], $old[1], $this->db()->esc_like('_transient_timeout_') . '%'));
+        delete_expired_transients(true);
+
+        self::assertSame([], array_values(array_intersect($old, $this->storedNames())));
     }
 
     #[Test]
@@ -99,7 +92,7 @@ final class WpTransientCacheAdapterClearOnWordPressTest extends TestCase
         $other = new WpObjectCacheAdapter(self::GROUP, 'other');
         self::assertTrue($other->save($other->getItem('k')->set('kept')));
 
-        // The root namespace has no stored version, so nothing is collected.
+        // The root namespace has no stored version, and gets one.
         self::assertTrue((new WpObjectCacheAdapter(self::GROUP))->clear());
 
         self::assertContains('_transient_' . self::GROUP . '_:other:', $this->storedNames());
