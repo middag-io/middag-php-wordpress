@@ -14,6 +14,16 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.22
 
+Needs `middag-io/framework` 2.0.0-rc.43. Read
+[its guide](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md)
+first.
+
+- **A mail transport or an HTTP client that `$container->set()` gives ready stops the
+  start of the plugin, and the error now says what to do.** The library puts its
+  protection around `TransportInterface` and `HttpClientInterface`, which Symfony cannot do
+  with a synthetic service: the plugin already did not start. In `services()`, register a
+  definition with a class or with a factory in its place. The factory may return an object
+  that already exists.
 - **An e-mail after one that failed is sent.** WordPress keeps one SMTP connection for the
   process, and after a server that did not answer the next message failed too. The library
   now closes that connection after a message of its own that failed. Nothing to do. A
