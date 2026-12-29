@@ -68,6 +68,11 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     private const string VERSION_PATTERN = '/^(?:[A-Za-z0-9+_]{5}|1):$/D';
 
+    /** What is written to know whether the server answers. No id of the pool begins like it. */
+    private const string PROBE = '~answers';
+
+    private const int PROBE_LIFETIME = 60;
+
     /** The pool namespace with its separator, `''` for the root namespace. */
     private readonly string $poolNamespace;
 
@@ -135,7 +140,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             $id = (string) $id;
 
             if ($persistent) {
-                wp_cache_delete($id, $this->group);
+                // False says "it was not there" and "the server did not answer".
+                if (!wp_cache_delete($id, $this->group)) {
+                    $this->assertAnswers();
+                }
             } else {
                 delete_transient($this->transientName($id));
             }
@@ -164,7 +172,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     protected function doClear(string $namespace): bool
     {
         if ($this->usesObjectCache()) {
-            // Entries of the old version expire by their TTL.
+            // Entries of the old version expire by their TTL. A server that is
+            // off did not take the new version.
+            $this->assertAnswers();
+
             return true;
         }
 
@@ -262,16 +273,60 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         return $this->persistent ??= wp_using_ext_object_cache() === true;
     }
 
+    /**
+     * WordPress gives one answer to "it is not there" and to "the server is
+     * off". A server that takes no entry is off, and the pool says it with an
+     * exception, as the pools of Symfony do, so whoever guards it stops asking
+     * for a while and clears later what was not cleared now.
+     *
+     * A drop-in that keeps the entries in the memory of the request when its
+     * server is off takes this one too, and nothing tells that it is off.
+     *
+     * @throws WordPressAdapterException when the server took nothing
+     */
+    private function assertAnswers(): void
+    {
+        if (!wp_cache_set(self::PROBE, 1, $this->group, self::PROBE_LIFETIME)) {
+            throw new WordPressAdapterException('The object cache does not answer.');
+        }
+    }
+
+    /**
+     * WordPress remembers, until the request ends, that an option was not there.
+     * Whoever waited for another request to fill the entry looks again, and has
+     * to find it.
+     */
+    private function forgetThatItWasMissing(string $id): void
+    {
+        $missing = wp_cache_get('notoptions', 'options');
+        $name = $this->transientName($id);
+
+        if (\is_array($missing) && (isset($missing['_transient_' . $name]) || isset($missing['_transient_timeout_' . $name]))) {
+            unset($missing['_transient_' . $name], $missing['_transient_timeout_' . $name]);
+            wp_cache_set('notoptions', $missing, 'options');
+        }
+    }
+
     private function read(string $id): mixed
     {
         if ($this->usesObjectCache()) {
             $found = false;
             $stored = wp_cache_get($id, $this->group, false, $found);
 
+            if (!$found) {
+                $this->assertAnswers();
+            }
+
             return $found ? $stored : false;
         }
 
-        return $this->decode(get_transient($this->transientName($id)));
+        $value = $this->decode(get_transient($this->transientName($id)));
+
+        if ($value === false) {
+            $this->forgetThatItWasMissing($id);
+        }
+
+        return $value;
     }
 
     /**

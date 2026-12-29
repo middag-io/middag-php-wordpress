@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Cache;
 
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -77,5 +78,28 @@ final class WpObjectCacheAdapterBackendTest extends WpCacheTestCase
 
         $second->deleteItem('k');
         self::assertFalse($first->hasItem('k'));
+    }
+
+    #[Test]
+    public function aServerThatIsOffIsAFailureAndAnEntryThatIsNotThereIsNot(): void
+    {
+        $this->useDropIn(true);
+        $logger = new RecordingLogger();
+        $pool = new WpObjectCacheAdapter('acme');
+        $pool->setLogger($logger);
+
+        self::assertTrue($pool->deleteItem('absent'));
+        self::assertFalse($pool->getItem('absent')->isHit());
+        self::assertSame([], $logger->records);
+
+        $GLOBALS['__wp_test_object_cache_off'] = true;
+
+        try {
+            self::assertFalse($pool->deleteItem('k'));
+            self::assertFalse($pool->getItem('k')->isHit());
+            self::assertNotSame([], $logger->records, 'the pool says that its server failed, as the pools of Symfony do');
+        } finally {
+            unset($GLOBALS['__wp_test_object_cache_off']);
+        }
     }
 }
