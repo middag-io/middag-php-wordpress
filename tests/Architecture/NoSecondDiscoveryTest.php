@@ -31,7 +31,7 @@ final class NoSecondDiscoveryTest extends TestCase
     private const array LISTERS = ['glob', 'scandir', 'opendir', 'readdir', 'DirectoryIterator', 'RecursiveDirectoryIterator', 'FilesystemIterator', 'GlobIterator', 'Finder'];
 
     /** @var array<string, list<string>> file => the listers it may use, for its own files only */
-    private const array SANCTIONED = ['Runtime/WpContainerCache.php' => ['scandir']];
+    private const array SANCTIONED = ['Runtime/WpContainerCache.php' => ['scandir'], 'Filesystem/WpPrivateFilesystem.php' => ['scandir']];
 
     #[Test]
     public function noClassImplementsServiceLoaderInterface(): void

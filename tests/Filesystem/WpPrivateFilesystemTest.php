@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Filesystem;
 use Closure;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Filesystem\ContentsChangedException;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
@@ -167,12 +168,42 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         eval('namespace Middag\WordPress\Filesystem; function hash_file(): string { return "other"; }');
 
         $other = new WpPrivateFilesystem('acme', $this->root . '/other', compareAfterWrite: true);
-        $this->assertRefused(static fn () => $other->write('a.txt', 'given'));
+
+        try {
+            $other->write('a.txt', 'given');
+            self::fail('The write was not refused.');
+        } catch (ContentsChangedException $changed) {
+            self::assertSame('contents_changed', $changed->getErrorCode());
+        }
+
         self::assertFalse($other->exists('a.txt'));
         self::assertSame([], glob($this->root . '/other/.wp-store-*'), 'no temporary file stays');
 
         (new WpPrivateFilesystem('acme', $this->root . '/other'))->write('b.txt', 'given');
         self::assertTrue($other->exists('b.txt'), 'off by default');
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function whatAProcessThatDiedLeftGoesAwayAfterADay(): void
+    {
+        // Every write looks, and not one in a hundred.
+        eval('namespace Middag\WordPress\Filesystem; function random_int(): int { return 1; }');
+
+        $store = new WpPrivateFilesystem('acme', $this->root . '/store');
+        $store->write('kept.txt', 'x');
+        $old = $this->root . '/store/.wp-store-0123456789abcdef.bin';
+        $new = $this->root . '/store/.wp-store-fedcba9876543210.bin';
+        $other = $this->root . '/store/.wp-store-mine.bin';
+        array_map(touch(...), [$old, $new, $other, $this->root . '/store/kept.txt'], [time() - 90_000, time() - 3_600, time() - 90_000, time() - 90_000]);
+
+        $store->write('a.txt', 'x');
+
+        self::assertFileDoesNotExist($old);
+        self::assertFileExists($new);
+        self::assertFileExists($other);
+        self::assertTrue($store->exists('kept.txt'));
     }
 
     #[Test]
