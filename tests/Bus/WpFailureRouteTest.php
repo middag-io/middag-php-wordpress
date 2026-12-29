@@ -99,7 +99,7 @@ final class WpFailureRouteTest extends TestCase
         $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
         $waits = [];
 
-        while (\is_array($next = $route->nextAttempt(BusWiring::TRANSPORT, $argument))) {
+        while (\count($waits) < 20 && \is_array($next = $route->nextAttempt(BusWiring::TRANSPORT, $argument))) {
             $waits[] = $next['seconds'];
             $argument = $next['argument'];
         }
@@ -107,6 +107,19 @@ final class WpFailureRouteTest extends TestCase
         self::assertFalse($next);
         self::assertSame([30, 60, 120], $waits);
         self::assertSame(3, RedeliveryStamp::getRetryCountFromEnvelope($wiring->serializer->decode(['body' => $argument['body'], 'headers' => $argument['headers']])));
+    }
+
+    #[Test]
+    public function theCopyKeepsAHeaderThatTheSerializerDoesNotWrite(): void
+    {
+        $wiring = new BusWiring();
+        $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
+        $argument['headers']['X-Of-The-Sender'] = 'kept';
+
+        $next = $wiring->route($wiring->retry)->nextAttempt(BusWiring::TRANSPORT, $argument);
+
+        self::assertIsArray($next);
+        self::assertSame('kept', $next['argument']['headers']['X-Of-The-Sender'] ?? null);
     }
 
     #[Test]
