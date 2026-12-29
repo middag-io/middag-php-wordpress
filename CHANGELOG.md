@@ -5,9 +5,7 @@
 
 ### Bug Fixes
 
-* **kernel:** require the framework that explains a service given ready ([46de54d](https://github.com/middag-io/middag-php-wordpress/commit/46de54da852f92820672f5299900df0efeb9fb14))
 * **kernel:** require the framework that explains a service given ready ([31450f6](https://github.com/middag-io/middag-php-wordpress/commit/31450f6d51deb0216aeea4d1827657a7850ed8ae))
-* **mail:** close the SMTP connection after a message that failed ([e3e3648](https://github.com/middag-io/middag-php-wordpress/commit/e3e3648c5e5db01d63c116bd19306c239ae456ac))
 * **mail:** close the SMTP connection after a message that failed ([9ccb32c](https://github.com/middag-io/middag-php-wordpress/commit/9ccb32cd78424ddc613a5eca296918fa516f545e))
 * **mail:** keep the failure of the message when the connection cannot be closed ([d090f58](https://github.com/middag-io/middag-php-wordpress/commit/d090f58d3fb06e276276893d5698c943d14a6e87))
 
