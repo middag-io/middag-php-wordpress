@@ -534,7 +534,8 @@ so every plugin that shares the filter name meets in one report.
 own checks). It exits `1` when a check fails or an expected package never
 registered (`--expect=a,b`), `2` when the call is wrong, such as an unknown
 option, and `0` otherwise; `--strict` also fails on warnings and `--format=json`
-prints one JSON document.
+prints one JSON document. A check that throws is a failure with the type of the
+error and the id of the request; the text of the error is in the log, under that id.
 
 ```php
 $registry = new DiagnosticsRegistry('acme_diagnostics');

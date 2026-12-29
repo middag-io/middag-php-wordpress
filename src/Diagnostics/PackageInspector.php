@@ -14,6 +14,8 @@ namespace Middag\WordPress\Diagnostics;
 
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Http\WpRequestId;
+use Middag\WordPress\Logging\LoggerWithoutContainer;
 use Middag\WordPress\Runtime\WpKernel;
 use ReflectionClass;
 use Throwable;
@@ -151,7 +153,7 @@ final readonly class PackageInspector
         try {
             return $check->run();
         } catch (Throwable $throwable) {
-            return CheckResult::fail($this->safeName($check), $this->describe($throwable), $check->scope());
+            return CheckResult::fail($this->safeName($check), $this->told($this->safeName($check), $throwable), $check->scope());
         }
     }
 
@@ -163,7 +165,7 @@ final readonly class PackageInspector
         try {
             return $check();
         } catch (Throwable $throwable) {
-            return CheckResult::fail($name, $this->describe($throwable));
+            return CheckResult::fail($name, $this->told($name, $throwable));
         }
     }
 
@@ -176,8 +178,21 @@ final readonly class PackageInspector
         }
     }
 
-    private function describe(Throwable $throwable): string
+    /**
+     * What the report says of an unexpected error, as the console of the plugin
+     * does: its type, and the id of the line of the log that has the detail. The
+     * report may stay in the log of a deployment, and the text of the error may
+     * hold what nobody wrote for that reader.
+     */
+    private function told(string $check, Throwable $throwable): string
     {
-        return sprintf('%s: %s', $throwable::class, $throwable->getMessage());
+        $id = WpRequestId::current();
+        LoggerWithoutContainer::create()->error('The check {check} of the doctor failed, in the request {id}: {exception}', [
+            'check' => $check,
+            'id' => $id,
+            'exception' => $throwable,
+        ]);
+
+        return sprintf('failed: %s. The log has the detail, under the request %s', get_debug_type($throwable), $id);
     }
 }

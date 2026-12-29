@@ -12,6 +12,21 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.23
+
+Needs `middag-io/framework` 2.0.0-rc.44. Read
+[its guide](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md)
+first: a text or a list that a DTO reads has a limit when nobody wrote one.
+
+- **The log says once a key that has no translation,** for each version of the plugin and
+  each language, also when a service asks the translator for it. Before, only the label
+  of a field was told. A sentence used as the key is its own text, and is not told.
+  Nothing to do.
+- **The `doctor` says an unexpected error as the console does:** its type and the id of
+  the request, and the detail is in the log under that id. Before, the report had the text
+  of the error. What a check answers with `CheckResult::fail()` is shown as before. What
+  to do: a check that throws to explain itself answers with `CheckResult::fail()`.
+
 ### 2.0.0-rc.22
 
 Needs `middag-io/framework` 2.0.0-rc.43. Read
