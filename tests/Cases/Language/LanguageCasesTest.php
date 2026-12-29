@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Cases\Language;
 
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use Middag\WordPress\Tests\Cases\Host\CaseKernel;
 use Middag\WordPress\Tests\Cases\Host\FrameworkCases;
@@ -59,9 +57,7 @@ final class LanguageCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('l13') + [
-            'l03 service' => new Known(Outcome::Fails, 'The key shows, and nobody is told. For a label the log says it once.', [1 => ['told'], 2 => ['told']]),
-        ];
+        return self::ofTheFramework('l13');
     }
 
     /** The texts of a plugin are in its `languages/`, as its header says. */

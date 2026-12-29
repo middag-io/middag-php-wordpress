@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Translation;
 
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Translation\MissingTexts;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use NOOP_Translations;
 use Stringable;
@@ -39,7 +40,10 @@ use WP_Translations;
  * - a locale other than `determine_locale()` runs the lookup between
  *   `switch_to_locale()` and `restore_previous_locale()`; a locale that is not
  *   installed gives the formatted id;
- * - before `init` nothing touches a catalogue.
+ * - an id that looks like a key (`order_saved`) and that the catalogue does not
+ *   hold is told in the log, once for each version of the plugin and each
+ *   language; a sentence is its own text, and is not;
+ * - before `init` nothing touches a catalogue, and nothing is told.
  *
  * `TranslatorBagInterface` is not implemented.
  *
@@ -62,11 +66,13 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
      * @param HostComponentContextInterface $component    the plugin's component context
      * @param null|string                   $textDomain   the plugin's text domain; default: the component name
      * @param list<string>                  $extraDomains text domains of the plugin's own libraries
+     * @param null|MissingTexts             $missing      says in the log, once, a key that no language has; the container gives it
      */
     public function __construct(
         HostComponentContextInterface $component,
         ?string $textDomain = null,
         array $extraDomains = [],
+        private ?MissingTexts $missing = null,
     ) {
         $this->textDomain = $textDomain ?? $component->componentName();
         $this->extraDomains = array_values($extraDomains);
@@ -82,7 +88,13 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
     {
         $textDomain = $this->textDomainOf($domain);
 
-        if ($textDomain === null || !$this->ready()) {
+        if (!$this->ready()) {
+            return $this->format($id, $parameters, $locale);
+        }
+
+        if ($textDomain === null) {
+            $this->missing?->nowhere($id, (string) $domain, $locale ?? $this->getLocale());
+
             return $this->format($id, $parameters, $locale);
         }
 
@@ -103,6 +115,11 @@ final readonly class WpTranslator implements TranslatorInterface, TranslationPro
         });
 
         if ($translated === null) {
+            // A locale that is not installed has no text, and the current one may have it.
+            if ($this->missing instanceof MissingTexts && !$this->has($id, $domain)) {
+                $this->missing->nowhere($id, $domain ?? 'messages', $locale ?? $this->getLocale());
+            }
+
             return $this->format($id, $parameters, $locale);
         }
 
