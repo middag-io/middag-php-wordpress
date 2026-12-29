@@ -12,6 +12,7 @@
     <testsuites>
         <testsuite name="Unit">
             <directory>tests</directory>
+            <exclude>tests/Cases</exclude>
             <exclude>tests/Integration</exclude>
         </testsuite>
     </testsuites>

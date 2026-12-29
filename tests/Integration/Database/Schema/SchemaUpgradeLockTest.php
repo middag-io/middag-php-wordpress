@@ -21,6 +21,7 @@ use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
+use Middag\WordPress\Tests\Integration\EndsAConnection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -37,6 +38,8 @@ use wpdb;
  */
 final class SchemaUpgradeLockTest extends TestCase
 {
+    use EndsAConnection;
+
     private const string VERSION = 'middaglib_lock_schema_version';
 
     private const string LOCK = 'middaglib_lock_schema_version_lock';
@@ -68,9 +71,7 @@ final class SchemaUpgradeLockTest extends TestCase
 
         $this->wpdb->query("DELETE FROM `{$this->wpdb->options}` WHERE option_name LIKE 'middaglib\\_lock\\_schema%'");
         wp_cache_flush();
-        // prepare() of the second connection registered this filter.
-        remove_filter('query', [$this->other, 'remove_placeholder_escape'], 0);
-        $this->other->close();
+        self::endConnection($this->other);
     }
 
     #[Test]
@@ -194,9 +195,7 @@ final class SchemaUpgradeLockTest extends TestCase
         $this->assertAnotherRuns($this->upgrader());
         self::assertSame(0, $this->runs, 'its connection is still there');
 
-        remove_filter('query', [$dead, 'remove_placeholder_escape'], 0);
-        $dead->close();
-        usleep(200_000);
+        self::endConnection($dead);
 
         $this->upgrader()->run();
         self::assertSame(1, $this->runs, 'the next request takes the abandoned lock');

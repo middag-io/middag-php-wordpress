@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="../../vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="Host/bootstrap.php"
+         colors="true"
+         cacheResult="false"
+         failOnRisky="true"
+         failOnSkipped="true"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="package"><file>EverySetIsReadTest.php</file></testsuite>
+        <testsuite name="database"><directory>Database</directory></testsuite>
+        <testsuite name="database-rows"><directory>DatabaseRows</directory></testsuite>
+        <testsuite name="customer"><directory>Customer</directory></testsuite>
+        <testsuite name="files"><directory>Files</directory></testsuite>
+        <testsuite name="cache"><directory>Cache</directory></testsuite>
+        <testsuite name="access"><directory>Access</directory></testsuite>
+        <testsuite name="grants"><directory>Grants</directory></testsuite>
+        <testsuite name="console"><directory>Console</directory></testsuite>
+        <testsuite name="injection"><directory>Injection</directory></testsuite>
+        <testsuite name="internal-events"><directory>InternalEvents</directory></testsuite>
+        <testsuite name="modules"><directory>Modules</directory></testsuite>
+        <testsuite name="setting"><directory>Setting</directory></testsuite>
+        <testsuite name="start"><directory>Start</directory></testsuite>
+        <testsuite name="line"><directory>Line</directory></testsuite>
+        <testsuite name="queue"><directory>Queue</directory></testsuite>
+        <testsuite name="schedule"><directory>Schedule</directory></testsuite>
+        <testsuite name="personal-data"><directory>PersonalData</directory></testsuite>
+        <testsuite name="call"><directory>Call</directory></testsuite>
+        <testsuite name="integration"><directory>Integration</directory></testsuite>
+        <testsuite name="notice"><directory>Notice</directory></testsuite>
+        <testsuite name="mail"><directory>Mail</directory></testsuite>
+        <testsuite name="notification"><directory>Notification</directory></testsuite>
+        <testsuite name="log"><directory>Log</directory></testsuite>
+        <testsuite name="signal"><directory>Signal</directory></testsuite>
+        <testsuite name="telemetry"><directory>Telemetry</directory></testsuite>
+        <testsuite name="forms"><directory>Forms</directory></testsuite>
+        <testsuite name="language"><directory>Language</directory></testsuite>
+        <testsuite name="screens"><directory>Screens</directory></testsuite>
+        <testsuite name="user-interface"><directory>UserInterface</directory></testsuite>
+        <testsuite name="validation"><directory>Validation</directory></testsuite>
+        <testsuite name="version-skew"><directory>VersionSkew</directory></testsuite>
+    </testsuites>
+</phpunit>

@@ -20,6 +20,7 @@ use Rector\DeadCode\Rector\Property\RemoveUselessVarTagRector;
 use Rector\Php55\Rector\FuncCall\GetCalledClassToStaticClassRector;
 use Rector\Php73\Rector\FuncCall\RegexDashEscapeRector;
 use Rector\Php81\Rector\Array_\ArrayToFirstClassCallableRector;
+use Rector\Privatization\Rector\ClassMethod\PrivatizeFinalClassMethodRector;
 use Rector\Set\ValueObject\LevelSetList;
 use Rector\Set\ValueObject\SetList;
 
@@ -55,6 +56,9 @@ return RectorConfig::configure()
         // The task throws a reference to the log in place of the exception: Action Scheduler
         // writes what it receives, so the exception must not travel along.
         ThrowWithPreviousExceptionRector::class => [__DIR__ . '/src/Bus/WpMessengerTask.php'],
+        // The class that the cases extend is in tests/ of the framework, which the archive of
+        // a release does not have, so what they override would look private.
+        PrivatizeFinalClassMethodRector::class => [__DIR__ . '/tests/Cases'],
         ArrayToFirstClassCallableRector::class,
         ArrowFunctionDelegatingCallToFirstClassCallableRector::class,
         FunctionFirstClassCallableRector::class,

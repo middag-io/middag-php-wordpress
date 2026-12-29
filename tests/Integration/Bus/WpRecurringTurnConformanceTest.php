@@ -17,6 +17,7 @@ use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\WordPress\Bus\WpRecurringTurn;
 use Middag\WordPress\Database\WpNamedLock;
+use Middag\WordPress\Tests\Integration\EndsAConnection;
 use wpdb;
 
 /**
@@ -27,6 +28,8 @@ use wpdb;
  */
 final class WpRecurringTurnConformanceTest extends RecurringTurnConformanceTestCase
 {
+    use EndsAConnection;
+
     protected function createTurn(): RecurringTurnInterface
     {
         return new WpRecurringTurn('acme');
@@ -43,8 +46,7 @@ final class WpRecurringTurnConformanceTest extends RecurringTurnConformanceTestC
         try {
             $meanwhile();
         } finally {
-            $process->close();
-            remove_filter('query', [$process, 'remove_placeholder_escape'], 0);
+            self::endConnection($process);
         }
     }
 }
