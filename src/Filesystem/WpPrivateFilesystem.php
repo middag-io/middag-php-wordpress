@@ -70,7 +70,8 @@ use ReflectionClass;
  * under the store, a file the group or others can write and a file another
  * user owns are refused. A write goes to a temporary file in the same
  * directory and takes its name only at the end, so the file exists whole or
- * does not exist. A path that already has a file is refused, unless the call
+ * does not exist. The exception is a folder that accepts no new file, when the
+ * plugin accepted that risk. A path that already has a file is refused, unless the call
  * asks to replace it ({@see self::write()}).
  *
  * The store gives no confidentiality or integrity beyond the web
@@ -124,6 +125,8 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
     private bool $compareAfterWrite;
 
+    private bool $acceptNotWhole;
+
     /** The area of the default directory, which gets the deny files too; null for an override. */
     private ?WpPrivateDirectory $area;
 
@@ -132,11 +135,12 @@ final class WpPrivateFilesystem implements FilesystemInterface
      * @param null|string $directory          the plugin's override; the uploads default when null
      * @param null|string $basePath           the plugin's own directory, never a place for the store
      * @param bool        $acceptNotInOneStep accept that, on a disk with no hard links or a PHP with `link()` disabled, two writes of one new path at the same instant may lose one
-     * @param bool        $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the contents that were given; one that differs is a {@see ContentsChangedException}. It costs one more read of the file
+     * @param bool        $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the contents that were given; one that differs is a {@see ContentsChangedException}. It costs one more read of the file; false turns it off
+     * @param bool        $acceptNotWhole     accept that, in a folder that accepts no new file, a write goes straight into the file that is there, and one that stops halfway leaves half of it
      */
-    public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null, bool $acceptNotInOneStep = false, bool $compareAfterWrite = false)
+    public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null, bool $acceptNotInOneStep = false, bool $compareAfterWrite = true, bool $acceptNotWhole = false)
     {
-        $this->initialize($pluginSlug, $directory, $basePath, new WpDumpDirectoryProbe(), $acceptNotInOneStep, $compareAfterWrite);
+        $this->initialize($pluginSlug, $directory, $basePath, new WpDumpDirectoryProbe(), $acceptNotInOneStep, $compareAfterWrite, $acceptNotWhole);
     }
 
     /**
@@ -205,7 +209,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
      * hard link, such a write is refused, unless the store was built to accept
      * that risk.
      *
-     * @throws ContentsChangedException      when the store was built to compare, and it gives back other contents
+     * @throws ContentsChangedException      when the store gives back other contents than the ones given
      * @throws DigestMismatchException       when `$sha256` was given and is not the one of the contents
      * @throws MiddagConflictException       when the path has a file and the call does not ask to replace it
      * @throws UnsafeStoreException          when the store cannot refuse a taken path in one step, or its folder takes no new file
@@ -231,7 +235,13 @@ final class WpPrivateFilesystem implements FilesystemInterface
             $handle = @fopen($temporary, 'x');
 
             if ($handle === false) {
-                throw is_writable($directory) ? $this->unwritten($path) : UnsafeStoreException::notWhole();
+                if (is_writable($directory)) {
+                    throw $this->unwritten($path);
+                }
+
+                $this->writeInPlace($path, $file, $contents, $replace);
+
+                return;
             }
 
             fclose($handle);
@@ -277,8 +287,39 @@ final class WpPrivateFilesystem implements FilesystemInterface
     }
 
     /**
-     * The file holds what was given to write, when the plugin asked to
-     * compare. It proves what the system gives back to a read, which may still
+     * No temporary file can be made in the folder: the file itself is the only way
+     * left, and a write that stops halfway leaves half of it.
+     *
+     * @throws UnsafeStoreException when the store was not built to accept that
+     */
+    private function writeInPlace(string $path, string $file, string $contents, bool $replace): void
+    {
+        if (!$this->acceptNotWhole) {
+            throw UnsafeStoreException::notWhole();
+        }
+
+        if (!$replace || !is_file($file)) {
+            $created = @fopen($file, 'x');
+
+            if ($created === false) {
+                throw is_file($file) ? new MiddagConflictException('There is already a file with this name in the protected store. Nothing was written.') : $this->unwritten($path);
+            }
+
+            fclose($created);
+            @chmod($file, WpPrivateDirectory::FILE_MODE);
+        }
+
+        // The same rules of a read: never through a link, nor into a file of another user.
+        if ($this->place->refusesFile($file) || @file_put_contents($file, $contents, LOCK_EX) !== \strlen($contents)) {
+            throw $this->unwritten($path);
+        }
+
+        $this->assertArrived($file, $contents);
+    }
+
+    /**
+     * The file holds what was given to write, unless the plugin turned the
+     * comparison off. It proves what the system gives back to a read, which may still
      * come from its memory and not from the disk.
      *
      * @throws ContentsChangedException when it holds something else
@@ -398,8 +439,9 @@ final class WpPrivateFilesystem implements FilesystemInterface
         return \is_string($stored) && preg_match(self::SEGMENT_PATTERN, $stored) === 1 ? $stored : null;
     }
 
-    private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe, bool $acceptNotInOneStep, bool $compareAfterWrite = false): void
+    private function initialize(string $pluginSlug, ?string $directory, ?string $basePath, WpDumpDirectoryProbe $probe, bool $acceptNotInOneStep, bool $compareAfterWrite = true, bool $acceptNotWhole = false): void
     {
+        $this->acceptNotWhole = $acceptNotWhole;
         $this->compareAfterWrite = $compareAfterWrite;
         $this->acceptNotInOneStep = $acceptNotInOneStep;
         $this->pluginSlug = $pluginSlug;

@@ -38,6 +38,14 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
   name of your settings screen and rename the variables of the server. A plugin that
   passes its own prefixes changes nothing. One that registers `WpConfigResolver` with no
   argument keeps the old names and the warning: take that registration out.
+- **What the protected store wrote is compared with what was given, by default.** One
+  that differs is a `ContentsChangedException`, and the file that was there stays. It
+  costs one more read of each file. What to do: nothing. To turn it off, register
+  `WpPrivateFilesystem` in `services()` with `compareAfterWrite: false`.
+- **The protected store can write in a folder that accepts no new file.** It refuses,
+  as before, and with `acceptNotWhole: true` it writes straight into the file that is
+  there. A write that stops halfway then leaves half of the file. A new file is still
+  refused there.
 
 ### 2.0.0-rc.22
 

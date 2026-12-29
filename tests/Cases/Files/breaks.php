@@ -20,6 +20,10 @@ return [
         'by' => ['f05'],
         [$store, 'if ($this->compareAfterWrite && ', 'if (false && '],
     ],
+    'the risk that the plugin accepted is refused' => [
+        'by' => ['f37'],
+        [$store, 'if (!$this->acceptNotWhole) {', 'if (true) {'],
+    ],
     'the write goes straight into the file' => [
         'by' => ['f02', 'f36'],
         [$store, "            fclose(\$handle);\n", "            fclose(\$handle);\n            \$temporary = \$file;\n"],

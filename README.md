@@ -485,8 +485,9 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   broken JSON before the route, whoever sends it.
 - **It does not make an address for a file.** The files are in a private folder,
   and a route of the plugin sends them. The store refuses a disk where it cannot
-  replace a file safely, and the plugin cannot accept that risk, except for a disk
-  with no hard links.
+  replace a file safely, unless the plugin accepts that risk in the constructor of
+  `WpPrivateFilesystem`: `acceptNotInOneStep` for a disk with no hard links, and
+  `acceptNotWhole` for a folder that accepts no new file.
 - **It does not hear that the process has to stop.** The work runs in the turns of
   Action Scheduler or of WP-Cron, inside a process of the site. What was running
   when that process ended waits for the time of a lost delivery, 5 minutes by

@@ -41,8 +41,8 @@ function is_writable(string $path): bool
     return !(Disk::$takesNoTemporary && is_dir($path)) && \is_writable($path);
 }
 
-/** A disk that takes no new file makes no temporary one. */
+/** The write asks for its temporary file first. */
 function fopen(string $file, string $mode): mixed
 {
-    return Disk::$takesNoTemporary && $mode === 'x' ? false : \fopen($file, $mode);
+    return Disk::$takesNoTemporary && str_starts_with(basename($file), '.wp-store-') ? false : \fopen($file, $mode);
 }
