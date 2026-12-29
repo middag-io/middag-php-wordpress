@@ -494,7 +494,18 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   strict, and the ones that your code sends straight through `$wpdb` keep the mode of
   WordPress, where a required column that is missing is saved empty. So do a write read by
   `fetch()` or `fetchAll()`, a `WITH ... UPDATE` on MySQL, a `LOAD DATA`, a
-  `CREATE TABLE ... SELECT`, and any write on a database that is not MySQL or MariaDB.
+  `CREATE TABLE ... SELECT`, an `ALTER` that cuts what is saved, an `UPDATE IGNORE`, a
+  write inside `PREPARE` and `EXECUTE` or `BEGIN NOT ATOMIC`, one after a comment of
+  hints (`/*+ ... */`) that comes before the verb, and any write on a database that is not
+  MySQL or MariaDB. The mode of a connection to MySQL is read once: code that changes it
+  later is not seen.
+- **It is not strict with HyperDB or LudicrousDB on MySQL.** They send each statement to the
+  server of its table, and the hint that makes a write strict hides the table from them. So
+  every write keeps the mode of the connection there. To have the strict mode, turn it on in
+  the server, with `STRICT_ALL_TABLES` in its `sql_mode`. HyperDB keeps that mode. LudicrousDB
+  takes it off, as WordPress does, unless the filter `incompatible_sql_modes`, in its
+  `db-config.php`, leaves it. It then holds for WordPress and for every plugin of the site.
+  On MariaDB the writes of the library are strict with both.
 - **The end `held` is only for work that was lost.** A message that waits for a person
   because its process died is in the failure table as held. When the handler itself decides
   that a person has to look, it throws the exception of Symfony that is not tried

@@ -40,10 +40,22 @@ WordPress too.
   warned. The writes of the library now carry the strict mode themselves, each one alone.
   So these are refused too: a number out of the range of the column, a date that does not
   exist, a text where the column takes a number, a value that an `ENUM` does not have, and
-  a text that would be cut. The error names the column, and never the value. The mode of
-  the connection does not change, so WordPress, the other plugins and what your code sends
-  straight through `$wpdb` stay as they were.
-  What to do: say the value in the write, or give a default to the column.
+  a text that would be cut. The error names the column, and never the value. Two more are
+  refused in an `UPDATE` or an `INSERT ... SELECT`, and their error has only the number of
+  the server: a column of text compared with a number (1292), and a division by zero (1365).
+  The writes with the strict mode are the ones of the database adapter: `insert()`,
+  `update()`, `execute()`, and what is built on them, such as the repositories. The failure
+  table, the lock of an upgrade, `dbDelta()` and Action Scheduler keep the mode of the
+  connection. That mode does not change, so WordPress, the other plugins and what your code
+  sends straight through `$wpdb` stay as they were. With HyperDB or LudicrousDB on MySQL the
+  library makes no write strict: see the README.
+  What to do: say the value in the write, or give a default to the column. Send the value
+  that a column of text is compared with as a text (`'5'`, and not `5`), and leave the rows
+  with a zero out of a division (`NULLIF(n, 0)`).
+- **`false` is saved as `0`** by `insert()` and `update()` of the database adapter, as
+  `execute()` already did. It was an empty text, which a column of numbers now refuses.
+  What to do: nothing for a column of numbers. In a column of text, look at the code that
+  waits for an empty text, and send `''`.
 - **A lost delivery is a failed attempt of its type.** A message whose process died, or
   ran past its time, had a count of its own: 6 runs, with waits of 1, 2, 4 minutes,
   whatever the transport said. Now the retry strategy of the transport counts it and

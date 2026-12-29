@@ -35,12 +35,16 @@ use wpdb;
  * The filter `query` of WordPress gives the statement: the other filters read it
  * as it was written, and a query that one of them sends is not touched.
  *
+ * A drop-in that chooses the server by the table, such as HyperDB or LudicrousDB,
+ * reads the table in the statement after that filter, and the hint of MySQL hides
+ * it. There the write goes as it is, in the mode of the connection.
+ *
  * @internal
  */
 final class WpdbStrictWrite
 {
     /** `INSERT`, `REPLACE` or `UPDATE`, after spaces and plain comments. */
-    private const string WRITE = '~^((?:\s|/\*(?![!M+]).*?\*/|\#[^\n]*\n|--\s[^\n]*\n)*)(INSERT|REPLACE|UPDATE)\b(\s*/\*\+)?~is';
+    private const string WRITE = '~^((?:\s|/\*(?![!M+]).*?\*/|\#[^\n]*\n|--(?=\s)[^\n]*\n)*)(INSERT|REPLACE|UPDATE)\b(\s*/\*\+)?~is';
 
     /** @var array<int, string> the modes of each session of the server, by its id */
     private array $modes = [];
@@ -63,7 +67,7 @@ final class WpdbStrictWrite
             $connection = null;
         }
 
-        if (!$connection instanceof mysqli || (!$maria && $modes === null)) {
+        if (!$connection instanceof mysqli || (!$maria && ($modes === null || $this->routesByTable()))) {
             return $write();
         }
 
@@ -105,9 +109,24 @@ final class WpdbStrictWrite
 
         if ($maria && is_string($ours)) {
             $this->tellCounts($ours, $result !== false);
+
+            if ($result === true) {
+                // HyperDB counts only after a verb that it knows.
+                return $this->wpdb->rows_affected;
+            }
         }
 
         return $result;
+    }
+
+    /**
+     * Whether this `$wpdb` sends each statement to the server of its table, by what
+     * its class can do: the two drop-ins say which table is where by `add_table()`.
+     * MariaDB is not asked, because WordPress finds the table after `SET STATEMENT`.
+     */
+    private function routesByTable(): bool
+    {
+        return method_exists($this->wpdb, 'add_table');
     }
 
     /**

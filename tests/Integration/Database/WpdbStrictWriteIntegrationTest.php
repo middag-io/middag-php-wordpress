@@ -125,6 +125,8 @@ final class WpdbStrictWriteIntegrationTest extends TestCase
 
         yield 'an update' => ["UPDATE {t} SET n = 'x' WHERE id = 1"];
 
+        yield 'after a comment with nothing in it' => ["--\nINSERT INTO {t} (n) VALUES (1)"];
+
         yield 'after a comment' => ["/* a */ -- b\n INSERT INTO {t} (n) VALUES (1)"];
 
         yield 'with a hint of its own' => ['INSERT /*+ NO_ICP({t}) */ INTO {t} (n) VALUES (1)'];
@@ -144,6 +146,70 @@ final class WpdbStrictWriteIntegrationTest extends TestCase
     {
         $this->expectException(MiddagPersistenceException::class);
         $this->adapter->update(self::LOGICAL, ['id' => 1, 'n' => 999999]);
+    }
+
+    #[Test]
+    public function aBoolIsANumberInEveryWrite(): void
+    {
+        $this->adapter->insert(self::LOGICAL, ['name' => 'no', 'n' => false]);
+        $this->adapter->insert(self::LOGICAL, ['name' => 'yes', 'n' => true]);
+        $this->adapter->execute("INSERT INTO {$this->table} (name, n) VALUES (?, ?)", ['no', false]);
+        $this->adapter->update(self::LOGICAL, ['id' => 1, 'n' => false]);
+
+        self::assertSame(['1:first:0', '2:no:0', '3:yes:1', '4:no:0'], $this->content());
+    }
+
+    /**
+     * HyperDB and LudicrousDB send a statement to the server of its table, which
+     * they read in the text that goes to the server.
+     */
+    #[Test]
+    public function aDropInThatReadsTheTableOfTheStatementFindsIt(): void
+    {
+        $wpdb = new class(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST) extends wpdb {
+            /** @var list<string> */
+            public array $routed = [];
+
+            public function add_table(string $dataset, string $table): void {}
+
+            public function query($query): bool|int
+            {
+                $result = parent::query($query);
+                $table = $this->get_table_from_query($this->last_query);
+
+                if (preg_match('/\b(?:INSERT|REPLACE|UPDATE)\b/', $this->last_query) === 1) {
+                    $this->routed[] = is_string($table) ? $table : 'none';
+                }
+
+                // As HyperDB: the count only after a verb that it knows.
+                return $result === false || preg_match('/^\s*(?:insert|replace|update|select)\s/i', $this->last_query) === 1 ? $result : true;
+            }
+        };
+        $wpdb->set_prefix($this->wpdb->prefix);
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
+
+        $adapter->insert(self::LOGICAL, ['name' => 'ação', 'n' => 1]);
+        $adapter->update(self::LOGICAL, ['id' => 2, 'n' => 2]);
+
+        self::assertSame(2, $adapter->execute("REPLACE INTO {$this->table} (id, name) VALUES (?, ?)", [2, 'c']));
+
+        self::assertSame(array_fill(0, 3, $this->table), $wpdb->routed);
+        self::assertSame(['1:first:1', '2:c:'], $this->content());
+    }
+
+    /** As the one of Query Monitor. */
+    #[Test]
+    public function aDropInThatOnlyLooksAtTheQueriesIsStrictToo(): void
+    {
+        $wpdb = new class(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST) extends wpdb {
+            /** @var list<string> */
+            public array $seen = [];
+        };
+        $wpdb->set_prefix($this->wpdb->prefix);
+        $wpdb->suppress_errors(true);
+
+        $this->expectException(MiddagPersistenceException::class);
+        (new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, '')))->insert(self::LOGICAL, ['n' => 1]);
     }
 
     #[Test]
