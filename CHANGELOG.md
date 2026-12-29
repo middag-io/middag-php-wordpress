@@ -1,5 +1,39 @@
 # Changelog
 
+## [2.0.0-rc.21](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.20...v2.0.0-rc.21) (2026-12-29)
+
+
+### Features
+
+* follow the contracts of the next framework candidate ([8817593](https://github.com/middag-io/middag-php-wordpress/commit/8817593a4342f069425ae343ae828cc33feb19a9))
+* **mail:** send no e-mail to a customer out of production ([c510b4d](https://github.com/middag-io/middag-php-wordpress/commit/c510b4d45ed90dd48eed779306b4fc8643d13a9e))
+
+
+### Bug Fixes
+
+* **bus:** count a lost delivery as an attempt of its type ([61cdd21](https://github.com/middag-io/middag-php-wordpress/commit/61cdd21ad269354fb016cc86a14d74341fa6b98c))
+* **bus:** count only a delivery that began as an attempt ([8f63680](https://github.com/middag-io/middag-php-wordpress/commit/8f636809474fd22a9c0598176e39d9fa4935108b))
+* **cache:** answer false to a clear with the server off ([9a4956d](https://github.com/middag-io/middag-php-wordpress/commit/9a4956d77f8e4dc1d59936cb805087c6ae927a20))
+* **cache:** ask the server once in a request whether it is there ([d8b81dc](https://github.com/middag-io/middag-php-wordpress/commit/d8b81dc2937303bba562584e260889afabaaa0e1))
+* **cache:** notice a server that is off, and find what another request stored ([5632b51](https://github.com/middag-io/middag-php-wordpress/commit/5632b51a5cb28ad2788d80b1218f2d5ed35bb368))
+* corrections of the 2.0 line over the next framework candidate ([dfb72b5](https://github.com/middag-io/middag-php-wordpress/commit/dfb72b59ec8f6de129606844b29c5b85df380031))
+* **database:** leave the table in sight of a drop-in that routes by table ([0dbf443](https://github.com/middag-io/middag-php-wordpress/commit/0dbf443d8e0327eac5f272d880158a0548f1e97c))
+* **database:** make each write of the library strict, and keep no value in a failure ([5c73fe6](https://github.com/middag-io/middag-php-wordpress/commit/5c73fe68b1ef84a3ea7e54e1b17a99064bd36e91))
+* **database:** save false as 0 in insert() and update() ([8a93608](https://github.com/middag-io/middag-php-wordpress/commit/8a9360819f352ec0fbf521b6391bf370e3412a36))
+* **database:** say when another upgrade runs, and give a fixed message to a failure ([0c68b6e](https://github.com/middag-io/middag-php-wordpress/commit/0c68b6e12ec64cfab400ad8f0d29d97298471856))
+* **filesystem:** name a changed content, and remove what a dead write left ([6e323ee](https://github.com/middag-io/middag-php-wordpress/commit/6e323ee8cacdabb15c2f1c91530b8c3312d38e83))
+* **http:** give every error of the REST API one form ([1989179](https://github.com/middag-io/middag-php-wordpress/commit/1989179339957d8cfb4a60b2678188d39218f25d))
+* **http:** give the errors of RestResponse the one form ([6269a70](https://github.com/middag-io/middag-php-wordpress/commit/6269a70d22141ede81c604ec72eb8b2067add8f2))
+* **mail:** take a name in the address of the team, and prove who receives ([dd1e193](https://github.com/middag-io/middag-php-wordpress/commit/dd1e19352b9720f0c9cb0710a9a59e3a1f67a577))
+* **runtime:** warn of an upgrade once in a minute ([3697574](https://github.com/middag-io/middag-php-wordpress/commit/369757421b1b8feb0ad5ff25e217cf016f4b3b78))
+
+
+### Documentation
+
+* complete the upgrade guide, the limits and the decisions ([c4dca74](https://github.com/middag-io/middag-php-wordpress/commit/c4dca7426ac90881bfffd5962b141b656e27b8f5))
+* say where the number of a repeated key is ([081739c](https://github.com/middag-io/middag-php-wordpress/commit/081739ccc17656c535811fea475648b2e663c2c0))
+* upgrade guide, limits and decisions of the next candidate ([dbc3d11](https://github.com/middag-io/middag-php-wordpress/commit/dbc3d1165b7a3e95141a5a3130af14d4e2bb32c7))
+
 ## [2.0.0-rc.20](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.19...v2.0.0-rc.20) (2026-12-28)
 
 
