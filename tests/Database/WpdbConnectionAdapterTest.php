@@ -526,7 +526,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         } catch (WordPressDatabaseException $wordPressDatabaseException) {
             self::assertStringContainsString('ended by the server', $wordPressDatabaseException->getMessage());
             self::assertStringContainsString('may be committed', $wordPressDatabaseException->getMessage());
-            self::assertStringContainsString('does not exist', (string) $wordPressDatabaseException->getPrevious()?->getPrevious()?->getMessage());
+            self::assertSame('The database refused it.', $wordPressDatabaseException->getPrevious()?->getPrevious()?->getMessage());
         }
 
         self::assertSame(0, $adapter->transactionDepth());
@@ -576,7 +576,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         }
 
         self::assertInstanceOf(WordPressDatabaseException::class, $inner);
-        self::assertStringContainsString('does not exist', (string) $inner->getPrevious()?->getMessage());
+        self::assertSame('The database refused it.', $inner->getPrevious()?->getMessage());
         self::assertSame('deadlock', $inner->getPrevious()?->getPrevious()?->getMessage());
         self::assertSame(0, $adapter->transactionDepth());
         // The failed ROLLBACK TO escalates to a full ROLLBACK at once; the

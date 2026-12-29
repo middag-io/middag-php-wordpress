@@ -138,6 +138,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private stdClass $transactionState;
 
+    private WpdbStrictWrite $strict;
+
     public function __construct(
         private wpdb $wpdb,
         private WpTableNames $tables,
@@ -145,6 +147,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     ) {
         $this->dialect = $dialect ?? new WpdbSqlDialect($tables);
         $this->transactionState = $this->sharedState($wpdb);
+        $this->strict = new WpdbStrictWrite($wpdb);
     }
 
     public function supports(Capability $feature): bool
@@ -231,6 +234,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * they are given, so a statement that ends the transaction sent through
      * them is caught only by the savepoint the outermost boundary holds
      * (see {@see transaction()}).
+     *
+     * An `INSERT`, `REPLACE` or `UPDATE` runs in the strict mode of the server,
+     * as `insert()` and `update()` do: a required column that is left out, and
+     * a value that the column does not hold, are refused and nothing is saved
+     * (see {@see WpdbStrictWrite}).
      */
     public function execute(string $sql, array $params = []): int
     {
@@ -253,7 +261,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         $this->beforeWrite();
-        $result = $this->wpdb->query($final);
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->query($final), $this->mysqli());
         // Read before the session check, which may send a query of its own.
         $failure = $result === false ? $this->failure('wpdb query failed.') : null;
         $this->afterWrite();
@@ -554,7 +562,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $this->assertColumns($record);
 
         $this->beforeWrite();
-        $result = $this->wpdb->insert($physical, $record);
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->insert($physical, $record), $this->mysqli());
         $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed.', $table)) : null;
         $this->afterWrite();
 
@@ -578,7 +586,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         unset($record['id']);
 
         $this->beforeWrite();
-        $result = $this->wpdb->update($physical, $record, ['id' => $id]);
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->update($physical, $record, ['id' => $id]), $this->mysqli());
         $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed.', $table)) : null;
         $this->afterWrite();
 
@@ -1542,7 +1550,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             if ($this->wpdb->query($sql) === false) {
                 $this->transactionState->ended = $this->transactionState->depth > 0;
 
-                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed.', $sql), 0, WpDatabaseError::cause($this->wpdb->last_error, $this->errno(), $previous));
+                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed.', $sql), 0, WpDatabaseError::cause($this->wpdb, $previous));
             }
 
             if ($inSession) {
@@ -1661,7 +1669,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $state = $this->transactionState;
         $errno = $this->errno();
-        $exception = new WordPressDatabaseException($message, 0, WpDatabaseError::cause($this->wpdb->last_error, $errno));
+        $exception = new WordPressDatabaseException($message, $errno, WpDatabaseError::cause($this->wpdb));
 
         // ER_DUP_ENTRY, and the same failure with the name of the key.
         if ($errno === 1062 || $errno === 1586) {
@@ -1697,7 +1705,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         if ($connection instanceof mysqli) {
             try {
-                return mysqli_errno($connection);
+                // The connection keeps the error of a statement before when WordPress refuses one by itself.
+                return mysqli_error($connection) === $this->wpdb->last_error ? mysqli_errno($connection) : 0;
             } catch (Error) {
                 return 0;
             }

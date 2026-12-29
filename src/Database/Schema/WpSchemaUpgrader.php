@@ -38,8 +38,9 @@ use wpdb;
  * 120 seconds is replaced when its request is gone, never while it still runs,
  * however long a statement takes), reads the stored version again past the object
  * cache, installs when it is 0, upgrades when it is lower, and sets the version
- * last. A request that does not get the lock returns, and the next request
- * retries. A failure leaves the stored version unchanged, so the next request
+ * last. A request that does not get the lock throws
+ * {@see WpSchemaUpgradeRunningException}, unless the other one finished
+ * meanwhile. A failure leaves the stored version unchanged, so the next request
  * retries the idempotent step, and the lock is always released.
  *
  * @api
@@ -209,12 +210,12 @@ final readonly class WpSchemaUpgrader
 
         $name = WpFailureTable::name($this->wpdb, $this->failureTable);
         dbDelta(WpFailureTable::createSql($this->wpdb, $this->failureTable));
-        $error = $this->wpdb->last_error;
+        $error = $this->wpdb->last_error === '' ? '.' : ': ' . WpDatabaseError::text($this->wpdb);
 
         // dbDelta() reports no failure: the table itself is the answer.
         // A server with lower_case_table_names keeps the name in lower case.
         if (strtolower((string) $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name)))) !== strtolower($name)) {
-            throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error === '' ? '.' : ': ' . WpDatabaseError::withoutValues($error)));
+            throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error));
         }
     }
 

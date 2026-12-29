@@ -303,14 +303,13 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
      */
     private function failedStatement(): ?array
     {
-        $error = $this->wpdb->last_error;
         $query = $this->wpdb->last_query;
 
-        if ($error === '' || preg_match('/^\s*(DESCRIBE|SHOW)\b/i', $query) === 1) {
+        if ($this->wpdb->last_error === '' || preg_match('/^\s*(DESCRIBE|SHOW)\b/i', $query) === 1) {
             return null;
         }
 
-        return [$query, WpDatabaseError::withoutValues($error)];
+        return [$query, WpDatabaseError::text($this->wpdb)];
     }
 
     /**
@@ -656,7 +655,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $this->wpdb->query($sql);
 
         if ($this->wpdb->last_error !== '') {
-            throw new MiddagPersistenceException(sprintf('Schema statement failed: %s', WpDatabaseError::withoutValues($this->wpdb->last_error)));
+            throw new MiddagPersistenceException(sprintf('Schema statement failed: %s', WpDatabaseError::text($this->wpdb)));
         }
     }
 

@@ -87,6 +87,19 @@ final class SchemaUpgradeLockTest extends TestCase
     }
 
     #[Test]
+    public function whoFindsTheLockTakenAndTheUpgradeDoneGoesOn(): void
+    {
+        $this->before('INSERT', function (): void {
+            $this->writeOtherLock(time() . '|other');
+            $this->other->update($this->other->options, ['option_value' => '2'], ['option_name' => self::VERSION]);
+        });
+
+        $this->upgrader()->run();
+
+        self::assertSame(0, $this->runs);
+    }
+
+    #[Test]
     public function aStaleLockTakenOverByAnotherRequestIsRespected(): void
     {
         $held = time() . '|other';
@@ -202,7 +215,7 @@ final class SchemaUpgradeLockTest extends TestCase
             $this->upgrader(wpdb: $this->wpdb, failureTable: $table)->run();
             self::fail('dbDelta() reports no failure, so the upgrade has to.');
         } catch (MiddagPersistenceException $exception) {
-            self::assertStringContainsString($table . ' was not created: ', $exception->getMessage());
+            self::assertStringContainsString($table . ' was not created: The database refused it, with the error 1064 (SQLSTATE 42000).', $exception->getMessage());
         } finally {
             remove_filter('query', $refuse);
             $this->wpdb->suppress_errors($suppressed);

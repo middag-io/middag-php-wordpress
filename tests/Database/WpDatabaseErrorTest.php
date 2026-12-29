@@ -16,6 +16,8 @@ use Middag\WordPress\Database\WpDatabaseError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use wpdb;
 
 /**
  * @internal
@@ -24,9 +26,9 @@ final class WpDatabaseErrorTest extends TestCase
 {
     #[Test]
     #[DataProvider('texts')]
-    public function theValueIsHiddenAndTheNamesStay(string $said, string $kept): void
+    public function onlyWhatIsKnownToHaveNoValueStays(string $said, string $kept): void
     {
-        self::assertSame($kept, WpDatabaseError::withoutValues($said));
+        self::assertSame($kept, WpDatabaseError::text($this->saying($said)));
     }
 
     /**
@@ -34,25 +36,38 @@ final class WpDatabaseErrorTest extends TestCase
      */
     public static function texts(): iterable
     {
-        yield 'a repeated value' => ["Duplicate entry 'ada@example.org' for key 'wp_people.email'", "Duplicate entry [REDACTED] for key 'wp_people.email'"];
+        yield 'a repeated value' => ["Duplicate entry 'ada@example.org' for key 'wp_people.email'", "Duplicate entry for key 'wp_people.email'"];
 
-        yield 'a value with quotes and lines' => ["Duplicate entry 'it''s 'me'\nand 'you' for key 'email'", "Duplicate entry [REDACTED] for key 'email'"];
+        yield 'a value with quotes and lines' => ["Duplicate entry 'it''s 'me'\nand 'you' for key 'email'", "Duplicate entry for key 'email'"];
 
-        yield 'a value of the wrong type' => ["Incorrect integer value: 'forty' for column 'age' at row 1", "Incorrect integer value: [REDACTED] for column 'age' at row 1"];
+        yield 'a value of the wrong type' => ["Incorrect integer value: 'forty' for column 'age' at row 1", "Incorrect integer value for column 'age'"];
 
-        yield 'a truncated number' => ["Truncated incorrect DOUBLE value: 'forty'", 'Truncated incorrect DOUBLE value: [REDACTED]'];
+        yield 'a column left out' => ["Field 'name' doesn't have a default value", "Field 'name' doesn't have a default value"];
 
-        yield 'a piece of the statement' => ["You have an error in your SQL syntax; check the manual for the right syntax to use near 'ada' WHERE' at line 1", 'You have an error in your SQL syntax; check the manual for the right syntax to use near [REDACTED] at line 1'];
+        yield 'a text that nobody knows' => ["Ada Lovelace can't order", 'The database refused it.'];
 
-        yield 'a text that was cut' => ["Duplicate entry 'ada@exam", 'Duplicate entry [REDACTED]'];
+        yield 'a column that does not exist, which may be a value' => ["Unknown column 'ada' in 'field list'", 'The database refused it.'];
 
-        yield 'no value' => ["Unknown column 'nope' in 'field list'", "Unknown column 'nope' in 'field list'"];
+        yield 'what WordPress says of a field' => ['WordPress database error: Processing the value for the following field failed: name. The supplied value may be too long or contains invalid data.', 'WordPress database error: Processing the value for the following field failed: name. The supplied value may be too long or contains invalid data.'];
+
+        yield 'the same sentence with a text that is no name of a column' => ['WordPress database error: Processing the value for the following field failed: ada@example.org. The supplied value may be too long or contains invalid data.', 'The database refused it.'];
     }
 
     #[Test]
-    public function theCauseHasTheNumberAndNoCauseIsMadeOfNothing(): void
+    public function noCauseIsMadeOfNothing(): void
     {
-        self::assertSame(1054, WpDatabaseError::cause("Unknown column 'x'", 1054)?->getCode());
-        self::assertNull(WpDatabaseError::cause('', 1054));
+        $previous = new RuntimeException();
+
+        self::assertNull(WpDatabaseError::cause($this->saying('')));
+        self::assertSame($previous, WpDatabaseError::cause($this->saying(''), $previous));
+        self::assertSame($previous, WpDatabaseError::cause($this->saying('gone'), $previous)?->getPrevious());
+    }
+
+    private function saying(string $text): wpdb
+    {
+        $wpdb = new wpdb();
+        $wpdb->last_error = $text;
+
+        return $wpdb;
     }
 }

@@ -29,4 +29,9 @@ final class WpSchemaUpgradeRunningException extends MiddagPersistenceException
     {
         parent::__construct('Another request or command is upgrading the tables of this plugin. Nothing was applied by this one: run it again when the other ends.');
     }
+
+    public function getErrorCode(): string
+    {
+        return self::CODE;
+    }
 }
