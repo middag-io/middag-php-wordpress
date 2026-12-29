@@ -14,6 +14,7 @@ namespace Middag\WordPress\Cache;
 
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
 use Throwable;
 use wpdb;
@@ -112,6 +113,38 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         $this->enableVersioning();
     }
 
+    /**
+     * Garbage collection only: the version bump already made the old entries
+     * unreadable.
+     *
+     * On the transient backend the rows of the cleared namespace, value and
+     * timeout, are listed with one query and each is deleted by
+     * `delete_option()`, so the options cache of WordPress never serves a
+     * deleted row. A namespace-version row (an id that starts with `:`) is
+     * never deleted: clearing the root namespace before any version was
+     * stored would otherwise delete the version that `clear()` just saved.
+     *
+     * Only a namespace that ends with a stored version is collected. Without
+     * a stored version (a fresh install, or a version row that expired) the
+     * prefix `<group>_<namespace>` would also match the transients of another
+     * group that starts with this one, such as `acme_shop` for `acme`, so
+     * nothing is deleted: the old rows expire by their own TTL.
+     */
+    /**
+     * With the server off, the pool of Symfony reads the version first and lets
+     * that failure out. A clear that was not made is an answer here.
+     */
+    public function clear(string $prefix = ''): bool
+    {
+        try {
+            return parent::clear($prefix);
+        } catch (WordPressAdapterException $exception) {
+            CacheItem::log($this->logger, 'Failed to clear the cache: ' . $exception->getMessage(), ['exception' => $exception, 'cache-adapter' => self::class]);
+
+            return false;
+        }
+    }
+
     protected function doFetch(array $ids): iterable
     {
         $values = [];
@@ -155,23 +188,6 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         return true;
     }
 
-    /**
-     * Garbage collection only: the version bump already made the old entries
-     * unreadable.
-     *
-     * On the transient backend the rows of the cleared namespace, value and
-     * timeout, are listed with one query and each is deleted by
-     * `delete_option()`, so the options cache of WordPress never serves a
-     * deleted row. A namespace-version row (an id that starts with `:`) is
-     * never deleted: clearing the root namespace before any version was
-     * stored would otherwise delete the version that `clear()` just saved.
-     *
-     * Only a namespace that ends with a stored version is collected. Without
-     * a stored version (a fresh install, or a version row that expired) the
-     * prefix `<group>_<namespace>` would also match the transients of another
-     * group that starts with this one, such as `acme_shop` for `acme`, so
-     * nothing is deleted: the old rows expire by their own TTL.
-     */
     protected function doClear(string $namespace): bool
     {
         if ($this->usesObjectCache()) {

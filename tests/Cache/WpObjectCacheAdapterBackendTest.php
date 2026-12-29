@@ -17,6 +17,7 @@ use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use ReflectionMethod;
 
 /**
@@ -124,15 +125,25 @@ final class WpObjectCacheAdapterBackendTest extends WpCacheTestCase
     }
 
     #[Test]
-    public function aClearWithTheServerOffIsAFailure(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function aClearWithTheServerOffAnswersFalse(bool $answeredBefore): void
     {
         $this->useDropIn(true);
+        $logger = new RecordingLogger();
         $pool = new WpObjectCacheAdapter('acme');
+        $pool->setLogger($logger);
+
+        if ($answeredBefore) {
+            self::assertFalse($pool->getItem('k')->isHit());
+            self::assertTrue($pool->clear());
+        }
+
         $GLOBALS['__wp_test_object_cache_off'] = true;
-        $this->expectException(WordPressAdapterException::class);
 
         try {
-            $pool->clear();
+            self::assertFalse($pool->clear());
+            self::assertNotSame([], $logger->records);
         } finally {
             unset($GLOBALS['__wp_test_object_cache_off']);
         }
