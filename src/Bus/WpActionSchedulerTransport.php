@@ -96,7 +96,7 @@ final readonly class WpActionSchedulerTransport implements TransportInterface
         }
 
         $argument['origin'] = self::ORIGIN_WP_CRON;
-        $this->assertLength(WpCronLease::leaseOf($argument), $envelope);
+        $this->assertLength(WpCronLease::leaseOf($argument, false), $envelope);
         $this->scheduleOnWpCron($argument, $delay);
 
         return $envelope->with(new TransportMessageIdStamp($argument['id']));
@@ -128,7 +128,7 @@ final readonly class WpActionSchedulerTransport implements TransportInterface
             throw new WpTransportException(sprintf('WP-Cron refused the message of transport "%s".', $this->name));
         }
 
-        $lease = WpCronLease::leaseOf($argument);
+        $lease = WpCronLease::leaseOf($argument, false);
         $leased = wp_schedule_single_event($at + WpRedelivery::leaseDelay(0), $this->hook, [$lease], true);
 
         if (is_wp_error($leased)) {

@@ -248,6 +248,14 @@ final class ActionSchedulerSupport
         if (\is_string($sql)) {
             $wpdb->query($sql);
         }
+        self::log($actionId, $note);
+    }
+
+    /**
+     * Writes a line in the log of an action, which its screen shows.
+     */
+    public static function log(int $actionId, string $note): void
+    {
         ActionScheduler::logger()->log((string) $actionId, $note);
     }
 

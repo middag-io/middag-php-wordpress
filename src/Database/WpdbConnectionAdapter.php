@@ -138,6 +138,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private stdClass $transactionState;
 
+    private WpdbStrictWrite $strict;
+
     public function __construct(
         private wpdb $wpdb,
         private WpTableNames $tables,
@@ -145,6 +147,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     ) {
         $this->dialect = $dialect ?? new WpdbSqlDialect($tables);
         $this->transactionState = $this->sharedState($wpdb);
+        $this->strict = new WpdbStrictWrite($wpdb);
     }
 
     public function supports(Capability $feature): bool
@@ -231,6 +234,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * they are given, so a statement that ends the transaction sent through
      * them is caught only by the savepoint the outermost boundary holds
      * (see {@see transaction()}).
+     *
+     * An `INSERT`, `REPLACE` or `UPDATE` runs in the strict mode of the server,
+     * as `insert()` and `update()` do: a required column that is left out, and
+     * a value that the column does not hold, are refused and nothing is saved
+     * (see {@see WpdbStrictWrite}).
      */
     public function execute(string $sql, array $params = []): int
     {
@@ -253,9 +261,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         $this->beforeWrite();
-        $result = $this->wpdb->query($final);
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->query($final), $this->mysqli());
         // Read before the session check, which may send a query of its own.
-        $failure = $result === false ? $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error)) : null;
+        $failure = $result === false ? $this->failure('wpdb query failed.') : null;
         $this->afterWrite();
 
         if ($failure instanceof MiddagPersistenceException) {
@@ -552,10 +560,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $physical = $this->physicalTable($table);
         $this->assertColumns($record);
+        $values = self::withNumbersForBools($record);
 
         $this->beforeWrite();
-        $result = $this->wpdb->insert($physical, $record);
-        $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->insert($physical, $values), $this->mysqli());
+        $failure = $result === false ? $this->failure(sprintf('wpdb insert into [%s] failed.', $table)) : null;
         $this->afterWrite();
 
         if ($failure instanceof MiddagPersistenceException) {
@@ -576,10 +585,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $id = $record['id'];
         unset($record['id']);
+        $values = self::withNumbersForBools($record);
 
         $this->beforeWrite();
-        $result = $this->wpdb->update($physical, $record, ['id' => $id]);
-        $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
+        $result = $this->strict->run(fn (): bool|int => $this->wpdb->update($physical, $values, ['id' => $id]), $this->mysqli());
+        $failure = $result === false ? $this->failure(sprintf('wpdb update of [%s] failed.', $table)) : null;
         $this->afterWrite();
 
         if ($failure instanceof MiddagPersistenceException) {
@@ -600,7 +610,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $this->beforeWrite();
         $result = $this->wpdb->delete($physical, $conditions);
-        $failure = $result === false ? $this->failure(sprintf('wpdb delete from [%s] failed: %s', $table, $this->wpdb->last_error)) : null;
+        $failure = $result === false ? $this->failure(sprintf('wpdb delete from [%s] failed.', $table)) : null;
         $this->afterWrite();
 
         if ($failure instanceof MiddagPersistenceException) {
@@ -635,6 +645,19 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         foreach ($this->fetchAll($sql, $params) as $row) {
             yield $row;
         }
+    }
+
+    /**
+     * `$wpdb` writes `false` as an empty text, which a column of numbers refuses in
+     * the strict mode. It goes as `0`, as in {@see execute()}.
+     *
+     * @param array<string, mixed> $record
+     *
+     * @return array<string, mixed>
+     */
+    private static function withNumbersForBools(array $record): array
+    {
+        return array_map(static fn (mixed $value): mixed => is_bool($value) ? (int) $value : $value, $record);
     }
 
     /**
@@ -1399,7 +1422,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * `START TRANSACTION` would commit. Its other calls run as outside a
      * boundary.
      *
-     * The supported WordPress versions are 7.0 and 7.1 (see the README),
+     * The supported WordPress versions are 7.0 to 7.2 (see the README),
      * where `wpdb` is `#[AllowDynamicProperties]` (it is from 6.1), so the
      * property raises no PHP 8.2 deprecation, and `wpdb::__set()` and
      * `__get()` pass it through.
@@ -1542,7 +1565,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             if ($this->wpdb->query($sql) === false) {
                 $this->transactionState->ended = $this->transactionState->depth > 0;
 
-                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed: %s', $sql, $this->wpdb->last_error), 0, $previous);
+                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed.', $sql), 0, WpDatabaseError::cause($this->wpdb, $previous));
             }
 
             if ($inSession) {
@@ -1639,12 +1662,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     private function assertNoError(): void
     {
         if ($this->wpdb->last_error !== '') {
-            throw $this->failure(sprintf('wpdb query failed: %s', $this->wpdb->last_error));
+            throw $this->failure('wpdb query failed.');
         }
     }
 
     /**
-     * The exception for a statement that failed. Inside an open transaction
+     * The exception for a statement that failed. Its text is fixed: the one of
+     * the server can hold what a person wrote, and is in the cause, with no
+     * value ({@see WpDatabaseError}). Inside an open transaction
      * it first marks the transaction ended when the server rolled it back
      * whole: on a deadlock (1213), on a full lock table (1206), on
      * MariaDB's record changed since last read (1020, which
@@ -1657,9 +1682,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     private function failure(string $message): MiddagPersistenceException
     {
-        $exception = new WordPressDatabaseException($message);
         $state = $this->transactionState;
         $errno = $this->errno();
+        $exception = new WordPressDatabaseException($message, $errno, WpDatabaseError::cause($this->wpdb));
 
         // ER_DUP_ENTRY, and the same failure with the name of the key.
         if ($errno === 1062 || $errno === 1586) {
@@ -1695,7 +1720,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         if ($connection instanceof mysqli) {
             try {
-                return mysqli_errno($connection);
+                // The connection keeps the error of a statement before when WordPress refuses one by itself.
+                return mysqli_error($connection) === $this->wpdb->last_error ? mysqli_errno($connection) : 0;
             } catch (Error) {
                 return 0;
             }

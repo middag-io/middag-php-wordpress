@@ -270,7 +270,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
         $wpdb = new class extends FakeSchemaWpdb {
             public function query(string $query): bool
             {
-                $this->last_error = 'boom';
+                $this->last_error = "Duplicate entry 'ada' for key 'email'";
 
                 return false;
             }
@@ -278,7 +278,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
         $adapter = new WpDbDeltaSchemaBuilderAdapter($wpdb, new WpTableNames($wpdb, 'acme_'), $this->builder);
 
         $this->expectException(MiddagPersistenceException::class);
-        $this->expectExceptionMessage('boom');
+        $this->expectExceptionMessage("Schema statement failed: Duplicate entry for key 'email'");
 
         $adapter->dropTable('widgets');
     }
@@ -301,7 +301,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
             $this->adapter->createTable($this->builder->table('widgets') ?? []);
             self::fail('The failed statement must be reported.');
         } catch (MiddagPersistenceException $middagPersistenceException) {
-            self::assertSame("dbDelta() failed for wp_acme_widgets: Duplicate column name 'weight' (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `weight` INT(11))", $middagPersistenceException->getMessage());
+            self::assertSame('dbDelta() failed for wp_acme_widgets: The database refused it. (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `weight` INT(11))', $middagPersistenceException->getMessage());
         }
 
         self::assertCount(2, $GLOBALS['__wp_test_dbdelta_ran'], 'dbDelta() ran the rest of its batch');
@@ -323,7 +323,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
             $this->adapter->createTable($this->builder->table('widgets') ?? []);
             self::fail('The first failure must be reported.');
         } catch (MiddagPersistenceException $middagPersistenceException) {
-            self::assertStringContainsString(': first (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `a` INT(11))', $middagPersistenceException->getMessage());
+            self::assertStringContainsString(': The database refused it. (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `a` INT(11))', $middagPersistenceException->getMessage());
         }
 
         $GLOBALS['__wp_test_dbdelta_statements'] = [
@@ -332,7 +332,7 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
         ];
 
         $this->expectException(MiddagPersistenceException::class);
-        $this->expectExceptionMessage(': last (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `b` INT(11))');
+        $this->expectExceptionMessage(': The database refused it. (statement: ALTER TABLE wp_acme_widgets ADD COLUMN `b` INT(11))');
 
         $this->adapter->createTable($this->builder->table('widgets') ?? []);
     }

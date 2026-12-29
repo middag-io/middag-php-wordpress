@@ -119,7 +119,9 @@ final class RestEntryIntegrationTest extends RestFixtureTestCase
         // before any permission callback, with its own 400.
         $malformed = $this->dispatch('POST', '/items', [], '{not json');
         self::assertSame(400, $malformed->get_status());
-        self::assertSame('rest_invalid_json', $this->code($malformed));
+        self::assertSame('rest_invalid_json', $malformed->get_data()['code'] ?? null);
+        self::assertSame(__('Invalid JSON body passed.'), $malformed->get_data()['message'] ?? null, 'what WordPress says, and not the name of the status');
+        self::assertSame(['success', 'error', 'message', 'request'], \array_slice(array_keys($malformed->get_data()), 0, 4), 'in the envelope of the kernel, with what WordPress says beside it');
 
         self::assertSame([], ItemsController::$ran);
 

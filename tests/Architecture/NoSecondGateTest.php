@@ -95,6 +95,7 @@ final class NoSecondGateTest extends TestCase
         'Runtime/WpLibraryVersionNotice.php' => ['current_user_can'],
         'Runtime/WpBootFailureNotice.php' => ['current_user_can'],
         'Runtime/WpContainerCacheNotice.php' => ['current_user_can'],
+        'Runtime/WpTestSiteNotice.php' => ['current_user_can'],
         'Runtime/WpSiteActivationNotice.php' => ['current_user_can'],
         // Rule 24, User: a place of personal data has no action of the plugin, so the
         // capability of WordPress's privacy tool is asked again.

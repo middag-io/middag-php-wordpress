@@ -355,7 +355,7 @@ final class WpRestKernel
 
     /**
      * `rest_post_dispatch`: an error on a path of this kernel says the id of
-     * the request in the header and in the body, also when WordPress wrote it:
+     * the request in the header and has the envelope of the kernel as its body, also when WordPress wrote it:
      * a refusal of the permission callback, of the arguments or of the
      * authentication, and a `404` in one of its namespaces.
      *
@@ -378,9 +378,22 @@ final class WpRestKernel
         $body = $response->get_data();
 
         // The shape of a `WP_Error`; the envelope of the kernel has the id already.
-        if (\is_array($body) && isset($body['code']) && (!isset($body['data']) || \is_array($body['data'])) && !isset($body['data']['request'])) {
-            $body['data']['request'] = $id;
-            $response->set_data($body);
+        // It becomes that envelope, so every error of the plugin has one form.
+        if (\is_array($body) && isset($body['code']) && !isset($body['error']) && (!isset($body['data']) || \is_array($body['data']))) {
+            $declared = \is_string($body['data']['error'] ?? null) ? $body['data']['error'] : null;
+            $code = ErrorCode::resolve($response->get_status(), $declared);
+            $message = \is_string($body['message'] ?? null) ? $body['message'] : Response::$statusTexts[$response->get_status()] ?? 'Error';
+            $envelope = ErrorEnvelope::body($code, $message) + ['request' => $body['data']['request'] ?? $id];
+
+            // In an error that WordPress wrote, its `code` and `data` stay beside the
+            // envelope: its scripts read them, and `wp.apiFetch` renews an expired
+            // nonce by the code.
+            if ($declared === null) {
+                $body['data']['request'] ??= $id;
+                $envelope += $body;
+            }
+
+            $response->set_data($envelope);
         }
 
         return $response;
@@ -576,7 +589,8 @@ final class WpRestKernel
     /**
      * The `WP_Error` of a refusal: the code is `ErrorCode::resolve()`'s, so it
      * equals the envelope the kernel renders (WP-007, rule 10). The kernel did
-     * not run, so the id of the request goes in the data.
+     * not run, so the id of the request goes in the data, and {@see identify()}
+     * gives the answer the form of that envelope.
      */
     private function error(int $status, ?string $declared = null): WP_Error
     {

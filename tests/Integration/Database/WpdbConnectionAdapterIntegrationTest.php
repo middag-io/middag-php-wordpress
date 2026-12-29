@@ -507,7 +507,7 @@ final class WpdbConnectionAdapterIntegrationTest extends TestCase
             $this->adapter->fetch('SELECT ? AS v', ["\xbf',USER() AS injected,'"]);
             self::fail('wpdb must refuse the invalid utf8mb4 byte.');
         } catch (WordPressDatabaseException $wordPressDatabaseException) {
-            self::assertStringContainsString('invalid data', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('invalid data', (string) $wordPressDatabaseException->getPrevious()?->getMessage());
         }
 
         self::assertSame("SELECT '\xbf\\',USER() AS injected,\\'' AS v", $wpdb->last_query);

@@ -27,11 +27,13 @@ use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\HeldCommand;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerStartedEvent;
+use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\Messenger\Worker;
 use WP_Error;
@@ -195,13 +197,105 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertStringContainsString('after 2 redeliveries', (string) $rows[0]['headers']);
     }
 
+    /**
+     * A lease that runs says that the attempt before it was lost: the strategy of
+     * the transport counts it, whatever the cap of the plugin says.
+     */
     #[Test]
-    public function theLeaseOfATypeThatHoldsGoesToTheFailureTable(): void
+    public function aLostAttemptIsOneOfTheAttemptsOfItsType(): void
+    {
+        [$original] = $this->send('dying');
+        wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
+        $wiring = new BusWiring();
+        $ran = 0;
+        $lease = static function () use (&$ran, $wiring): WpCronLease {
+            // Each run of WP-Cron is another process, which dies in the work.
+            return new WpCronLease(self::GROUP, static function () use (&$ran): never {
+                ++$ran;
+
+                throw new RuntimeException('The process died.');
+            }, new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(new MultiplierRetryStrategy(1, 60_000, 1, 0, 0.0)));
+        };
+        $this->runCronEventThrough($lease(), $original);
+
+        for ($turn = 0; $turn < 2; ++$turn) {
+            $events = self::cronEvents($this->hook);
+            self::assertCount(1, $events);
+            wp_unschedule_event($events[0]['timestamp'], $this->hook, $events[0]['args']);
+            $this->runCronEventThrough($lease(), $events[0]);
+        }
+
+        self::assertSame(2, $ran, 'the original, and the one retry of its type');
+        self::assertSame([], self::cronEvents($this->hook));
+        self::assertCount(1, $wiring->keptRows());
+        self::assertStringContainsString(WpFailureRoute::LAST_LOST, (string) $wiring->keptRows()[0]['headers']);
+    }
+
+    #[Test]
+    public function theLeaseWaitsWhatTheTypeSaysAndNeverLessThanTheFailurePeriod(): void
+    {
+        foreach ([[60_000, WpRedelivery::FAILURE_PERIOD], [900_000, 900]] as [$delay, $expected]) {
+            wp_unschedule_hook($this->hook);
+            [$original] = $this->send('dying');
+            $wiring = new BusWiring();
+            $lease = new WpCronLease(self::GROUP, static fn (): never => throw new RuntimeException('The process died.'), new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(new MultiplierRetryStrategy(3, $delay, 1, 0, 0.0)));
+
+            $this->runCronEventThrough($lease, $original);
+
+            $events = self::cronEvents($this->hook);
+            self::assertCount(1, $events);
+            self::assertEqualsWithDelta(time() + $expected, $events[0]['timestamp'], 5);
+        }
+    }
+
+    /**
+     * The first lease is written with the message: when it runs alone, no attempt began.
+     */
+    #[Test]
+    public function aMessageThatNeverBeganLosesNoAttemptOfItsType(): void
+    {
+        [$original, $first] = $this->send();
+        wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
+        $wiring = new BusWiring();
+        // The type has no retry at all.
+        $lease = new WpCronLease(self::GROUP, static fn (): WpMessengerTask => $wiring->task(), new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(new MultiplierRetryStrategy(0)));
+
+        $this->runCronEventThrough($lease, $first);
+
+        self::assertSame(['m'], ConformanceCommandHandler::$handled);
+        self::assertSame([], $wiring->keptRows());
+    }
+
+    /** The limit of the plugin is for what no strategy counts. */
+    #[Test]
+    public function theLimitOfThePluginDoesNotEndWhatTheTypeStillTries(): void
+    {
+        [$original] = $this->send();
+        wp_unschedule_hook($this->hook);
+        $wiring = new BusWiring();
+        $lease = new WpCronLease(self::GROUP, static fn (): WpMessengerTask => $wiring->task(), new RecordingLogger(), static fn (): WpFailureRoute => $wiring->route(new MultiplierRetryStrategy(9, 1_000, 1, 0, 0.0)), 2);
+
+        $this->runCronEventThrough($lease, ['timestamp' => $original['timestamp'], 'args' => [['redelivery' => 7, 'lease' => 'abcd1234'] + $original['args'][0]]]);
+
+        self::assertSame(['m'], ConformanceCommandHandler::$handled);
+        self::assertSame([], $wiring->keptRows());
+    }
+
+    #[Test]
+    #[TestWith(['abcd1234', WpFailureRoute::HELD])]
+    #[TestWith([null, WpFailureRoute::HELD_NOT_SEEN])]
+    public function theLeaseOfATypeThatHoldsGoesToTheFailureTable(?string $token, string $reason): void
     {
         (new WpActionSchedulerTransport('async', $this->hook, self::GROUP, new CommandSerializer(), false))->send(new Envelope(new HeldCommand('charge')));
         $events = self::cronEvents($this->hook);
         usort($events, static fn (array $a, array $b): int => $a['timestamp'] <=> $b['timestamp']);
         [$original, $lease] = $events;
+
+        // The one that its run wrote, or the one of the message, which nobody ran.
+        if ($token !== null) {
+            $lease['args'][0]['lease'] = $token;
+        }
+
         // The original left the cron array, and its process died.
         wp_unschedule_event($original['timestamp'], $this->hook, $original['args']);
         $wiring = new BusWiring();
@@ -213,7 +307,7 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertSame([], self::cronEvents($this->hook));
         $rows = $wiring->keptRows();
         self::assertCount(1, $rows);
-        self::assertStringContainsString(WpFailureRoute::HELD, (string) $rows[0]['headers']);
+        self::assertStringContainsString($reason, (string) $rows[0]['headers']);
     }
 
     #[Test]
@@ -228,6 +322,7 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
         self::assertFalse($route->holdsWhenLost('async', ['body' => '{', 'headers' => []]));
 
         self::assertCount(1, $wiring->logger->lines('warning'));
+        self::assertFalse((new BusWiring())->route()->holdsWhenLost('async', $argument, false));
         self::assertTrue($route->holdsWhenLost('async', $wiring->argument(new Envelope(new HeldCommand('charge')))));
         self::assertCount(1, $wiring->logger->lines('warning'));
     }

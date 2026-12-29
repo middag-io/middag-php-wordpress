@@ -1546,6 +1546,11 @@ if (!function_exists('wp_cache_get')) {
 if (!function_exists('wp_cache_set')) {
     function wp_cache_set(string $key, mixed $data, string $group = '', int $expire = 0): bool
     {
+        // True: the server behind the drop-in is off.
+        if ($GLOBALS['__wp_test_object_cache_off'] ?? false) {
+            return false;
+        }
+
         $GLOBALS['__wp_test_object_cache'][$group][$key] = $data;
         $GLOBALS['__wp_test_object_cache_expire'][$group][$key] = $expire;
         $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] = $expire > 0 ? microtime(true) + $expire : 0;
@@ -1556,6 +1561,10 @@ if (!function_exists('wp_cache_set')) {
 if (!function_exists('wp_cache_delete')) {
     function wp_cache_delete(string $key, string $group = ''): bool
     {
+        if ($GLOBALS['__wp_test_object_cache_off'] ?? false) {
+            return false;
+        }
+
         $existed = isset($GLOBALS['__wp_test_object_cache'][$group][$key]);
         unset($GLOBALS['__wp_test_object_cache'][$group][$key]);
 

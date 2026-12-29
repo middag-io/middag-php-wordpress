@@ -75,6 +75,28 @@ final class MessengerConsoleTest extends MessengerIntegrationTestCase
     }
 
     #[Test]
+    public function theLogOfThePluginHasTheDetailOfACommandThatFails(): void
+    {
+        $table = $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE;
+        $log = (string) tempnam(sys_get_temp_dir(), 'console');
+        $previous = ini_set('error_log', $log);
+        $GLOBALS['wpdb']->suppress_errors(true);
+        $GLOBALS['wpdb']->query("RENAME TABLE {$table} TO {$table}_away");
+
+        try {
+            $output = new BufferedOutput();
+            self::assertSame(1, $this->console()->run(['show'], $output));
+            self::assertStringContainsString('WpTransportException', $output->fetch());
+            self::assertMatchesRegularExpression('/The command .*messenger:failed:show.* failed.*WpTransportException/', (string) file_get_contents($log));
+        } finally {
+            $GLOBALS['wpdb']->query("RENAME TABLE {$table}_away TO {$table}");
+            $GLOBALS['wpdb']->suppress_errors(false);
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+    }
+
+    #[Test]
     public function theCommandsAreTheFrameworksServices(): void
     {
         self::assertSame(['messenger:failed:show', 'messenger:failed:retry', 'messenger:failed:remove', 'middag:recurring:run', DebugLogCommand::NAME], $this->console()->names());

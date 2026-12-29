@@ -120,7 +120,7 @@ final class WpActionSchedulerTransportTest extends TestCase
     public function refusesOversizedArguments(): void
     {
         $this->expectException(WpTransportException::class);
-        $this->expectExceptionMessageMatches('/ConformanceCommand encodes to \d+ characters, above the 7936 a message may take/');
+        $this->expectExceptionMessageMatches('/ConformanceCommand encodes to \d+ characters, above the 7680 a message may take/');
 
         $this->transport(false)->send(new Envelope(new ConformanceCommand(str_repeat('x', 8000))));
     }
@@ -129,7 +129,7 @@ final class WpActionSchedulerTransportTest extends TestCase
     public function aMessageOfExactlyTheLimitIsAcceptedAndOneCharacterMoreIsRefused(): void
     {
         $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
-        self::assertSame(7936, $limit);
+        self::assertSame(7680, $limit);
 
         // Without Action Scheduler the transport measures the lease, the
         // largest argument it writes for the message.
@@ -137,7 +137,7 @@ final class WpActionSchedulerTransportTest extends TestCase
         self::assertSame($limit, $this->leaseLength($argument), 'accepted at the limit');
 
         $this->expectException(WpTransportException::class);
-        $this->expectExceptionMessageMatches('/encodes to 7937 characters, above the 7936 a message may take/');
+        $this->expectExceptionMessageMatches('/encodes to 7681 characters, above the 7680 a message may take/');
 
         $this->sentArgument($this->valueOfLength($limit + 1));
     }
@@ -146,7 +146,7 @@ final class WpActionSchedulerTransportTest extends TestCase
     public function aMessageWithTheUserContextStampIsMeasuredWithIt(): void
     {
         // The framework stamps the dispatching user on send (FW-008): the
-        // stamp travels in the headers and counts against the same 7936.
+        // stamp travels in the headers and counts against the same 7680.
         $limit = WpActionSchedulerTransport::MAX_ARGUMENT_LENGTH - WpRedelivery::COPY_RESERVE;
         $stamp = new UserContextStamp(PHP_INT_MAX);
         $overhead = $this->leaseLength($this->sentArgument('', $stamp)) - $this->leaseLength($this->sentArgument(''));
@@ -157,7 +157,7 @@ final class WpActionSchedulerTransportTest extends TestCase
         self::assertSame($limit, $this->leaseLength($this->sentArgument($value, $stamp)), 'accepted at the limit with the stamp');
 
         $this->expectException(WpTransportException::class);
-        $this->expectExceptionMessageMatches('/encodes to 7937 characters, above the 7936 a message may take/');
+        $this->expectExceptionMessageMatches('/encodes to 7681 characters, above the 7680 a message may take/');
 
         $this->sentArgument($value . 'a', $stamp);
     }
@@ -175,11 +175,11 @@ final class WpActionSchedulerTransportTest extends TestCase
             $this->transport(true)->send(new Envelope(new ConformanceCommand(str_repeat('a', $limit - $base))));
             self::fail('Action Scheduler is not initialised in a unit test');
         } catch (WpTransportException $wpTransportException) {
-            self::assertStringContainsString('before Action Scheduler is initialised', $wpTransportException->getMessage(), '7936 characters pass the length check');
+            self::assertStringContainsString('before Action Scheduler is initialised', $wpTransportException->getMessage(), '7680 characters pass the length check');
         }
 
         $this->expectException(WpTransportException::class);
-        $this->expectExceptionMessageMatches('/encodes to 7937 characters, above the 7936 a message may take/');
+        $this->expectExceptionMessageMatches('/encodes to 7681 characters, above the 7680 a message may take/');
 
         $this->transport(true)->send(new Envelope(new ConformanceCommand(str_repeat('a', $limit + 1 - $base))));
     }

@@ -52,7 +52,7 @@ final class WpdbDeadlockInTransactionTest extends TestCase
                     $this->call($connection, $method);
                     self::fail('The deadlock was not reported.');
                 } catch (WordPressDatabaseException $wordPressDatabaseException) {
-                    self::assertStringContainsString('Deadlock', $wordPressDatabaseException->getMessage());
+                    self::assertStringContainsString('Deadlock', (string) $wordPressDatabaseException->getPrevious()?->getMessage());
                 }
             });
             self::fail('The outer boundary committed a transaction a deadlock rolled back.');
@@ -149,7 +149,7 @@ final class WpdbDeadlockInTransactionTest extends TestCase
             });
             self::fail('A statement failed, so nothing is saved.');
         } catch (WordPressDatabaseException $wordPressDatabaseException) {
-            self::assertStringContainsString('Lock wait timeout', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('Lock wait timeout', (string) $wordPressDatabaseException->getPrevious()?->getMessage());
             self::assertStringNotContainsString('ended by the server', $wordPressDatabaseException->getMessage());
         }
 

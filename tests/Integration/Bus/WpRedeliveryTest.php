@@ -43,6 +43,7 @@ use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerStartedEvent;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Worker;
 
@@ -74,39 +75,112 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         $argument = self::argumentOf($copy);
         self::assertSame(1, $argument['redelivery']);
         self::assertSame($original['body'], $argument['body']);
-        self::assertSame($original['headers'], $argument['headers']);
+        self::assertSame($original['headers'], array_diff_key($argument['headers'], ['X-Message-Stamp-redelivery' => true]));
+        self::assertSame(1, RedeliveryStamp::getRetryCountFromEnvelope((new CommandSerializer())->decode($argument)), 'a lost delivery is a failed attempt of its type');
         self::assertSame($original['id'], $argument['id']);
     }
 
     #[Test]
-    public function aDeliveryPastTheRedeliveryCapGoesToTheFailureTable(): void
+    public function aLostDeliveryHasTheAttemptsOfItsTypeAndNoMore(): void
     {
         $this->bootPlugin();
         $action = $this->failedAction();
-        $argument = self::argumentOf($action);
-        self::assertSame(0, $argument['redelivery']);
 
-        // A message that kills the process every time: redelivered up to the
-        // cap, then kept in the failure table instead of copied again.
-        for ($redelivery = 1; $redelivery <= WpRedelivery::DEFAULT_MAX_REDELIVERIES; ++$redelivery) {
-            do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
-            [$action] = self::actions();
-            self::assertSame($redelivery, self::argumentOf($action)['redelivery']);
-            ActionScheduler::store()->mark_failure((string) $action);
-        }
-
+        // A message that kills the process every time. Its transport declares one
+        // retry, after 45 seconds.
         do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+        [$copy] = self::actions();
+        self::assertSame(1, self::argumentOf($copy)['redelivery']);
+        self::assertEqualsWithDelta(time() + 45, (int) ActionScheduler::store()->fetch_action((string) $copy)->get_schedule()->get_date()?->getTimestamp(), 5);
+        ActionSchedulerSupport::log($copy, WpRedelivery::NOTE_STARTED);
+        ActionScheduler::store()->mark_failure((string) $copy);
 
-        self::assertSame([], self::actions(), 'no copy past the cap');
+        do_action('action_scheduler_unexpected_shutdown', $copy, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
+
+        self::assertSame([], self::actions(), 'the type has no other attempt');
         self::assertSame([], self::actions('failed'), 'the failed action is retired');
-        self::assertCount(WpRedelivery::DEFAULT_MAX_REDELIVERIES + 1, self::actions('canceled'), 'the original and each copy, with their logs');
+        self::assertCount(2, self::actions('canceled'), 'the original and its copy, with their logs');
 
         $failure = new WpFailureTransport($GLOBALS['wpdb'], QueueFixtureKernel::FAILURE_TABLE, new CommandSerializer(), new RecordingLogger());
         $kept = [...$failure->all()];
         self::assertCount(1, $kept, 'the message reached the failure table');
         self::assertSame('failed', $kept[0]->getMessage()->value);
         self::assertSame('async', $kept[0]->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName());
-        self::assertStringContainsString('after 5 redeliveries', (string) $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
+        self::assertSame(WpFailureRoute::LAST_LOST, $kept[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
+    }
+
+    /**
+     * No retry strategy counts what does not decode: the number of redeliveries does.
+     */
+    #[Test]
+    public function anUndecodableDeliveryPastTheRedeliveryCapGoesToTheFailureTable(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        $argument = ['redelivery' => WpRedelivery::DEFAULT_MAX_REDELIVERIES, 'body' => '{'] + self::argumentOf($action);
+        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET extended_args = %s WHERE action_id = %d', wp_json_encode([$argument]), $action));
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertSame([], self::actions(), 'no copy past the cap');
+        self::assertSame('1', $GLOBALS['wpdb']->get_var('SELECT COUNT(id) FROM ' . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE));
+    }
+
+    #[Test]
+    public function theRunOfAnActionSaysThatItBeganBeforeTheWork(): void
+    {
+        $this->bootPlugin();
+        $this->bus()->dispatch(new ConformanceCommand('x'));
+        [$action] = self::actions();
+        $seen = $this->whileItRuns(fn (): array => $this->logsOf($action));
+
+        self::runAction($action);
+
+        self::assertContains(WpRedelivery::NOTE_STARTED, $seen[0]);
+    }
+
+    /**
+     * Action Scheduler fails an action that found no callback, because the plugin
+     * was inactive: no work began, so its type loses no attempt.
+     */
+    #[Test]
+    public function anActionThatNeverBeganIsNotAnAttemptOfItsType(): void
+    {
+        $this->bootPlugin();
+        $action = $this->withRetries($this->neverBegun(new ConformanceCommand('m')), 1);
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertSame([], $this->failures(), 'its only retry is spent, and this was not another one');
+        [$copy] = self::actions();
+        self::assertSame(1, RedeliveryStamp::getRetryCountFromEnvelope((new CommandSerializer())->decode(self::argumentOf($copy))));
+        self::assertEqualsWithDelta(time() + WpRedelivery::delay(0), (int) ActionScheduler::store()->fetch_action((string) $copy)->get_schedule()->get_date()?->getTimestamp(), 5);
+    }
+
+    #[Test]
+    public function anActionThatNeverBeganOfATypeThatHoldsDoesNotSayThatItMayHaveRun(): void
+    {
+        $this->bootPlugin();
+        $action = $this->neverBegun(new HeldCommand('charge'));
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertSame([], self::actions());
+        self::assertSame(WpFailureRoute::HELD_NOT_SEEN, $this->failures()[0]->last(ErrorDetailsStamp::class)?->getExceptionMessage());
+    }
+
+    /** The limit of the plugin is for what no strategy counts. */
+    #[Test]
+    public function theLimitOfThePluginDoesNotEndWhatTheTypeStillTries(): void
+    {
+        $this->bootPlugin();
+        $action = $this->failedAction();
+        $this->rewrite($action, ['redelivery' => WpRedelivery::DEFAULT_MAX_REDELIVERIES] + self::argumentOf($action));
+
+        do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
+
+        self::assertCount(1, self::actions());
+        self::assertSame([], $this->failures());
     }
 
     #[Test]
@@ -330,6 +404,7 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         $this->bootPlugin();
         $this->bus()->dispatch(new HeldCommand('charge'));
         [$action] = self::actions();
+        ActionSchedulerSupport::log($action, WpRedelivery::NOTE_STARTED);
         ActionScheduler::store()->mark_failure((string) $action);
 
         do_action('action_scheduler_unexpected_shutdown', $action, ['type' => E_ERROR, 'message' => 'fatal', 'file' => __FILE__, 'line' => __LINE__]);
@@ -472,8 +547,10 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
         $this->bootPlugin();
         $action = $this->failedAction();
         $argument = self::argumentOf($action);
-        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET extended_args = %s WHERE action_id = %d', wp_json_encode([['redelivery' => WpRedelivery::DEFAULT_MAX_REDELIVERIES] + $argument]), $action));
-        self::assertSame(WpRedelivery::DEFAULT_MAX_REDELIVERIES, self::argumentOf($action)['redelivery']);
+        $serializer = new CommandSerializer();
+        // Its type has one retry, and it had it.
+        $spent = $serializer->encode($serializer->decode($argument)->with(new RedeliveryStamp(1)));
+        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET extended_args = %s WHERE action_id = %d', wp_json_encode([['headers' => $spent['headers'] ?? []] + $argument]), $action));
 
         do_action('action_scheduler_failed_execution', $action, new Exception('x'), 'integration');
         ActionScheduler::store()->mark_failure((string) $action);
@@ -691,9 +768,36 @@ final class WpRedeliveryTest extends MessengerIntegrationTestCase
             $id = $this->sendWithoutThePlugin();
         }
 
+        ActionSchedulerSupport::log($id, WpRedelivery::NOTE_STARTED);
         ActionScheduler::store()->mark_failure((string) $id);
 
         return $id;
+    }
+
+    /** An action that Action Scheduler failed with no callback of the plugin. */
+    private function neverBegun(object $command): int
+    {
+        $this->bus()->dispatch($command);
+        [$id] = self::actions();
+        ActionScheduler::store()->mark_failure((string) $id);
+
+        return $id;
+    }
+
+    private function withRetries(int $action, int $retries): int
+    {
+        $argument = self::argumentOf($action);
+        $serializer = new CommandSerializer();
+        $spent = $serializer->encode($serializer->decode($argument)->with(new RedeliveryStamp($retries)));
+        $this->rewrite($action, ['headers' => $spent['headers'] ?? []] + $argument);
+
+        return $action;
+    }
+
+    /** @param array<string, mixed> $argument */
+    private function rewrite(int $action, array $argument): void
+    {
+        $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare('UPDATE ' . $GLOBALS['wpdb']->prefix . 'actionscheduler_actions SET extended_args = %s WHERE action_id = %d', wp_json_encode([$argument]), $action));
     }
 
     private function sendWithoutThePlugin(): int

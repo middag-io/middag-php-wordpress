@@ -21,8 +21,9 @@ use Throwable;
  *
  * `wp-cron.php` removes an event before it runs the hook, so a run that dies
  * would lose its message. Each attempt therefore leaves a lease: the same
- * argument with `redelivery + 1` and a `lease` token, scheduled after
- * {@see WpRedelivery::leaseDelay()}. The lease is renewed before the task is
+ * argument with `redelivery + 1` and a `lease` token, scheduled after the wait
+ * that the retry strategy of its transport says, and never less than five
+ * minutes, because the run may still be going. The lease is renewed before the task is
  * built, removed when the task returns, and left when the task rethrows or
  * the process dies, so it runs as the next attempt. An id runs at most once
  * per process: a lease that was due in the same cron run as its original is
@@ -39,6 +40,9 @@ use Throwable;
  */
 final class WpCronLease
 {
+    /** How the token of a lease begins when no run wrote it. No other token has this letter. */
+    private const string NOT_STARTED = 'w';
+
     /** @var array<string, true> the ids this process already ran */
     private array $ran = [];
 
@@ -72,21 +76,45 @@ final class WpCronLease
         // A WP-Cron argument carries the number of the attempt it is: the
         // original is 0, its lease 1. It runs while it is at most the last
         // redelivery, so both hosts run `$maxRedeliveries` redeliveries.
-        if ($this->failures instanceof Closure && WpRedelivery::capped($redelivery - 1, $this->maxRedeliveries)) {
+        // It holds for what no retry strategy counts: a delivery that does not
+        // decode, and one that waited for a plugin that did not boot.
+        $capped = WpRedelivery::capped($redelivery - 1, $this->maxRedeliveries);
+
+        // A lease that runs says that the attempt before it was lost, which is a
+        // failed attempt of its type, when it began. Its wait has passed already.
+        $transport = \is_string($argument['transport'] ?? null) ? $argument['transport'] : '?';
+
+        if ($this->failures instanceof Closure && isset($argument['lease'])) {
+            $started = self::isOfARun($argument);
+
+            if (($this->failures)()->holdsWhenLost($transport, $argument, $started)) {
+                $this->giveUp($hook, $id, $argument, $redelivery, $started ? WpFailureRoute::HELD : WpFailureRoute::HELD_NOT_SEEN);
+
+                return;
+            }
+
+            $next = $started ? ($this->failures)()->nextAttempt($transport, $argument) : null;
+
+            if ($next === false) {
+                $this->giveUp($hook, $id, $argument, $redelivery, WpFailureRoute::LAST_LOST);
+
+                return;
+            }
+
+            if ($next !== null) {
+                $argument = $next['argument'];
+                $capped = false;
+            }
+        }
+
+        if ($this->failures instanceof Closure && $capped) {
             $this->giveUp($hook, $id, $argument, $redelivery, sprintf('the delivery never completed after %d redeliveries', $redelivery - 1));
 
             return;
         }
 
-        // A lease that runs says that the attempt before it was lost.
-        if ($this->failures instanceof Closure && isset($argument['lease']) && ($this->failures)()->holdsWhenLost(\is_string($argument['transport'] ?? null) ? $argument['transport'] : '?', $argument)) {
-            $this->giveUp($hook, $id, $argument, $redelivery, WpFailureRoute::HELD);
-
-            return;
-        }
-
         $lease = self::leaseOf($argument);
-        $at = time() + WpRedelivery::leaseDelay($redelivery);
+        $at = time() + $this->wait($transport, $argument, $redelivery);
         $scheduled = wp_schedule_single_event($at, $hook, [$lease], true);
 
         if (is_wp_error($scheduled)) {
@@ -133,16 +161,17 @@ final class WpCronLease
      * The lease of an attempt: the next attempt of the same message.
      *
      * @param array<string, mixed> $argument
+     * @param bool                 $started  false for the lease that is written with the message, before any run
      *
      * @return array<string, mixed>
      */
-    public static function leaseOf(array $argument): array
+    public static function leaseOf(array $argument, bool $started = true): array
     {
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
 
         // A token, not a flag: WP-Cron drops an event equal to one scheduled
         // within ten minutes, so each lease must differ from the previous one.
-        return ['redelivery' => $redelivery + 1, 'lease' => bin2hex(random_bytes(4))] + $argument;
+        return ['redelivery' => $redelivery + 1, 'lease' => $started ? bin2hex(random_bytes(4)) : self::NOT_STARTED . substr(bin2hex(random_bytes(4)), 1)] + $argument;
     }
 
     /**
@@ -187,6 +216,35 @@ final class WpCronLease
     }
 
     /**
+     * Whether a run wrote this lease, so its attempt began. The other one is
+     * written with the message.
+     *
+     * @param array<string, mixed> $argument
+     */
+    private static function isOfARun(array $argument): bool
+    {
+        return !str_starts_with(\is_string($argument['lease'] ?? null) ? $argument['lease'] : '', self::NOT_STARTED);
+    }
+
+    /**
+     * When the lease runs, if this attempt is lost: the wait that the strategy of
+     * the transport says, and never before the failure period, because the
+     * attempt may still be running.
+     *
+     * @param array<string, mixed> $argument
+     */
+    private function wait(string $transport, array $argument, int $redelivery): int
+    {
+        $next = $this->failures instanceof Closure ? ($this->failures)()->nextAttempt($transport, $argument) : null;
+
+        return match (true) {
+            $next === null => WpRedelivery::leaseDelay($redelivery),
+            $next === false => WpRedelivery::FAILURE_PERIOD,
+            default => max(WpRedelivery::FAILURE_PERIOD, $next['seconds']),
+        };
+    }
+
+    /**
      * Runs the task and keeps its exception inside this callback.
      *
      * @param array<string, mixed>    $argument
@@ -225,7 +283,7 @@ final class WpCronLease
         try {
             ($this->failures)()->giveUp($transport, $argument, $reason);
         } catch (Throwable $throwable) {
-            $lease = self::leaseOf(['redelivery' => $redelivery - 1] + $argument);
+            $lease = self::leaseOf(['redelivery' => $redelivery - 1] + $argument, self::isOfARun($argument));
             wp_schedule_single_event(time() + WpRedelivery::leaseDelay($redelivery), $hook, [$lease], true);
             $this->logger->critical('A WP-Cron message of transport {transport} could not reach the failure table ({reason}); a new lease keeps it.', [
                 'reason' => $reason,

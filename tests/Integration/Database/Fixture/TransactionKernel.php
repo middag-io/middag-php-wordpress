@@ -16,9 +16,11 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Runtime\Fixture\FixturePluginKernel;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * A plugin that reads its own connection adapter and transaction manager,
+ * A plugin that reads its own connection adapter, transaction manager and ways out,
  * as its container binds them over the global `$wpdb`.
  *
  * @internal
@@ -38,6 +40,6 @@ abstract class TransactionKernel extends FixturePluginKernel
 
     protected static function hostEntries(): array
     {
-        return [ConnectionAdapterInterface::class, TransactionManagerInterface::class];
+        return [ConnectionAdapterInterface::class, TransactionManagerInterface::class, TransportInterface::class, HttpClientInterface::class];
     }
 }

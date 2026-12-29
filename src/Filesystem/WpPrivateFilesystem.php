@@ -14,8 +14,10 @@ namespace Middag\WordPress\Filesystem;
 
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Filesystem\ContentsChangedException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Filesystem\DigestMismatchException;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Filesystem\UnsafeStoreException;
 use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
@@ -108,6 +110,11 @@ final class WpPrivateFilesystem implements FilesystemInterface
      */
     private const array STORED_EXTENSIONS = ['txt', 'csv', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'zip', 'tar', 'gz', 'bin'];
 
+    /** How often a write looks for what a process that died left. */
+    private const int SWEEP_ONE_IN = 100;
+
+    private const int ONE_DAY = 86_400;
+
     // Set once, by initialize(), from the constructor or from withProbe().
     private string $pluginSlug;
 
@@ -125,7 +132,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
      * @param null|string $directory          the plugin's override; the uploads default when null
      * @param null|string $basePath           the plugin's own directory, never a place for the store
      * @param bool        $acceptNotInOneStep accept that, on a disk with no hard links or a PHP with `link()` disabled, two writes of one new path at the same instant may lose one
-     * @param bool        $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the contents that were given; one that differs fails the write. It costs one more read of the file
+     * @param bool        $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the contents that were given; one that differs is a {@see ContentsChangedException}. It costs one more read of the file
      */
     public function __construct(string $pluginSlug, ?string $directory = null, ?string $basePath = null, bool $acceptNotInOneStep = false, bool $compareAfterWrite = false)
     {
@@ -198,12 +205,15 @@ final class WpPrivateFilesystem implements FilesystemInterface
      * hard link, such a write is refused, unless the store was built to accept
      * that risk.
      *
+     * @throws ContentsChangedException      when the store was built to compare, and it gives back other contents
+     * @throws DigestMismatchException       when `$sha256` was given and is not the one of the contents
      * @throws MiddagConflictException       when the path has a file and the call does not ask to replace it
      * @throws UnsafeStoreException          when the store cannot refuse a taken path in one step, or its folder takes no new file
      * @throws MiddagInfrastructureException when the path is refused or the file cannot be written
      */
-    public function write(string $path, string $contents, bool $replace = false): void
+    public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void
     {
+        DigestMismatchException::check($contents, $sha256);
         $file = $this->resolve($path, true);
 
         if (is_link($file) || (file_exists($file) && !is_file($file))) {
@@ -216,6 +226,7 @@ final class WpPrivateFilesystem implements FilesystemInterface
         $umask = umask(0o077);
 
         try {
+            $this->sweep($directory);
             $temporary = $this->temporaryPath($directory);
             $handle = @fopen($temporary, 'x');
 
@@ -227,7 +238,13 @@ final class WpPrivateFilesystem implements FilesystemInterface
 
             try {
                 // A short write returns fewer bytes and no error.
-                if (@file_put_contents($temporary, $contents, LOCK_EX) !== \strlen($contents) || !$this->arrived($temporary, $contents) || !@chmod($temporary, WpPrivateDirectory::FILE_MODE)) {
+                if (@file_put_contents($temporary, $contents, LOCK_EX) !== \strlen($contents)) {
+                    throw $this->unwritten($path);
+                }
+
+                $this->assertArrived($temporary, $contents);
+
+                if (!@chmod($temporary, WpPrivateDirectory::FILE_MODE)) {
                     throw $this->unwritten($path);
                 }
 
@@ -260,13 +277,37 @@ final class WpPrivateFilesystem implements FilesystemInterface
     }
 
     /**
-     * Whether the file holds what was given to write, when the plugin asked to
+     * The file holds what was given to write, when the plugin asked to
      * compare. It proves what the system gives back to a read, which may still
      * come from its memory and not from the disk.
+     *
+     * @throws ContentsChangedException when it holds something else
      */
-    private function arrived(string $path, string $contents): bool
+    private function assertArrived(string $path, string $contents): void
     {
-        return !$this->compareAfterWrite || @hash_file('sha256', $path) === hash('sha256', $contents);
+        if ($this->compareAfterWrite && @hash_file('sha256', $path) !== hash('sha256', $contents)) {
+            throw new ContentsChangedException();
+        }
+    }
+
+    /**
+     * A process that dies in the middle of a write leaves its temporary file. One
+     * write in a hundred looks for the ones of more than a day in its own folder,
+     * because the look reads the whole folder.
+     */
+    private function sweep(string $directory): void
+    {
+        if (random_int(1, self::SWEEP_ONE_IN) !== 1) {
+            return;
+        }
+
+        foreach (@scandir($directory) ?: [] as $name) {
+            $left = $directory . '/' . $name;
+
+            if (preg_match('/^\.wp-store-[0-9a-f]{16}\.bin$/D', $name) === 1 && !is_link($left) && is_file($left) && (int) @filemtime($left) < time() - self::ONE_DAY) {
+                @unlink($left);
+            }
+        }
     }
 
     /**

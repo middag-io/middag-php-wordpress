@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Privacy;
 
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Middag\Framework\Privacy\PersonalData;
+use Middag\Framework\Privacy\PlaceErasure;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\NotesPlace;
@@ -60,6 +61,7 @@ final class PersonalDataPlacesTest extends TestCase
     {
         unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_user_requests'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $_POST['id']);
         OrdersPlace::$orders = [];
+        NotesPlace::$erasure = null;
         NotesPlace::$notes = [];
         NotesPlace::$fails = false;
     }
@@ -185,6 +187,17 @@ final class PersonalDataPlacesTest extends TestCase
 
         OrdersPlace::$invoices = 0;
         self::assertSame(['items_removed' => false, 'items_retained' => false, 'messages' => [], 'done' => true], $this->places->erase('shop.orders', self::EMAIL), 'again, with nothing left');
+    }
+
+    #[Test]
+    public function whatIsDetachedCountsAsRemovedAndWhatEndsByItselfIsSaid(): void
+    {
+        NotesPlace::$erasure = PlaceErasure::of(detached: 1)->withExpiring(7, 3);
+
+        self::assertSame(
+            ['items_removed' => true, 'items_retained' => true, 'messages' => ['"shop.notes" has 3 item(s) that are gone by themselves within 7 day(s).'], 'done' => true],
+            $this->places->erase('shop.notes', self::EMAIL),
+        );
     }
 
     #[Test]

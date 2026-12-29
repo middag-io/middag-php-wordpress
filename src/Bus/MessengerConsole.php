@@ -16,7 +16,9 @@ use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\WordPress\Http\WpRequestId;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 use Stringable;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -64,12 +66,14 @@ final readonly class MessengerConsole
 
     /**
      * @param ServiceLocator<Command>       $commands   the commands by name; a plugin without a failure transport or a bus has fewer
+     * @param LoggerInterface               $logger     receives the detail of an error, which the terminal does not show
      * @param null|SecretRedactorInterface  $redactor   hides the known secrets in the text of an error; null uses the framework's list
      * @param null|EventDispatcherInterface $dispatcher the one of the worker that a retry runs, so a message that fails again gives 1
      * @param null|bool                     $terminal   @internal whether a person is at the terminal, for tests; null asks the process
      */
     public function __construct(
         private ServiceLocator $commands,
+        private LoggerInterface $logger,
         private ?SecretRedactorInterface $redactor = null,
         private ?bool $terminal = null,
         private ?EventDispatcherInterface $dispatcher = null,
@@ -85,8 +89,9 @@ final readonly class MessengerConsole
 
     /**
      * Runs one command and answers its exit code. It throws nothing that the
-     * command or the call caused: the text goes to the error output, with only
-     * what looks like a secret hidden.
+     * command or the call caused. What the command says to the person goes to the
+     * error output; of an unexpected error, only its type and the id of the line of
+     * the log that has the detail.
      *
      * - 0: it worked, or the person answered no.
      * - 1: it ran and failed, a message that `retry` ran and that failed again included.
@@ -123,7 +128,12 @@ final readonly class MessengerConsole
             $application->setDispatcher($this->dispatcher);
         }
 
-        $command = $this->commands->get($name);
+        try {
+            $command = $this->commands->get($name);
+        } catch (Throwable $throwable) {
+            return $this->unexpected($errors, $name, $throwable);
+        }
+
         $application->addCommands([$command]);
         $previous = wp_get_current_user()->ID;
         // First, so a `--by` of the call wins.
@@ -165,8 +175,11 @@ final readonly class MessengerConsole
             }
 
             return $code;
+        } catch (ExceptionInterface $exception) {
+            // What the command itself says to the person, such as an id that is not there.
+            return $this->fail($errors, Command::FAILURE, $exception->getMessage() === '' ? $exception::class : $exception->getMessage());
         } catch (Throwable $throwable) {
-            return $this->fail($errors, Command::FAILURE, $throwable->getMessage() === '' ? $throwable::class : $throwable->getMessage());
+            return $this->unexpected($errors, $name, $throwable);
         } finally {
             $this->dispatcher?->removeListener(WorkerMessageFailedEvent::class, $count);
 
@@ -174,6 +187,18 @@ final readonly class MessengerConsole
                 wp_set_current_user($previous);
             }
         }
+    }
+
+    /**
+     * The text of an unexpected error can hold what a person wrote, or a secret
+     * with no known form, so the person reads its type and where the detail is.
+     */
+    private function unexpected(OutputInterface $errors, string $name, Throwable $throwable): int
+    {
+        $id = WpRequestId::current();
+        $this->logger->error('The command {command} failed.', ['command' => $name, 'exception' => $throwable]);
+
+        return $this->fail($errors, Command::FAILURE, sprintf('The command failed: %s. The log has the detail, under the request %s.', get_debug_type($throwable), $id));
     }
 
     private static function hasTerminal(): bool

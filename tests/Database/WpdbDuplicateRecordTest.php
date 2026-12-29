@@ -41,7 +41,9 @@ final class WpdbDuplicateRecordTest extends TestCase
             } catch (MiddagDuplicateRecordException $duplicate) {
                 self::assertStringNotContainsString('ada', $duplicate->getMessage());
                 self::assertInstanceOf(WordPressDatabaseException::class, $duplicate->getPrevious());
-                self::assertStringContainsString(self::DUPLICATE, $duplicate->getPrevious()->getMessage());
+                self::assertSame(1062, $duplicate->getPrevious()->getCode());
+                $said = (string) $duplicate->getPrevious()->getPrevious()?->getMessage();
+                self::assertSame("Duplicate entry for key 'wp_people.email'", $said, 'the name of the key stays, the value does not');
             }
         }
     }

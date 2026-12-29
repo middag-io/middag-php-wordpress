@@ -14,6 +14,7 @@ namespace Middag\WordPress\Cache;
 
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
 use Throwable;
 use wpdb;
@@ -68,11 +69,19 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     private const string VERSION_PATTERN = '/^(?:[A-Za-z0-9+_]{5}|1):$/D';
 
+    /** What is written to know whether the server answers. No id of the pool begins like it. */
+    private const string PROBE = '~answers';
+
+    private const int PROBE_LIFETIME = 60;
+
     /** The pool namespace with its separator, `''` for the root namespace. */
     private readonly string $poolNamespace;
 
     /** `null` until the first operation reads `wp_using_ext_object_cache()`. */
     private ?bool $persistent = null;
+
+    /** Whether the server took an entry in this request: a reading that finds nothing does not ask again. */
+    private bool $answered = false;
 
     private readonly DefaultMarshaller $marshaller;
 
@@ -102,6 +111,38 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         parent::__construct($namespace, $defaultLifetime);
         $this->poolNamespace = $namespace === '' ? '' : $namespace . self::NS_SEPARATOR;
         $this->enableVersioning();
+    }
+
+    /**
+     * Garbage collection only: the version bump already made the old entries
+     * unreadable.
+     *
+     * On the transient backend the rows of the cleared namespace, value and
+     * timeout, are listed with one query and each is deleted by
+     * `delete_option()`, so the options cache of WordPress never serves a
+     * deleted row. A namespace-version row (an id that starts with `:`) is
+     * never deleted: clearing the root namespace before any version was
+     * stored would otherwise delete the version that `clear()` just saved.
+     *
+     * Only a namespace that ends with a stored version is collected. Without
+     * a stored version (a fresh install, or a version row that expired) the
+     * prefix `<group>_<namespace>` would also match the transients of another
+     * group that starts with this one, such as `acme_shop` for `acme`, so
+     * nothing is deleted: the old rows expire by their own TTL.
+     */
+    /**
+     * With the server off, the pool of Symfony reads the version first and lets
+     * that failure out. A clear that was not made is an answer here.
+     */
+    public function clear(string $prefix = ''): bool
+    {
+        try {
+            return parent::clear($prefix);
+        } catch (WordPressAdapterException $exception) {
+            CacheItem::log($this->logger, 'Failed to clear the cache: ' . $exception->getMessage(), ['exception' => $exception, 'cache-adapter' => self::class]);
+
+            return false;
+        }
     }
 
     protected function doFetch(array $ids): iterable
@@ -135,7 +176,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             $id = (string) $id;
 
             if ($persistent) {
-                wp_cache_delete($id, $this->group);
+                // False says "it was not there" and "the server did not answer".
+                if (!wp_cache_delete($id, $this->group)) {
+                    $this->assertAnswers();
+                }
             } else {
                 delete_transient($this->transientName($id));
             }
@@ -144,27 +188,13 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         return true;
     }
 
-    /**
-     * Garbage collection only: the version bump already made the old entries
-     * unreadable.
-     *
-     * On the transient backend the rows of the cleared namespace, value and
-     * timeout, are listed with one query and each is deleted by
-     * `delete_option()`, so the options cache of WordPress never serves a
-     * deleted row. A namespace-version row (an id that starts with `:`) is
-     * never deleted: clearing the root namespace before any version was
-     * stored would otherwise delete the version that `clear()` just saved.
-     *
-     * Only a namespace that ends with a stored version is collected. Without
-     * a stored version (a fresh install, or a version row that expired) the
-     * prefix `<group>_<namespace>` would also match the transients of another
-     * group that starts with this one, such as `acme_shop` for `acme`, so
-     * nothing is deleted: the old rows expire by their own TTL.
-     */
     protected function doClear(string $namespace): bool
     {
         if ($this->usesObjectCache()) {
-            // Entries of the old version expire by their TTL.
+            // Entries of the old version expire by their TTL. A server that is
+            // off did not take the new version.
+            $this->assertAnswers();
+
             return true;
         }
 
@@ -215,6 +245,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
 
             if ($persistent) {
                 $saved = wp_cache_set($id, [$value], $this->group, $lifetime);
+                $this->answered = $saved;
             } else {
                 $wrapped = $this->encode($value);
 
@@ -262,16 +293,66 @@ final class WpObjectCacheAdapter extends AbstractAdapter
         return $this->persistent ??= wp_using_ext_object_cache() === true;
     }
 
+    /**
+     * WordPress gives one answer to "it is not there" and to "the server is
+     * off". A server that takes no entry is off, and the pool says it with an
+     * exception, as the pools of Symfony do, so whoever guards it stops asking
+     * for a while and clears later what was not cleared now.
+     *
+     * A clear always asks. A reading asks until the server answered once in this
+     * request: after that, an entry that is not there is computed, which is right
+     * either way, and saving it tells when the server is off.
+     *
+     * A drop-in that keeps the entries in the memory of the request when its
+     * server is off takes this one too, and nothing tells that it is off.
+     *
+     * @throws WordPressAdapterException when the server took nothing
+     */
+    private function assertAnswers(): void
+    {
+        $this->answered = wp_cache_set(self::PROBE, 1, $this->group, self::PROBE_LIFETIME);
+
+        if (!$this->answered) {
+            throw new WordPressAdapterException('The object cache does not answer.');
+        }
+    }
+
+    /**
+     * WordPress remembers, until the request ends, that an option was not there.
+     * Whoever waited for another request to fill the entry looks again, and has
+     * to find it.
+     */
+    private function forgetThatItWasMissing(string $id): void
+    {
+        $missing = wp_cache_get('notoptions', 'options');
+        $name = $this->transientName($id);
+
+        if (\is_array($missing) && (isset($missing['_transient_' . $name]) || isset($missing['_transient_timeout_' . $name]))) {
+            unset($missing['_transient_' . $name], $missing['_transient_timeout_' . $name]);
+            wp_cache_set('notoptions', $missing, 'options');
+        }
+    }
+
     private function read(string $id): mixed
     {
         if ($this->usesObjectCache()) {
             $found = false;
             $stored = wp_cache_get($id, $this->group, false, $found);
 
+            if (!$found && !$this->answered) {
+                $this->assertAnswers();
+            }
+
             return $found ? $stored : false;
         }
 
-        return $this->decode(get_transient($this->transientName($id)));
+        $value = $this->decode(get_transient($this->transientName($id)));
+
+        if ($value === false) {
+            $this->forgetThatItWasMissing($id);
+        }
+
+        return $value;
     }
 
     /**

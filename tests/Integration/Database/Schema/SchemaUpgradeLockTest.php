@@ -18,6 +18,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpMigrationRunner;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Persistence\VersionTracker;
 use PHPUnit\Framework\Attributes\Test;
@@ -78,11 +79,24 @@ final class SchemaUpgradeLockTest extends TestCase
         $held = time() . '|other';
         $this->before('INSERT', fn (): mixed => $this->writeOtherLock($held));
 
-        $this->upgrader()->run();
+        $this->assertAnotherRuns($this->upgrader());
 
         self::assertSame(0, $this->runs, 'the other request holds the lock');
         self::assertSame($held, $this->storedLock());
         self::assertSame('1', $this->stored(self::VERSION));
+    }
+
+    #[Test]
+    public function whoFindsTheLockTakenAndTheUpgradeDoneGoesOn(): void
+    {
+        $this->before('INSERT', function (): void {
+            $this->writeOtherLock(time() . '|other');
+            $this->other->update($this->other->options, ['option_value' => '2'], ['option_name' => self::VERSION]);
+        });
+
+        $this->upgrader()->run();
+
+        self::assertSame(0, $this->runs);
     }
 
     #[Test]
@@ -92,7 +106,7 @@ final class SchemaUpgradeLockTest extends TestCase
         $this->writeOtherLock((time() - 600) . '|dead');
         $this->before('DELETE', fn (): mixed => $this->writeOtherLock($held));
 
-        $this->upgrader()->run();
+        $this->assertAnotherRuns($this->upgrader());
 
         self::assertSame(0, $this->runs, 'the other request took the stale lock first');
         self::assertSame($held, $this->storedLock());
@@ -121,7 +135,7 @@ final class SchemaUpgradeLockTest extends TestCase
             $held = (time() - 600) . '|running';
             $this->writeOtherLock($held);
 
-            $this->upgrader(wpdb: $this->other)->run();
+            $this->assertAnotherRuns($this->upgrader(wpdb: $this->other));
 
             self::assertSame($held, $this->storedLock(), 'the lock of the request that runs stays');
         });
@@ -156,7 +170,7 @@ final class SchemaUpgradeLockTest extends TestCase
             ++$this->runs;
             $this->other->delete($this->other->options, ['option_name' => self::LOCK]);
 
-            $this->upgrader(wpdb: $this->other)->run();
+            $this->assertAnotherRuns($this->upgrader(wpdb: $this->other));
 
             self::assertNull($this->storedLock(), 'the second request left no row behind');
         });
@@ -177,7 +191,7 @@ final class SchemaUpgradeLockTest extends TestCase
         (new ReflectionMethod($upgrader, 'acquire'))->invoke($upgrader, $dead, self::LOCK);
         $this->other->update($this->other->options, ['option_value' => (time() - 600) . '|dead'], ['option_name' => self::LOCK]);
 
-        $this->upgrader()->run();
+        $this->assertAnotherRuns($this->upgrader());
         self::assertSame(0, $this->runs, 'its connection is still there');
 
         remove_filter('query', [$dead, 'remove_placeholder_escape'], 0);
@@ -201,7 +215,7 @@ final class SchemaUpgradeLockTest extends TestCase
             $this->upgrader(wpdb: $this->wpdb, failureTable: $table)->run();
             self::fail('dbDelta() reports no failure, so the upgrade has to.');
         } catch (MiddagPersistenceException $exception) {
-            self::assertStringContainsString($table . ' was not created: ', $exception->getMessage());
+            self::assertStringContainsString($table . ' was not created: The database refused it, with the error 1064 (SQLSTATE 42000).', $exception->getMessage());
         } finally {
             remove_filter('query', $refuse);
             $this->wpdb->suppress_errors($suppressed);
@@ -298,5 +312,15 @@ final class SchemaUpgradeLockTest extends TestCase
     private function stored(string $option): ?string
     {
         return $this->other->get_var($this->other->prepare("SELECT option_value FROM `{$this->other->options}` WHERE option_name = %s", $option));
+    }
+
+    private function assertAnotherRuns(WpSchemaUpgrader $upgrader): void
+    {
+        try {
+            $upgrader->run();
+            self::fail('Nobody was told that another one runs.');
+        } catch (WpSchemaUpgradeRunningException) {
+            // Whoever deploys knows that nothing was applied here.
+        }
     }
 }

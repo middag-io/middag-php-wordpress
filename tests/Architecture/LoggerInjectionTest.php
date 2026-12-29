@@ -40,8 +40,8 @@ final class LoggerInjectionTest extends TestCase
     private const array BEFORE_THE_CONTAINER = ['Logging/LoggerWithoutContainer.php'];
 
     /**
-     * It writes no log: the console uses the public redactor of the framework,
-     * which is a logger, to hide the secrets of the text it prints.
+     * The console also uses the public redactor of the framework, which is a
+     * logger, to hide the secrets of the text it prints.
      */
     private const array WRITES_NO_LOG = ['Bus/MessengerConsole.php' => 'RedactingLogger'];
 

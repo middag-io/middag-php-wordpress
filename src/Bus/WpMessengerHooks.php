@@ -120,6 +120,11 @@ final class WpMessengerHooks
             return;
         }
 
+        if ($this->actionId !== null) {
+            // Action Scheduler counts an attempt also when no callback was there.
+            ActionSchedulerSupport::log($this->actionId, WpRedelivery::NOTE_STARTED);
+        }
+
         ($this->task)()($argument, $this->moreTime(...));
     }
 

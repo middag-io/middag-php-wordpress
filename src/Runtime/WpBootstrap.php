@@ -19,6 +19,7 @@ use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
@@ -133,6 +134,7 @@ use Middag\WordPress\Logging\WpOriginResolver;
 use Middag\WordPress\Logging\WpSecretRedactor;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
+use Middag\WordPress\Mail\WpSafeDestinationTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
@@ -316,6 +318,10 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(LoggerInterface::class),
             ]);
+        // Around the transport, whoever bound it: out of production no customer receives.
+        $builder->register(WpSafeDestinationTransport::class, WpSafeDestinationTransport::class)
+            ->setDecoratedService(TransportInterface::class, null, WpSafeDestinationTransport::PRIORITY)
+            ->setArguments([new Reference('.inner'), new Reference(ConfigResolverInterface::class), new Reference(LoggerInterface::class)]);
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
@@ -675,7 +681,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         // each host transport, and the null transport list with their names.
         $builder->register(WpFailureRoute::class, WpFailureRoute::class)
             ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger])
-            ->setArgument('$policies', new Reference(DeliveryPolicies::class));
+            ->setArgument('$policies', new Reference(DeliveryPolicies::class))
+            ->setArgument('$strategies', new Reference(MessengerDefinitions::RETRY_STRATEGY_LOCATOR, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
         $builder->register(WpMessengerTask::class, WpMessengerTask::class)
             ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
@@ -714,7 +721,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 MessengerConsole::FAILED_PREFIX . 'remove' => new Reference(MessengerConsoleCommands::FAILED_REMOVE, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 RunRecurringCommand::NAME => new Reference(RecurringCommandPass::RUN_COMMAND_ID, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
                 DebugLogCommand::NAME => new Reference('middag.command.log_debug', ContainerBuilder::IGNORE_ON_INVALID_REFERENCE),
-            ]), new Reference(SecretRedactorInterface::class), null, new Reference('event_dispatcher')]);
+            ]), $logger, new Reference(SecretRedactorInterface::class), null, new Reference('event_dispatcher')]);
 
         $builder->addCompilerPass(new WpMessengerPass($component, $this->options->failureTable), PassConfig::TYPE_BEFORE_OPTIMIZATION, WpMessengerPass::PRIORITY);
     }

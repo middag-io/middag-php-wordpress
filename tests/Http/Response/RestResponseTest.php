@@ -143,13 +143,11 @@ final class RestResponseTest extends TestCase
 
         self::assertSame(400, $response->get_status());
 
-        $data = $response->get_data();
-        self::assertFalse($data['success']);
-        self::assertNull($data['data']);
-        self::assertNull($data['meta']);
-        self::assertSame('Something broke', $data['message']);
-        self::assertSame('CUSTOM_ERROR', $data['errors']['code']);
-        self::assertSame('name', $data['errors']['field']);
+        self::assertSame(
+            ['success' => false, 'error' => 'CUSTOM_ERROR', 'message' => 'Something broke', 'request' => WpRequestId::current(), 'errors' => ['field' => 'name']],
+            $response->get_data(),
+            'the envelope of every other error of the plugin',
+        );
     }
 
     #[Test]
@@ -157,8 +155,7 @@ final class RestResponseTest extends TestCase
     {
         $response = RestResponse::error('SOME_CODE', 'msg', 500);
 
-        $errors = $response->get_data()['errors'];
-        self::assertSame(['code' => 'SOME_CODE', 'request' => WpRequestId::current()], $errors);
+        self::assertSame(['success' => false, 'error' => 'SOME_CODE', 'message' => 'msg', 'request' => WpRequestId::current()], $response->get_data());
     }
 
     #[Test]
@@ -170,7 +167,7 @@ final class RestResponseTest extends TestCase
 
         $data = $response->get_data();
         self::assertFalse($data['success']);
-        self::assertSame(RestResponse::ERR_AUTHENTICATION, $data['errors']['code']);
+        self::assertSame(RestResponse::ERR_AUTHENTICATION, $data['error']);
     }
 
     #[Test]
@@ -180,7 +177,7 @@ final class RestResponseTest extends TestCase
 
         $data = $response->get_data();
         self::assertSame('Bad token', $data['message']);
-        self::assertSame('JWT expired', $data['errors']['detail']);
+        self::assertSame('JWT expired', $data['detail']);
     }
 
     #[Test]
@@ -189,7 +186,7 @@ final class RestResponseTest extends TestCase
         $response = RestResponse::forbidden();
 
         self::assertSame(403, $response->get_status());
-        self::assertSame(RestResponse::ERR_AUTHORIZATION, $response->get_data()['errors']['code']);
+        self::assertSame(RestResponse::ERR_AUTHORIZATION, $response->get_data()['error']);
     }
 
     #[Test]
@@ -198,7 +195,7 @@ final class RestResponseTest extends TestCase
         $response = RestResponse::notFound();
 
         self::assertSame(404, $response->get_status());
-        self::assertSame(RestResponse::ERR_NOT_FOUND, $response->get_data()['errors']['code']);
+        self::assertSame(RestResponse::ERR_NOT_FOUND, $response->get_data()['error']);
     }
 
     #[Test]
@@ -209,8 +206,8 @@ final class RestResponseTest extends TestCase
         self::assertSame(409, $response->get_status());
 
         $data = $response->get_data();
-        self::assertSame(RestResponse::ERR_CONFLICT, $data['errors']['code']);
-        self::assertSame('slug already exists', $data['errors']['detail']);
+        self::assertSame(RestResponse::ERR_CONFLICT, $data['error']);
+        self::assertSame('slug already exists', $data['detail']);
     }
 
     #[Test]
@@ -222,8 +219,8 @@ final class RestResponseTest extends TestCase
         self::assertSame(422, $response->get_status());
 
         $data = $response->get_data();
-        self::assertSame(RestResponse::ERR_VALIDATION, $data['errors']['code']);
-        self::assertSame($fields, $data['errors']['fields']);
+        self::assertSame(RestResponse::ERR_VALIDATION, $data['error']);
+        self::assertSame($fields, $data['errors']);
     }
 
     #[Test]
@@ -234,7 +231,7 @@ final class RestResponseTest extends TestCase
         self::assertSame(429, $response->get_status());
 
         $data = $response->get_data();
-        self::assertSame(RestResponse::ERR_RATE_LIMIT, $data['errors']['code']);
+        self::assertSame(RestResponse::ERR_RATE_LIMIT, $data['error']);
 
         $headers = $response->get_headers();
         self::assertSame('120', $headers['Retry-After']);
@@ -246,7 +243,7 @@ final class RestResponseTest extends TestCase
         $response = RestResponse::internalError();
 
         self::assertSame(500, $response->get_status());
-        self::assertSame(RestResponse::ERR_INTERNAL, $response->get_data()['errors']['code']);
+        self::assertSame(RestResponse::ERR_INTERNAL, $response->get_data()['error']);
     }
 
     // -------------------------------------------------------------------------
@@ -269,7 +266,7 @@ final class RestResponseTest extends TestCase
     public function eachErrorHasTheCodeOfItsStatusInTheFramework(): void
     {
         foreach ([RestResponse::unauthorized(), RestResponse::forbidden(), RestResponse::notFound(), RestResponse::conflict('Taken.'), RestResponse::validationError([]), RestResponse::rateLimit(), RestResponse::internalError()] as $response) {
-            self::assertSame(ErrorCode::resolve($response->get_status()), $response->get_data()['errors']['code']);
+            self::assertSame(ErrorCode::resolve($response->get_status()), $response->get_data()['error']);
         }
     }
 
@@ -278,12 +275,12 @@ final class RestResponseTest extends TestCase
     {
         $first = RestResponse::notFound();
         $second = RestResponse::rateLimit();
-        $id = $first->get_data()['errors']['request'];
+        $id = $first->get_data()['request'];
 
         self::assertTrue(RequestId::isValid($id));
         self::assertSame($id, $first->get_headers()['X-Request-Id']);
-        self::assertSame($id, $second->get_data()['errors']['request'], 'one id for the whole request');
+        self::assertSame($id, $second->get_data()['request'], 'one id for the whole request');
         self::assertSame(['Retry-After', 'X-Request-Id'], [array_key_last($second->get_headers()), array_key_first($second->get_headers())]);
-        self::assertSame($id, RestResponse::error('taken', 'Taken.', 409, ['request' => 'mine'])->get_data()['errors']['request'], 'the context of the caller does not replace it');
+        self::assertSame($id, RestResponse::error('taken', 'Taken.', 409, ['request' => 'mine'])->get_data()['request'], 'a field of the caller does not replace it');
     }
 }

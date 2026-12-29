@@ -292,7 +292,7 @@ it: `current_user_can()`, the default `post_author` and kses with
 twice, with WP-Cron and with WP-CLI as the work no user asked for:
 `Conformance\WpUserContextConformanceTest`,
 `Conformance\WpUserContextCliConformanceTest`. The stamp travels in the
-message headers and counts against the 7936 characters a message may take: at
+message headers and counts against the 7680 characters a message may take: at
 most 68 for a 19-digit user id
 (`Bus\WpActionSchedulerTransportTest::aMessageWithTheUserContextStampIsMeasuredWithIt`).
 
@@ -973,7 +973,7 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 
 The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR, unless the WordPress rule below says otherwise.
 
-The WordPress support window is the latest major and the previous one. The previous major leaves the window 6 months after the new major ships. A security backport that WordPress ships for an older major as a courtesy does not keep that major in the window.
+The WordPress support window is the latest major and the ones before it that did not leave yet: now 7.0, 7.1 and 7.2. A major leaves the window 6 months after the new major ships. A security backport that WordPress ships for an older major as a courtesy does not keep that major in the window.
 
 One copy of this library is loaded per PHP process. PHP keeps the classes of the first autoloader that resolves them, so on a site with several plugins built on this adapter the version that loads first serves all of them. Every plugin on the site must accept the loaded version, and a plugin that needs a newer MINOR must say so in its own requirements.
 
@@ -1611,14 +1611,16 @@ Each guarantee names the tests that prove it (WP-010); the tests under
 - **No message is lost while the plugin can boot.** A plumbing failure, a
   fatal error, a run past the failure period and a failed boot are redelivered
   once (the runner that claims the failed action with one conditional update
-  makes the copy; the others make none), after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
+  makes the copy; the others make none), after the wait of the retry strategy of
+  its transport; WP-Cron messages carry a
   lease and are parked while the plugin is inactive. Delivery is at least
-  once. A delivery redelivered `WpPluginOptions::$maxRedeliveries` times (5
-  by default) goes to the failure table with an `ErrorDetailsStamp` instead
+  once. A lost delivery is a failed attempt of its type: after the last one, or
+  after `WpPluginOptions::$maxRedeliveries` redeliveries (5 by default) of what no
+  strategy counts, it goes to the failure table with an `ErrorDetailsStamp` instead
   of being copied again, and a task that throws on WP-Cron is logged, never
   thrown into `wp-cron.php`. `Integration\Bus\WpRedeliveryTest`,
   `Integration\Bus\WpCronLeaseTest`,
-  `Integration\Bus\WpRedeliveryTest::aDeliveryPastTheRedeliveryCapGoesToTheFailureTable`,
+  `Integration\Bus\WpRedeliveryTest::aLostDeliveryHasTheAttemptsOfItsTypeAndNoMore`,
   `Integration\Bus\WpCronLeaseTest::aTaskThatThrowsNeverStopsTheCronRun`.
 - **No delivery is dropped.** A malformed delivery, one of a transport the
   plugin no longer declares and one that cannot be decoded are kept verbatim
@@ -1661,8 +1663,10 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
   coerces a non-empty string to `true`, so the table is still the derived
   one.
 - `WpPluginOptions` takes `maxRedeliveries` (1 to 50, 5 by default): the
-  redeliveries of a delivery that never completed before it goes to the
-  failure table.
+  redeliveries of what no retry strategy counts, before it goes to the
+  failure table: a delivery that does not decode, and one that never began
+  because the plugin was inactive or did not boot. The retry strategy of
+  the transport counts every other lost delivery.
 - `WpMessengerTask` and `WpMessengerHooks` are `@internal`, and the
   constructors of `WpActionSchedulerTransport` and `WpFailureTransport` are
   `@internal`: a plugin declares DSNs, the factories build the transports.
@@ -1700,8 +1704,8 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
 - `woocommerce/action-scheduler` is suggested, never required.
 - A retry from the failure table runs one handler per claim of 300 seconds;
   a retried handler that runs longer can be run again by a second retry.
-- A message is JSON of at most 7936 characters, not 8000: a redelivery copy
-  adds up to 64. A larger message is refused at send.
+- A message is JSON of at most 7680 characters, not 8000: a redelivery copy
+  adds up to 320. A larger message is refused at send.
 - A redelivered Action Scheduler action is canceled with its logs and a line
   naming its copy, no longer deleted; Action Scheduler's cleaner removes it
   with its retention.
@@ -2002,6 +2006,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Database\Schema\Conformance\PluginSchemaConformanceTestCase`
 - `Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter`
 - `Middag\WordPress\Database\Schema\WpMigrationRunner`
+- `Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException`
 - `Middag\WordPress\Database\Schema\WpSchemaUpgrader`
 - `Middag\WordPress\Database\WpTableNames`
 - `Middag\WordPress\Database\WpdbConnectionAdapter`

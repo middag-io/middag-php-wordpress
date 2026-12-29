@@ -50,6 +50,7 @@ use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Cron\CronEventMemory;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
+use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
@@ -69,6 +70,7 @@ use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
+use Middag\WordPress\Support\TransientSupport;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -971,8 +973,21 @@ abstract class WpKernel implements HostKernelInterface
         $notice->register();
         $notice->reconcile((new LibraryVersionGuard(LoggerWithoutContainer::create(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
-        // 3. Schema upgrade, before any hook is added.
-        self::upgradeSchema($options);
+        (new WpTestSiteNotice($options->componentName, WpEnvironment::hint()))->register();
+
+        // 3. Schema upgrade, before any hook is added. A page does not wait for
+        //    the upgrade of another request, and does not stop for it.
+        try {
+            self::upgradeSchema($options);
+        } catch (WpSchemaUpgradeRunningException) {
+            $told = $options->componentName . '_upgrade_told';
+
+            // Every page of the site passes here until the upgrade ends.
+            if (TransientSupport::get($told) === false) {
+                TransientSupport::set($told, 1, 60);
+                LoggerWithoutContainer::create()->warning('The plugin {plugin} started with its tables of before: another request or command is upgrading them.', ['plugin' => static::class]);
+            }
+        }
 
         // 4. Container: the component context, then the build.
         $this->component = new WpComponentContext(

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -251,12 +252,15 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
         $own = array_values($this->claims);
         $mine = $own === [] ? '' : ' OR claim_token IN (' . implode(', ', array_fill(0, \count($own), '%s')) . ')';
 
-        return (int) $this->wpdb->get_var($this->wpdb->prepare(
+        $count = $this->wpdb->get_var($this->wpdb->prepare(
             'SELECT COUNT(id) FROM ' . $this->tableName() . ' WHERE available_at <= %d AND (claimed_until < %d' . $mine . ')',
             $now,
             $now,
             ...$own,
         ));
+        $this->assertAnswered();
+
+        return (int) $count;
     }
 
     /**
@@ -281,8 +285,25 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
             $until,
         );
 
-        if (\is_string($sql)) {
-            $this->wpdb->query($sql);
+        // prepare() answers null when it refuses the query; query() never sees it.
+        $moved = \is_string($sql) ? $this->wpdb->query($sql) : false;
+
+        // The work goes on: an exception here would stop it in the middle.
+        if ($moved === false) {
+            $this->logger->warning('A message of the failure table {table} asked for more time and its claim could not be moved; it may run twice.', ['table' => $this->table, 'id' => (int) $id, 'exception' => WpDatabaseError::cause($this->wpdb)]);
+        }
+    }
+
+    /**
+     * A table out of reach is an error, and not an empty one: whoever asks what
+     * failed would read that nothing did.
+     *
+     * @throws WpTransportException when the last statement failed
+     */
+    private function assertAnswered(): void
+    {
+        if ($this->wpdb->last_error !== '') {
+            throw new WpTransportException(sprintf('The failure table "%s" did not answer.', $this->table), 0, WpDatabaseError::cause($this->wpdb));
         }
     }
 
@@ -299,6 +320,7 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
     private function availableIds(): array
     {
         $ids = $this->wpdb->get_col($this->wpdb->prepare('SELECT id FROM ' . $this->tableName() . ' WHERE available_at <= %d ORDER BY id ASC', ($this->clock)()));
+        $this->assertAnswered();
 
         return array_values(array_map(intval(...), $ids));
     }
@@ -321,12 +343,15 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
 
         if (isset($this->claims[$id])) {
             // Read again: the claim holds while its token is still the row's and unexpired.
-            return $this->wpdb->get_var($this->wpdb->prepare(
+            $held = $this->wpdb->get_var($this->wpdb->prepare(
                 'SELECT id FROM ' . $this->tableName() . ' WHERE id = %d AND claim_token = %s AND claimed_until >= %d',
                 $id,
                 $this->claims[$id],
                 $now,
             )) !== null;
+            $this->assertAnswered();
+
+            return $held;
         }
 
         $token = bin2hex(random_bytes(16));
@@ -340,6 +365,7 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
 
         // prepare() answers null when it refuses the query; query() never sees it.
         $updated = \is_string($sql) ? $this->wpdb->query($sql) : false;
+        $this->assertAnswered();
 
         if ($updated !== 1) {
             return false;
@@ -353,6 +379,7 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
     private function load(int $id): ?Envelope
     {
         $row = $this->wpdb->get_row($this->wpdb->prepare('SELECT id, body, headers FROM ' . $this->tableName() . ' WHERE id = %d', $id), ARRAY_A);
+        $this->assertAnswered();
 
         if (!\is_array($row)) {
             return null;
