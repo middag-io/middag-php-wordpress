@@ -339,7 +339,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stubs: ['~7.0.0', '~7.1.0']
+        stubs: ['~7.0.0', '~7.1.0', '~7.2.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -375,7 +375,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        wordpress: ['7.0', '7.1']
+        wordpress: ['7.0', '7.1', '7.2']
         php-version: ['8.3']
         dependency-versions: [locked]
         unset-platform-php: ['false']
@@ -396,7 +396,7 @@ jobs:
             admin: mariadb-admin
         # The Symfony 8 side of the range on a real WordPress.
         include:
-          - wordpress: '7.1'
+          - wordpress: '7.2'
             php-version: '8.4'
             dependency-versions: highest
             unset-platform-php: 'true'
@@ -512,8 +512,8 @@ jobs:
           --health-timeout=5s
           --health-retries=30
     env:
-      WORDPRESS_DIR: ${{ github.workspace }}/.wordpress/7.1
-      WORDPRESS_MAJOR: '7.1'
+      WORDPRESS_DIR: ${{ github.workspace }}/.wordpress/7.2
+      WORDPRESS_MAJOR: '7.2'
       WORDPRESS_DB_HOST: 127.0.0.1:3306
       WORDPRESS_DB_NAME: wordpress
       WORDPRESS_DB_USER: wordpress
@@ -530,7 +530,7 @@ jobs:
           dependency-versions: locked
           unset-platform-php: 'false'
 
-      - name: Install WordPress 7.1 and Action Scheduler
+      - name: Install WordPress 7.2 and Action Scheduler
         run: bin/wp-integration-setup.sh "$WORDPRESS_MAJOR" "$WORDPRESS_DIR"
 
       # The test starts an httpd and an nginx container of its own over the

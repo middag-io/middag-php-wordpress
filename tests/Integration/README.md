@@ -10,8 +10,7 @@ real Action Scheduler. It has its own configuration
 (`phpunit.integration.xml`) and bootstrap; the unit suite excludes this
 directory.
 
-CI runs it once per supported WordPress major (the latest major and the
-previous one), on the newest patch release of each, against each LTS series
+CI runs it once per supported WordPress major (the ones in the README), on the newest patch release of each, against each LTS series
 of MySQL (8.0, 8.4) and MariaDB (10.11, 11.4).
 
 ## Order and coverage
@@ -50,13 +49,13 @@ consumers (the demo's WordPress shell and the WordPress boilerplate) use the
    a plugin does from its main file:
 
    ```bash
-   bin/wp-integration-setup.sh 7.1
+   bin/wp-integration-setup.sh 7.2
    ```
 
 3. Run the suite:
 
    ```bash
-   WORDPRESS_DIR="$PWD/.wordpress/7.1" WORDPRESS_MAJOR=7.1 \
+   WORDPRESS_DIR="$PWD/.wordpress/7.2" WORDPRESS_MAJOR=7.2 \
    WORDPRESS_DB_HOST=127.0.0.1:33306 WORDPRESS_DB_NAME=wordpress \
    WORDPRESS_DB_USER=wordpress WORDPRESS_DB_PASSWORD=wordpress \
    composer test:integration
@@ -79,7 +78,7 @@ configuration (`phpunit.multisite.xml`) and bootstrap, on the same tree and
 database variables:
 
 ```bash
-WORDPRESS_DIR="$PWD/.wordpress/7.1" WORDPRESS_MAJOR=7.1 \
+WORDPRESS_DIR="$PWD/.wordpress/7.2" WORDPRESS_MAJOR=7.2 \
 WORDPRESS_DB_HOST=127.0.0.1:33306 WORDPRESS_DB_NAME=wordpress \
 WORDPRESS_DB_USER=wordpress WORDPRESS_DB_PASSWORD=wordpress \
 composer test:multisite

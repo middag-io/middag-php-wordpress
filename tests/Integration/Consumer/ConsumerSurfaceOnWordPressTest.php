@@ -229,7 +229,8 @@ final class ConsumerSurfaceOnWordPressTest extends TestCase
         self::assertSame('', (FieldType::Checkbox->defaultSanitizer())(''));
         self::assertSame(['a', 'b'], (FieldType::CheckboxList->defaultSanitizer())(['<i>a</i>', 'b']));
         self::assertSame('hourly', (FieldType::Select->defaultSanitizer())('hourly'));
-        self::assertSame('<p>kept</p>alert()', (FieldType::RawHtml->defaultSanitizer())('<p>kept</p><script>alert()</script>'), 'the tag goes, its text stays');
+        // The tag goes; its text stays up to WordPress 7.1, and goes with it from 7.2 on.
+        self::assertContains((FieldType::RawHtml->defaultSanitizer())('<p>kept</p><script>alert()</script>'), ['<p>kept</p>alert()', '<p>kept</p>']);
     }
 
     /**
