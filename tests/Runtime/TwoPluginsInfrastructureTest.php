@@ -18,7 +18,6 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Kernel\HostContext;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
-use Middag\WordPress\Mail\WpMailTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\AcmeKernel;
@@ -117,7 +116,10 @@ final class TwoPluginsInfrastructureTest extends TestCase
         self::assertInstanceOf(WpPrivateFilesystem::class, OtherKernel::get(FilesystemInterface::class));
 
         // Mail transport: one per plugin, no shared listener state.
-        self::assertInstanceOf(WpMailTransport::class, AcmeKernel::get(TransportInterface::class));
-        self::assertInstanceOf(WpMailTransport::class, OtherKernel::get(TransportInterface::class));
+        $acmeMail = AcmeKernel::get(TransportInterface::class);
+        $otherMail = OtherKernel::get(TransportInterface::class);
+        self::assertInstanceOf(TransportInterface::class, $acmeMail);
+        self::assertInstanceOf(TransportInterface::class, $otherMail);
+        self::assertNotSame($acmeMail, $otherMail);
     }
 }

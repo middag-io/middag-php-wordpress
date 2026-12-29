@@ -134,6 +134,7 @@ use Middag\WordPress\Logging\WpOriginResolver;
 use Middag\WordPress\Logging\WpSecretRedactor;
 use Middag\WordPress\Mail\EmailTemplateBuilder;
 use Middag\WordPress\Mail\WpMailTransport;
+use Middag\WordPress\Mail\WpSafeDestinationTransport;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
@@ -317,6 +318,10 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(LoggerInterface::class),
             ]);
+        // Around the transport, whoever bound it: out of production no customer receives.
+        $builder->register(WpSafeDestinationTransport::class, WpSafeDestinationTransport::class)
+            ->setDecoratedService(TransportInterface::class, null, WpSafeDestinationTransport::PRIORITY)
+            ->setArguments([new Reference('.inner'), new Reference(ConfigResolverInterface::class), new Reference(LoggerInterface::class)]);
         $builder->register(EmailTemplateBuilder::class, EmailTemplateBuilder::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
 
