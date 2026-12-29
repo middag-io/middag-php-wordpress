@@ -12,6 +12,73 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.21
+
+Needs `middag-io/framework` 2.0.0-rc.42. Read
+[its guide](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md)
+first. An e-mail and a call to another system inside a transaction are refused in
+WordPress too.
+
+- **WordPress 7.2 is supported,** with 7.0 and 7.1. From 7.2 on, the filter of
+  WordPress for a field of HTML takes a `<script>` out with its text; before, the
+  text stayed.
+- **Out of production the customers receive no e-mail.** Where WordPress says that
+  the site is `local`, `development` or `staging` (`WP_ENVIRONMENT_TYPE`), every
+  e-mail of the plugin goes to the address in its setting `mail_safe_address`, and to
+  nobody else. Without that address nothing is sent, and the log has a `warning`. The
+  administrator sees a notice. In production, and where nobody says the environment,
+  nothing changes.
+  What to do: give the address to the test sites, as the variable
+  `ACME_MAIL_SAFE_ADDRESS` or the option `acme_mail_safe_address`, with the prefixes of
+  your `WpConfigResolver`. Look at the site that is real and says `staging`: its
+  customers no longer receive e-mails.
+- **A lost delivery is a failed attempt of its type.** A message whose process died, or
+  ran past its time, had a count of its own: 6 runs, with waits of 1, 2, 4 minutes,
+  whatever the transport said. Now the retry strategy of the transport counts it and
+  says the wait, together with the failures of the handler, and after the last attempt
+  the message goes to the failure table. `WpPluginOptions::$maxRedeliveries` holds only
+  for what no strategy counts: a delivery that does not decode, or one that waited for a
+  plugin that did not boot. On WP-Cron the wait is never less than 5 minutes.
+  What to do: look at `max_retries` of a transport whose work may be lost often. With
+  `0`, the first lost delivery goes to the failure table.
+- **A message takes at most 7680 characters,** and it took 7936, because the count of the
+  attempts travels with the copy. A larger one is refused when it is sent.
+  What to do: put ids in the message, and not the data.
+- **An upgrade that another request is running is told.** `WpSchemaUpgrader::run()`
+  returned with no word when another one had the lock. It now throws
+  `WpSchemaUpgradeRunningException` (code `migration_running`), and nothing was applied. A
+  page still starts, with a `warning` in the log. The activation of the plugin fails, and
+  works when it is tried again.
+  What to do: a deploy that calls `run()` catches it and tries again.
+- **The errors of the REST API have one form.** A refusal of the permission of a route
+  answered `{code, message, data}`, and a controller `{success, error, message, request}`.
+  Both now answer the second one. An error that WordPress itself writes on a route of the
+  plugin, such as an expired nonce or a broken JSON, has the same fields, and keeps its
+  `code` and `data` beside them, because the scripts of WordPress read them.
+  What to do: code of the browser that reads `code` or `data.error` of a refusal reads
+  `error`.
+- **The message of a failure of the database no longer has the text of the server.** It is
+  `wpdb query failed.` or `wpdb insert into [orders] failed.`. The text, with no value of
+  the row, and the number of the error are in the cause (`getPrevious()`).
+  What to do: code that looks for a text in the message catches
+  `MiddagDuplicateRecordException`, or reads `getPrevious()->getCode()`.
+- **The console of the queue says the type of an unexpected error, and the log has the
+  detail.** What a command says to the person, such as an id that does not exist, is shown
+  as before. `MessengerConsole` takes a `LoggerInterface` as its second argument: code that
+  builds it by hand passes one.
+- **The failure table out of reach is an error.** `wp <root> failed show` said that nothing
+  had failed, and ended with 0. It now ends with 1, and `WpFailureTransport` throws
+  `WpTransportException`.
+- **A cache server that is off is noticed.** An entry that could not be cleared was given as
+  cleared, and came back with its old value. The pool now says that it failed, and the
+  framework clears the entry when the server answers again, and stops asking it for a while.
+- **With no cache server, who waits for another request finds what it stored.** Each one that
+  waited read the source again.
+- **`WpPrivateFilesystem::write()` takes the SHA-256 that the sender said,** as
+  `sha256:`, and refuses other contents with `DigestMismatchException`, before it writes.
+- **The eraser of WordPress counts what a place detached,** and says how many items end by
+  themselves, and in how many days.
+
 ### 2.0.0-rc.20
 
 Needs `middag-io/framework` 2.0.0-rc.41. Read

@@ -66,7 +66,7 @@ The framework's own page covers everything that is not WordPress's doing:
 | PHP | `^8.3`: 8.3 to 8.6, with `ext-json` |
 | Symfony | `^7.4 \|\| ^8.1` for every Symfony component it requires. PHP 8.3 resolves Symfony 7.4; PHP 8.4 to 8.6 can resolve 8.x |
 | `middag-io/framework` | `^2.0.0-rc.16` during the 2.0 release candidates, `^2.0` from 2.0.0 (it brings `middag-io/ui`) |
-| WordPress | 7.0 and 7.1: the latest major and the previous one. The previous major leaves 6 months after the new major ships; a courtesy backport by WordPress does not extend that. Within the PHP versions each one supports |
+| WordPress | 7.0, 7.1 and 7.2: the latest major and the ones before it that did not leave yet. A major leaves 6 months after the new major ships; a courtesy backport by WordPress does not extend that. Within the PHP versions each one supports |
 | Database | MySQL 8.0 and 8.4, MariaDB 10.11 and 11.4 (the LTS series of each), as `$wpdb` reaches them |
 
 CI runs the test suite on PHP 8.3 to 8.6 with the platform pinned to PHP 8.3.0
@@ -74,8 +74,8 @@ CI runs the test suite on PHP 8.3 to 8.6 with the platform pinned to PHP 8.3.0
 Symfony 8 major, a `lowest` job on PHP 8.3 that resolves the lowest version of
 every dependency and asserts the Symfony 7.4 floor, PHPStan
 read as PHP 8.3 (the floor) and as PHP 8.6 (the ceiling), PHPStan
-against the WordPress 7.0 and 7.1 stubs, and the integration suite against a
-real WordPress 7.0 and 7.1 (the newest patch release of each) on MySQL 8.0 and
+against the WordPress 7.0, 7.1 and 7.2 stubs, and the integration suite against a
+real WordPress 7.0, 7.1 and 7.2 (the newest patch release of each) on MySQL 8.0 and
 8.4 and on MariaDB 10.11 and 11.4.
 The platform rules are on
 [Platform](https://docs.middag.dev/libraries/reference/platform).
@@ -412,9 +412,11 @@ protected static function messengerOptions(): MessengerOptions
   `<component>_messenger_envelope`, in the group `<component>`. Without Action
   Scheduler the transport falls back to WP-Cron single events, each with a
   lease that redelivers it when its run dies. A message is JSON of at most
-  7936 characters (Action Scheduler stores 8000, and a redelivery adds up to
-  64); no PHP serialization is written or read.
-- Handler retries are Symfony's retry strategy. A failed message goes to the
+  7680 characters (Action Scheduler stores 8000, and a redelivery adds up to
+  320); no PHP serialization is written or read.
+- Handler retries are Symfony's retry strategy, and a delivery that is lost
+  (the process died, or ran past its time) is one of the attempts that it
+  counts, with its waits. A failed message goes to the
   failure table, which the schema step creates; `wp <root> failed
   show|retry|remove` (`MessengerCommandRegistrar`) runs Symfony's
   commands over it, and a retry claims the row so two operators never run it
@@ -448,6 +450,49 @@ protected static function messengerOptions(): MessengerOptions
   another plugin.
 - Set `action_scheduler_failure_period` above the longest handler and keep
   handlers idempotent: delivery is at least once.
+
+### A site that is not production
+
+WordPress says what a site is, by `WP_ENVIRONMENT_TYPE` (a constant or a
+variable), and answers `production` when nobody said it or the word is not one of
+its four. Where it says `local`, `development` or `staging`:
+
+- every e-mail that the plugin sends by the mailer of the container goes to one
+  address, the setting `mail_safe_address` of the plugin
+  (`ACME_MAIL_SAFE_ADDRESS`, or the option `acme_mail_safe_address`), and to
+  nobody else. Without a valid one, nothing is sent, and the log has a line;
+- the administrator sees a notice that says so.
+
+An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
+
+### What this library does not do on WordPress
+
+- **It does not know that a site is a copy.** A copy of a production site that
+  says nothing is production, and its e-mails reach customers. Set
+  `WP_ENVIRONMENT_TYPE` in the copy before you start it.
+- **It does not repeat a call to another system.** The client that a plugin
+  receives makes each call once, and follows a write to another address only when
+  the call names it. Work that has to be tried again goes to the queue, which
+  repeats it.
+- **It does not see a transaction that somebody ends by hand.** A `COMMIT`, a
+  `ROLLBACK` or a statement that ends a transaction, sent straight through
+  `$wpdb` inside a `transaction()`, ends it. The caller receives an error, and what
+  came after that statement stays.
+- **It does not read a body before WordPress.** The REST API answers 400 to a
+  broken JSON before the route, whoever sends it.
+- **It does not make an address for a file.** The files are in a private folder,
+  and a route of the plugin sends them. The store refuses a disk where it cannot
+  replace a file safely, and the plugin cannot accept that risk, except for a disk
+  with no hard links.
+- **It does not hear that the process has to stop.** The work runs in the turns of
+  Action Scheduler or of WP-Cron, inside a process of the site. What was running
+  when that process ended waits for the time of a lost delivery, 5 minutes by
+  default, and runs again.
+- **It does not always know that the object cache is off.** WordPress gives one
+  answer to "it is not there" and to "the server is off". The pool writes a small
+  entry to know, so the first reading waits twice, and then nobody waits for the
+  pause of the cache. A drop-in that keeps the entries in the memory of the request
+  while its server is off hides it.
 
 ### Boot diagnostics
 

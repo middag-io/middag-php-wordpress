@@ -292,7 +292,7 @@ it: `current_user_can()`, the default `post_author` and kses with
 twice, with WP-Cron and with WP-CLI as the work no user asked for:
 `Conformance\WpUserContextConformanceTest`,
 `Conformance\WpUserContextCliConformanceTest`. The stamp travels in the
-message headers and counts against the 7936 characters a message may take: at
+message headers and counts against the 7680 characters a message may take: at
 most 68 for a 19-digit user id
 (`Bus\WpActionSchedulerTransportTest::aMessageWithTheUserContextStampIsMeasuredWithIt`).
 
@@ -1611,14 +1611,16 @@ Each guarantee names the tests that prove it (WP-010); the tests under
 - **No message is lost while the plugin can boot.** A plumbing failure, a
   fatal error, a run past the failure period and a failed boot are redelivered
   once (the runner that claims the failed action with one conditional update
-  makes the copy; the others make none), after `min(60 * 2 ** n, 86400)` seconds; WP-Cron messages carry a
+  makes the copy; the others make none), after the wait of the retry strategy of
+  its transport; WP-Cron messages carry a
   lease and are parked while the plugin is inactive. Delivery is at least
-  once. A delivery redelivered `WpPluginOptions::$maxRedeliveries` times (5
-  by default) goes to the failure table with an `ErrorDetailsStamp` instead
+  once. A lost delivery is a failed attempt of its type: after the last one, or
+  after `WpPluginOptions::$maxRedeliveries` redeliveries (5 by default) of what no
+  strategy counts, it goes to the failure table with an `ErrorDetailsStamp` instead
   of being copied again, and a task that throws on WP-Cron is logged, never
   thrown into `wp-cron.php`. `Integration\Bus\WpRedeliveryTest`,
   `Integration\Bus\WpCronLeaseTest`,
-  `Integration\Bus\WpRedeliveryTest::aDeliveryPastTheRedeliveryCapGoesToTheFailureTable`,
+  `Integration\Bus\WpRedeliveryTest::aLostDeliveryHasTheAttemptsOfItsTypeAndNoMore`,
   `Integration\Bus\WpCronLeaseTest::aTaskThatThrowsNeverStopsTheCronRun`.
 - **No delivery is dropped.** A malformed delivery, one of a transport the
   plugin no longer declares and one that cannot be decoded are kept verbatim
@@ -1700,8 +1702,8 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
 - `woocommerce/action-scheduler` is suggested, never required.
 - A retry from the failure table runs one handler per claim of 300 seconds;
   a retried handler that runs longer can be run again by a second retry.
-- A message is JSON of at most 7936 characters, not 8000: a redelivery copy
-  adds up to 64. A larger message is refused at send.
+- A message is JSON of at most 7680 characters, not 8000: a redelivery copy
+  adds up to 320. A larger message is refused at send.
 - A redelivered Action Scheduler action is canceled with its logs and a line
   naming its copy, no longer deleted; Action Scheduler's cleaner removes it
   with its retention.
@@ -2002,6 +2004,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Database\Schema\Conformance\PluginSchemaConformanceTestCase`
 - `Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter`
 - `Middag\WordPress\Database\Schema\WpMigrationRunner`
+- `Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException`
 - `Middag\WordPress\Database\Schema\WpSchemaUpgrader`
 - `Middag\WordPress\Database\WpTableNames`
 - `Middag\WordPress\Database\WpdbConnectionAdapter`
