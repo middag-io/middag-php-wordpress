@@ -28,6 +28,9 @@ final class NotesPlace implements PersonalDataPlaceInterface
     /** @var list<array<string, mixed>> */
     public static array $notes = [];
 
+    /** What the erasure answers, when the test says it. */
+    public static ?PlaceErasure $erasure = null;
+
     public static function name(): string
     {
         return 'shop.notes';
@@ -44,7 +47,7 @@ final class NotesPlace implements PersonalDataPlaceInterface
     {
         self::fail();
 
-        return PlaceErasure::nothing();
+        return self::$erasure ?? PlaceErasure::nothing();
     }
 
     private static function fail(): void
