@@ -73,6 +73,9 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         LifecycleKernel::$calls = [];
         LifecycleKernel::$schemaVersion = 0;
         unset(
+            $GLOBALS['__wp_test_transients'],
+            $GLOBALS['__wp_test_transient_expiry'],
+            $GLOBALS['__wp_test_transient_deadline'],
             $GLOBALS['__wp_test_options'],
             $GLOBALS['__wp_test_option_autoload'],
             $GLOBALS['__wp_test_dbdelta'],
@@ -112,6 +115,12 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         self::assertInstanceOf(ContainerInterface::class, LifecycleKernel::container());
         self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
         self::assertStringContainsString('started with its tables of before', $this->log());
+        self::assertSame(60, $GLOBALS['__wp_test_transient_expiry']['lifecycle_upgrade_told'] ?? null);
+
+        LifecycleKernel::reset();
+        LifecycleKernel::init();
+
+        self::assertSame(1, substr_count($this->log(), 'started with its tables of before'), 'once a minute, and not in each page');
     }
 
     #[Test]

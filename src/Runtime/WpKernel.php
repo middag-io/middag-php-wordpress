@@ -70,6 +70,7 @@ use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
 use Middag\WordPress\Support\NetworkSupport;
 use Middag\WordPress\Support\ShortcodeSupport;
+use Middag\WordPress\Support\TransientSupport;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -979,7 +980,13 @@ abstract class WpKernel implements HostKernelInterface
         try {
             self::upgradeSchema($options);
         } catch (WpSchemaUpgradeRunningException) {
-            LoggerWithoutContainer::create()->warning('The plugin {plugin} started with its tables of before: another request or command is upgrading them.', ['plugin' => static::class]);
+            $told = $options->componentName . '_upgrade_told';
+
+            // Every page of the site passes here until the upgrade ends.
+            if (TransientSupport::get($told) === false) {
+                TransientSupport::set($told, 1, 60);
+                LoggerWithoutContainer::create()->warning('The plugin {plugin} started with its tables of before: another request or command is upgrading them.', ['plugin' => static::class]);
+            }
         }
 
         // 4. Container: the component context, then the build.
