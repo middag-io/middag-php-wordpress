@@ -88,6 +88,10 @@ real WordPress and a real MySQL database
 composer test:integration
 ```
 
+`tests/Cases` runs the cases of `middag-io/test-cases` on the same WordPress, with
+`composer test:cases`. A fix that makes a known case pass takes it out of `known()`
+in the same change. See [`tests/Cases/README.md`](tests/Cases/README.md).
+
 Auto-fix style and Rector findings with:
 
 ```bash

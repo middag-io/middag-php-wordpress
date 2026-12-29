@@ -107,7 +107,13 @@ PHP
 cat >"$target/wp-config.php" <<'PHP'
 <?php
 
-// Written by bin/wp-integration-setup.sh for the integration suite only.
+// Written by bin/wp-integration-setup.sh for the integration suite and for the
+// cases of tests/Cases, which have settings of their own.
+if (getenv('CASES_CONFIG') !== false) {
+    require_once getenv('CASES_CONFIG');
+
+    return;
+}
 
 // The suite drops every table with the prefix below, so the database is never
 // guessed: each connection setting must come from the environment.

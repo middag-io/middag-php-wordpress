@@ -452,6 +452,99 @@ jobs:
       - name: Multisite suite
         run: composer test:multisite
 
+  # The cases of middag-io/test-cases (tests/Cases) on a real WordPress, apart
+  # from the integration suite: they replace functions of PHP for the whole
+  # process, and each process creates a database, so the user is root. Each
+  # database of the window once, each WordPress at least once, and the two
+  # lines of Symfony. The archive of a release of the framework has no tests/,
+  # so its source is asked for after the install.
+  test-cases:
+    name: Cases (WordPress ${{ matrix.wordpress }}, PHP ${{ matrix.php-version }}, ${{ matrix.database.name }}, ${{ matrix.dependency-versions }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - wordpress: '7.0'
+            php-version: '8.3'
+            dependency-versions: locked
+            unset-platform-php: 'false'
+            database:
+              name: MySQL 8.0
+              image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+              admin: mysqladmin
+          - wordpress: '7.1'
+            php-version: '8.3'
+            dependency-versions: locked
+            unset-platform-php: 'false'
+            database:
+              name: MariaDB 10.11
+              image: mariadb:10.11@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+              admin: mariadb-admin
+          - wordpress: '7.2'
+            php-version: '8.3'
+            dependency-versions: locked
+            unset-platform-php: 'false'
+            database:
+              name: MariaDB 11.4
+              image: mariadb:11.4@sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
+              admin: mariadb-admin
+          - wordpress: '7.2'
+            php-version: '8.4'
+            dependency-versions: highest
+            unset-platform-php: 'true'
+            database:
+              name: MySQL 8.4
+              image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              admin: mysqladmin
+    services:
+      # The MariaDB images read the same MYSQL_* variables.
+      database:
+        image: ${{ matrix.database.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: wordpress
+        ports:
+          - 127.0.0.1:3306:3306
+        options: >-
+          --health-cmd="${{ matrix.database.admin }} ping --host=127.0.0.1 --user=root --password=wordpress"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      WORDPRESS_DIR: ${{ github.workspace }}/.wordpress/${{ matrix.wordpress }}
+      WORDPRESS_MAJOR: ${{ matrix.wordpress }}
+      WORDPRESS_DB_HOST: 127.0.0.1:3306
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: wordpress
+      FAKETIME_LIBRARY: /usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: middag-io/actions/php-composer-setup@php-composer-setup-v1
+        with:
+          php-version: ${{ matrix.php-version }}
+          php-extensions: curl, intl, mbstring, mysqli, pcntl, pdo_mysql, posix, xml
+          dependency-versions: ${{ matrix.dependency-versions }}
+          unset-platform-php: ${{ matrix.unset-platform-php }}
+
+      - name: Take the source of the framework, which has the classes of the cases
+        run: composer reinstall middag-io/framework --prefer-source --no-interaction
+
+      - name: Install WordPress ${{ matrix.wordpress }} and Action Scheduler
+        run: bin/wp-integration-setup.sh "$WORDPRESS_MAJOR" "$WORDPRESS_DIR"
+
+      # The schedules run in processes that have the hour of the case.
+      - name: Install libfaketime
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libfaketime && test -f "$FAKETIME_LIBRARY"
+
+      - name: Run the cases
+        run: composer test:cases
+
   # WP-006 row 8: the protected store answers 403 or 404 over Apache and
   # nginx. The proof needs the two web servers, so it runs in its own job and
   # not in the integration matrix. A pull request runs it when it touches the
@@ -563,7 +656,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [ci, purity, purity-red-fixture, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration, private-store-changes, private-store-over-http, source-domains]
+    needs: [ci, purity, purity-red-fixture, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, wordpress-matrix, wordpress-integration, test-cases, private-store-changes, private-store-over-http, source-domains]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

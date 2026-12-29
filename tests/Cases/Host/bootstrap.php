@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+use Middag\WordPress\Tests\Cases\Host\FrameworkCases;
+
+// A new WordPress for each process: its database and its uploads, which go away at the end.
+
+require_once __DIR__ . '/autoload.php';
+
+foreach (['WORDPRESS_DIR', 'WORDPRESS_DB_HOST', 'WORDPRESS_DB_USER', 'WORDPRESS_DB_PASSWORD'] as $name) {
+    if (getenv($name) === false) {
+        throw new RuntimeException("Say {$name}. README.md has the four.");
+    }
+}
+
+(static function (): void {
+    $name = 'proof_' . bin2hex(random_bytes(6));
+    $uploads = dirname((string) getenv('WORDPRESS_DIR')) . "/uploads-{$name}";
+    [$host, $port] = explode(':', getenv('WORDPRESS_DB_HOST') . ':3306');
+    $server = new PDO("mysql:host={$host};port={$port}", (string) getenv('WORDPRESS_DB_USER'), (string) getenv('WORDPRESS_DB_PASSWORD'));
+    $server->exec("CREATE DATABASE {$name} CHARACTER SET utf8mb4");
+    mkdir($uploads);
+    putenv("CASES_DB_NAME={$name}");
+    putenv("CASES_UPLOADS={$uploads}");
+    $process = getmypid();
+    register_shutdown_function(static function () use ($server, $name, $uploads, $process): void {
+        if (getmypid() === $process) {
+            $server->exec("DROP DATABASE {$name}");
+            exec('rm -rf ' . escapeshellarg($uploads));
+        }
+    });
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/install.php') . ' 2>&1', $output, $code);
+    if ($code !== 0) {
+        throw new RuntimeException("WordPress was not installed:\n" . implode("\n", $output));
+    }
+})();
+
+// The functions of PHP that the cases replace, and the autoload for the processes that they start.
+putenv('CASES_AUTOLOAD=' . __DIR__ . '/autoload.php');
+
+require FrameworkCases::folder() . '/bootstrap.php';
+
+// WordPress reads its environment once in each process, and again with this. The cases change it.
+define('WP_RUN_CORE_TESTS', true);
+
+require __DIR__ . '/name-server.php';
+
+require __DIR__ . '/load.php';

@@ -43,12 +43,14 @@
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3.95",
+    "middag-io/test-cases": "0.1.0",
     "nikic/php-parser": "^5.0",
     "php-stubs/wordpress-stubs": "^7.0",
     "phpstan/phpstan": "^2.1",
     "phpstan/phpstan-deprecation-rules": "^2.0",
     "phpunit/phpunit": "^11.0",
     "rector/rector": "^2.4",
+    "sentry/sentry": "^4.0 || ^5.0",
     "symfony/expression-language": "^7.4 || ^8.1"
   },
   "suggest": {
@@ -66,6 +68,7 @@
   },
   "autoload-dev": {
     "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\": "vendor/middag-io/framework/tests/Cases/",
       "Middag\\WordPress\\Tests\\": "tests/",
       "Middag\\WordPress\\Tests\\Fixture\\Acme\\": "tests/Runtime/Fixture/modules/acme/src/",
       "Middag\\WordPress\\Tests\\Fixture\\Billing\\": "tests/Runtime/Fixture/modules/billing/src/",
@@ -109,6 +112,8 @@
     "test": "phpunit",
     "test:integration": "phpunit --configuration=phpunit.integration.xml",
     "test:multisite": "phpunit --configuration=phpunit.multisite.xml",
+    "test:cases": "@php -d disable_functions=gethostbyname vendor/bin/phpunit --configuration=tests/Cases/phpunit.xml",
+    "test:cases:break": "@php tests/Cases/break.php",
     "test:cov": "XDEBUG_MODE=coverage phpunit --coverage-text",
     "lint:php83": "bin/lint-php83.sh"
   }
