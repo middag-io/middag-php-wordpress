@@ -45,6 +45,9 @@ final readonly class WpFailureRoute
     /** Why a lost delivery of a type that holds is in the failure table. */
     public const string HELD = 'the delivery was lost, the work may have run, and its type waits for a person';
 
+    /** The same, when nothing says that the plugin took it. */
+    public const string HELD_NOT_SEEN = 'the delivery was lost, nothing says that the work began, and its type waits for a person';
+
     /**
      * @param ServiceLocator<WpFailureTransport>          $failures   the failure transport of each host transport, by host transport name
      * @param ArrayObject<class-string, true>             $told       the types whose lost delivery this process already wrote in the log
@@ -61,8 +64,9 @@ final readonly class WpFailureRoute
      * type. A delivery that does not decode has no type: it answers false.
      *
      * @param array<array-key, mixed> $argument the argument of the host action
+     * @param bool                    $started  whether the plugin took it: only then the work may have run, and the log says it
      */
-    public function holdsWhenLost(string $transport, array $argument): bool
+    public function holdsWhenLost(string $transport, array $argument, bool $started = true): bool
     {
         try {
             $message = $this->serializer->decode(['body' => $argument['body'] ?? null, 'headers' => $argument['headers'] ?? null])->getMessage();
@@ -80,7 +84,7 @@ final readonly class WpFailureRoute
         // time that this message is lost: the first copy, or the first lease.
         $before = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
 
-        if (!$policy->onLostDeclared && $before <= (isset($argument['lease']) ? 1 : 0) && !isset($this->told[$message::class])) {
+        if ($started && !$policy->onLostDeclared && $before <= (isset($argument['lease']) ? 1 : 0) && !isset($this->told[$message::class])) {
             $this->told[$message::class] = true;
             $this->logger->warning('A delivery of {message_class} on transport {transport} was lost and runs again; the work may have run. The type does not declare what to do: add #[Delivery] with OnLost::Repeat or OnLost::Hold.', ['message_class' => $message::class, 'transport' => $transport]);
         }
@@ -115,7 +119,8 @@ final readonly class WpFailureRoute
             }
 
             $seconds = (int) ceil($strategy->getWaitingTime($envelope, $lost) / 1000);
-            $next = $this->serializer->encode($envelope->with(new RedeliveryStamp(RedeliveryStamp::getRetryCountFromEnvelope($envelope) + 1)));
+            // One stamp, whatever the number of losses: the copy has little room.
+            $next = $this->serializer->encode($envelope->withoutAll(RedeliveryStamp::class)->with(new RedeliveryStamp(RedeliveryStamp::getRetryCountFromEnvelope($envelope) + 1)));
         } catch (Throwable) {
             return null;
         }

@@ -22,6 +22,7 @@ use RuntimeException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
+use Symfony\Component\Console\Exception\InvalidArgumentException;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -115,6 +116,30 @@ final class MessengerConsoleExitCodeTest extends TestCase
         self::assertStringContainsString(WpRequestId::current(), $text);
         self::assertStringNotContainsString('refused message', $text);
         self::assertCount(1, $this->logger->lines('error'));
+        self::assertInstanceOf(RuntimeException::class, $this->logger->records[0]['context']['exception'] ?? null);
+    }
+
+    #[Test]
+    public function whatTheCommandSaysToThePersonIsShown(): void
+    {
+        [$code, $text] = $this->call(['remove', '8', '--force']);
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('There is no message 8.', $text);
+        self::assertSame([], $this->logger->records);
+    }
+
+    #[Test]
+    public function aCommandThatCannotBeBuiltAnswersAsOneThatFails(): void
+    {
+        $output = new BufferedOutput();
+        $console = new MessengerConsole(new ServiceLocator(['messenger:failed:show' => static fn (): never => throw new class('password=k-111') extends RuntimeException {}]), $this->logger);
+
+        self::assertSame(1, $console->run(['show'], $output));
+        $text = $output->fetch();
+        self::assertStringNotContainsString('k-111', $text);
+        self::assertStringNotContainsString(__DIR__, $text, 'the name of a class with no name has the path of its file');
+        self::assertCount(1, $this->logger->lines('error'));
     }
 
     #[Test]
@@ -164,6 +189,10 @@ final class MessengerConsoleExitCodeTest extends TestCase
 
                 if ($input->getArgument('id') === '7') {
                     throw new RuntimeException('The server <mail.example> refused message 7: password=k-111');
+                }
+
+                if ($input->getArgument('id') === '8') {
+                    throw new InvalidArgumentException('There is no message 8.');
                 }
 
                 return Command::SUCCESS;

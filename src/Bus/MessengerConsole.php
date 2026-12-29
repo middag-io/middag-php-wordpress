@@ -128,7 +128,12 @@ final readonly class MessengerConsole
             $application->setDispatcher($this->dispatcher);
         }
 
-        $command = $this->commands->get($name);
+        try {
+            $command = $this->commands->get($name);
+        } catch (Throwable $throwable) {
+            return $this->unexpected($errors, $name, $throwable);
+        }
+
         $application->addCommands([$command]);
         $previous = wp_get_current_user()->ID;
         // First, so a `--by` of the call wins.
@@ -174,11 +179,7 @@ final readonly class MessengerConsole
             // What the command itself says to the person, such as an id that is not there.
             return $this->fail($errors, Command::FAILURE, $exception->getMessage() === '' ? $exception::class : $exception->getMessage());
         } catch (Throwable $throwable) {
-            // The text of any other error can hold what a person wrote, or a secret with no known form.
-            $id = WpRequestId::current();
-            $this->logger->error('The command {command} failed.', ['command' => $name, 'exception' => $throwable]);
-
-            return $this->fail($errors, Command::FAILURE, sprintf('The command failed: %s. The log has the detail, under the request %s.', $throwable::class, $id));
+            return $this->unexpected($errors, $name, $throwable);
         } finally {
             $this->dispatcher?->removeListener(WorkerMessageFailedEvent::class, $count);
 
@@ -186,6 +187,18 @@ final readonly class MessengerConsole
                 wp_set_current_user($previous);
             }
         }
+    }
+
+    /**
+     * The text of an unexpected error can hold what a person wrote, or a secret
+     * with no known form, so the person reads its type and where the detail is.
+     */
+    private function unexpected(OutputInterface $errors, string $name, Throwable $throwable): int
+    {
+        $id = WpRequestId::current();
+        $this->logger->error('The command {command} failed.', ['command' => $name, 'exception' => $throwable]);
+
+        return $this->fail($errors, Command::FAILURE, sprintf('The command failed: %s. The log has the detail, under the request %s.', get_debug_type($throwable), $id));
     }
 
     private static function hasTerminal(): bool

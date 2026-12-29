@@ -67,6 +67,19 @@ final class WpFailureRouteTest extends TestCase
         self::assertCount(1, $this->logger->records);
     }
 
+    /** Each run is another process, so the first loss of a message is known by its count. */
+    #[Test]
+    public function theTypeIsToldOnlyInTheFirstLossOfAMessageThatBegan(): void
+    {
+        self::assertFalse($this->route([])->holdsWhenLost('async', ['redelivery' => 1] + $this->argument()));
+        self::assertFalse($this->route([])->holdsWhenLost('async', ['redelivery' => 2, 'lease' => 'abcd1234'] + $this->argument()));
+        self::assertFalse($this->route([])->holdsWhenLost('async', $this->argument(), false));
+        self::assertSame([], $this->logger->records);
+
+        self::assertFalse($this->route([])->holdsWhenLost('async', ['redelivery' => 1, 'lease' => 'abcd1234'] + $this->argument()));
+        self::assertCount(1, $this->logger->records);
+    }
+
     #[Test]
     public function aDeliveryThatDoesNotDecodeHasNoType(): void
     {
@@ -115,9 +128,16 @@ final class WpFailureRouteTest extends TestCase
     {
         $wiring = new BusWiring();
         $argument = $wiring->argument(new Envelope(new ConformanceCommand('m')));
-        $next = $wiring->route($wiring->retry)->nextAttempt(BusWiring::TRANSPORT, $argument);
-        self::assertIsArray($next);
-        $added = \strlen((string) wp_json_encode([WpRedelivery::copy($next['argument'], 10, 9_999_999_999)])) - \strlen((string) wp_json_encode([$argument]));
+        $route = $wiring->route(new MultiplierRetryStrategy(20));
+        $copy = $argument;
+
+        for ($loss = 1; $loss <= 20; ++$loss) {
+            $next = $route->nextAttempt(BusWiring::TRANSPORT, $copy);
+            self::assertIsArray($next);
+            $copy = $next['argument'];
+        }
+
+        $added = \strlen((string) wp_json_encode([WpRedelivery::copy($copy, 20, 9_999_999_999)])) - \strlen((string) wp_json_encode([$argument]));
 
         self::assertLessThanOrEqual(WpRedelivery::COPY_RESERVE, $added);
     }

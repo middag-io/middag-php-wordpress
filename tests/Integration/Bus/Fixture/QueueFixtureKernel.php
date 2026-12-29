@@ -52,7 +52,7 @@ final class QueueFixtureKernel extends FixturePluginKernel
     {
         return new MessengerOptions(
             transports: [
-                'async' => new TransportOptions('wp-action-scheduler://default', retryStrategy: ['max_retries' => 1, 'delay' => 60_000, 'jitter' => 0.0]),
+                'async' => new TransportOptions('wp-action-scheduler://default', retryStrategy: ['max_retries' => 1, 'delay' => 45_000, 'jitter' => 0.0]),
                 'failed' => new TransportOptions('wp-failure://default?table=' . self::FAILURE_TABLE),
             ],
             failureTransport: 'failed',

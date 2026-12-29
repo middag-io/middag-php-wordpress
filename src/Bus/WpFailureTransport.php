@@ -285,8 +285,12 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
             $until,
         );
 
-        if (\is_string($sql)) {
-            $this->wpdb->query($sql);
+        // prepare() answers null when it refuses the query; query() never sees it.
+        $moved = \is_string($sql) ? $this->wpdb->query($sql) : false;
+
+        // The work goes on: an exception here would stop it in the middle.
+        if ($moved === false) {
+            $this->logger->warning('A message of the failure table {table} asked for more time and its claim could not be moved; it may run twice.', ['table' => $this->table, 'id' => (int) $id, 'exception' => WpDatabaseError::cause($this->wpdb)]);
         }
     }
 
@@ -299,7 +303,7 @@ final class WpFailureTransport implements TransportInterface, KeepaliveReceiverI
     private function assertAnswered(): void
     {
         if ($this->wpdb->last_error !== '') {
-            throw new WpTransportException(sprintf('The failure table "%s" did not answer.', $this->table), 0, WpDatabaseError::cause($this->wpdb->last_error));
+            throw new WpTransportException(sprintf('The failure table "%s" did not answer.', $this->table), 0, WpDatabaseError::cause($this->wpdb));
         }
     }
 
