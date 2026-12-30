@@ -14,8 +14,13 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.25
 
-Needs `middag-io/framework` 2.0.0-rc.46.
+Needs `middag-io/framework` 2.0.0-rc.47.
 
+- **A redirect to another site is a full page visit.** On an Inertia visit, a common redirect
+  to another scheme, host or port, such as a payment page, answers 409 with
+  `X-Inertia-Location`, and the browser opens the page there. Before, only
+  `InertiaAdapter::location()` did it. A redirect inside the site does not change.
+  What to do: nothing. A test that expects 302 or 303 there expects 409 now.
 - **An erasure no longer removes a message whose delivery was lost.** Action Scheduler
   marks such an action `failed`, and the library runs a copy of it. The privacy tool took it
   as work that failed for good and erased it, so the work was lost. Now it stays until it
