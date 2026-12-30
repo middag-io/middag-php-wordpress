@@ -16,11 +16,14 @@ declare(strict_types=1);
 // - work: the queue runner takes the pending messages of the plugin;
 // - cron: `wp-cron.php`, as a visit calls it. It loads the site, says `ready`, and
 //   waits for the file `gun`, so two of them have read the same events;
+// - repeat: a person repeats every failed message, one call for each, and reads the code;
 // - clean: the cleaner of Action Scheduler marks a run past its time as lost.
 
+use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\SlowQueueKernel;
+use Symfony\Component\Console\Output\StreamOutput;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -89,6 +92,11 @@ if ($argv[1] === 'tick') {
     }
 
     require ABSPATH . 'wp-cron.php';
+} elseif ($argv[1] === 'repeat') {
+    foreach ($wpdb->get_col("SELECT id FROM {$wpdb->prefix}slow_it_messenger_failures") as $id) {
+        $code = SlowQueueKernel::container()->get(MessengerConsole::class)->run(['retry', (string) $id, '--force'], new StreamOutput(STDOUT));
+        echo "The code of {$id} is {$code}.\n";
+    }
 } else {
     (new ActionScheduler_QueueCleaner(ActionScheduler::store()))->mark_failures(300);
 }
