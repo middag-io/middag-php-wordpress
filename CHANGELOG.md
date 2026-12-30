@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.0.0-rc.23](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.22...v2.0.0-rc.23) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** name the settings of a plugin after its component
+
+### Features
+
+* **config:** name the settings of a plugin after its component ([bf30e77](https://github.com/middag-io/middag-php-wordpress/commit/bf30e77178db05b2263cccde5c102e9ccd7bcb88))
+* **filesystem:** compare what was written, and let the plugin accept a write in place ([a122181](https://github.com/middag-io/middag-php-wordpress/commit/a1221816137c4e58ec1fd88b41e751ae87c914d0))
+* **logging:** say when another version of the plugin started ([6e91f4c](https://github.com/middag-io/middag-php-wordpress/commit/6e91f4c93c99c8ca060810e157f159a9b7521134))
+* **runtime:** take the version of the tables and the sessions on uninstall ([d37d031](https://github.com/middag-io/middag-php-wordpress/commit/d37d0315ac728f5227fec6055f063e3c47c11424))
+* **runtime:** tell in Site Health the nginx rule of the container directory ([7799ec3](https://github.com/middag-io/middag-php-wordpress/commit/7799ec343816eec44326a66baf77e15b1fd051c5))
+* **translation:** say in the log a key that no language has ([18ea3b5](https://github.com/middag-io/middag-php-wordpress/commit/18ea3b5939772fbc7a5b9247d5995abdc31aec0c))
+
+
+### Bug Fixes
+
+* **config:** let an old variable of the server win over a new option ([b97f6fd](https://github.com/middag-io/middag-php-wordpress/commit/b97f6fd38de8dd8d86e6190b791a09163161114c))
+* **diagnostics:** say an unexpected error of the doctor as the console does ([c9fc228](https://github.com/middag-io/middag-php-wordpress/commit/c9fc228ed20cae261e0e1512c77c876d06931cc1))
+* **logging:** write a value that is not a number with no warning of PHP 8.5 ([2fa577c](https://github.com/middag-io/middag-php-wordpress/commit/2fa577c4918835fecacff1396c5d2d368b5f289e))
+* **runtime:** keep the version of the tables while one is left ([e56b77c](https://github.com/middag-io/middag-php-wordpress/commit/e56b77c6c66d1c7d3e361051989dac137d01bb49))
+
+
+### Performance
+
+* **cache:** clear without a list of the keys ([e0d9cb5](https://github.com/middag-io/middag-php-wordpress/commit/e0d9cb5b5158a5921f255250d44fada721be7a14))
+
 ## [2.0.0-rc.22](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.21...v2.0.0-rc.22) (2026-12-29)
 
 
