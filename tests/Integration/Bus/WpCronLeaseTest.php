@@ -22,10 +22,12 @@ use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Bus\Fixture\BusWiring;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\HeldCommand;
+use Middag\WordPress\Tests\Integration\EndsAConnection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
@@ -37,6 +39,7 @@ use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\Messenger\Worker;
 use WP_Error;
+use wpdb;
 
 /**
  * WP-010, rules 6 and 12, the WP-Cron lease against the real cron array.
@@ -45,6 +48,8 @@ use WP_Error;
  */
 final class WpCronLeaseTest extends MessengerIntegrationTestCase
 {
+    use EndsAConnection;
+
     private string $hook = '';
 
     protected function setUp(): void
@@ -81,6 +86,32 @@ final class WpCronLeaseTest extends MessengerIntegrationTestCase
 
         self::assertSame(['m'], ConformanceCommandHandler::$handled);
         self::assertSame([], self::cronEvents($this->hook));
+    }
+
+    /** Another process takes the lock of the message as soon as the run ends, well or not. */
+    #[Test]
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function theMessageIsFreeForAnotherProcessWhenTheRunEnds(bool $throws): void
+    {
+        global $wpdb;
+
+        [$original] = $this->send();
+        $process = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $process->options = $wpdb->options;
+        $another = new WpNamedLock($process, self::GROUP . '_message_' . $original['args'][0]['id']);
+        $meanwhile = null;
+
+        $this->runCronEventThrough($this->lease(static function () use ($another, $throws, &$meanwhile): WpMessengerTask {
+            $meanwhile = $another->take();
+
+            return $throws ? throw new RuntimeException('died') : (new BusWiring())->task();
+        }), $original);
+
+        self::assertFalse($meanwhile, 'it was taken while the message ran');
+        self::assertTrue($another->take());
+        $another->release();
+        self::endConnection($process);
     }
 
     #[Test]

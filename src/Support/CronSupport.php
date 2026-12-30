@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Support;
 
+use wpdb;
+
 /**
  * Thin wrapper over WordPress's WP-Cron scheduling functions.
  *
@@ -29,11 +31,11 @@ final class CronSupport
      * all of them in one option, reads it once in a process and writes it whole: a
      * process that read it long ago, `wp-cron.php` included, takes away what another
      * one scheduled meanwhile. Between the reading and the write a moment is left.
+     * `wp_reschedule_event()` needs no filter: it writes through `wp_schedule_event()`.
      */
     public static function readBeforeEachWrite(): void
     {
         HookSupport::addFilter('pre_schedule_event', self::beforeAWrite(...), PHP_INT_MAX);
-        HookSupport::addFilter('pre_reschedule_event', self::beforeAWrite(...), PHP_INT_MAX);
         HookSupport::addFilter('pre_unschedule_event', self::beforeAWrite(...), PHP_INT_MAX);
         HookSupport::addFilter('pre_clear_scheduled_hook', self::beforeAWrite(...), PHP_INT_MAX);
         HookSupport::addFilter('pre_unschedule_hook', self::beforeAWrite(...), PHP_INT_MAX);
@@ -52,10 +54,17 @@ final class CronSupport
     }
 
     /**
-     * The next reading of the events is of what is there now.
+     * The next reading of the events is of what is there now. In the cache of a
+     * process, only the events are read again. A persistent object cache is of every
+     * process, and this one may have old values of the other options: writing them
+     * there would undo what another one saved, so the whole entry goes instead.
      */
     public static function forgetWhatWasRead(): void
     {
+        if (!wp_using_ext_object_cache() && self::readTheEventsAgain()) {
+            return;
+        }
+
         CacheSupport::delete('alloptions', 'options');
         CacheSupport::delete('cron', 'options');
     }
@@ -162,5 +171,22 @@ final class CronSupport
         $cleared = wp_clear_scheduled_hook($hook);
 
         return \is_int($cleared) ? $cleared : 0;
+    }
+
+    /**
+     * @return bool false when they are not among the options that this process read, or the database does not answer
+     */
+    private static function readTheEventsAgain(): bool
+    {
+        $options = CacheSupport::get('alloptions', 'options');
+        $wpdb = GlobalsSupport::wpdb();
+
+        if (!\is_array($options) || !isset($options['cron']) || !$wpdb instanceof wpdb) {
+            return false;
+        }
+
+        $events = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM %i WHERE option_name = 'cron'", $wpdb->options));
+
+        return \is_string($events) && CacheSupport::set('alloptions', ['cron' => $events] + $options, 'options');
     }
 }

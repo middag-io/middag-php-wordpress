@@ -44,6 +44,17 @@ if (getenv('TURN_WITHOUT_ACTION_SCHEDULER') === '1') {
 
 require rtrim((string) getenv('WORDPRESS_DIR'), '/') . '/wp-load.php';
 
+// Another plugin of the site, whose event takes long.
+add_action('other_plugin_long', static function (): void {
+    $directory = (string) getenv('TURN_DIR');
+    touch($directory . '/started-' . getmypid());
+
+    for ($i = 0; $i < 600 && !is_file($directory . '/go'); ++$i) {
+        usleep(50_000);
+        clearstatcache();
+    }
+});
+
 SlowQueueKernel::init();
 SlowQueueKernel::container();
 

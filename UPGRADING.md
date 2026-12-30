@@ -36,7 +36,10 @@ Needs `middag-io/framework` 2.0.0-rc.46.
   scheduled during long work.** WordPress keeps every WP-Cron event in one option and writes
   it whole, from what the process read at its start. So work that ended put the old list
   back, and what another visit had scheduled meanwhile was gone. Now the list is read again
-  right before each write, for the events of every plugin of the site.
+  right before each write, for the events of every plugin of the site. Each write costs one
+  more query, of that option alone. With a persistent object cache it is of every option
+  that WordPress loads at the start of a page, which weighs on a site with megabytes of them
+  and many events. Reading the events costs nothing more.
 - **There, two visits at the same moment no longer run one message twice.** One of them takes
   a lock of the database for the message, and the other leaves it alone. The same holds for
   work of more than 5 minutes: its copy waits while the work goes on.

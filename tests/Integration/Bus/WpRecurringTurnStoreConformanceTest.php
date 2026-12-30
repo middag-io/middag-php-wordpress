@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Integration\Bus;
 use Middag\Framework\Bus\Conformance\RecurringTurnStoreConformanceTestCase;
 use Middag\Framework\Bus\Contract\RecurringTurnStoreInterface;
 use Middag\WordPress\Bus\WpRecurringTurnStore;
+use Middag\WordPress\Exception\WpTransportException;
 use Middag\WordPress\Tests\Integration\EndsAConnection;
 use PHPUnit\Framework\Attributes\Test;
 use wpdb;
@@ -68,6 +69,35 @@ final class WpRecurringTurnStoreConformanceTest extends RecurringTurnStoreConfor
         self::assertFalse($store->swap('same', 'one', 'two'));
         self::assertTrue($store->swap('same', 'three', null));
         self::endConnection($process);
+    }
+
+    /** Nobody has the turn, and nobody knows who has it, are two answers. */
+    #[Test]
+    public function aDatabaseThatDoesNotAnswerIsNotAFreeTurn(): void
+    {
+        global $wpdb;
+
+        $store = $this->createStore();
+        $table = $wpdb->options;
+        $suppressed = $wpdb->suppress_errors(true);
+        $refused = [];
+
+        try {
+            $wpdb->options = $table . '_that_is_not_there';
+
+            foreach ([static fn (): ?string => $store->get('same'), static fn (): bool => $store->swap('same', null, 'one'), static fn (): bool => $store->swap('same', 'one', 'two'), static fn (): bool => $store->swap('same', 'one', null)] as $ask) {
+                try {
+                    $refused[] = $ask();
+                } catch (WpTransportException $exception) {
+                    $refused[] = $exception::class;
+                }
+            }
+        } finally {
+            $wpdb->options = $table;
+            $wpdb->suppress_errors($suppressed);
+        }
+
+        self::assertSame(array_fill(0, 4, WpTransportException::class), $refused);
     }
 
     protected function createStore(): RecurringTurnStoreInterface

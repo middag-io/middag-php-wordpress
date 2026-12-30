@@ -91,6 +91,32 @@ final class QueuedRecurringRunOnWpCronTest extends QueuedRunTestCase
         self::assertContains('another', $this->waiting());
     }
 
+    /** None of the events here is of the plugin, and WordPress alone writes them. */
+    #[Test]
+    public function longWorkOfAnotherPluginLeavesTheEventsThatOthersChangedMeanwhile(): void
+    {
+        _set_cron_array([]);
+        wp_schedule_single_event(time() - 60, 'other_plugin_long');
+        wp_schedule_single_event(time() - 30, 'other_plugin_short');
+        wp_schedule_event(time() - 20, 'daily', 'other_plugin_daily');
+        wp_schedule_single_event(time() + 900, 'other_plugin_removed');
+        touch($this->directory . '/gun');
+        $visit = $this->start('cron');
+
+        $this->freshCron();
+        self::assertTrue(wp_schedule_single_event(time() + 900, 'other_plugin_added'));
+        self::assertSame(1, wp_clear_scheduled_hook('other_plugin_removed'));
+        $this->finish($visit);
+
+        $hooks = array_merge(...array_map(array_keys(...), array_values($this->freshCron())));
+        self::assertContains('other_plugin_added', $hooks);
+        self::assertNotContains('other_plugin_removed', $hooks);
+        self::assertNotContains('other_plugin_long', $hooks);
+        self::assertNotContains('other_plugin_short', $hooks);
+        self::assertSame(1, array_count_values($hooks)['other_plugin_daily'] ?? 0, 'the one that repeats waits for tomorrow, once');
+        self::assertGreaterThan(time(), wp_next_scheduled('other_plugin_daily'));
+    }
+
     #[Test]
     public function longWorkDoesNotLoseWhatAnotherVisitScheduledMeanwhile(): void
     {
