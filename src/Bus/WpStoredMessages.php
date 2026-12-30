@@ -201,16 +201,8 @@ final readonly class WpStoredMessages implements StoredMessagesInterface
             return null;
         }
 
-        $headers = [];
-
-        foreach ($argument['headers'] as $name => $value) {
-            if (\is_string($name) && \is_string($value)) {
-                $headers[$name] = $value;
-            }
-        }
-
         try {
-            return $this->serializer->decode(['body' => $argument['body'], 'headers' => $headers]);
+            return $this->serializer->decode(['body' => $argument['body'], 'headers' => $argument['headers']]);
         } catch (Throwable) {
             return null;
         }
