@@ -16,6 +16,7 @@ use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\WordPress\Http\Controller\AbstractWpController;
+use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -51,6 +52,18 @@ final class PagesController extends AbstractWpController
     public function json(): JsonResponse
     {
         return new JsonResponse(['page' => false]);
+    }
+
+    /**
+     * Sends the browser to another site, with a message for when it comes back.
+     */
+    #[Route('/away/{how}', methods: ['GET'])]
+    #[Auth(login: false)]
+    public function away(string $how, InertiaAdapter $inertia): Response
+    {
+        $this->flash('success', 'added on the way');
+
+        return $how === 'location' ? $inertia->location('https://pay.example/checkout') : new RedirectResponse('https://pay.example/checkout');
     }
 
     #[Route('/flash', methods: ['POST'])]

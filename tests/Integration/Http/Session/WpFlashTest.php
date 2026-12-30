@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Integration\Http\Session;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpPluginOptions;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 
@@ -114,6 +115,36 @@ final class WpFlashTest extends SessionHttpTestCase
 
         self::assertSame(['success' => ['kept', 'also kept']], $this->shared()['flash']);
         self::assertSame([], $this->shared()['flash']);
+    }
+
+    /** The page of an old version: the browser loads it whole, and only then shows the messages. */
+    #[Test]
+    public function aFullVisitForANewVersionLeavesTheMessages(): void
+    {
+        $this->flashThrough('fixture', 'kept');
+
+        $answer = $this->http('GET', '/session/fixture/page', headers: ['X-Inertia: true', 'X-Inertia-Version: of-yesterday']);
+        self::assertSame(409, $answer['status']);
+        self::assertArrayHasKey('x-inertia-location', $answer['headers']);
+
+        self::assertSame(['success' => ['kept']], $this->shared()['flash']);
+        self::assertSame([], $this->shared()['flash'], 'and once');
+    }
+
+    /** Whether the library answers an ordinary redirect with a 302 or with a 409 is of the framework. */
+    #[Test]
+    #[TestWith(['location', 409])]
+    #[TestWith(['redirect', null])]
+    public function aVisitToAnotherSiteLeavesTheMessages(string $how, ?int $status): void
+    {
+        $this->flashThrough('fixture', 'kept');
+
+        $answer = $this->http('GET', '/session/fixture/away/' . $how, headers: ['X-Inertia: true']);
+        self::assertContains($answer['status'], $status === null ? [302, 409] : [$status]);
+        self::assertSame(['https://pay.example/checkout'], $answer['headers']['x-inertia-location'] ?? $answer['headers']['location'] ?? null);
+
+        self::assertSame(['success' => ['kept', 'added on the way']], $this->shared()['flash']);
+        self::assertSame([], $this->shared()['flash'], 'and once');
     }
 
     #[Test]
