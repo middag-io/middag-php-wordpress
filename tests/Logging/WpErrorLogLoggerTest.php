@@ -65,6 +65,26 @@ final class WpErrorLogLoggerTest extends TestCase
     }
 
     #[Test]
+    public function aValueThatIsNotANumberIsWrittenWithNoWarning(): void
+    {
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+
+        try {
+            $this->logger('my-plugin')->error('ratio {ratio}', ['ratio' => NAN]);
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertSame([], $warnings);
+        self::assertStringContainsString('ratio NAN', $this->lines()[0]);
+    }
+
+    #[Test]
     public function escapesLineBreaks(): void
     {
         $forged = "ok\r\n[my-plugin] CRITICAL forged | actor=system origin=cli | {}\x07";

@@ -12,6 +12,62 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.23
+
+Needs `middag-io/framework` 2.0.0-rc.44. Read
+[its guide](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md)
+first: a text or a list that a DTO reads has a limit when nobody wrote one.
+
+- **The log says once a key that has no translation,** for each version of the plugin and
+  each language, also when a service asks the translator for it. Before, only the label
+  of a field was told. A sentence used as the key is its own text, and is not told.
+  Nothing to do.
+- **The `doctor` says an unexpected error as the console does:** its type and the id of
+  the request, and the detail is in the log under that id. Before, the report had the text
+  of the error. What a check answers with `CheckResult::fail()` is shown as before. What
+  to do: a check that throws to explain itself answers with `CheckResult::fail()`.
+- **The settings of a plugin have the name of its component.** A plugin that gave no
+  prefix read `MIDDAGLIB_*` and `middaglib_*`, the same names as every other plugin that
+  gave none. The component `acme-shop` now reads `ACME_SHOP_*` and `acme_shop_*`. What
+  is only under the old name still answers, so no site loses what it has saved, and the
+  log has one `warning` a day for each setting, with the old and the new name. A variable
+  goes on winning over an option, also an old variable over a new option: rename it on the
+  server too. An empty new option counts: the old option does not come back. When two plugins have
+  settings under the old names, both read the same value, as before, until each one has
+  its own; do not remove an old one while another plugin still reads it.
+  What to do: save the new options with the values of the old ones, change the option
+  name of your settings screen and rename the variables of the server. A plugin that
+  passes its own prefixes changes nothing. One that registers `WpConfigResolver` with no
+  argument keeps the old names and the warning: take that registration out.
+- **What the protected store wrote is compared with what was given, by default.** One
+  that differs is a `ContentsChangedException`, and the file that was there stays. It
+  costs one more read of each file. What to do: nothing. To turn it off, register
+  `WpPrivateFilesystem` in `services()` with `compareAfterWrite: false`.
+- **The protected store can write in a folder that accepts no new file.** It refuses,
+  as before, and with `acceptNotWhole: true` it writes straight into the file that is
+  there. A write that stops halfway then leaves half of the file. A new file is still
+  refused there.
+- **The uninstall takes the sessions too, and the version of the tables with the last
+  table,** on every site of the network: only the ones of the plugin, some at a time. The
+  tables of the plugin stay, as before, unless `onUninstall()` drops them, and while one
+  is there its version stays, so a reinstall repeats no step over the data. What to do:
+  nothing. Code in `onUninstall()` that deleted these rows can go.
+- **The log of a plugin says when another version started,** once for each site: the line
+  `version_started`, a `warning`, so the default log has it. The option
+  `<component>_version_started` keeps the last one, and the uninstall takes it. Nothing
+  to do.
+- **Site Health tells the nginx rule of the container directory.** On nginx, a plugin
+  whose container directory is inside what the web serves has a test there, with the
+  `location` rule to copy. What to do: add the rule, or set
+  `WpPluginOptions::$containerDirectory` to a directory outside. The rule and why are in
+  [API-STABILITY.md](API-STABILITY.md#container-dump).
+- **`clear()` of the cache reads no list of keys.** With no object cache on the site, it
+  only changes the number that every key of the group has, as it did with one. The old
+  entries are never read again, and WordPress removes them after they expire: 30 days at
+  most for one with no lifetime. A cache of 100 entries cleared 50 times before the first
+  one expires leaves about 10,000 small rows, which no page loads. What to do:
+  give a lifetime to what you save, when the site has no object cache and you clear often.
+
 ### 2.0.0-rc.22
 
 Needs `middag-io/framework` 2.0.0-rc.43. Read

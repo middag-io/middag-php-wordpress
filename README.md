@@ -262,13 +262,13 @@ What the host must still do at boot:
   `EmailTemplateBuilder`) receive it by injection. Do **not** register it with the
   framework's `HostContext::set()`: that slot is one per PHP process, and with
   several plugins in one request the last plugin to boot would win.
-- **Pass your own names.** Every adapter default uses the neutral `middaglib`
-  marker, which names no plugin. Bind the classes with your plugin's own
+- **Pass your own names.** An adapter default is the component name or the neutral
+  `middaglib` marker, which names no plugin. Bind the classes with your plugin's own
   values:
 
   | Class | Default | Constructor argument |
   |---|---|---|
-  | `WpConfigResolver` | `MIDDAGLIB_` / `middaglib_` | `$envPrefix`, `$optionPrefix` |
+  | `WpConfigResolver` | the component name, `ACME_SHOP_` / `acme_shop_` | `$envPrefix`, `$optionPrefix` |
   | `WpHostEventBridge` | hook prefix `middaglib/` | `$hookPrefix` |
   | `WpHookfileLoader` | filter `middaglib_hookfiles`, file `middaglib_hooks.php` | `$filterName`, `$hookfileName` |
   | `WpTranslator` | text domain = the component name | `$textDomain` |
@@ -276,9 +276,12 @@ What the host must still do at boot:
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
 
-  A plugin that leaves `WpConfigResolver` with its default is told so in the
-  log, once per build of its container: it would read the settings of every
-  other plugin that did the same. Name yours in `services()`:
+  The settings that a plugin saved under `MIDDAGLIB_*` and `middaglib_*`, the
+  default before 2.0.0-rc.23, are still read when the plugin has none under its
+  own name, with one `warning` a day for each. A variable wins over an option,
+  also an old variable over a new option. Two plugins that both have old
+  settings there still read the same value, until each has its own. For another
+  prefix, register the class in `services()`; it then reads only that one:
 
   ```php
   $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)
@@ -308,8 +311,9 @@ What the host must still do at boot:
   (`middaglib-private/<plugin-slug>-<segment>`, with a random segment per
   site, and `middaglib-cache/<plugin-slug>`) with
   deny files for Apache (read only when AllowOverride allows AuthConfig)
-  and IIS; on nginx add the two `location` rules of
-  [API-STABILITY.md](API-STABILITY.md#protected-store), or point
+  and IIS; on nginx add the two `location` rules, of the
+  [store](API-STABILITY.md#protected-store) and of the
+  [dump](API-STABILITY.md#container-dump), or point
   `WpPluginOptions::$privateDirectory` and `$containerDirectory` outside the
   web root. The protected store gives no confidentiality or integrity beyond
   the web server's denial: it encrypts nothing and adds no MAC, so encrypt a
@@ -460,8 +464,7 @@ its four. Where it says `local`, `development` or `staging`:
 - every e-mail that the plugin sends by the mailer of the container goes to one
   address, the setting `mail_safe_address` of the plugin
   (`ACME_MAIL_SAFE_ADDRESS`, or the option `acme_mail_safe_address`, with the
-  prefixes of its `WpConfigResolver`; a plugin that registered none reads
-  `MIDDAGLIB_MAIL_SAFE_ADDRESS` and `middaglib_mail_safe_address`), and to
+  prefixes of its `WpConfigResolver`, the component name by default), and to
   nobody else. Without a valid one, nothing is sent, and the log has a line;
 - the administrator sees a notice that says so.
 
@@ -484,8 +487,9 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   broken JSON before the route, whoever sends it.
 - **It does not make an address for a file.** The files are in a private folder,
   and a route of the plugin sends them. The store refuses a disk where it cannot
-  replace a file safely, and the plugin cannot accept that risk, except for a disk
-  with no hard links.
+  replace a file safely, unless the plugin accepts that risk in the constructor of
+  `WpPrivateFilesystem`: `acceptNotInOneStep` for a disk with no hard links, and
+  `acceptNotWhole` for a folder that accepts no new file.
 - **It does not hear that the process has to stop.** The work runs in the turns of
   Action Scheduler or of WP-Cron, inside a process of the site. What was running
   when that process ended waits for the time of a lost delivery, 5 minutes by
@@ -534,7 +538,8 @@ so every plugin that shares the filter name meets in one report.
 own checks). It exits `1` when a check fails or an expected package never
 registered (`--expect=a,b`), `2` when the call is wrong, such as an unknown
 option, and `0` otherwise; `--strict` also fails on warnings and `--format=json`
-prints one JSON document.
+prints one JSON document. A check that throws is a failure with the type of the
+error and the id of the request; the text of the error is in the log, under that id.
 
 ```php
 $registry = new DiagnosticsRegistry('acme_diagnostics');

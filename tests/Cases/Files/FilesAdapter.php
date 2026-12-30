@@ -60,7 +60,7 @@ final class FilesAdapter
         // The store is refused in a folder for temporary files, where the plugin of a case is.
         $this->root = getenv('CASES_UPLOADS') . '/store-' . bin2hex(random_bytes(4));
         Site::start(new Plugin($folder, code: ['Middag\Framework\Tests\Cases\Files\App\src\\' => FrameworkCases::folder() . '/Files/App/src'], entries: [Services::class], services: function (ContainerBuilder $builder): void {
-            $builder->register(FilesystemInterface::class, WpPrivateFilesystem::class)->setArguments(['proof', $this->root, null, false, true]);
+            $builder->register(FilesystemInterface::class, WpPrivateFilesystem::class)->setArguments(['proof', $this->root]);
         }));
         $this->services = CaseKernel::get(Services::class);
     }
@@ -176,7 +176,7 @@ final class FilesAdapter
     public function write(array $step): array
     {
         $accepts = $step['accepts_risk'] ?? false;
-        $store = new WpPrivateFilesystem('proof', $this->root, null, $accepts);
+        $store = new WpPrivateFilesystem('proof', $this->root, acceptNotInOneStep: $accepts, acceptNotWhole: $accepts);
         $answer = $this->attempt($step, static fn () => $store->write($step['path'], $step['body'], $step['replace'] ?? false));
 
         return $answer === [] ? ['written' => true] : $answer;

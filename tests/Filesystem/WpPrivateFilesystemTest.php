@@ -177,12 +177,12 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
     #[Test]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function aWriteIsComparedWithWhatWasGivenOnlyWhenAsked(): void
+    public function aWriteIsComparedWithWhatWasGivenUnlessTurnedOff(): void
     {
         // A disk that gives back something else.
         eval('namespace Middag\WordPress\Filesystem; function hash_file(): string { return "other"; }');
 
-        $other = new WpPrivateFilesystem('acme', $this->root . '/other', compareAfterWrite: true);
+        $other = new WpPrivateFilesystem('acme', $this->root . '/other');
 
         try {
             $other->write('a.txt', 'given');
@@ -194,8 +194,67 @@ final class WpPrivateFilesystemTest extends PrivateStoreTestCase
         self::assertFalse($other->exists('a.txt'));
         self::assertSame([], glob($this->root . '/other/.wp-store-*'), 'no temporary file stays');
 
-        (new WpPrivateFilesystem('acme', $this->root . '/other'))->write('b.txt', 'given');
-        self::assertTrue($other->exists('b.txt'), 'off by default');
+        (new WpPrivateFilesystem('acme', $this->root . '/other', compareAfterWrite: false))->write('b.txt', 'given');
+        self::assertTrue($other->exists('b.txt'), 'turned off');
+
+        // The write that goes straight into the file is compared too.
+        (new WpPrivateFilesystem('acme', $this->root . '/other', compareAfterWrite: false))->write('box/b.txt', 'given');
+        chmod($this->root . '/other/box', 0o550);
+
+        if (is_writable($this->root . '/other/box')) {
+            return;
+        }
+
+        try {
+            (new WpPrivateFilesystem('acme', $this->root . '/other', acceptNotWhole: true))->write('box/b.txt', 'again', replace: true);
+            self::fail('The write was not refused.');
+        } catch (ContentsChangedException) {
+            self::assertSame('again', file_get_contents($this->root . '/other/box/b.txt'));
+        } finally {
+            chmod($this->root . '/other/box', 0o750);
+        }
+    }
+
+    #[Test]
+    public function aFolderThatAcceptsNoNewFileIsWrittenInPlaceOnlyWhenThePluginAcceptsTheRisk(): void
+    {
+        $store = new WpPrivateFilesystem('acme', $this->root . '/closed');
+        $accepting = new WpPrivateFilesystem('acme', $this->root . '/closed', acceptNotWhole: true);
+        $store->write('box/a.txt', 'first');
+        chmod($this->root . '/closed/box', 0o550);
+
+        if (is_writable($this->root . '/closed/box')) {
+            self::markTestSkipped('This user writes in any folder.');
+        }
+
+        try {
+            foreach ([[$store, 'box/a.txt', true, UnsafeStoreException::class], [$accepting, 'box/a.txt', false, MiddagConflictException::class], [$accepting, 'box/new.txt', true, MiddagInfrastructureException::class]] as [$files, $path, $replace, $refusal]) {
+                try {
+                    $files->write($path, 'second', $replace);
+                    self::fail('The write was not refused.');
+                } catch (MiddagConflictException|MiddagInfrastructureException $refused) {
+                    self::assertInstanceOf($refusal, $refused);
+                }
+
+                self::assertSame('first', $store->read('box/a.txt'));
+            }
+
+            // A file that another user could have written is not written into.
+            chmod($this->root . '/closed/box/a.txt', 0o660);
+
+            try {
+                $accepting->write('box/a.txt', 'second', replace: true);
+                self::fail('The write was not refused.');
+            } catch (MiddagInfrastructureException) {
+                self::assertSame('first', file_get_contents($this->root . '/closed/box/a.txt'));
+            }
+
+            chmod($this->root . '/closed/box/a.txt', 0o640);
+            $accepting->write('box/a.txt', 'second', replace: true);
+            self::assertSame('second', $store->read('box/a.txt'));
+        } finally {
+            chmod($this->root . '/closed/box', 0o750);
+        }
     }
 
     #[Test]

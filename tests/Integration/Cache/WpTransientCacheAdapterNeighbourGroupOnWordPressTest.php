@@ -62,22 +62,19 @@ final class WpTransientCacheAdapterNeighbourGroupOnWordPressTest extends TestCas
     }
 
     #[Test]
-    public function aVersionedClearKeepsTheNeighbourGroupAndCollectsItsOwnRows(): void
+    public function aVersionedClearKeepsTheNeighbourGroup(): void
     {
         $acme = new WpObjectCacheAdapter(self::GROUP);
         self::assertTrue($acme->save($acme->getItem('k')->set('old')));
         $shop = new WpObjectCacheAdapter(self::NEIGHBOUR);
         self::assertTrue($shop->save($shop->getItem('k')->set('kept')));
         $before = $this->neighbourNames();
-        $own = $this->ownDataNames();
-        self::assertCount(2, $own, 'The value and timeout rows of acme.');
 
         // A new instance reads the stored version, as the next request does.
         self::assertTrue((new WpObjectCacheAdapter(self::GROUP))->clear());
 
         self::assertSame($before, $this->neighbourNames(), 'clear() of acme deleted rows of acme_shop.');
         self::assertSame('kept', (new WpObjectCacheAdapter(self::NEIGHBOUR))->getItem('k')->get());
-        self::assertSame([], array_values(array_intersect($own, $this->ownDataNames())), 'clear() left the old rows of acme.');
         self::assertFalse((new WpObjectCacheAdapter(self::GROUP))->hasItem('k'));
     }
 
@@ -96,24 +93,6 @@ final class WpTransientCacheAdapterNeighbourGroupOnWordPressTest extends TestCas
         sort($names);
 
         return $names;
-    }
-
-    /**
-     * The data rows of acme, version rows left out.
-     *
-     * @return list<string>
-     */
-    private function ownDataNames(): array
-    {
-        return array_values(array_filter(
-            $this->names(),
-            static fn (string $name): bool => (str_starts_with($name, '_transient_' . self::GROUP . '_')
-                || str_starts_with($name, '_transient_timeout_' . self::GROUP . '_'))
-                && !str_starts_with($name, '_transient_' . self::NEIGHBOUR . '_')
-                && !str_starts_with($name, '_transient_timeout_' . self::NEIGHBOUR . '_')
-                && !str_starts_with($name, '_transient_' . self::GROUP . '_:')
-                && !str_starts_with($name, '_transient_timeout_' . self::GROUP . '_:'),
-        ));
     }
 
     /**

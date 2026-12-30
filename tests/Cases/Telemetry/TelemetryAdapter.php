@@ -144,11 +144,11 @@ final class TelemetryAdapter
     {
         $this->version = $step['version'];
         $this->anotherProcess();
-        $marks = $this->written(function (): void {
-            $this->application()->handle(Request::create('/'));
-        });
+        // The plugin starts when WordPress loads it, before it answers anything.
+        $before = strlen($this->files());
+        $this->application()->handle(Request::create('/'));
 
-        return ['marked' => array_filter($marks, static fn (string $line): bool => str_contains($line, 'version_started')) !== []];
+        return ['marked' => str_contains(substr($this->files(), $before), 'version_started')];
     }
 
     /** What one says to the application, the next one finds only in what the library keeps. */

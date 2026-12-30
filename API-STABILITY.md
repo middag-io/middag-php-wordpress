@@ -210,6 +210,14 @@ location ~* /wp-content/uploads/middaglib-cache/ {
 }
 ```
 
+On nginx, with the directory inside what the web serves, the Site Health screen
+of WordPress has a test with this rule for the directory of the plugin. It asks
+the web server nothing, so it stays after the rule is there.
+
+A value that a plugin writes as an argument of a service goes into the dump. A
+secret comes from a variable of the environment or from the
+`ConfigResolverInterface`, which are read when the service needs them.
+
 `deactivate()` removes the dump files and `uninstall()` the directory; a site
 owner can delete the directory at any time.
 
@@ -447,8 +455,10 @@ switched to: a plugin that looped over the network itself in them, or in a
 deactivation wrapper around `deactivate()`, drops the loop and moves its
 deactivation work to `onDeactivate()`.
 
-Reinstall: the uninstall drops the failure table and keeps the schema version
-with the plugin's data. The activation now creates the failure table when it is
+Reinstall: the uninstall drops the failure table and keeps the tables of the
+plugin with their schema version, so a reinstall repeats no step of
+`beforeSchemaUpgrade()` over the data. When `onUninstall()` drops every table, the
+version goes too. The activation now creates the failure table when it is
 missing, whatever the version, with the new
 `WpSchemaUpgrader::ensureFailureTable()`; before, a reinstall that was not
 behind ran without it.
@@ -750,9 +760,9 @@ What a plugin built on this adapter does when it moves to the kernel:
 - call `Kernel::activate()` and `Kernel::deactivate()` from the plugin's
   lifecycle hooks, so the daily session sweep is scheduled and cleared; a
   site that updates in place, or a site of a network activation, gets the
-  sweep at its next boot; `uninstall()` deletes no session row yet, so a
-  plugin that needs them gone deletes `_middaglib_session_<c>_*` user meta
-  and `middaglib_s<c>_*` transients in its `onUninstall()`;
+  sweep at its next boot; `uninstall()` deletes every session of the plugin, in
+  pages: the visitors' on each site, and the ones of who is signed in. Under an
+  external object cache the visitors' expire by themselves;
 - read the count of `WpdbConnectionAdapter::execute()` as the number of
   rows affected, a contract of the framework from rc.13: DDL (`CREATE`,
   `ALTER`, `TRUNCATE`, `DROP`, `RENAME`) returns 0, where it returned 1, a
@@ -1836,8 +1846,8 @@ literal URL is refused because `wp_http_validate_url()` refuses it.
 `cache.app` is a `Cache\WpObjectCacheAdapter` over the plugin's cache group.
 The backend is chosen once per pool and per installation: the object cache
 when a persistent drop-in is loaded, transients otherwise, never the
-per-request object cache. `clear()` bumps a namespace version and never
-flushes a group. PSR-16 is Symfony's `Psr16Cache` over the pool. The
+per-request object cache. `clear()` bumps a namespace version, lists no
+key and never flushes a group: the old entries go when they expire. PSR-16 is Symfony's `Psr16Cache` over the pool. The
 framework's cache kit runs on both backends and on the transient backend of
 a real WordPress (`WpObjectCacheAdapterConformanceTest`,
 `WpTransientCacheAdapterConformanceTest`,
@@ -1923,7 +1933,12 @@ The tests are `WpPrivateFilesystemTest` and the framework's filesystem kit
 decides, with a hard link, so of two writes of one path at the same instant
 exactly one is kept. Where no hard link can be made, the write throws
 `UnsafeStoreException` (`store_not_in_one_step`), unless the store was built
-with `acceptNotInOneStep: true`. A file exists whole or does not exist.
+with `acceptNotInOneStep: true`. A file exists whole or does not exist. A folder
+that accepts no new file is refused with the same exception (`store_not_whole`),
+unless the store was built with `acceptNotWhole: true`: the write then goes into
+the file that is there, and one that stops halfway leaves half of it. What was
+written is compared with what was given, and `ContentsChangedException` says that
+it differs; `compareAfterWrite: false` turns that off.
 `open()` gives the size and the content in pieces.
 
 ## Plugin schema test case

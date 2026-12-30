@@ -58,6 +58,7 @@ final class ErrorListenerLoggingTest extends FrontEntryTestCase
     public function oneLineOneLevel(): void
     {
         $this->boot();
+        StaticRecordingLogger::reset(); // The line of the version that started.
         $this->request('/explode');
 
         $this->templateRedirect();
@@ -74,6 +75,7 @@ final class ErrorListenerLoggingTest extends FrontEntryTestCase
     public function anAdapterExceptionIsLoggedOnceToo(): void
     {
         $this->boot();
+        StaticRecordingLogger::reset(); // The line of the version that started.
         $this->request('/adapter');
 
         $this->templateRedirect();

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Multisite;
 
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
+use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
 use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
@@ -49,6 +50,7 @@ final class NetworkLifecycleTest extends TestCase
     {
         NetworkKernel::$throw = false;
         NetworkKernel::$throwOnSite = 0;
+        NetworkKernel::$dropTables = false;
         foreach ($this->created as $siteId) {
             if (get_site($siteId) instanceof WP_Site) {
                 wp_delete_site($siteId);
@@ -316,12 +318,42 @@ final class NetworkLifecycleTest extends TestCase
         NetworkKernel::activate(true);
         NetworkKernel::uninstall();
 
-        // The uninstall keeps the schema version (the data is the plugin's),
-        // so the reinstall is not behind: the failure table still comes back.
+        // The uninstall keeps the tables of the plugin and their version, so
+        // the reinstall is not behind: the failure table still comes back.
         NetworkKernel::activate(true);
 
         foreach ([1, $two] as $siteId) {
             self::assertTrue($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table on site ' . $siteId);
+        }
+    }
+
+    #[Test]
+    public function theUninstallTakesTheVisitorsOfEverySiteAndTheVersionOnlyWithTheTables(): void
+    {
+        $two = $this->site('visitors');
+        NetworkKernel::activate(true);
+        $name = WpSessionStorage::transientName(NetworkKernel::COMPONENT, str_repeat('a', 40));
+        $other = WpSessionStorage::transientName('session-other', str_repeat('a', 40));
+
+        foreach ([1, $two] as $siteId) {
+            $this->onSite($siteId, static fn (): bool => set_transient($name, '{}', 3600) && set_transient($other, '{}', 3600));
+        }
+
+        NetworkKernel::uninstall();
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_transient($name)), 'a visitor on site ' . $siteId);
+            self::assertSame('{}', $this->onSite($siteId, static fn (): mixed => get_transient($other)), 'the visitor of another plugin');
+            self::assertSame('1', (string) $this->onSite($siteId, static fn (): mixed => get_option('netk_schema_version')), 'the version of the tables that stay on site ' . $siteId);
+            $this->onSite($siteId, static fn (): bool => delete_transient($other));
+        }
+
+        NetworkKernel::$dropTables = true;
+        NetworkKernel::uninstall();
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->tableExists($siteId, 'netk_notes'));
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_schema_version')), 'the version on site ' . $siteId);
         }
     }
 

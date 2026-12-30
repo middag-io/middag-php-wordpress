@@ -15,18 +15,19 @@ namespace Middag\WordPress\Config;
 use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Enum\ConfigSource;
+use Middag\WordPress\Logging\LoggerWithoutContainer;
 use Middag\WordPress\Support\OptionSupport;
+use Middag\WordPress\Support\TransientSupport;
 
 /**
  * WordPress adapter for config resolution.
  *
- * Resolution hierarchy: env var → wp_options → default. The key prefixes are
- * configurable (defaults: `MIDDAGLIB_` for env vars, `middaglib_` for options)
- * — a neutral marker meaning "came from this library, no plugin prefix was
- * configured," carrying no brand of any consumer, including MIDDAG itself.
- * A real plugin wires its own prefixes explicitly in its composition root
- * (for example `ACME_`/`acme_`); every consumer plugin, MIDDAG's own plugins
- * included, passes its own pair the same way. Env vars can be set via
+ * Resolution hierarchy: env var → wp_options → default. The kernel gives the
+ * prefixes of the plugin, made of its component name ({@see forComponent()}), and
+ * a plugin that wants others registers this class with its own pair. An object
+ * made by hand with no prefix reads the names that every such plugin shares,
+ * `MIDDAGLIB_` for env vars and `middaglib_` for options: a neutral marker with
+ * no brand of any consumer, including MIDDAG itself. Env vars can be set via
  * wp-config.php putenv(), a .env file (phpdotenv), Docker ENV, or server
  * configuration (Apache/Nginx SetEnv).
  *
@@ -37,10 +38,42 @@ use Middag\WordPress\Support\OptionSupport;
  */
 final readonly class WpConfigResolver implements ConfigResolverInterface
 {
+    private const string SHARED_ENV_PREFIX = 'MIDDAGLIB_';
+
+    private const string SHARED_OPTION_PREFIX = 'middaglib_';
+
+    /**
+     * @param bool $readsSharedNames whether a name that the plugin does not have under its own prefixes is read under the shared ones
+     */
     public function __construct(
-        private string $envPrefix = 'MIDDAGLIB_',
-        private string $optionPrefix = 'middaglib_',
+        private string $envPrefix = self::SHARED_ENV_PREFIX,
+        private string $optionPrefix = self::SHARED_OPTION_PREFIX,
+        private bool $readsSharedNames = false,
     ) {}
+
+    /**
+     * The prefixes that a component has when its plugin says none: `acme-shop`
+     * reads `ACME_SHOP_*` and `acme_shop_*`. What is only under the shared names,
+     * where every plugin read before 2.0.0-rc.23, still answers, and the log says so.
+     */
+    public static function forComponent(string $component): self
+    {
+        return new self(...self::argumentsOf($component));
+    }
+
+    /**
+     * The arguments of {@see forComponent()}, for a definition of the container.
+     *
+     * @return array{string, string, true}
+     *
+     * @internal
+     */
+    public static function argumentsOf(string $component): array
+    {
+        $prefix = str_replace('-', '_', strtolower($component)) . '_';
+
+        return [strtoupper($prefix), $prefix, true];
+    }
 
     /**
      * The first source that has a value answers: the entity's own variable,
@@ -100,19 +133,68 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
     private function values(string $key, ?string $entitySlug): iterable
     {
         foreach ($entitySlug === null ? [$key] : [$key . '_' . $entitySlug, $key] as $fullKey) {
-            $variable = $this->envPrefix . strtoupper($fullKey);
-            $value = getenv($variable);
+            $variable = $this->variable($this->envPrefix, $fullKey);
+            $option = $this->option($this->optionPrefix, $fullKey);
 
-            if ($value !== false) {
-                yield [ConfigSource::Environment, $variable, $value];
+            if ($variable !== null) {
+                yield $variable;
+            } elseif ($this->readsSharedNames && ($shared = $this->variable(self::SHARED_ENV_PREFIX, $fullKey)) !== null) {
+                // A variable wins over an option under any name: who set the
+                // server did not rename it yet.
+                $this->tellSharedName($shared[1], $this->envPrefix . strtoupper($fullKey));
+
+                yield $shared;
             }
 
-            $option = $this->optionPrefix . strtolower($fullKey);
-            $value = OptionSupport::get($option);
+            if ($option !== null) {
+                // A blank one too: somebody cleared the setting, and the old
+                // option does not come back.
+                yield $option;
+            } elseif ($this->readsSharedNames && ($shared = $this->option(self::SHARED_OPTION_PREFIX, $fullKey)) !== null) {
+                $this->tellSharedName($shared[1], $this->optionPrefix . strtolower($fullKey));
 
-            if (\is_string($value)) {
-                yield [ConfigSource::Screen, $option, $value];
+                yield $shared;
             }
         }
+    }
+
+    /**
+     * @return null|array{ConfigSource, string, string}
+     */
+    private function variable(string $prefix, string $key): ?array
+    {
+        $name = $prefix . strtoupper($key);
+        $value = getenv($name);
+
+        return $value === false ? null : [ConfigSource::Environment, $name, $value];
+    }
+
+    /**
+     * @return null|array{ConfigSource, string, string}
+     */
+    private function option(string $prefix, string $key): ?array
+    {
+        $name = $prefix . strtolower($key);
+        $value = OptionSupport::get($name);
+
+        return \is_string($value) ? [ConfigSource::Screen, $name, $value] : null;
+    }
+
+    /**
+     * Once a day for each setting, and never its value: a page may read it many times.
+     */
+    private function tellSharedName(string $name, string $own): void
+    {
+        $told = $this->optionPrefix . 'shared_' . md5($name);
+
+        if (TransientSupport::get($told) !== false) {
+            return;
+        }
+
+        TransientSupport::set($told, 1, 86_400);
+        LoggerWithoutContainer::create()->warning('The setting {name} was read under a name that every plugin of this library shares. Save it as {own}, and remove the old one when no other plugin uses it.', [
+            'name' => $name,
+            'own' => $own,
+        ]);
     }
 }

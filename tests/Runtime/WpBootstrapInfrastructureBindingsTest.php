@@ -78,7 +78,7 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
         self::assertSame([WpHttpClientFactory::class, 'create'], $builder->findDefinition(HttpClientInterface::class)->getFactory());
         self::assertEquals([new Reference(RequestId::class)], $builder->findDefinition(HttpClientInterface::class)->getArguments());
         self::assertSame(WpTranslator::class, $builder->findDefinition(TranslatorInterface::class)->getClass());
-        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-text'], $builder->findDefinition(TranslatorInterface::class)->getArguments());
+        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-text'], \array_slice($builder->findDefinition(TranslatorInterface::class)->getArguments(), 0, 2));
         self::assertSame(TranslatorInterface::class, (string) $builder->getAlias(TranslationProbeInterface::class));
         self::assertSame(WpObjectCacheAdapter::class, $builder->findDefinition(CacheBindings::SERVICE_ID)->getClass());
         self::assertSame(['acme_cache'], $builder->findDefinition(CacheBindings::SERVICE_ID)->getArguments());
@@ -115,11 +115,11 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
         $builder = $this->configured(new WpPluginOptions('/srv/plugins/acme-orders/acme-orders.php', 'acme-orders', 'acme_'));
 
         self::assertSame(['acme_orders'], $builder->findDefinition(CacheBindings::SERVICE_ID)->getArguments(), 'The group defaults to the component name with - as _.');
-        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-orders'], $builder->findDefinition(TranslatorInterface::class)->getArguments(), 'The text domain defaults to the component name.');
+        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-orders'], \array_slice($builder->findDefinition(TranslatorInterface::class)->getArguments(), 0, 2), 'The text domain defaults to the component name.');
 
         $other = $this->configured(new WpPluginOptions('/srv/plugins/acme-orders/acme-orders.php', 'acme-orders', 'acme_', cacheGroup: 'orders', textDomain: 'acme-orders-text'));
         self::assertSame(['orders'], $other->findDefinition(CacheBindings::SERVICE_ID)->getArguments());
-        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-orders-text'], $other->findDefinition(TranslatorInterface::class)->getArguments());
+        self::assertEquals([new Reference(HostComponentContextInterface::class), 'acme-orders-text'], \array_slice($other->findDefinition(TranslatorInterface::class)->getArguments(), 0, 2));
     }
 
     private function configured(WpPluginOptions $options): ContainerBuilder

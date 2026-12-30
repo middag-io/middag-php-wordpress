@@ -72,6 +72,7 @@ use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Translation\MissingTexts;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\WordPress\Admin\AdminPageFallbackInterface;
@@ -237,7 +238,8 @@ final readonly class WpBootstrap implements BootstrapInterface
     public function configure(ContainerBuilder $builder): void
     {
         // Platform adapters for the framework's host-bridge contracts.
-        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class);
+        $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)
+            ->setArguments(WpConfigResolver::argumentsOf($this->component->componentName()));
         $builder->register(UserContextResolverInterface::class, WpUserContext::class);
         $builder->register(MaintenanceGateInterface::class, WpMaintenanceGate::class);
         $builder->register(HookfileLoaderInterface::class, WpHookfileLoader::class)
@@ -309,7 +311,12 @@ final readonly class WpBootstrap implements BootstrapInterface
         // The translator reads only the plugin's text domain; the framework
         // hands it to the Validator and to the violation key map (WP-012 rule 36).
         $builder->register(TranslatorInterface::class, WpTranslator::class)
-            ->setArguments([new Reference(HostComponentContextInterface::class), $this->options->textDomain]);
+            ->setArguments([
+                new Reference(HostComponentContextInterface::class),
+                $this->options->textDomain,
+                [],
+                new Reference(MissingTexts::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
         $builder->setAlias(TranslationProbeInterface::class, TranslatorInterface::class);
 
         // Mail: the framework binds Symfony's Mailer over this transport (WP-012 rule 4).

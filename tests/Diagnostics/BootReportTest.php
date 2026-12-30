@@ -21,6 +21,7 @@ use Middag\WordPress\Diagnostics\Enum\CheckStatus;
 use Middag\WordPress\Diagnostics\PackageProbe;
 use Middag\WordPress\Diagnostics\PackageReport;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Http\WpRequestId;
 use Middag\WordPress\Runtime\WpComponentContext;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Diagnostics\Fixture\DiagnosticsKernel;
@@ -174,12 +175,25 @@ final class BootReportTest extends TestCase
             new CallbackCheck('after', CheckScope::Boot, static fn (): bool => true),
         ]);
 
-        $results = $this->resultsByName(BootReport::collect([$probe])->packages[0]);
+        $file = (string) tempnam(sys_get_temp_dir(), 'doctor');
+        $previous = ini_set('error_log', $file);
+
+        try {
+            $results = $this->resultsByName(BootReport::collect([$probe])->packages[0]);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            $log = (string) file_get_contents($file);
+            unlink($file);
+        }
 
         self::assertSame(CheckStatus::Pass, $results['schema']->status);
         self::assertSame(CheckStatus::Fail, $results['admin-shell']->status);
         self::assertSame(CheckScope::Render, $results['admin-shell']->scope);
-        self::assertStringContainsString('page has no <head>', $results['admin-shell']->message);
+        self::assertStringNotContainsString('page has no <head>', $results['admin-shell']->message);
+        self::assertStringContainsString('RuntimeException', $results['admin-shell']->message);
+        self::assertStringContainsString(WpRequestId::current(), $results['admin-shell']->message);
+        self::assertStringContainsString('page has no <head>', $log, 'the detail is in the log');
+        self::assertStringContainsString(WpRequestId::current(), $log);
         self::assertSame(CheckStatus::Pass, $results['after']->status, 'a throwing check must not stop the next one');
     }
 

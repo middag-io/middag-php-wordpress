@@ -114,6 +114,26 @@ final class WpSessionGarbageCollectorTest extends SessionTestCase
     }
 
     #[Test]
+    public function theUninstallTakesEverySessionOfTheComponentInPagesAndNoOther(): void
+    {
+        for ($i = 0; $i < 5; ++$i) {
+            $this->row(self::$users['alice'], self::COMPONENT, 'live-' . $i, time() + 3600);
+            $mine[] = $this->transient(self::COMPONENT, 'live' . $i, 3600);
+        }
+
+        $this->row(self::$users['alice'], 'session-other', 'theirs', time() + 3600);
+        $theirs = $this->transient('session-other', 'theirs', 3600);
+
+        self::assertSame(10, $this->collector()->removeAll(2));
+        self::assertSame([], $this->keys(self::$users['alice'], self::COMPONENT));
+        self::assertSame([], array_values(array_filter($mine, fn (string $name): bool => $this->optionExists('_transient_' . $name) || $this->optionExists('_transient_timeout_' . $name))));
+        self::assertCount(1, $this->keys(self::$users['alice'], 'session-other'));
+        self::assertTrue($this->optionExists('_transient_' . $theirs));
+
+        (new WpSessionGarbageCollector(new WpComponentContext('session-other', '1.0.0')))->removeAll();
+    }
+
+    #[Test]
     public function aRowOfASessionEndedInBulkGoesOnceItsTokenExpiryPasses(): void
     {
         $user = self::$users['bob'];

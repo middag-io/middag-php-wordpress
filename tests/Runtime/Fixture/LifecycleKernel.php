@@ -104,6 +104,8 @@ final class LifecycleKernel extends FixturePluginKernel
     protected static function onUninstall(): void
     {
         self::$calls[] = 'uninstall';
+        // A step that starts the plugin writes this again.
+        update_option('lifecycle_version_started', '1.0.0');
         self::$sites[] = 'uninstall@' . get_current_blog_id();
 
         if (self::$purge) {

@@ -108,6 +108,9 @@ use wpdb;
  */
 abstract class WpKernel implements HostKernelInterface
 {
+    /** What a plugin file that says no version has. */
+    private const string NO_VERSION = '0';
+
     private const string ADMIN_ENTRY_ACTION = 'admin_init';
 
     private const string FRONT_ENTRY_ACTION = 'template_redirect';
@@ -367,7 +370,7 @@ abstract class WpKernel implements HostKernelInterface
      * actions, events, options and failure table, and the dump directory),
      * the plugin's {@see onUninstall()} and the clearing of the session
      * sweep. On a network, a site that fails is logged and the next one runs;
-     * on a single install the failure reaches WordPress. It keeps the protected store (`WpPrivateFilesystem`): the files
+     * on a single install the failure reaches WordPress. It removes the sessions of the plugin, and the version of its tables when none of them is left. It keeps the protected store (`WpPrivateFilesystem`): the files
      * are the plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
@@ -730,8 +733,9 @@ abstract class WpKernel implements HostKernelInterface
 
     /**
      * The uninstall of the current site: the cleanup that needs no container,
-     * the plugin's step, and the session sweep, which goes also when the
-     * plugin's step throws.
+     * the plugin's step, and then what a boot during it may have written, which
+     * goes also when that step throws: the session sweep, the sessions and, when
+     * no table of the plugin is left, the version of the tables.
      */
     private static function uninstallSite(WpPluginOptions $options): void
     {
@@ -741,6 +745,15 @@ abstract class WpKernel implements HostKernelInterface
             static::onUninstall();
         } finally {
             CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+            delete_option(self::versionStartedOption($options->componentName));
+
+            if (!self::hasTablesLeft($options)) {
+                delete_option($options->versionOption());
+            }
+
+            if (GlobalsSupport::wpdb() instanceof wpdb) {
+                (new WpSessionGarbageCollector(new WpComponentContext($options->componentName, '')))->removeAll();
+            }
         }
     }
 
@@ -886,6 +899,31 @@ abstract class WpKernel implements HostKernelInterface
             $names->physical(...),
             (new SchemaBuilder())->loadFromClasses(static::schemaClasses())->tables(),
         ));
+    }
+
+    /**
+     * Whether a table of the plugin is still on the site. While one is, its version
+     * stays: from version 0, a reinstall would run over the data that is there a
+     * step of the plugin that is not to be repeated. A database that does not
+     * answer counts as one left.
+     */
+    private static function hasTablesLeft(WpPluginOptions $options): bool
+    {
+        $wpdb = GlobalsSupport::wpdb();
+
+        if (!$wpdb instanceof wpdb) {
+            return true;
+        }
+
+        foreach (self::schemaTables($options) as $table) {
+            $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+
+            if ($found !== null || $wpdb->last_error !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1107,7 +1145,11 @@ abstract class WpKernel implements HostKernelInterface
         // A plugin without a dump says so once, after a good boot.
         if (!$cache instanceof WpContainerCache) {
             $this->warnInMemory($options);
+        } else {
+            (new WpContainerCacheHealth($options->componentName, (string) self::containerDirectory($options)))->register();
         }
+
+        $this->markVersion();
     }
 
     /**
@@ -1218,8 +1260,8 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
-     * One `warning` per build when the plugin left the settings reader with the
-     * library's own names (WP-002): every plugin that names none reads the same
+     * One `warning` per build when the plugin registered the settings reader with
+     * no prefix (WP-002): every plugin that does it reads the same
      * `middaglib_` options and `MIDDAGLIB_` variables, so one gets the values
      * of another.
      */
@@ -1483,6 +1525,39 @@ abstract class WpKernel implements HostKernelInterface
         return static::class;
     }
 
+    /**
+     * One line of the log when another version of the plugin than the last one
+     * starts on the site, at a level that the log of production has. The option is
+     * one of the ones WordPress reads at each page anyway, so this costs no query.
+     * A plugin file with no version has none to tell.
+     */
+    private function markVersion(): void
+    {
+        $version = $this->component?->assetVersion() ?? self::NO_VERSION;
+
+        if ($version === self::NO_VERSION) {
+            return;
+        }
+
+        $option = self::versionStartedOption(self::pluginOptions()->componentName);
+
+        // A mark that cannot be kept would come back at each request.
+        if (get_option($option) === $version || !update_option($option, $version, true)) {
+            return;
+        }
+
+        $logger = $this->container?->get(LoggerInterface::class);
+
+        if ($logger instanceof LoggerInterface) {
+            $logger->warning('version_started');
+        }
+    }
+
+    private static function versionStartedOption(string $component): string
+    {
+        return $component . '_version_started';
+    }
+
     private static function rewriteFingerprintOption(WpPluginOptions $options): string
     {
         return $options->componentName . '_rewrite_fingerprint';
@@ -1492,6 +1567,6 @@ abstract class WpKernel implements HostKernelInterface
     {
         $version = get_file_data($pluginFile, ['Version' => 'Version'])['Version'] ?? '';
 
-        return \is_string($version) && $version !== '' ? $version : '0';
+        return \is_string($version) && $version !== '' ? $version : self::NO_VERSION;
     }
 }

@@ -191,6 +191,33 @@ final class FixturePluginLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function theVersionOfTheTablesGoesOnlyWhenNoTableIsLeft(): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 3;
+        $GLOBALS['__wp_test_options']['lifecycle_schema_version'] = 3;
+        $wpdb = $GLOBALS['wpdb'];
+        self::assertInstanceOf(FakeSchemaWpdb::class, $wpdb);
+        $wpdb->tables = ['wp_lifecycle_widgets' => ['columns' => ['id'], 'indexes' => []]];
+
+        LifecycleKernel::uninstall();
+        self::assertSame(3, $GLOBALS['__wp_test_options']['lifecycle_schema_version'] ?? null, 'the data is there, and so is its version');
+
+        $wpdb->tables = [];
+        LifecycleKernel::uninstall();
+        self::assertArrayNotHasKey('lifecycle_schema_version', $GLOBALS['__wp_test_options']);
+    }
+
+    #[Test]
+    public function aPluginWithADumpAddsItsTestToSiteHealth(): void
+    {
+        $GLOBALS['__wp_test_filters'] = [];
+        DumpKernel::init();
+
+        self::assertCount(1, $GLOBALS['__wp_test_filters']['site_status_tests'] ?? []);
+    }
+
+    #[Test]
     public function activationUpgradesAndSchedulesWithoutBooting(): void
     {
         $this->schemaHost();
@@ -330,6 +357,7 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         self::assertSame('uninstall', LifecycleKernel::$calls[array_key_last(LifecycleKernel::$calls) ?? 0] ?? null, 'onUninstall() ran');
         self::assertArrayNotHasKey('lifecycle_schema_version', $GLOBALS['__wp_test_options'], 'the purge is not undone');
         self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+        self::assertArrayNotHasKey('lifecycle_version_started', $GLOBALS['__wp_test_options']);
         self::assertContains(WpSessionGarbageCollector::hookFor('lifecycle'), $GLOBALS['__wp_test_cleared_hooks'], 'the session sweep is cleared last');
         self::assertSame([], $this->dumpFiles(), 'no container dump is left');
     }
