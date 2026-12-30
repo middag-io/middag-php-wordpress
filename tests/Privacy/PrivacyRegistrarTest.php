@@ -224,12 +224,15 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
         $registrar = $this->privacy();
         $registrar->register();
 
-        // No providers: the hooked callback returns the running registry
-        // unchanged (other plugins' entries preserved, nothing of ours added).
+        // No providers: the hooked callback keeps the entries of the other plugins
+        // and adds only the place of the library, the sessions of the plugin.
         $filter = $this->hookedFilter('wp_privacy_personal_data_exporters');
         $existing = ['core' => ['exporter_friendly_name' => 'Core', 'callback' => static fn (): array => []]];
 
-        self::assertSame($existing, $filter($existing));
+        $all = $filter($existing);
+
+        self::assertSame($existing['core'], $all['core']);
+        self::assertSame(['core', 'front-fixture:middag.sessions'], array_keys($all));
     }
 
     #[Test]

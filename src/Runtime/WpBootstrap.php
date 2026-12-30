@@ -118,6 +118,7 @@ use Middag\WordPress\Http\Session\WpFlashRestoreListener;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
+use Middag\WordPress\Http\Session\WpSessionsPlace;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Http\WpErrorRequestIdListener;
 use Middag\WordPress\Http\WpExceptionRenderer;
@@ -773,6 +774,9 @@ final readonly class WpBootstrap implements BootstrapInterface
 
         $builder->register(WpSessionGarbageCollector::class, WpSessionGarbageCollector::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);
+        $builder->register(WpSessionsPlace::class, WpSessionsPlace::class)
+            ->setArguments([new Reference(HostComponentContextInterface::class)])
+            ->addTag(PersonalData::PLACE_TAG);
         $builder->register(WpSessionHooks::class, WpSessionHooks::class)
             ->setArguments([
                 new ServiceClosureArgument(new Reference(WpSessionStorage::class)),

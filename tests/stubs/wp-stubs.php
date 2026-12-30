@@ -2227,6 +2227,15 @@ if (!function_exists('wp_update_user')) {
 // Backed by the same $__wp_test_metadata['user'] map as the generic Metadata
 // API stubs above, so both seams observe one state.
 
+// Stubbed delete_metadata_by_mid() — deletes the row through the global $wpdb, as WordPress does.
+if (!function_exists('delete_metadata_by_mid')) {
+    function delete_metadata_by_mid(string $meta_type, int $meta_id): bool
+    {
+        global $wpdb;
+
+        return (int) $wpdb->query($wpdb->prepare('DELETE FROM ' . $wpdb->{$meta_type . 'meta'} . ' WHERE umeta_id = %d', $meta_id)) > 0;
+    }
+}
 if (!function_exists('get_user_meta')) {
     function get_user_meta(int $user_id, string $key = '', bool $single = false): mixed
     {

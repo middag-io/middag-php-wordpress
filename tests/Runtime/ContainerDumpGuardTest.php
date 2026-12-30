@@ -69,7 +69,7 @@ final class ContainerDumpGuardTest extends DumpTestCase
         // What the second boot gave to WordPress.
         $added = $GLOBALS['__wp_test_filters']['wp_privacy_personal_data_erasers'] ?? [];
         self::assertCount(1, $added);
-        self::assertEqualsCanonicalizing(['dumped-places:shop.notes', 'dumped-places:shop.orders'], array_keys($added[0]['callback']([])));
+        self::assertEqualsCanonicalizing(['dumped-places:middag.sessions', 'dumped-places:shop.notes', 'dumped-places:shop.orders'], array_keys($added[0]['callback']([])));
         self::assertStringNotContainsString('compiles it on every request', $this->log());
     }
 

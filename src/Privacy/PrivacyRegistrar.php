@@ -225,7 +225,7 @@ final class PrivacyRegistrar
         foreach ($this->places?->names() ?? [] as $key => $place) {
             $erasers[$key] = [
                 'eraser_friendly_name' => $key,
-                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->places->erase($place, $email),
+                'callback' => fn (string $email, int $page = 1): array|WP_Error => $this->places->erase($place, $email, $page),
             ];
         }
 

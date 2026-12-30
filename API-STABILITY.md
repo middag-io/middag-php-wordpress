@@ -1071,6 +1071,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 15 | Symfony cache `AdapterInterface` | `Cache\WpObjectCacheAdapter` | full | `WpObjectCacheAdapterConformanceTest` and `WpTransientCacheAdapterConformanceTest` (one per backend) | WP-012 |
 | 16 | Symfony `HttpClientInterface` as a guarded decorator | the framework's `GuardedHttpClient` with `Http\Client\WpDestinationGuard` (`@internal`) | full | `WpHttpClientDecoratorConformanceTest` | WP-012 |
 | 49 | `RecurringTurnInterface` | `Bus\WpRecurringTurn` (`@internal`), a named lock of the database | full (port) | `WpRecurringTurnConformanceTest` (`whileAnotherProcessRuns()` takes the lock on a second connection) | WP-010 |
+| 51 | `StoredMessagesInterface` | `Bus\WpStoredMessages` (`@internal`): the actions of Action Scheduler, the events of WP-Cron and the failure table | full (port) | `WpStoredMessagesConformanceTest` | WP-010 |
 
 **Class B: host ports**
 

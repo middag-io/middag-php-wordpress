@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Bus\DependencyInjection;
 
+use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\DurableFailureTransports;
 use Middag\Framework\Bus\DependencyInjection\MessengerTopology;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
@@ -20,6 +21,7 @@ use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
 use Middag\Framework\Kernel\StartErrors;
+use Middag\Framework\Privacy\StoredMessagesPlace;
 use Middag\WordPress\Bus\WpActionSchedulerTransportFactory;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpFailureTransportFactory;
@@ -28,6 +30,7 @@ use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRecurringProjection;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpScheduledCommand;
+use Middag\WordPress\Bus\WpStoredMessages;
 use Middag\WordPress\Bus\WpUserContextMiddleware;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -102,6 +105,12 @@ final readonly class WpMessengerPass implements CompilerPassInterface
                 static fn (string $failure): Reference => new Reference(self::TRANSPORT_PREFIX . $failure),
                 $hostTransports,
             )));
+        }
+
+        if ($hostTransports !== [] || $this->failureTable !== null) {
+            $container->register(WpStoredMessages::class, WpStoredMessages::class)
+                ->setArguments([$this->component, $this->failureTable, new Reference(CommandSerializer::class)]);
+            StoredMessagesPlace::register($container, new Reference(WpStoredMessages::class));
         }
 
         try {

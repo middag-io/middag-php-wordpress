@@ -14,6 +14,7 @@ namespace Middag\WordPress\Support;
 
 use ActionScheduler;
 use ActionScheduler_Action;
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WpTransportException;
 use Throwable;
 use wpdb;
@@ -319,6 +320,79 @@ final class ActionSchedulerSupport
         $status = $wpdb->get_var($wpdb->prepare("SELECT status FROM {$table} WHERE action_id = %d", $actionId));
 
         return \is_string($status) ? $status : null;
+    }
+
+    /**
+     * The actions of a hook and a group in every status, in the order of the ids,
+     * with their arguments. Nothing when Action Scheduler is not loaded.
+     *
+     * @return list<array{id: int, status: string, args: string, at: int}>
+     *
+     * @throws WpTransportException when the table does not answer
+     */
+    public static function page(string $hook, string $group, int $after, int $limit): array
+    {
+        if (!self::isInitialized() || !self::hasStoreTables()) {
+            return [];
+        }
+
+        $wpdb = self::wpdb();
+        $actions = self::table($wpdb, 'actionscheduler_actions');
+        $groups = self::table($wpdb, 'actionscheduler_groups');
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT a.action_id, a.status, a.args, a.extended_args, a.scheduled_date_gmt, a.last_attempt_gmt FROM {$actions} a INNER JOIN {$groups} g ON g.group_id = a.group_id WHERE a.hook = %s AND g.slug = %s AND a.action_id > %d ORDER BY a.action_id ASC LIMIT %d",
+            $hook,
+            $group,
+            $after,
+            $limit,
+        ), ARRAY_A);
+
+        if (!\is_array($rows) || $wpdb->last_error !== '') {
+            throw new WpTransportException('The table of Action Scheduler did not answer.', 0, WpDatabaseError::cause($wpdb));
+        }
+
+        return array_values(array_map(static fn (array $row): array => [
+            'id' => (int) $row['action_id'],
+            'status' => (string) $row['status'],
+            // A long argument is in the second column, and the first has its hash.
+            'args' => (string) ($row['extended_args'] ?: $row['args']),
+            // A date that never was is all zeros.
+            'at' => max(0, (int) strtotime($row['last_attempt_gmt'] . ' UTC')) ?: max(0, (int) strtotime($row['scheduled_date_gmt'] . ' UTC')),
+        ], $rows));
+    }
+
+    /**
+     * Removes an action that ended, with its log.
+     *
+     * @return null|bool false when it did not end, or runs again, and null when it was no longer there
+     *
+     * @throws WpTransportException when the table does not answer
+     */
+    public static function forget(int $actionId): ?bool
+    {
+        $wpdb = self::wpdb();
+        $table = self::table($wpdb, 'actionscheduler_actions');
+        $sql = $wpdb->prepare("DELETE FROM {$table} WHERE action_id = %d AND status IN ('complete', 'failed', 'canceled')", $actionId);
+        $removed = \is_string($sql) ? $wpdb->query($sql) : false;
+
+        if ($removed === false) {
+            throw new WpTransportException(sprintf('The action %d could not be removed.', $actionId), 0, WpDatabaseError::cause($wpdb));
+        }
+
+        if ($removed !== 1) {
+            $there = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM {$table} WHERE action_id = %d", $actionId));
+
+            if ($wpdb->last_error !== '') {
+                throw new WpTransportException('The table of Action Scheduler did not answer.', 0, WpDatabaseError::cause($wpdb));
+            }
+
+            return $there === null ? null : false;
+        }
+
+        // As the store of Action Scheduler says it: its logger removes the log.
+        HookSupport::doAction('action_scheduler_deleted_action', $actionId);
+
+        return true;
     }
 
     /**
