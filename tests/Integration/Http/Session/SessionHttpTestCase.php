@@ -171,12 +171,12 @@ abstract class SessionHttpTestCase extends SessionTestCase
      */
     protected function shared(string $plugin = 'fixture'): array
     {
-        $response = $this->page($plugin, 'GET', '/page');
+        $response = $this->http('GET', '/session/' . $plugin . '/page', headers: ['X-Inertia: true']);
         self::assertSame(200, $response['status'], $response['body']);
-        $data = json_decode($response['body'], true);
-        self::assertIsArray($data);
+        $props = json_decode($response['body'], true)['props'] ?? null;
+        self::assertIsArray($props);
 
-        return $data;
+        return $props;
     }
 
     /**

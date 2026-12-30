@@ -12,10 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Session\Fixture\Pages;
 
-use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\WordPress\Http\Controller\AbstractWpController;
 use Middag\WordPress\Http\Inertia\InertiaAdapter;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -26,25 +25,16 @@ use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * The pages of a session suite plugin: each answers what the framework
- * shared for the page (`flash`, `errors`, `csrfToken`) as JSON.
+ * The pages of a session suite plugin. The first is an Inertia page with only
+ * what the framework shares (`flash`, `errors`, `csrfToken`).
  */
 final class PagesController extends AbstractWpController
 {
     #[Route('/page', methods: ['GET'])]
     #[Auth(login: false)]
-    public function page(): JsonResponse
+    public function page(): InertiaResponse
     {
-        $shared = InertiaManager::getShared();
-        $flash = $shared['flash'] ?? null;
-
-        // An Inertia page: the response that shows the shared props.
-        return new JsonResponse([
-            // A closure when the framework reads the messages only for the page that shows them.
-            'flash' => $flash instanceof Closure ? $flash() : $flash,
-            'errors' => $shared['errors'] ?? null,
-            'csrfToken' => $shared['csrfToken'] ?? null,
-        ], headers: ['X-Inertia' => 'true']);
+        return new InertiaResponse('Session');
     }
 
     /**
