@@ -12,16 +12,20 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Multisite;
 
+use Middag\WordPress\Bus\WpRecurringTurnStore;
+use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
+use Middag\WordPress\Tests\Integration\EndsAConnection;
 use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WP_Screen;
 use WP_Site;
+use wpdb;
 
 /**
  * WP-011, "Multisite", on a real WordPress network: a network activation
@@ -36,6 +40,8 @@ use WP_Site;
  */
 final class NetworkLifecycleTest extends TestCase
 {
+    use EndsAConnection;
+
     /** @var list<int> */
     private array $created = [];
 
@@ -82,6 +88,31 @@ final class NetworkLifecycleTest extends TestCase
 
         self::assertSame(['activate@1', 'activate@' . $two, 'activate@' . $three], NetworkKernel::$sites);
         self::assertSame(1, get_current_blog_id());
+    }
+
+    #[Test]
+    public function eachSiteHasItsOwnTurnOfAQueuedCommandAndItsOwnLockOfAMessage(): void
+    {
+        $two = $this->site('turns');
+        NetworkKernel::activate(true);
+        $store = new WpRecurringTurnStore(NetworkKernel::COMPONENT);
+        $process = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        // In a network a connection names its tables only when it knows the site.
+        $process->options = $GLOBALS['wpdb']->options;
+
+        self::assertTrue($store->swap('same', null, 'one'));
+        self::assertTrue((new WpNamedLock($process, 'message'))->take());
+        self::assertFalse((new WpNamedLock($GLOBALS['wpdb'], 'message'))->take());
+
+        [$kept, $taken, $lock] = $this->onSite($two, static fn (): array => [$store->get('same'), $store->swap('same', null, 'two'), (new WpNamedLock($GLOBALS['wpdb'], 'message'))->take()]);
+        self::assertSame([null, true, true], [$kept, $taken, $lock]);
+        self::assertSame('one', $store->get('same'));
+
+        NetworkKernel::uninstall();
+
+        self::assertNull($store->get('same'));
+        self::assertNull($this->onSite($two, static fn (): ?string => $store->get('same')));
+        self::endConnection($process);
     }
 
     #[Test]

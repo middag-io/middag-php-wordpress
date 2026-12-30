@@ -12,11 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Privacy;
 
+use DateTimeImmutable;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Privacy\Contract\StoredMessagesInterface;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Privacy\PlaceErasure;
+use Middag\Framework\Privacy\StoredMessage;
+use Middag\Framework\Privacy\StoredMessagesPlace;
+use Middag\Framework\Privacy\StoredMessageState;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Privacy\PersonalDataPlaces;
+use Middag\WordPress\Tests\Integration\Bus\Fixture\GradeCommand;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\NotesPlace;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\OrdersPlace;
 use Middag\WordPress\Tests\Privacy\Fixture\LongPlace;
@@ -24,6 +30,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\Messenger\Envelope;
 use WP_Error;
 use WP_User;
 use WP_User_Request;
@@ -60,7 +67,7 @@ final class PersonalDataPlacesTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_user_requests'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_transients'], $GLOBALS['__wp_test_transient_deadline'], $_POST['id']);
+        unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_user_requests'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_transients'], $GLOBALS['__wp_test_transient_deadline'], $GLOBALS['__wp_test_user_id'], $_POST['id']);
         OrdersPlace::$orders = [];
         NotesPlace::$erasure = null;
         NotesPlace::$notes = [];
@@ -130,6 +137,66 @@ final class PersonalDataPlacesTest extends TestCase
             self::assertInstanceOf(WP_Error::class, $answer);
             self::assertSame('personal_data_restart', $answer->get_error_code());
         }
+    }
+
+    /** Two administrators, two requests, or a copy and an erasure at the same time never go on from each other's page. */
+    #[Test]
+    public function wherePagesStoppedIsOfOneAdministratorOneRequestAndOneOperation(): void
+    {
+        $GLOBALS['__wp_test_user_id'] = 1;
+        $_POST['id'] = '31';
+        $this->longPlace()->erase('shop.long', self::EMAIL, 1);
+        $stops = fn (string $operation): bool => $this->longPlace()->{$operation}('shop.long', self::EMAIL, 2) instanceof WP_Error;
+
+        self::assertTrue($stops('export'), 'the other operation');
+
+        $_POST['id'] = '32';
+        self::assertTrue($stops('erase'), 'another request');
+
+        $_POST['id'] = '31';
+        $GLOBALS['__wp_test_user_id'] = 2;
+        self::assertTrue($stops('erase'), 'another administrator');
+
+        $GLOBALS['__wp_test_user_id'] = 1;
+        self::assertFalse($stops('erase'), 'the same one goes on');
+    }
+
+    #[Test]
+    #[DataProvider('reasons')]
+    public function theCopySaysInWordsWhyAMessageStays(string $state, string $words): void
+    {
+        $stored = new StoredMessage('action-1', new Envelope(new GradeCommand(5, 'A')), new DateTimeImmutable('@0'), StoredMessageState::from($state), static fn (): bool => true);
+        $store = new readonly class($stored) implements StoredMessagesInterface {
+            public function __construct(private StoredMessage $stored) {}
+
+            public function messages(?string $after = null): iterable
+            {
+                return [$this->stored];
+            }
+        };
+        $places = new PersonalDataPlaces(new PersonalData(new ServiceLocator([StoredMessagesPlace::name() => static fn (): StoredMessagesPlace => new StoredMessagesPlace($store)])), new WpRequestFactory(), 'shop');
+
+        $answer = $places->export(StoredMessagesPlace::name(), self::EMAIL, 1);
+        self::assertIsArray($answer);
+        $fields = array_column($answer['data'][0]['data'], 'value', 'name');
+
+        if ($words === '') {
+            self::assertArrayNotHasKey('kept_because', $fields);
+        } else {
+            self::assertStringContainsString($words, $fields['kept_because']);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function reasons(): iterable
+    {
+        yield 'it will still run' => ['queued', 'waits to run'];
+
+        yield 'it is being repeated' => ['retrying', 'is being repeated'];
+
+        yield 'it goes with the erasure' => ['failed', ''];
     }
 
     #[Test]

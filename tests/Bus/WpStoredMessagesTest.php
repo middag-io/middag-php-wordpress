@@ -58,7 +58,7 @@ final class WpStoredMessagesTest extends PersonalDataPlaceConformanceTestCase
     #[Test]
     public function whatEndedIsErasedAndWhatWillRunStays(): void
     {
-        $states = ['pending' => 'queued', 'in-progress' => 'queued', 'middaglib-redeliver' => 'queued', 'complete' => 'done', 'canceled' => 'done', 'failed' => 'failed'];
+        $states = ['pending' => 'queued', 'in-progress' => 'queued', 'middaglib-redeliver' => 'queued', 'complete' => 'done', 'canceled' => 'done', 'failed' => 'queued'];
         $ids = [];
 
         foreach (array_keys($states) as $status) {
@@ -69,10 +69,10 @@ final class WpStoredMessagesTest extends PersonalDataPlaceConformanceTestCase
 
         self::assertSame(array_values($states), array_column($this->export(), 'state'));
         $erasure = $this->createPlace()->erase(5);
-        self::assertSame([3, ['queued' => 3]], [$erasure->erased, $erasure->kept]);
-        self::assertSame([$ids['pending'], $ids['in-progress'], $ids['middaglib-redeliver'], $anotherPlugin], $this->db->ids('wp_actionscheduler_actions', 'action_id'));
+        self::assertSame([2, ['queued' => 4]], [$erasure->erased, $erasure->kept]);
+        self::assertSame([$ids['pending'], $ids['in-progress'], $ids['middaglib-redeliver'], $ids['failed'], $anotherPlugin], $this->db->ids('wp_actionscheduler_actions', 'action_id'));
         $deleted = array_filter($GLOBALS['__wp_test_dispatched'] ?? [], static fn (array $call): bool => $call['hook'] === 'action_scheduler_deleted_action');
-        self::assertSame([[$ids['complete']], [$ids['canceled']], [$ids['failed']]], array_column($deleted, 'args'), 'its logger removes the log of each one');
+        self::assertSame([[$ids['complete']], [$ids['canceled']]], array_column($deleted, 'args'), 'its logger removes the log of each one');
     }
 
     #[Test]
@@ -115,10 +115,10 @@ final class WpStoredMessagesTest extends PersonalDataPlaceConformanceTestCase
     #[Test]
     public function anActionThatRunsAgainOrIsGoneIsNotCounted(): void
     {
-        $this->action('failed');
-        $this->action('failed');
+        $this->action('canceled');
+        $this->action('complete');
         [$again, $gone] = [...$this->messagesOfThePlugin()->messages()];
-        $this->db->query("UPDATE wp_actionscheduler_actions SET status = 'pending' WHERE action_id = 1");
+        $this->db->query("UPDATE wp_actionscheduler_actions SET status = 'failed' WHERE action_id = 1");
         $this->db->query('DELETE FROM wp_actionscheduler_actions WHERE action_id = 2');
 
         self::assertSame([false, null], [$again->remove(), $gone->remove()]);
@@ -136,6 +136,19 @@ final class WpStoredMessagesTest extends PersonalDataPlaceConformanceTestCase
         self::assertCount(202, $all);
         self::assertSame(array_slice($all, 50), $this->idsAfter($all[49]));
         self::assertSame(array_slice($all, 150), $this->idsAfter($all[149]));
+    }
+
+    #[Test]
+    public function aHeaderThatIsNotTextIsLeftOutAndTheMessageIsRead(): void
+    {
+        $argument = $this->argument('A');
+        $argument['headers'] += ['X-Number' => 7, 'X-List' => ['a'], 'X-None' => null];
+        $this->db->add('wp_actionscheduler_actions', ['hook' => WpMessengerHooks::hookFor('acme'), 'group_id' => 1, 'status' => 'complete', 'args' => json_encode([$argument])]);
+        // A list has no name of a header, so nothing says which message it is.
+        $this->db->add('wp_acme_messenger_failures', ['body' => $argument['body'], 'headers' => json_encode(array_values($argument['headers']))]);
+
+        self::assertSame(['A'], array_column(array_column($this->export(), 'fields'), 'grade'));
+        self::assertSame(1, $this->createPlace()->erase(5)->erased);
     }
 
     #[Test]

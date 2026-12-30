@@ -21,6 +21,7 @@ use Middag\Framework\Privacy\StoredMessagesPlace;
 use Middag\WordPress\Bus\WpActionSchedulerTransport;
 use Middag\WordPress\Bus\WpFailureTransport;
 use Middag\WordPress\Bus\WpMessengerHooks;
+use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpStoredMessages;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Integration\Bus\Fixture\GradeCommand;
@@ -64,6 +65,25 @@ final class WpStoredMessagesTest extends MessengerIntegrationTestCase
         self::assertSame([$waiting], self::actions());
         self::assertSame([], self::actions('complete'));
         self::assertSame([], ActionScheduler_Logger::instance()->get_logs((string) $ran));
+    }
+
+    #[Test]
+    public function aLostDeliveryStillRunsAfterAnErasureAndItsOldActionIsErasedLater(): void
+    {
+        global $wpdb;
+
+        $this->send(new GradeCommand(self::STUDENT, 'A'));
+        [$lost] = self::actions();
+        $wpdb->update($wpdb->actionscheduler_actions, ['status' => 'failed'], ['action_id' => $lost]);
+
+        $before = $this->erase(self::STUDENT);
+        self::assertSame([0, ['queued' => 1]], [$before->erased, $before->kept]);
+        self::assertSame(1, (new WpRedelivery(self::GROUP, new RecordingLogger()))->reconcile(), 'the work was not lost');
+
+        $after = $this->erase(self::STUDENT);
+        self::assertSame([1, ['queued' => 1]], [$after->erased, $after->kept], 'the old action goes, and its copy will run');
+        self::assertCount(1, self::actions());
+        self::assertSame([], self::actions('canceled'));
     }
 
     #[Test]
@@ -147,7 +167,7 @@ final class WpStoredMessagesTest extends MessengerIntegrationTestCase
             $key = self::GROUP . ':' . StoredMessagesPlace::name();
 
             $export = apply_filters('wp_privacy_personal_data_exporters', [])[$key]['callback']('teacher@example.org', 1);
-            self::assertStringContainsString('only_sent', (string) json_encode($export));
+            self::assertStringContainsString('you only sent it', (string) json_encode($export));
             self::assertStringNotContainsString('grade-of-the-student', (string) json_encode($export));
 
             $answer = apply_filters('wp_privacy_personal_data_erasers', [])[$key]['callback']('teacher@example.org', 1);

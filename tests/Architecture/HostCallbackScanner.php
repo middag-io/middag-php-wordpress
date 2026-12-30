@@ -134,6 +134,11 @@ final class HostCallbackScanner
         'wp_logout' => self::SYSTEM,
         'middaglib_session_gc_*' => self::SYSTEM,
         'cron_schedules' => self::SYSTEM,
+        'pre_schedule_event' => self::SYSTEM,
+        'pre_reschedule_event' => self::SYSTEM,
+        'pre_unschedule_event' => self::SYSTEM,
+        'pre_clear_scheduled_hook' => self::SYSTEM,
+        'pre_unschedule_hook' => self::SYSTEM,
         // WP-010: the task of a queued message and the ticks and reconcile of
         // the recurring commands, each named `<component>_...`, and the
         // redelivery hooks of Action Scheduler.

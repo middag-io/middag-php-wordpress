@@ -53,6 +53,7 @@ final class WpMessengerUninstaller
 
         delete_option($component . WpRecurringScheduler::STATE_SUFFIX);
         delete_option($component . WpRedelivery::PARKED_OPTION_SUFFIX);
+        WpRecurringTurnStore::clear($component);
 
         if ($failureTable === null) {
             return;

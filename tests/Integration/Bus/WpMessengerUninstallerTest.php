@@ -16,6 +16,7 @@ use Middag\WordPress\Bus\WpFailureTable;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpRecurringTurnStore;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Exception\WordPressConfigurationException;
@@ -40,6 +41,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             self::resetQueue($other);
             delete_option($other . WpRecurringScheduler::STATE_SUFFIX);
             delete_option($other . WpRedelivery::PARKED_OPTION_SUFFIX);
+            WpRecurringTurnStore::clear($other);
             $GLOBALS['wpdb']->query('DROP TABLE IF EXISTS ' . $GLOBALS['wpdb']->prefix . $other . '_messenger_failures');
         }
 
@@ -59,6 +61,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             wp_schedule_event(time() + 60, 'hourly', $component . WpRecurringScheduler::INFIX . WpRecurringScheduler::RECONCILE);
             update_option($component . WpRecurringScheduler::STATE_SUFFIX, ['fingerprint' => 'f', 'hooks' => []]);
             update_option($component . WpRedelivery::PARKED_OPTION_SUFFIX, [['timestamp' => 1, 'args' => []]]);
+            self::assertTrue((new WpRecurringTurnStore($component))->swap('abcdef12', null, 'held'));
             dbDelta(WpFailureTable::createSql($GLOBALS['wpdb'], $component . '_messenger_failures'));
         }
 
@@ -73,6 +76,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
         self::assertSame([], self::cronEvents(self::GROUP . '_recurring_reconcile'));
         self::assertFalse(get_option(self::GROUP . WpRecurringScheduler::STATE_SUFFIX));
         self::assertFalse(get_option(self::GROUP . WpRedelivery::PARKED_OPTION_SUFFIX));
+        self::assertNull((new WpRecurringTurnStore(self::GROUP))->get('abcdef12'));
         self::assertNull($GLOBALS['wpdb']->get_var("SHOW TABLES LIKE '" . $GLOBALS['wpdb']->prefix . QueueFixtureKernel::FAILURE_TABLE . "'"));
 
         foreach (self::OTHERS as $other) {
@@ -82,6 +86,7 @@ final class WpMessengerUninstallerTest extends MessengerIntegrationTestCase
             self::assertCount(1, self::cronEvents($other . '_recurring_reconcile'), $other);
             self::assertNotFalse(get_option($other . WpRecurringScheduler::STATE_SUFFIX), $other);
             self::assertNotFalse(get_option($other . WpRedelivery::PARKED_OPTION_SUFFIX), $other);
+            self::assertSame('held', (new WpRecurringTurnStore($other))->get('abcdef12'), $other);
             $table = $GLOBALS['wpdb']->prefix . $other . '_messenger_failures';
             self::assertSame($table, $GLOBALS['wpdb']->get_var($GLOBALS['wpdb']->prepare('SHOW TABLES LIKE %s', $GLOBALS['wpdb']->esc_like($table))), $other . ' keeps its table');
         }

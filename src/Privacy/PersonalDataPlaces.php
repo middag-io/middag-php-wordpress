@@ -46,6 +46,13 @@ final readonly class PersonalDataPlaces
         'retrying' => 'these messages are being repeated now, and are gone when it works; if one fails, ask again',
     ];
 
+    /** The same, for one message of the copy that the person receives. */
+    private const array KEPT_BECAUSE = [
+        'only_sent' => 'This message stays after a request to delete your data: you only sent it, and what it carries may be about another person.',
+        'queued' => 'This message stays after a request to delete your data while it waits to run. It is gone after it. If it fails, a new request deletes it.',
+        'retrying' => 'This message stays after a request to delete your data while it is being repeated. It is gone when that works. If it fails, a new request deletes it.',
+    ];
+
     /**
      * @param string $component the plugin, in the key and in the items of each place: two plugins may have a place of the same name
      */
@@ -110,6 +117,8 @@ final readonly class PersonalDataPlaces
             }
 
             foreach ($part->items as $index => $item) {
+                $because = $place === StoredMessagesPlace::name() ? self::KEPT_BECAUSE[$item['kept_after_erasure'] ?? ''] ?? null : null;
+                $item = $because === null ? $item : $item + ['kept_because' => $because];
                 $data[] = ['group_id' => $key, 'group_label' => $key, 'item_id' => $key . '-' . ($before + $index + 1), 'data' => $this->fields($item)];
             }
         } catch (JsonException) {
