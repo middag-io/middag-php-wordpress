@@ -33,8 +33,9 @@ use WeakMap;
  * `FlashBag` into the `flash` prop on every main request. This listener
  * notes, right after it, what the prop received for this request, and, when
  * the response shows no page (a redirect such as the 303 of a form post, a
- * 409 that sends the browser to a full visit, a JSON answer), puts those messages back in front of the ones the request
- * added, before the session is written. Two `add('success')` in consecutive
+ * 409 that sends the browser to a full visit, a JSON answer), puts those
+ * messages back in front of the ones the request added, before the session
+ * is written. Two `add('success')` in consecutive
  * posts therefore reach the next page as one list. A page is an HTML response
  * or an Inertia response (`X-Inertia`). An `AutoExpireFlashBag` gives its
  * messages to one request alone, so nothing is put back. It only reads the
