@@ -6,7 +6,6 @@
 ### Features
 
 * **bus:** need the framework that keeps the turn of a queued run ([ee671a5](https://github.com/middag-io/middag-php-wordpress/commit/ee671a5a20b896830607493f1f37b8e63923f0a7))
-* **bus:** one run at a time for a recurring command in a queue ([2813dde](https://github.com/middag-io/middag-php-wordpress/commit/2813dde3dff62577f714cf0d6415c2de9256c77f))
 * **bus:** one run at a time for a recurring command in a queue ([107325e](https://github.com/middag-io/middag-php-wordpress/commit/107325e73919e134c88a2cba17c90d6f819138e1))
 * **http:** need the framework 2.0.0-rc.47 and take the cases 0.2.0 ([7592113](https://github.com/middag-io/middag-php-wordpress/commit/75921136c2d2a9395bef990cf03820635d423df5))
 * **http:** need the framework that opens another site with a full page visit ([643b547](https://github.com/middag-io/middag-php-wordpress/commit/643b547c7757cec8917ddf2ffcb9fd703ea8c7d8))
@@ -15,7 +14,6 @@
 ### Bug Fixes
 
 * **bus:** keep what another visit scheduled on WP-Cron, and run a message once at a time ([b0e95e8](https://github.com/middag-io/middag-php-wordpress/commit/b0e95e858dec27d0325f0a51adcb51868ab711d1))
-* **http:** keep the waiting notices when the browser is sent to a full visit ([80870af](https://github.com/middag-io/middag-php-wordpress/commit/80870af4c0d4971c6fce0d52e601e8a0d6e5e19c))
 * **http:** keep the waiting notices when the browser is sent to a full visit ([ec3c198](https://github.com/middag-io/middag-php-wordpress/commit/ec3c198d129043c5d5c915049c24995967715aac))
 * **privacy:** keep a message whose delivery was lost, and say in words why one stays ([e07984d](https://github.com/middag-io/middag-php-wordpress/commit/e07984d7cb5299a01a9c23ee0f2469ec19df73e6))
 * **support:** read only the events again before each write of them ([03682cd](https://github.com/middag-io/middag-php-wordpress/commit/03682cd51923e5ce99382d3bfd02a56595ed66ae))
