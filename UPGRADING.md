@@ -12,6 +12,25 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.26
+
+Needs `middag-io/framework` 2.0.0-rc.48. Read its `UPGRADING.md` too: `props['meta']` of a
+form is an object there.
+
+- **The text of an e-mail that `wp_mail()` did not send is the library's own.** The message of
+  `RefusedRecipientsException` had what WordPress said, with the addresses, the names and the
+  subject hidden. Now it says only that the e-mail was not sent, and how many recipients were
+  refused or are unknown. `refused` and `unknown` have the same recipients as before.
+  What to do: code that looks for the reason in `getMessage()` reads `getDebug()`. That text
+  may have data of a person, so do not write it in a log.
+- **A notice waits for the page that shows it.** The library puts nothing back in the session
+  any more, because the framework reads the messages only for an Inertia page.
+  What to do: a page that is not of Inertia and shows the notices reads them with
+  `getFlashBag()->all()`. One that does not show them no longer spends them.
+- **`failed retry` takes the turn of a recurring command.** While another run of it did not
+  end, it repeats nothing, says so and ends with 3, and the message stays in the failures.
+  What to do: a script that repeats failures reads the 3 as "try later".
+
 ### 2.0.0-rc.25
 
 Needs `middag-io/framework` 2.0.0-rc.47.
