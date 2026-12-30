@@ -93,8 +93,8 @@ final class WpLoggerChainTest extends DumpTestCase
 
         $logger->warning('Nobody is signed in.');
 
-        self::assertSame(42, StaticRecordingLogger::$records[0]['context']['_trace']['actorId'] ?? null);
-        self::assertArrayNotHasKey('actorId', StaticRecordingLogger::$records[1]['context']['_trace']);
+        self::assertSame(42, $this->recordOf('An order was closed.')['context']['_trace']['actorId'] ?? null);
+        self::assertArrayNotHasKey('actorId', $this->recordOf('Nobody is signed in.')['context']['_trace']);
     }
 
     #[Test]
@@ -115,7 +115,7 @@ final class WpLoggerChainTest extends DumpTestCase
             Environment::reset();
         }
 
-        self::assertSame('staging', StaticRecordingLogger::$records[0]['context']['_trace']['environment']);
+        self::assertSame('staging', $this->recordOf('An order was closed.')['context']['_trace']['environment']);
     }
 
     #[Test]
@@ -152,17 +152,32 @@ final class WpLoggerChainTest extends DumpTestCase
 
         $logger->warning('Login failed.', ['password' => 'hunter2', 'order' => 7]);
 
-        self::assertCount(1, StaticRecordingLogger::$records);
-        self::assertSame(7, StaticRecordingLogger::$records[0]['context']['order']);
+        $record = $this->recordOf('Login failed.');
+        self::assertSame(7, $record['context']['order']);
         self::assertSame(
             ['requestId' => null, 'version' => '1.2.3', 'environment' => 'prod', 'event' => 'library_message'],
-            StaticRecordingLogger::$records[0]['context']['_trace'] ?? null,
+            $record['context']['_trace'] ?? null,
             'each line says the request, the version and the environment',
         );
-        self::assertNotSame('hunter2', StaticRecordingLogger::$records[0]['context']['password'], 'redacted before the sink');
+        self::assertNotSame('hunter2', $record['context']['password'], 'redacted before the sink');
 
+        $before = StaticRecordingLogger::$records;
         StaticRecordingLogger::$fail = true;
         $logger->error('The sink is down and the caller never sees it.');
-        self::assertCount(1, StaticRecordingLogger::$records);
+        self::assertSame($before, StaticRecordingLogger::$records);
+    }
+
+    /**
+     * The one line that says this. The boot may have written others, such as the
+     * mark of a version that started.
+     *
+     * @return array{level: string, message: string, context: array<string, mixed>}
+     */
+    private function recordOf(string $message): array
+    {
+        $found = array_values(array_filter(StaticRecordingLogger::$records, static fn (array $record): bool => $record['message'] === $message));
+        self::assertCount(1, $found);
+
+        return $found[0];
     }
 }

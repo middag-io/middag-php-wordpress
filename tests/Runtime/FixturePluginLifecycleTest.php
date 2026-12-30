@@ -209,6 +209,30 @@ final class FixturePluginLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function theVersionOfTheTablesStaysWhenTheDatabaseDoesNotAnswer(): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 3;
+        $GLOBALS['__wp_test_options']['lifecycle_schema_version'] = 3;
+        $GLOBALS['wpdb'] = new class extends FakeSchemaWpdb {
+            public function get_var(?string $query = null, int $x = 0, int $y = 0): ?string
+            {
+                if (!str_starts_with((string) $query, 'SHOW TABLES')) {
+                    return parent::get_var($query, $x, $y);
+                }
+
+                $this->last_error = 'MySQL server has gone away';
+
+                return null;
+            }
+        };
+
+        LifecycleKernel::uninstall();
+
+        self::assertSame(3, $GLOBALS['__wp_test_options']['lifecycle_schema_version'] ?? null, 'no answer does not say that the tables are gone');
+    }
+
+    #[Test]
     public function aPluginWithADumpAddsItsTestToSiteHealth(): void
     {
         $GLOBALS['__wp_test_filters'] = [];

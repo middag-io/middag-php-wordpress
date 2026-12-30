@@ -10,6 +10,8 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
+use Middag\WordPress\Runtime\WpDumpDirectoryProbe;
+use Middag\WordPress\Runtime\WpPrivateDirectory;
 use Middag\WordPress\Tests\Cases\Host\FrameworkCases;
 
 // A new WordPress for each process: its database, its uploads and its temporary folder, which go away at the end.
@@ -45,6 +47,10 @@ foreach (['WORDPRESS_DIR', 'WORDPRESS_DB_HOST', 'WORDPRESS_DB_USER', 'WORDPRESS_
             exec('rm -rf ' . escapeshellarg($uploads) . ' ' . escapeshellarg($temporary));
         }
     });
+    // The library keeps no file and no container there, so some cases would fail with no reason to read.
+    if (WpPrivateDirectory::isUnder((string) realpath($uploads), (new WpDumpDirectoryProbe())->temporaryDirectories())) {
+        throw new RuntimeException('WORDPRESS_DIR is under a temporary folder of the system. README.md says why it cannot be.');
+    }
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/install.php') . ' 2>&1', $output, $code);
     if ($code !== 0) {
         throw new RuntimeException("WordPress was not installed:\n" . implode("\n", $output));
