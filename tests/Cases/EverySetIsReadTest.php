@@ -27,8 +27,8 @@ use ReflectionClass;
  */
 final class EverySetIsReadTest extends TestCase
 {
-    /** The password and the limit of tries are of WordPress: the framework answers these two with no host. */
-    private const array ELSEWHERE = ['password-hashing', 'rate-limit'];
+    /** Of WordPress: who has which role, the password and the limit of tries. The framework answers the last two with no host. */
+    private const array ELSEWHERE = ['grants', 'password-hashing', 'rate-limit'];
 
     #[Test]
     public function eachFileOfThePackageHasItsTests(): void

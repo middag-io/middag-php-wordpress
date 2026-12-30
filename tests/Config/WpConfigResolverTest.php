@@ -133,6 +133,21 @@ final class WpConfigResolverTest extends TestCase
     }
 
     #[Test]
+    public function zeroIsAValueAndNotAnAbsence(): void
+    {
+        $resolver = new WpConfigResolver('ACME_', 'acme_');
+        $GLOBALS['__wp_test_options']['acme_retries'] = '0';
+        self::assertSame('0', $resolver->get('retries', null, '3'));
+        self::assertTrue($resolver->has('retries'));
+        self::assertEquals(new ConfigOrigin(ConfigSource::Screen, 'acme_retries'), $resolver->origin('retries'));
+
+        $GLOBALS['__wp_test_options']['acme_retries'] = '4';
+        $this->setEnv('ACME_RETRIES', '0');
+        self::assertSame('0', $resolver->get('retries', null, '3'));
+        self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'ACME_RETRIES', [ConfigSource::Screen]), $resolver->origin('retries'));
+    }
+
+    #[Test]
     public function originNamesTheSourceThatAnsweredAndTheOnesThatLost(): void
     {
         $resolver = new WpConfigResolver('ACME_', 'acme_');

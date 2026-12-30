@@ -51,7 +51,7 @@ final class TelemetryCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('t04');
+        return [];
     }
 
     protected static function more(array $options): Plugin

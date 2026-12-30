@@ -54,5 +54,5 @@ for an address, and `Host/name-server.php` answers in its place.
 because the code that answers is the same. An entry written here is of WordPress.
 
 `EverySetIsReadTest` compares the lists and the breaks with the package. The sets
-`password-hashing` and `rate-limit` are not here: in WordPress the password is of the
-host, and this library has no limit of tries.
+`grants`, `password-hashing` and `rate-limit` are not here: in WordPress the roles
+and the password are of the host, and this library has no limit of tries.

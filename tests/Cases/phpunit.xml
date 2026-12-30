@@ -15,12 +15,10 @@
         <testsuite name="files"><directory>Files</directory></testsuite>
         <testsuite name="cache"><directory>Cache</directory></testsuite>
         <testsuite name="access"><directory>Access</directory></testsuite>
-        <testsuite name="grants"><directory>Grants</directory></testsuite>
         <testsuite name="console"><directory>Console</directory></testsuite>
         <testsuite name="injection"><directory>Injection</directory></testsuite>
         <testsuite name="internal-events"><directory>InternalEvents</directory></testsuite>
         <testsuite name="modules"><directory>Modules</directory></testsuite>
-        <testsuite name="setting"><directory>Setting</directory></testsuite>
         <testsuite name="start"><directory>Start</directory></testsuite>
         <testsuite name="line"><directory>Line</directory></testsuite>
         <testsuite name="queue"><directory>Queue</directory></testsuite>

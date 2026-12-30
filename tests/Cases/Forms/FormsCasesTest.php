@@ -41,7 +41,7 @@ final class FormsCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('c07');
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): FormsAdapter

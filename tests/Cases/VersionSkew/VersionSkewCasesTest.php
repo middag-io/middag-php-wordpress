@@ -30,7 +30,7 @@ final class VersionSkewCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('k09');
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): VersionSkewAdapter

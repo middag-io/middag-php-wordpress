@@ -38,7 +38,7 @@ final class LineCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('w10');
+        return [];
     }
 
     protected static function more(array $options): Plugin

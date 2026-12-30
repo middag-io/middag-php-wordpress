@@ -22,7 +22,7 @@
   "require": {
     "php": "^8.3",
     "ext-json": "*",
-    "middag-io/framework": "^2.0.0-rc.46",
+    "middag-io/framework": "^2.0.0-rc.47",
     "psr/container": "^2.0",
     "psr/log": "^3.0",
     "symfony/cache": "^7.4 || ^8.1",
@@ -43,7 +43,7 @@
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3.95",
-    "middag-io/test-cases": "0.1.0",
+    "middag-io/test-cases": "0.2.0",
     "nikic/php-parser": "^5.0",
     "php-stubs/wordpress-stubs": "^7.0",
     "phpstan/phpstan": "^2.1",

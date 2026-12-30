@@ -48,7 +48,7 @@ final class CacheCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('k06', 'k22') + [
+        return [
             'k27' => new Known(Outcome::Fails, 'Two waits, and not one: a cache server of WordPress that is down answers false, as for an entry that is not there, so the pool asks a second time to know. After that nobody waits, until the pause ends.', [3 => ['waited_for_cache']]),
         ];
     }

@@ -13,6 +13,10 @@ declare(strict_types=1);
 $store = 'src/Filesystem/WpPrivateFilesystem.php';
 
 return [
+    'the digest that the sender says is not looked at' => [
+        'by' => ['f06'],
+        [$store, 'DigestMismatchException::check($contents, $sha256);', ''],
+    ],
     'a taken path is written over' => [
         [$store, '$this->takeFreeName($temporary, $file)', '@rename($temporary, $file)'],
     ],
@@ -25,7 +29,7 @@ return [
         [$store, 'if (!$this->acceptNotWhole) {', 'if (true) {'],
     ],
     'the write goes straight into the file' => [
-        'by' => ['f02', 'f36'],
+        'by' => ['f36'],
         [$store, "            fclose(\$handle);\n", "            fclose(\$handle);\n            \$temporary = \$file;\n"],
     ],
 ];

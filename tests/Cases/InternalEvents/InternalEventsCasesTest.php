@@ -61,7 +61,7 @@ final class InternalEventsCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('s13');
+        return [];
     }
 
     protected static function more(array $options): Plugin

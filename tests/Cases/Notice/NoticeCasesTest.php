@@ -37,7 +37,7 @@ final class NoticeCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('r17') + [
+        return [
             'r18' => new Known(Outcome::Fails, 'WordPress reads the JSON of a call to the REST API before the route, and answers 400 to a broken one, whoever sends it. Nothing runs.', [2 => ['status']]),
             'r19' => new Known(Outcome::Missing, 'The library has no limit of calls in WordPress.', [1 => ['status']]),
         ];
