@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-rc.24](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.23...v2.0.0-rc.24) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** a setting under MIDDAGLIB_* or middaglib_* is not read any more. Save it under the name of the component. WpConfigResolver has no default prefix and takes two arguments.
+
+### Features
+
+* **privacy:** need the framework that reads the stored messages ([6ba1f3a](https://github.com/middag-io/middag-php-wordpress/commit/6ba1f3a4619d512fa6b31cbb9b4ccd1443239ce9))
+* **privacy:** put the stored messages and the sessions in the privacy tool of WordPress ([c9167d1](https://github.com/middag-io/middag-php-wordpress/commit/c9167d1aa39b4040bb0bfa567794467bf96622b8))
+* **privacy:** put the stored messages in the privacy tool of the host ([25b6480](https://github.com/middag-io/middag-php-wordpress/commit/25b6480b7245af85e75d1a97a4421e05b9357d67))
+
+
+### Bug Fixes
+
+* **config:** read only the settings under the names of the plugin ([d5d93e3](https://github.com/middag-io/middag-php-wordpress/commit/d5d93e3c7e6201c3926373465b67ec4e4481291a))
+
 ## [2.0.0-rc.23](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.22...v2.0.0-rc.23) (2026-12-30)
 
 
