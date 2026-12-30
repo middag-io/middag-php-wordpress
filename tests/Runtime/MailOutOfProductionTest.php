@@ -32,7 +32,7 @@ final class MailOutOfProductionTest extends TestCase
     {
         $this->clean();
         $GLOBALS['wpdb'] = new wpdb();
-        $GLOBALS['__wp_test_options'] = ['home' => 'https://site.test', 'siteurl' => 'https://site.test', 'middaglib_mail_safe_address' => 'team@example.org'];
+        $GLOBALS['__wp_test_options'] = ['home' => 'https://site.test', 'siteurl' => 'https://site.test', 'acme_mail_safe_address' => 'team@example.org'];
     }
 
     protected function tearDown(): void

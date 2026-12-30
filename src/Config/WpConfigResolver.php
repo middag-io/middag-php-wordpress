@@ -15,21 +15,17 @@ namespace Middag\WordPress\Config;
 use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Enum\ConfigSource;
-use Middag\WordPress\Logging\LoggerWithoutContainer;
 use Middag\WordPress\Support\OptionSupport;
-use Middag\WordPress\Support\TransientSupport;
 
 /**
  * WordPress adapter for config resolution.
  *
  * Resolution hierarchy: env var → wp_options → default. The kernel gives the
  * prefixes of the plugin, made of its component name ({@see forComponent()}), and
- * a plugin that wants others registers this class with its own pair. An object
- * made by hand with no prefix reads the names that every such plugin shares,
- * `MIDDAGLIB_` for env vars and `middaglib_` for options: a neutral marker with
- * no brand of any consumer, including MIDDAG itself. Env vars can be set via
- * wp-config.php putenv(), a .env file (phpdotenv), Docker ENV, or server
- * configuration (Apache/Nginx SetEnv).
+ * a plugin that wants others registers this class with its own pair. No prefix is
+ * a default, so two plugins never read the settings of each other by accident. Env
+ * vars can be set via wp-config.php putenv(), a .env file (phpdotenv), Docker ENV,
+ * or server configuration (Apache/Nginx SetEnv).
  *
  * Public surface: the consumer's composition root registers it for the framework
  * `ConfigResolverInterface`, passing its own env/option prefixes.
@@ -38,23 +34,14 @@ use Middag\WordPress\Support\TransientSupport;
  */
 final readonly class WpConfigResolver implements ConfigResolverInterface
 {
-    private const string SHARED_ENV_PREFIX = 'MIDDAGLIB_';
-
-    private const string SHARED_OPTION_PREFIX = 'middaglib_';
-
-    /**
-     * @param bool $readsSharedNames whether a name that the plugin does not have under its own prefixes is read under the shared ones
-     */
     public function __construct(
-        private string $envPrefix = self::SHARED_ENV_PREFIX,
-        private string $optionPrefix = self::SHARED_OPTION_PREFIX,
-        private bool $readsSharedNames = false,
+        private string $envPrefix,
+        private string $optionPrefix,
     ) {}
 
     /**
      * The prefixes that a component has when its plugin says none: `acme-shop`
-     * reads `ACME_SHOP_*` and `acme_shop_*`. What is only under the shared names,
-     * where every plugin read before 2.0.0-rc.23, still answers, and the log says so.
+     * reads `ACME_SHOP_*` and `acme_shop_*`.
      */
     public static function forComponent(string $component): self
     {
@@ -64,7 +51,7 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
     /**
      * The arguments of {@see forComponent()}, for a definition of the container.
      *
-     * @return array{string, string, true}
+     * @return array{string, string}
      *
      * @internal
      */
@@ -72,7 +59,7 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
     {
         $prefix = str_replace('-', '_', strtolower($component)) . '_';
 
-        return [strtoupper($prefix), $prefix, true];
+        return [strtoupper($prefix), $prefix];
     }
 
     /**
@@ -138,22 +125,10 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
 
             if ($variable !== null) {
                 yield $variable;
-            } elseif ($this->readsSharedNames && ($shared = $this->variable(self::SHARED_ENV_PREFIX, $fullKey)) !== null) {
-                // A variable wins over an option under any name: who set the
-                // server did not rename it yet.
-                $this->tellSharedName($shared[1], $this->envPrefix . strtoupper($fullKey));
-
-                yield $shared;
             }
 
             if ($option !== null) {
-                // A blank one too: somebody cleared the setting, and the old
-                // option does not come back.
                 yield $option;
-            } elseif ($this->readsSharedNames && ($shared = $this->option(self::SHARED_OPTION_PREFIX, $fullKey)) !== null) {
-                $this->tellSharedName($shared[1], $this->optionPrefix . strtolower($fullKey));
-
-                yield $shared;
             }
         }
     }
@@ -178,23 +153,5 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
         $value = OptionSupport::get($name);
 
         return \is_string($value) ? [ConfigSource::Screen, $name, $value] : null;
-    }
-
-    /**
-     * Once a day for each setting, and never its value: a page may read it many times.
-     */
-    private function tellSharedName(string $name, string $own): void
-    {
-        $told = $this->optionPrefix . 'shared_' . md5($name);
-
-        if (TransientSupport::get($told) !== false) {
-            return;
-        }
-
-        TransientSupport::set($told, 1, 86_400);
-        LoggerWithoutContainer::create()->warning('The setting {name} was read under a name that every plugin of this library shares. Save it as {own}, and remove the old one when no other plugin uses it.', [
-            'name' => $name,
-            'own' => $own,
-        ]);
     }
 }
