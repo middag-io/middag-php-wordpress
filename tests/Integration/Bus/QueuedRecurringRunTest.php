@@ -79,6 +79,38 @@ final class QueuedRecurringRunTest extends QueuedRunTestCase
     }
 
     #[Test]
+    public function aPersonDoesNotRepeatAFailureBesideTheNextRun(): void
+    {
+        global $wpdb;
+
+        $this->process('tick');
+        $this->kill($this->start('work'));
+        $this->timePasses();
+        $this->kill($this->start('work'));
+        $this->timePasses();
+        $failures = static fn (): array => $wpdb->get_col('SELECT id FROM ' . $wpdb->prefix . self::TABLE);
+        [$id] = $failures();
+
+        $this->process('tick');
+        $started = \count($this->started());
+        $repeated = $this->process('repeat');
+
+        self::assertStringContainsString('is already running, and was not repeated', (string) preg_replace('/\s+/', ' ', $repeated));
+        self::assertStringContainsString("The code of {$id} is 3.", $repeated);
+        self::assertSame([$id], $failures());
+        self::assertCount($started, $this->started());
+
+        $this->finish($this->start('work'));
+        $person = $this->start('repeat');
+        self::assertStringContainsString('was skipped', $this->process('tick'), 'the schedule waits for the person too');
+
+        $this->finish($person);
+        self::assertStringContainsString("The code of {$id} is 0.", $this->written($person));
+        self::assertSame([], $failures());
+        self::assertStringNotContainsString('was skipped', $this->process('tick'));
+    }
+
+    #[Test]
     public function aTurnPastItsTimeEndsAndALateDeliveryDoesNotEndTheNext(): void
     {
         global $wpdb;

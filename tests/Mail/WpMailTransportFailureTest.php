@@ -20,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mime\Address;
+use Throwable;
 
 /**
  * WP-012 rule 10.
@@ -42,10 +43,9 @@ final class WpMailTransportFailureTest extends TestCase
         } catch (RefusedRecipientsException $transportException) {
             self::assertEquals([new Address('ada@example.com'), new Address('cc@example.com')], $transportException->refused);
             self::assertSame([[], []], [$transportException->delivered, $transportException->unknown]);
-            self::assertStringNotContainsString('@', $transportException->getMessage(), 'the text of a failure ends in a log');
-            self::assertStringContainsString('2 refused, 0 delivered, 0 unknown', $transportException->getMessage());
-            self::assertStringContainsString('failed: [address]: no such user <[address]>', $transportException->getMessage());
-            self::assertStringContainsString('SMTP connect() failed.', $transportException->getMessage());
+            self::assertSame('The e-mail did not reach everybody: 2 refused, 0 delivered, 0 unknown. wp_mail() could not send the message.', $transportException->getMessage(), 'the text of a failure ends in a log');
+            self::assertNotInstanceOf(Throwable::class, $transportException->getPrevious());
+            self::assertSame($GLOBALS['__wp_test_mail_error'] . "\n", $transportException->getDebug(), 'what WordPress said is for who asks');
         }
 
         self::assertSame(0, $this->hooksLeft('wp_mail_failed'));
@@ -112,7 +112,7 @@ final class WpMailTransportFailureTest extends TestCase
             $this->transport()->send($this->email());
             self::fail('A false return must throw.');
         } catch (RefusedRecipientsException $refusedRecipientsException) {
-            self::assertStringContainsString('data not accepted', $refusedRecipientsException->getMessage());
+            self::assertStringContainsString('data not accepted', $refusedRecipientsException->getDebug());
         } finally {
             unset($GLOBALS['phpmailer']);
         }
@@ -199,10 +199,10 @@ final class WpMailTransportFailureTest extends TestCase
     }
 
     #[Test]
-    public function noFailureRepeatsAnAddressANameOrTheSubject(): void
+    public function noFailureRepeatsWhatTheMessageOrTheServerSays(): void
     {
         $GLOBALS['__wp_test_mail_result'] = false;
-        $GLOBALS['__wp_test_mail_error'] = 'Refused: "Your invoice of March"';
+        $GLOBALS['__wp_test_mail_error'] = 'Refused by mail.example.com for shop-user: "Your invoice of March"';
 
         $messages = [
             $this->email()->subject('Your invoice of March'),
@@ -217,36 +217,8 @@ final class WpMailTransportFailureTest extends TestCase
                 $this->transport()->send($message);
                 self::fail('Every one of them is refused.');
             } catch (TransportExceptionInterface $transportException) {
-                self::assertDoesNotMatchRegularExpression('/@|Lovelace|invoice/', $transportException->getMessage());
+                self::assertDoesNotMatchRegularExpression('/@|Lovelace|invoice|example|shop-user/', $transportException->getMessage());
             }
-        }
-    }
-
-    #[Test]
-    public function aSubjectOrANameThatIsANumberIsHiddenToo(): void
-    {
-        $GLOBALS['__wp_test_mail_result'] = false;
-        $GLOBALS['__wp_test_mail_error'] = 'Message 123456 to 42 was refused.';
-
-        try {
-            $this->transport()->send($this->email()->subject('123456')->cc(new Address('cc@example.com', '42')));
-            self::fail('A false return must throw.');
-        } catch (RefusedRecipientsException $refusedRecipientsException) {
-            self::assertStringContainsString('Message [subject] to [name] was refused.', $refusedRecipientsException->getMessage());
-        }
-    }
-
-    #[Test]
-    public function aNameThatTheErrorRepeatsIsHidden(): void
-    {
-        $GLOBALS['__wp_test_mail_result'] = false;
-        $GLOBALS['__wp_test_mail_error'] = "Could not deliver \"cc\" to \"João Souza\" <joao@example.com>, o'brien@example.com and João. The account cc@example.com is full.";
-
-        try {
-            $this->transport()->send($this->email()->subject('cc')->cc(new Address('joao@example.com', 'João Souza'), new Address('cc@example.com', 'João'), "o'brien@example.com"));
-            self::fail('A false return must throw.');
-        } catch (RefusedRecipientsException $refusedRecipientsException) {
-            self::assertStringContainsString('Could not deliver "[subject]" to "[name]" <[address]>, [address] and [name]. The account [address] is full.', $refusedRecipientsException->getMessage());
         }
     }
 }

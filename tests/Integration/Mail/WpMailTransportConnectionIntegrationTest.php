@@ -72,7 +72,7 @@ final class WpMailTransportConnectionIntegrationTest extends TestCase
             $transport->send((clone $email)->subject('silence'));
             self::fail('The server answered nothing.');
         } catch (RefusedRecipientsException $exception) {
-            self::assertStringContainsString('ata not accepted', $exception->getMessage());
+            self::assertStringContainsString('ata not accepted', $exception->getDebug());
         }
 
         $mailer = $GLOBALS['phpmailer'];

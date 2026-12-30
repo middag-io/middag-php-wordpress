@@ -23,7 +23,6 @@ use Middag\Framework\Http\Session\SessionCacheControlListener;
 use Middag\Framework\Http\Session\SessionStorageFactory;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
-use Middag\WordPress\Http\Session\WpFlashRestoreListener;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpKernel;
@@ -67,8 +66,6 @@ final class WpSessionBindingTest extends TestCase
         self::assertContains([KernelEvents::REQUEST, 120, FlashShareListener::class], $listeners);
         self::assertContains([KernelEvents::RESPONSE, -1000, SessionCacheControlListener::class], $listeners);
         self::assertContains([KernelEvents::RESPONSE, -1001, WpSessionResponseListener::class], $listeners);
-        self::assertContains([KernelEvents::REQUEST, 119, WpFlashRestoreListener::class], $listeners);
-        self::assertContains([KernelEvents::RESPONSE, -999, WpFlashRestoreListener::class], $listeners);
         self::assertContains([KernelEvents::CONTROLLER, 118, CsrfTokenShareListener::class], $listeners, 'the page shares csrfToken from the verifier');
         self::assertSame([], array_filter($listeners, static fn (array $listener): bool => $listener[2] === SaveSessionListener::class), 'the host writes the session: no framework save listener');
 

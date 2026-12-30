@@ -117,7 +117,6 @@ use Middag\WordPress\Http\Routing\RestRouteRegistrar;
 use Middag\WordPress\Http\Routing\WpRouteAccessReport;
 use Middag\WordPress\Http\Routing\WpRouter;
 use Middag\WordPress\Http\Security\WpXsrfCookieGuard;
-use Middag\WordPress\Http\Session\WpFlashRestoreListener;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionHooks;
 use Middag\WordPress\Http\Session\WpSessionResponseListener;
@@ -746,8 +745,7 @@ final readonly class WpBootstrap implements BootstrapInterface
      * {@see WpSessionStorage}, with bag keys of the plugin, the framework's
      * session listeners (no save listener of the framework: the adapter's
      * {@see WpSessionResponseListener} writes once, on the outermost
-     * handling), the flash consumed only by a response that shows it
-     * ({@see WpFlashRestoreListener}), the login and logout hooks and the sweep. Binding the host
+     * handling), the login and logout hooks and the sweep. Binding the host
      * storage gives the CSRF verifier the storage too, so its stateless hook is
      * consulted only when WordPress has no session for the request, and makes
      * the framework share `csrfToken` from the verifier.
@@ -774,10 +772,6 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpSessionResponseListener::class, WpSessionResponseListener::class)
             ->setArguments([new Reference(WpSessionStorage::class), new Reference(HttpKernelFactory::REQUEST_STACK_ID)])
             ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => 'onKernelResponse', 'priority' => WpSessionResponseListener::PRIORITY]);
-
-        $builder->register(WpFlashRestoreListener::class, WpFlashRestoreListener::class)
-            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onKernelRequest', 'priority' => WpFlashRestoreListener::READ_PRIORITY])
-            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => 'onKernelResponse', 'priority' => WpFlashRestoreListener::RESTORE_PRIORITY]);
 
         $builder->register(WpSessionGarbageCollector::class, WpSessionGarbageCollector::class)
             ->setArguments([new Reference(HostComponentContextInterface::class)]);

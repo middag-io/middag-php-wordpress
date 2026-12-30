@@ -39,8 +39,8 @@ use WP_Error;
  * sender that differs from the From address, because `wp_mail()` cannot
  * honour any of them on every supported core.
  *
- * The text of a failure says what went wrong and never an address, a display
- * name or the subject: it ends in a log.
+ * The text of a failure is ours: it ends in a log, and what WordPress or the mailer says
+ * may repeat an address, the subject or the server. `getDebug()` has that, for who asks.
  *
  * When `wp_mail()` fails, the exception is a {@see RefusedRecipientsException}:
  * `refused` has the recipients that the text of the failure names, which is all
@@ -159,11 +159,14 @@ final class WpMailTransport extends AbstractHostTransport
 
             $refused = $this->refused($reason, $envelope);
 
-            throw new RefusedRecipientsException(
+            $exception = new RefusedRecipientsException(
                 $refused,
                 unknown: array_values(array_filter($envelope->getRecipients(), static fn (Address $recipient): bool => !\in_array($recipient, $refused, true))),
-                reason: 'wp_mail() could not send the message: ' . $this->withoutPersonalData($reason, $email),
+                reason: 'wp_mail() could not send the message.',
             );
+            $exception->appendDebug($reason . "\n");
+
+            throw $exception;
         }
     }
 
@@ -237,32 +240,6 @@ final class WpMailTransport extends AbstractHostTransport
             // A text that names the sender may be about the sender.
             return $address !== $sender && \in_array($address, $named, true);
         }));
-    }
-
-    /**
-     * What WordPress or the mailer says about a failure may repeat an address
-     * or the subject, and the text of an exception ends in a log.
-     */
-    private function withoutPersonalData(string $reason, Email $email): string
-    {
-        // The addresses first: a name or the subject may be a piece of one.
-        $reason = (string) preg_replace(self::ADDRESS, '[address]', $reason);
-        $hidden = [[trim((string) $email->getSubject()), '[subject]']];
-
-        foreach ([...$email->getFrom(), ...$email->getTo(), ...$email->getCc(), ...$email->getBcc(), ...$email->getReplyTo()] as $address) {
-            $hidden[] = [trim($address->getName()), '[name]'];
-        }
-
-        // The longest first, so a short one does not leave a piece of another.
-        usort($hidden, static fn (array $a, array $b): int => \strlen($b[0]) <=> \strlen($a[0]));
-
-        foreach ($hidden as [$text, $label]) {
-            if ($text !== '') {
-                $reason = preg_replace('/(?<![\p{L}\p{N}])' . preg_quote($text, '/') . '(?![\p{L}\p{N}])/iu', $label, $reason) ?? str_ireplace($text, $label, $reason);
-            }
-        }
-
-        return $reason;
     }
 
     private function assertSender(Email $email, Envelope $envelope, ?Address $from): void

@@ -45,10 +45,10 @@ final class TwoPluginsOneRequestTest extends SessionHttpTestCase
         self::assertNotSame(WpSessionStorage::metaKey(self::FIXTURE, $token), WpSessionStorage::metaKey(self::OTHER, $token));
 
         // One request, both plugins: each reads its own record.
-        $both = $this->http('GET', '/session/both/page');
+        $both = $this->http('GET', '/session/both/page', headers: ['X-Inertia: true']);
         $pages = json_decode($both['body'], true);
-        self::assertSame(['success' => ['for-fixture']], $pages[self::FIXTURE]['flash'] ?? null);
-        self::assertSame(['success' => ['for-other']], $pages[self::OTHER]['flash'] ?? null);
+        self::assertSame(['success' => ['for-fixture']], $pages[self::FIXTURE]['props']['flash'] ?? null);
+        self::assertSame(['success' => ['for-other']], $pages[self::OTHER]['props']['flash'] ?? null);
     }
 
     #[Test]
