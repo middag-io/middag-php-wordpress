@@ -98,11 +98,16 @@ final class QueuedRecurringRunTest extends QueuedRunTestCase
     }
 
     /**
+     * In the order in which they were sent: two of the same second have the same date.
+     *
      * @return list<int>
      */
     private function waiting(): array
     {
-        return self::actions('pending', self::COMPONENT);
+        $actions = self::actions('pending', self::COMPONENT);
+        sort($actions);
+
+        return $actions;
     }
 
     /** The failure period of Action Scheduler passes, and its cleaner runs. */
