@@ -10,8 +10,6 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\WordPress\Runtime;
-
 namespace Middag\WordPress\Tests\Integration\Runtime;
 
 use Middag\WordPress\Runtime\WpContainerCacheHealth;

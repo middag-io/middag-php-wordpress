@@ -30,8 +30,9 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
   prefix read `MIDDAGLIB_*` and `middaglib_*`, the same names as every other plugin that
   gave none. The component `acme-shop` now reads `ACME_SHOP_*` and `acme_shop_*`. What
   is only under the old name still answers, so no site loses what it has saved, and the
-  log has one `warning` a day for each setting, with the old and the new name. An empty
-  value under the new name counts: the old one does not come back. When two plugins have
+  log has one `warning` a day for each setting, with the old and the new name. A variable
+  goes on winning over an option, also an old variable over a new option: rename it on the
+  server too. An empty new option counts: the old option does not come back. When two plugins have
   settings under the old names, both read the same value, as before, until each one has
   its own; do not remove an old one while another plugin still reads it.
   What to do: save the new options with the values of the old ones, change the option
@@ -63,8 +64,9 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
 - **`clear()` of the cache reads no list of keys.** With no object cache on the site, it
   only changes the number that every key of the group has, as it did with one. The old
   entries are never read again, and WordPress removes them after they expire: 30 days at
-  most for one with no lifetime. What to do: give a lifetime to what you save, when the
-  site has no object cache and you clear often.
+  most for one with no lifetime. A cache of 100 entries cleared 50 times before the first
+  one expires leaves about 10,000 small rows, which no page loads. What to do:
+  give a lifetime to what you save, when the site has no object cache and you clear often.
 
 ### 2.0.0-rc.22
 

@@ -156,7 +156,7 @@ final class WpConfigResolverTest extends TestCase
     #[Test]
     public function aComponentReadsItsOwnNamesAndThenTheSharedOnesAndSaysSo(): void
     {
-        $GLOBALS['__wp_test_options'] = ['middaglib_token' => 'secret of before', 'middaglib_token_br' => 'of br', 'middaglib_sender' => 'old'];
+        $GLOBALS['__wp_test_options'] = ['middaglib_token' => 'secret of before', 'middaglib_token_br' => 'of br', 'middaglib_sender' => 'plain-old'];
         $resolver = WpConfigResolver::forComponent('acme-shop');
 
         $log = $this->logOf(static function () use ($resolver): void {
@@ -164,9 +164,10 @@ final class WpConfigResolverTest extends TestCase
             self::assertSame('secret of before', $resolver->get('token'));
         });
         self::assertSame(1, substr_count($log, 'middaglib_token was read under a name'), 'once a day, and not at each read');
-        self::assertStringContainsString('ACME_SHOP_TOKEN', $log);
         self::assertStringContainsString('acme_shop_token', $log);
         self::assertStringNotContainsString('secret of before', $log);
+        // The name of this one says nothing to the filter of the log.
+        self::assertStringNotContainsString('plain-old', $this->logOf(static fn () => self::assertSame('plain-old', $resolver->get('sender'))));
 
         $this->logOf(static fn () => self::assertEquals(new ConfigOrigin(ConfigSource::Screen, 'middaglib_token'), $resolver->origin('token')));
 
@@ -177,6 +178,25 @@ final class WpConfigResolverTest extends TestCase
             self::assertSame('of br', $resolver->get('token', 'br'), 'the value of the entity wins over the one of all');
             self::assertSame('default', $resolver->get('sender', null, 'default'), 'who clears a field does not get the old value back');
         });
+    }
+
+    #[Test]
+    public function theOldVariableOfTheServerStillWinsOverTheNewOption(): void
+    {
+        $resolver = WpConfigResolver::forComponent('acme-shop');
+        $this->setEnv('MIDDAGLIB_KEY', 'server');
+
+        foreach (['copied', ''] as $option) {
+            $GLOBALS['__wp_test_options'] = ['middaglib_key' => $option, 'acme_shop_key' => $option];
+            $GLOBALS['__wp_test_transients'] = [];
+
+            $log = $this->logOf(static fn () => self::assertSame('server', $resolver->get('key')));
+            self::assertStringContainsString('MIDDAGLIB_KEY was read under a name', $log);
+            self::assertStringContainsString('ACME_SHOP_KEY', $log);
+        }
+
+        $this->setEnv('ACME_SHOP_KEY', 'renamed');
+        self::assertSame('renamed', $resolver->get('key'));
     }
 
     #[Test]

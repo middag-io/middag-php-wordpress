@@ -133,49 +133,57 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
     private function values(string $key, ?string $entitySlug): iterable
     {
         foreach ($entitySlug === null ? [$key] : [$key . '_' . $entitySlug, $key] as $fullKey) {
-            $found = $this->under($this->envPrefix, $this->optionPrefix, $fullKey);
+            $variable = $this->variable($this->envPrefix, $fullKey);
+            $option = $this->option($this->optionPrefix, $fullKey);
 
-            // A blank value of the plugin is an answer here too: somebody
-            // cleared the setting, and the old one does not come back.
-            if ($found === [] && $this->readsSharedNames) {
-                $found = $this->under(self::SHARED_ENV_PREFIX, self::SHARED_OPTION_PREFIX, $fullKey);
+            if ($variable !== null) {
+                yield $variable;
+            } elseif ($this->readsSharedNames && ($shared = $this->variable(self::SHARED_ENV_PREFIX, $fullKey)) !== null) {
+                // A variable wins over an option under any name: who set the
+                // server did not rename it yet.
+                $this->tellSharedName($shared[1], $this->envPrefix . strtoupper($fullKey));
 
-                if ($found !== []) {
-                    $this->tellSharedName($found[0][1], $fullKey);
-                }
+                yield $shared;
             }
 
-            yield from $found;
+            if ($option !== null) {
+                // A blank one too: somebody cleared the setting, and the old
+                // option does not come back.
+                yield $option;
+            } elseif ($this->readsSharedNames && ($shared = $this->option(self::SHARED_OPTION_PREFIX, $fullKey)) !== null) {
+                $this->tellSharedName($shared[1], $this->optionPrefix . strtolower($fullKey));
+
+                yield $shared;
+            }
         }
     }
 
     /**
-     * @return list<array{ConfigSource, string, string}>
+     * @return null|array{ConfigSource, string, string}
      */
-    private function under(string $envPrefix, string $optionPrefix, string $key): array
+    private function variable(string $prefix, string $key): ?array
     {
-        $found = [];
-        $variable = $envPrefix . strtoupper($key);
-        $value = getenv($variable);
+        $name = $prefix . strtoupper($key);
+        $value = getenv($name);
 
-        if ($value !== false) {
-            $found[] = [ConfigSource::Environment, $variable, $value];
-        }
+        return $value === false ? null : [ConfigSource::Environment, $name, $value];
+    }
 
-        $option = $optionPrefix . strtolower($key);
-        $value = OptionSupport::get($option);
+    /**
+     * @return null|array{ConfigSource, string, string}
+     */
+    private function option(string $prefix, string $key): ?array
+    {
+        $name = $prefix . strtolower($key);
+        $value = OptionSupport::get($name);
 
-        if (\is_string($value)) {
-            $found[] = [ConfigSource::Screen, $option, $value];
-        }
-
-        return $found;
+        return \is_string($value) ? [ConfigSource::Screen, $name, $value] : null;
     }
 
     /**
      * Once a day for each setting, and never its value: a page may read it many times.
      */
-    private function tellSharedName(string $name, string $key): void
+    private function tellSharedName(string $name, string $own): void
     {
         $told = $this->optionPrefix . 'shared_' . md5($name);
 
@@ -184,10 +192,9 @@ final readonly class WpConfigResolver implements ConfigResolverInterface
         }
 
         TransientSupport::set($told, 1, 86_400);
-        LoggerWithoutContainer::create()->warning('The setting {name} was read under a name that every plugin of this library shares. Save it as {variable} or as the option {option}, and remove the old one when no other plugin uses it.', [
+        LoggerWithoutContainer::create()->warning('The setting {name} was read under a name that every plugin of this library shares. Save it as {own}, and remove the old one when no other plugin uses it.', [
             'name' => $name,
-            'variable' => $this->envPrefix . strtoupper($key),
-            'option' => $this->optionPrefix . strtolower($key),
+            'own' => $own,
         ]);
     }
 }

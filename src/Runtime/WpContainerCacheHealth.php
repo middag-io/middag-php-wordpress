@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Runtime;
 
-namespace Middag\WordPress\Runtime;
-
 use Middag\WordPress\Support\HookSupport;
 
 /**

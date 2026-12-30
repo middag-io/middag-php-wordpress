@@ -745,6 +745,7 @@ abstract class WpKernel implements HostKernelInterface
             static::onUninstall();
         } finally {
             CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
+            delete_option(self::versionStartedOption($options->componentName));
 
             if (!self::hasTablesLeft($options)) {
                 delete_option($options->versionOption());
@@ -936,7 +937,6 @@ abstract class WpKernel implements HostKernelInterface
         (new CronEventMemory($options->componentName))->removeEvents();
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
-        delete_option(self::versionStartedOption($options->componentName));
         (new WpSiteActivationNotice($options->componentName))->releaseRetry();
     }
 
