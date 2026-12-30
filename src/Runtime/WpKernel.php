@@ -1117,6 +1117,8 @@ abstract class WpKernel implements HostKernelInterface
         // A plugin without a dump says so once, after a good boot.
         if (!$cache instanceof WpContainerCache) {
             $this->warnInMemory($options);
+        } else {
+            (new WpContainerCacheHealth($options->componentName, (string) self::containerDirectory($options)))->register();
         }
 
         $this->markVersion();

@@ -160,6 +160,7 @@ final class HostCallbackScanner
         'own hook' => self::SYSTEM,
         'admin_notices' => self::SCREEN,
         'network_admin_notices' => self::SCREEN,
+        'site_status_tests' => self::SCREEN,
         'settings section' => self::SCREEN,
         'settings field' => self::SCREEN,
         'settings sanitize' => self::SCREEN,

@@ -191,6 +191,15 @@ final class FixturePluginLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function aPluginWithADumpAddsItsTestToSiteHealth(): void
+    {
+        $GLOBALS['__wp_test_filters'] = [];
+        DumpKernel::init();
+
+        self::assertCount(1, $GLOBALS['__wp_test_filters']['site_status_tests'] ?? []);
+    }
+
+    #[Test]
     public function activationUpgradesAndSchedulesWithoutBooting(): void
     {
         $this->schemaHost();

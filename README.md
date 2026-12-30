@@ -310,8 +310,9 @@ What the host must still do at boot:
   (`middaglib-private/<plugin-slug>-<segment>`, with a random segment per
   site, and `middaglib-cache/<plugin-slug>`) with
   deny files for Apache (read only when AllowOverride allows AuthConfig)
-  and IIS; on nginx add the two `location` rules of
-  [API-STABILITY.md](API-STABILITY.md#protected-store), or point
+  and IIS; on nginx add the two `location` rules, of the
+  [store](API-STABILITY.md#protected-store) and of the
+  [dump](API-STABILITY.md#container-dump), or point
   `WpPluginOptions::$privateDirectory` and `$containerDirectory` outside the
   web root. The protected store gives no confidentiality or integrity beyond
   the web server's denial: it encrypts nothing and adds no MAC, so encrypt a

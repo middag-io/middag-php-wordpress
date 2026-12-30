@@ -56,6 +56,11 @@ first: a text or a list that a DTO reads has a limit when nobody wrote one.
   `version_started`, a `warning`, so the default log has it. The option
   `<component>_version_started` keeps the last one, and the uninstall takes it. Nothing
   to do.
+- **Site Health tells the nginx rule of the container directory.** On nginx, a plugin
+  whose container directory is inside what the web serves has a test there, with the
+  `location` rule to copy. What to do: add the rule, or set
+  `WpPluginOptions::$containerDirectory` to a directory outside. The rule and why are in
+  [API-STABILITY.md](API-STABILITY.md#container-dump).
 - **`clear()` of the cache reads no list of keys.** With no object cache on the site, it
   only changes the number that every key of the group has, as it did with one. The old
   entries are never read again, and WordPress removes them after they expire: 30 days at

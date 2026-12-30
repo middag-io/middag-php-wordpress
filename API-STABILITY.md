@@ -210,6 +210,14 @@ location ~* /wp-content/uploads/middaglib-cache/ {
 }
 ```
 
+On nginx, with the directory inside what the web serves, the Site Health screen
+of WordPress has a test with this rule for the directory of the plugin. It asks
+the web server nothing, so it stays after the rule is there.
+
+A value that a plugin writes as an argument of a service goes into the dump. A
+secret comes from a variable of the environment or from the
+`ConfigResolverInterface`, which are read when the service needs them.
+
 `deactivate()` removes the dump files and `uninstall()` the directory; a site
 owner can delete the directory at any time.
 
