@@ -98,7 +98,6 @@ final class ErrorListenerLoggingTest extends FrontEntryTestCase
         StaticRecordingLogger::reset();
         StaticRecordingLogger::$fail = true;
         $this->boot();
-        StaticRecordingLogger::reset(); // The line of the version that started.
         $this->request('/explode');
         $this->templateRedirect();
 
