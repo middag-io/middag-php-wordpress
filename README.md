@@ -444,6 +444,8 @@ protected static function messengerOptions(): MessengerOptions
   require `woocommerce/action-scheduler` and include its `action-scheduler.php`
   from the plugin main file before `plugins_loaded`. Anything else fails the
   compile.
+- One run at a time for each `#[RecurringCommand]`: a time that finds the run before it
+  still going, or still in the queue, is skipped, with a `warning` in the log.
 - `Kernel::deactivate()` parks the WP-Cron messages and clears the recurring
   schedule; `Kernel::activate()` restores them; `Kernel::uninstall()` removes
   the plugin's actions, events, options and failure table, and nothing of

@@ -16,11 +16,13 @@ use Closure;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
+use Middag\Framework\Bus\Contract\RecurringTurnStoreInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Cache\CacheBindings;
@@ -87,6 +89,7 @@ use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRecurringTurn;
+use Middag\WordPress\Bus\WpRecurringTurnStore;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Bus\WpUserContext;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
@@ -690,7 +693,8 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpFailureRoute::class, WpFailureRoute::class)
             ->setArguments([new ServiceLocatorArgument([]), new Reference(CommandSerializer::class), $logger])
             ->setArgument('$policies', new Reference(DeliveryPolicies::class))
-            ->setArgument('$strategies', new Reference(MessengerDefinitions::RETRY_STRATEGY_LOCATOR, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
+            ->setArgument('$strategies', new Reference(MessengerDefinitions::RETRY_STRATEGY_LOCATOR, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$turns', new Reference(QueuedTurns::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
         $builder->register(WpMessengerTask::class, WpMessengerTask::class)
             ->setArguments([new Reference(WorkerServices::FACTORY_ID), new Reference(CommandSerializer::class), $logger, null, new Reference(WpFailureRoute::class)]);
         $builder->register(WpRedelivery::class, WpRedelivery::class)
@@ -707,6 +711,9 @@ final readonly class WpBootstrap implements BootstrapInterface
             ]);
         // One turn for the tick and for a run by hand.
         $builder->register(RecurringTurnInterface::class, WpRecurringTurn::class)
+            ->setArguments([$component]);
+        // With it, a run that goes to a queue keeps the turn until it ends.
+        $builder->register(RecurringTurnStoreInterface::class, WpRecurringTurnStore::class)
             ->setArguments([$component]);
         $builder->register(WpMessengerHooks::class, WpMessengerHooks::class)
             ->setArguments([

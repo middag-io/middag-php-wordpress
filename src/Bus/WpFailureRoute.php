@@ -15,6 +15,7 @@ namespace Middag\WordPress\Bus;
 use ArrayObject;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Enum\OnLost;
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\WordPress\Exception\WpTransportException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -53,8 +54,9 @@ final readonly class WpFailureRoute
      * @param ArrayObject<class-string, true>             $told       the types whose lost delivery this process already wrote in the log
      * @param DeliveryPolicies                            $policies   what the application and each type say about a lost delivery
      * @param null|ServiceLocator<RetryStrategyInterface> $strategies the retry strategy of each transport, by its name, which says how many attempts a type has
+     * @param null|QueuedTurns                            $turns      the turns of recurring commands: no worker says that a lost delivery goes on, or ended
      */
-    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger, private ArrayObject $told = new ArrayObject(), private DeliveryPolicies $policies = new DeliveryPolicies(), private ?ServiceLocator $strategies = null) {}
+    public function __construct(private ServiceLocator $failures, private SerializerInterface $serializer, private LoggerInterface $logger, private ArrayObject $told = new ArrayObject(), private DeliveryPolicies $policies = new DeliveryPolicies(), private ?ServiceLocator $strategies = null, private ?QueuedTurns $turns = null) {}
 
     /**
      * Whether a lost delivery waits for a person instead of running again
@@ -125,6 +127,8 @@ final readonly class WpFailureRoute
             return null;
         }
 
+        $this->turns?->goesOn($envelope, $seconds);
+
         return ['argument' => ['body' => $next['body'], 'headers' => ($next['headers'] ?? []) + $argument['headers']] + $argument, 'seconds' => $seconds];
     }
 
@@ -159,6 +163,7 @@ final readonly class WpFailureRoute
             new DelayStamp(0),
             new RedeliveryStamp(0),
         ));
+        $this->turns?->ended($envelope, $transport);
         $this->logger->error('A message of transport {transport} went to the failure table: {reason}.', ['transport' => $transport, 'reason' => $reason, 'message_class' => $envelope->getMessage()::class]);
     }
 

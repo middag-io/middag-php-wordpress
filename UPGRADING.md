@@ -20,6 +20,13 @@ The 2.0 line is not stable yet, and a release candidate may change the
   runs, and the answer says why. The old action goes in the next erasure.
   What to do: nothing. An erasure that ran in 2.0.0-rc.24 may have removed work of that
   person that was waiting to run again.
+- **A recurring command that goes to a queue has one run at a time.** Before, only what ran
+  in the tick had the turn, and a queue that was late received the same work again at each
+  time. Now the next run is skipped, with a `warning`, until the queued one ends or fails for
+  good. The same is true for `recurring run`. A worker that dies keeps the turn until its
+  delivery is repeated and ends, 24 hours at most after the last sign of the work.
+  What to do: nothing, unless a plugin needs the runs to overlap: then send the work from a
+  WP-Cron hook of its own (`CronRegistrar`).
 - **The copy of a person says in words why a message stays,** in `kept_because`, beside the
   code in `kept_after_erasure`.
 

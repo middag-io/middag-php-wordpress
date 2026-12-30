@@ -15,6 +15,7 @@ namespace Middag\WordPress\Bus;
 use Closure;
 use DateTimeImmutable;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\Framework\Observability\ErrorReports;
@@ -31,7 +32,7 @@ use Throwable;
  * Runs the compiled recurring plan (WP-010, rules 28 and 29).
  *
  * A tick receives the fingerprint of its declaration, builds the command with
- * `createCommand()` and dispatches it on the bus, so routing decides inline or
+ * `createEnvelope()` and dispatches it on the bus, so routing decides inline or
  * queued. It dispatches with no current user (user 0) and restores the user
  * of the request in a `finally`, so an inline handler never runs as whoever
  * loaded the runner request. It logs a failure once, with the exception object, and never
@@ -40,8 +41,9 @@ use Throwable;
  * One run at a time for each schedule: a tick that finds the run before it
  * still going, also one that a person started by hand, is skipped, with a
  * `warning`, and does not wait in line ({@see RecurringTurnInterface}). The turn
- * covers what runs in the tick. A command that the routing sends to a queue is
- * out of it as soon as it is sent. Time lost, with the site off, gives one run.
+ * covers what runs in the tick, and also a command that the routing sends to a
+ * queue: the next one waits until that work ends ({@see QueuedTurns}). Time lost,
+ * with the site off, gives one run.
  *
  * The reconcile writes the plan to Action Scheduler and WP-Cron when the
  * state option or the schedule differs from it. It runs on the hourly WP-Cron
@@ -149,7 +151,7 @@ final class WpRecurringScheduler
             }
 
             $ran = $this->turn->run($declaration, function () use ($declaration): void {
-                ($this->bus)()->dispatch($declaration->createCommand());
+                ($this->bus)()->dispatch($declaration->createEnvelope());
             });
 
             if (!$ran) {

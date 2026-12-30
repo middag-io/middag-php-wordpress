@@ -69,8 +69,10 @@ final class WpRecurringSchedulerTest extends TestCase
         $scheduler->tick($fingerprint);
 
         self::assertCount(1, $this->dispatched);
-        self::assertInstanceOf(PruneCommand::class, $this->dispatched[0]);
-        self::assertSame('posts', $this->dispatched[0]->scope, 'built by createCommand() with the declared arguments');
+        self::assertInstanceOf(Envelope::class, $this->dispatched[0], 'the envelope says which run it is, for the turn of a queued one');
+        $command = $this->dispatched[0]->getMessage();
+        self::assertInstanceOf(PruneCommand::class, $command);
+        self::assertSame('posts', $command->scope, 'built with the declared arguments');
     }
 
     #[Test]
