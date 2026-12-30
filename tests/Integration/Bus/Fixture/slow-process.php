@@ -14,6 +14,8 @@ declare(strict_types=1);
 // it does:
 // - tick: the scheduler of the host reaches the time of the recurring command;
 // - work: the queue runner takes the pending messages of the plugin;
+// - cron: `wp-cron.php`, as a visit calls it. It loads the site, says `ready`, and
+//   waits for the file `gun`, so two of them have read the same events;
 // - clean: the cleaner of Action Scheduler marks a run past its time as lost.
 
 use Middag\WordPress\Bus\WpMessengerHooks;
@@ -34,6 +36,11 @@ $_SERVER['REQUEST_URI'] = '/';
 ini_set('error_log', '');
 
 define('WP_USE_THEMES', false);
+
+if (getenv('TURN_WITHOUT_ACTION_SCHEDULER') === '1') {
+    // The loader of Action Scheduler is a must-use plugin of the tree.
+    define('WPMU_PLUGIN_DIR', __DIR__ . '/no-mu-plugins');
+}
 
 require rtrim((string) getenv('WORDPRESS_DIR'), '/') . '/wp-load.php';
 
@@ -59,6 +66,18 @@ if ($argv[1] === 'tick') {
     foreach (as_get_scheduled_actions(['hook' => $hook, 'group' => SlowQueueKernel::COMPONENT, 'status' => 'pending'], 'ids') as $id) {
         ActionScheduler_QueueRunner::instance()->process_action((int) $id, 'integration');
     }
+} elseif ($argv[1] === 'cron') {
+    $directory = (string) getenv('TURN_DIR');
+    // Both see no other `wp-cron.php`: the lock of WordPress is read and then written.
+    get_transient('doing_cron');
+    touch($directory . '/ready-' . getmypid());
+
+    for ($i = 0; $i < 600 && !is_file($directory . '/gun'); ++$i) {
+        usleep(10_000);
+        clearstatcache();
+    }
+
+    require ABSPATH . 'wp-cron.php';
 } else {
     (new ActionScheduler_QueueCleaner(ActionScheduler::store()))->mark_failures(300);
 }

@@ -14,6 +14,7 @@ namespace Middag\WordPress\Bus;
 
 use Closure;
 use Middag\WordPress\Support\ActionSchedulerSupport;
+use Middag\WordPress\Support\CronSupport;
 use Middag\WordPress\Support\HookSupport;
 use Psr\Log\LoggerInterface;
 
@@ -81,6 +82,7 @@ final class WpMessengerHooks
             ActionSchedulerRequirement::assert($this->needsActionScheduler);
         }
 
+        CronSupport::readBeforeEachWrite();
         HookSupport::addAction($this->component . self::HOOK_SUFFIX, $this->run(...), 10, 1);
 
         if (ActionSchedulerRequirement::isLoaded()) {

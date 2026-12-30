@@ -25,6 +25,42 @@ namespace Middag\WordPress\Support;
 final class CronSupport
 {
     /**
+     * Makes each change of the events start from what is there now. WordPress keeps
+     * all of them in one option, reads it once in a process and writes it whole: a
+     * process that read it long ago, `wp-cron.php` included, takes away what another
+     * one scheduled meanwhile. Between the reading and the write a moment is left.
+     */
+    public static function readBeforeEachWrite(): void
+    {
+        HookSupport::addFilter('pre_schedule_event', self::beforeAWrite(...), PHP_INT_MAX);
+        HookSupport::addFilter('pre_reschedule_event', self::beforeAWrite(...), PHP_INT_MAX);
+        HookSupport::addFilter('pre_unschedule_event', self::beforeAWrite(...), PHP_INT_MAX);
+        HookSupport::addFilter('pre_clear_scheduled_hook', self::beforeAWrite(...), PHP_INT_MAX);
+        HookSupport::addFilter('pre_unschedule_hook', self::beforeAWrite(...), PHP_INT_MAX);
+    }
+
+    /**
+     * @internal the filter of {@see readBeforeEachWrite()}; an answer means that somebody else keeps the events
+     */
+    public static function beforeAWrite(mixed $answer = null): mixed
+    {
+        if ($answer === null) {
+            self::forgetWhatWasRead();
+        }
+
+        return $answer;
+    }
+
+    /**
+     * The next reading of the events is of what is there now.
+     */
+    public static function forgetWhatWasRead(): void
+    {
+        CacheSupport::delete('alloptions', 'options');
+        CacheSupport::delete('cron', 'options');
+    }
+
+    /**
      * Next scheduled UNIX timestamp for a hook, or false when not scheduled
      * (or the cron API is unavailable).
      *
