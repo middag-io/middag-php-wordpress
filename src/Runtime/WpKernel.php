@@ -108,6 +108,9 @@ use wpdb;
  */
 abstract class WpKernel implements HostKernelInterface
 {
+    /** What a plugin file that says no version has. */
+    private const string NO_VERSION = '0';
+
     private const string ADMIN_ENTRY_ACTION = 'admin_init';
 
     private const string FRONT_ENTRY_ACTION = 'template_redirect';
@@ -905,6 +908,7 @@ abstract class WpKernel implements HostKernelInterface
         (new CronEventMemory($options->componentName))->removeEvents();
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
+        delete_option(self::versionStartedOption($options->componentName));
         (new WpSiteActivationNotice($options->componentName))->releaseRetry();
     }
 
@@ -1114,6 +1118,8 @@ abstract class WpKernel implements HostKernelInterface
         if (!$cache instanceof WpContainerCache) {
             $this->warnInMemory($options);
         }
+
+        $this->markVersion();
     }
 
     /**
@@ -1489,6 +1495,39 @@ abstract class WpKernel implements HostKernelInterface
         return static::class;
     }
 
+    /**
+     * One line of the log when another version of the plugin than the last one
+     * starts on the site, at a level that the log of production has. The option is
+     * one of the ones WordPress reads at each page anyway, so this costs no query.
+     * A plugin file with no version has none to tell.
+     */
+    private function markVersion(): void
+    {
+        $version = $this->component?->assetVersion() ?? self::NO_VERSION;
+
+        if ($version === self::NO_VERSION) {
+            return;
+        }
+
+        $option = self::versionStartedOption(self::pluginOptions()->componentName);
+
+        // A mark that cannot be kept would come back at each request.
+        if (get_option($option) === $version || !update_option($option, $version, true)) {
+            return;
+        }
+
+        $logger = $this->container?->get(LoggerInterface::class);
+
+        if ($logger instanceof LoggerInterface) {
+            $logger->warning('version_started');
+        }
+    }
+
+    private static function versionStartedOption(string $component): string
+    {
+        return $component . '_version_started';
+    }
+
     private static function rewriteFingerprintOption(WpPluginOptions $options): string
     {
         return $options->componentName . '_rewrite_fingerprint';
@@ -1498,6 +1537,6 @@ abstract class WpKernel implements HostKernelInterface
     {
         $version = get_file_data($pluginFile, ['Version' => 'Version'])['Version'] ?? '';
 
-        return \is_string($version) && $version !== '' ? $version : '0';
+        return \is_string($version) && $version !== '' ? $version : self::NO_VERSION;
     }
 }

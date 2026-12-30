@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Cases\Telemetry;
 
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Tests\Cases\Host\FrameworkCases;
@@ -53,9 +51,7 @@ final class TelemetryCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('t04') + [
-            't05' => new Known(Outcome::Fails, 'The library writes `version_started` once for each version, at the level `info`, and the default logger of a plugin starts at `warning`. So the mark is counted as written, and no line has it. With the detailed log of `app` on, the case passes.', [1 => ['marked'], 4 => ['marked']]),
-        ];
+        return self::ofTheFramework('t04');
     }
 
     protected static function more(array $options): Plugin

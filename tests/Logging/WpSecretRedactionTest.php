@@ -38,6 +38,7 @@ final class WpSecretRedactionTest extends DumpTestCase
             $builder->register(WpBootstrap::INNER_LOGGER_ID, StaticRecordingLogger::class);
         };
         DumpKernel::init();
+        StaticRecordingLogger::reset(); // The line of the version that started.
     }
 
     protected function tearDown(): void

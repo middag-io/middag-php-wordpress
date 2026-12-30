@@ -330,6 +330,7 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         self::assertSame('uninstall', LifecycleKernel::$calls[array_key_last(LifecycleKernel::$calls) ?? 0] ?? null, 'onUninstall() ran');
         self::assertArrayNotHasKey('lifecycle_schema_version', $GLOBALS['__wp_test_options'], 'the purge is not undone');
         self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+        self::assertArrayNotHasKey('lifecycle_version_started', $GLOBALS['__wp_test_options']);
         self::assertContains(WpSessionGarbageCollector::hookFor('lifecycle'), $GLOBALS['__wp_test_cleared_hooks'], 'the session sweep is cleared last');
         self::assertSame([], $this->dumpFiles(), 'no container dump is left');
     }
