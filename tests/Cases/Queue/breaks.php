@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 return [
     'nobody is told of a delivery that was lost' => [
-        'by' => ['q46', 'q49'],
+        'by' => ['q46'],
         ['src/Bus/WpFailureRoute.php', '$this->logger->warning(\'A delivery of {message_class} on transport {transport} was lost and runs again', '(static fn (string $message, array $context): null => null)(\'A delivery of {message_class} on transport {transport} was lost and runs again'],
     ],
     'a lost job has no end' => [

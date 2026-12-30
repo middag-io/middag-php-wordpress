@@ -61,7 +61,7 @@ final class CallCasesTest extends WordPressTestCase
     {
         $again = 'The client that a plugin receives makes each call once: it repeats nothing, with a key or without. Work that has to be tried again goes to the queue.';
 
-        return self::ofTheFramework('h34', 'h36', 'h37') + [
+        return [
             'h07' => new Known(Outcome::Missing, $again, [1 => ['code', 'spent_ms', 'tries']]),
             'h12' => new Known(Outcome::NotHere, 'The name is asked twice, by the check of WordPress and by the one of the library, and the second answer of the case is inside: it is refused. Nothing goes to an address that was not checked.', [1 => ['outcome', 'code', 'arrived']]),
             'h26' => new Known(Outcome::Missing, $again, [1 => ['outcome', 'code', 'tries']]),

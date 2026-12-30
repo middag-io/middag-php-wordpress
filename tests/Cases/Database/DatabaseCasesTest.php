@@ -26,7 +26,7 @@ final class DatabaseCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('d09') + [
+        return [
             'd06' => new Known(Outcome::Fails, 'Nobody hears "done": who called receives the error, and what came before is undone. The receipt that was written after stays: here a statement sent straight to `$wpdb` ends the transaction, and when the session of the database falls, `$wpdb` connects again and repeats the write outside of the transaction.', [4 => ['missing']]),
         ];
     }

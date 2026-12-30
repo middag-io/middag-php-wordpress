@@ -382,6 +382,39 @@ final class CacheAdapter
     }
 
     /**
+     * Entries that are made at the same moment, and when WordPress ends each one. The
+     * options table has the hour of the end, so what it took to make them is counted.
+     *
+     * @param array<string, mixed> $step
+     *
+     * @return array<string, mixed>
+     */
+    public function spread(array $step): array
+    {
+        $services = $this->services(self::OUTSIDE);
+        $this->request(self::OUTSIDE);
+        $area = $this->area($step['area']);
+        $period = $this->suite['areas'][$step['area']]['seconds'];
+        $began = time();
+
+        for ($entry = 0; $entry < $step['entries']; ++$entry) {
+            $services->areas->remember($area, "e{$entry}", static fn (): string => 'made', 'a');
+        }
+
+        $seconds = $this->entries->with(":{$step['area']}.");
+        $took = $this->entries->server ? 0 : time() - $began + 1;
+
+        if (count($seconds) !== $step['entries'] || min($seconds) < $period * (1 - $this->suite['spread']) - $took) {
+            throw new LogicException('An entry is not there, or ends sooner than the cases say: ' . json_encode($seconds));
+        }
+
+        return [
+            'ends_together' => max($seconds) - min($seconds) <= $took,
+            'over_the_period' => count(array_filter($seconds, static fn (int $kept): bool => $kept === 0 || $kept > $period)),
+        ];
+    }
+
+    /**
      * Processes that start together. Symfony turns the wait off in a command
      * line, so it is turned on as in a web server.
      *

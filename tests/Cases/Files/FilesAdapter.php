@@ -90,7 +90,7 @@ final class FilesAdapter
 
         // The store refuses a name with no extension.
         $path = self::pathOf($step);
-        $answer = $this->attempt($step, fn () => $this->services->files->write($path, $step['body']));
+        $answer = $this->attempt($step, fn () => $this->services->files->write($path, $step['body'], sha256: $step['digest'] ?? null));
 
         if ($answer !== []) {
             return $answer;

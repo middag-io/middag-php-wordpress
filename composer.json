@@ -43,7 +43,7 @@
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3.95",
-    "middag-io/test-cases": "0.1.0",
+    "middag-io/test-cases": "0.2.0",
     "nikic/php-parser": "^5.0",
     "php-stubs/wordpress-stubs": "^7.0",
     "phpstan/phpstan": "^2.1",

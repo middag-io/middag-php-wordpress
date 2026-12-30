@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Cases\Queue;
 
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use Middag\WordPress\Bus\MessengerConsole;
 use Middag\WordPress\Tests\Cases\Host\ActionQueue;
@@ -61,9 +59,7 @@ final class QueueCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return [
-            'q49' => new Known(Outcome::Fails, 'By decision, a type is named once in the log of each process, and the turn that finds the lost work is another process than the one of the failure. So it names the type again. It says that the work may have run, as the case asks.', [5 => ['warned']]),
-        ];
+        return [];
     }
 
     protected static function more(array $options): Plugin

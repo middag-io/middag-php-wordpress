@@ -57,7 +57,7 @@ final class LanguageCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('l13');
+        return [];
     }
 
     /** The texts of a plugin are in its `languages/`, as its header says. */

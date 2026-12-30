@@ -35,7 +35,7 @@ final class PersonalDataCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('p07', 'p08', 'p13');
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): PersonalDataAdapter

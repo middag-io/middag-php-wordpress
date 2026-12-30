@@ -29,7 +29,7 @@ final class FilesCasesTest extends WordPressTestCase
 
     protected static function known(): array
     {
-        return self::ofTheFramework('f02', 'f23');
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): FilesAdapter
