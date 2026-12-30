@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Http\Session\Fixture\Pages;
 
+use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Inertia\InertiaManager;
@@ -35,10 +36,12 @@ final class PagesController extends AbstractWpController
     public function page(): JsonResponse
     {
         $shared = InertiaManager::getShared();
+        $flash = $shared['flash'] ?? null;
 
         // An Inertia page: the response that shows the shared props.
         return new JsonResponse([
-            'flash' => $shared['flash'] ?? null,
+            // A closure when the framework reads the messages only for the page that shows them.
+            'flash' => $flash instanceof Closure ? $flash() : $flash,
             'errors' => $shared['errors'] ?? null,
             'csrfToken' => $shared['csrfToken'] ?? null,
         ], headers: ['X-Inertia' => 'true']);
