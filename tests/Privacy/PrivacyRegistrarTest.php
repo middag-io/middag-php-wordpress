@@ -15,16 +15,23 @@ namespace Middag\WordPress\Tests\Privacy;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Privacy\PersonalData;
+use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Privacy\Contract\PersonalDataProviderInterface;
+use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Privacy\PrivacyRegistrar;
 use Middag\WordPress\Security\WpCallbackGate;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use Middag\WordPress\Tests\Http\Routing\FrontEntryTestCase;
+use Middag\WordPress\Tests\Privacy\Fixture\LongPlace;
 use Middag\WordPress\Tests\Runtime\Fixture\FrontKernel;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use WP_Error;
+use WP_User;
 
 /**
  * The registrar wires the providers into WordPress's privacy filters, and
@@ -406,6 +413,28 @@ final class PrivacyRegistrarTest extends FrontEntryTestCase
     {
         $this->expectException(InvalidArgumentException::class);
         (new PrivacyRegistrar($this->gate(), new RecordingLogger()))->addProviderFactory('', static fn (): PersonalDataProviderInterface => throw new LogicException('never'));
+    }
+
+    #[Test]
+    public function aPlaceReceivesThePageThatWordPressAsksFor(): void
+    {
+        $user = new WP_User();
+        $user->ID = 5;
+        $GLOBALS['__wp_test_users_by'] = ['email' => ['jane@example.org' => $user]];
+        $GLOBALS['__wp_test_caps'] = ['export_others_personal_data' => true, 'erase_others_personal_data' => true];
+        $places = new PersonalDataPlaces(new PersonalData(new ServiceLocator(['shop.long' => static fn (): LongPlace => new LongPlace()])), new WpRequestFactory(), 'shop');
+        $registrar = new PrivacyRegistrar($this->gate(), new NullLogger(), $places);
+
+        try {
+            foreach ([$registrar->collectExporters([]), $registrar->collectErasers([])] as $callbacks) {
+                $callback = $callbacks['shop:shop.long']['callback'];
+
+                self::assertFalse($callback('jane@example.org', 1)['done']);
+                self::assertTrue($callback('jane@example.org', 2)['done'], 'the second page goes on, and does not start again');
+            }
+        } finally {
+            unset($GLOBALS['__wp_test_users_by']);
+        }
     }
 
     #[Test]

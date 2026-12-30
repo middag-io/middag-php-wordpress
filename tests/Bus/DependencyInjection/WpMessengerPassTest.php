@@ -21,11 +21,13 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
+use Middag\Framework\Privacy\StoredMessagesPlace;
 use Middag\WordPress\Bus\DependencyInjection\WpMessengerPass;
 use Middag\WordPress\Bus\WpFailureRoute;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerTask;
 use Middag\WordPress\Bus\WpRecurringScheduler;
+use Middag\WordPress\Bus\WpStoredMessages;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Runtime\WpComponentContext;
@@ -33,6 +35,7 @@ use Middag\WordPress\Runtime\WpPluginOptions;
 use Middag\WordPress\Tests\Bus\Fixture\ExternalDurableFailureTransportFactory;
 use Middag\WordPress\Tests\Bus\Fixture\Recurring\PruneCommand;
 use Middag\WordPress\Tests\Bus\Fixture\VolatileFailureTransportFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -255,6 +258,35 @@ final class WpMessengerPassTest extends TestCase
         $this->expectExceptionMessage("are not in the framework's catalog, so none would run: " . ConformanceCommand::class);
 
         (new WpMessengerPass('acme', 'acme_messenger_failures'))->process($builder);
+    }
+
+    #[Test]
+    #[DataProvider('storesOfAPlugin')]
+    public function thePlaceOfTheMessagesIsThereWhenThePluginHasAStore(bool $queue, ?string $table, bool $there): void
+    {
+        $builder = $this->builder($queue ? new MessengerOptions(['async' => new TransportOptions('wp-action-scheduler://default'), 'failed' => new TransportOptions(ExternalDurableFailureTransportFactory::SCHEME . 'default')], 'failed') : new MessengerOptions());
+        $builder->register(ExternalDurableFailureTransportFactory::class, ExternalDurableFailureTransportFactory::class)->addTag('messenger.transport_factory');
+        (new WpMessengerPass('acme', $table))->process($builder);
+
+        self::assertSame([$there, $there], [$builder->hasDefinition(WpStoredMessages::class), $builder->hasDefinition(StoredMessagesPlace::class)]);
+
+        if ($there) {
+            self::assertSame($table, $builder->getDefinition(WpStoredMessages::class)->getArgument(1));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{bool, null|string, bool}>
+     */
+    public static function storesOfAPlugin(): iterable
+    {
+        yield 'a queue and a failure table' => [true, 'acme_messenger_failures', true];
+
+        yield 'only a queue' => [true, null, true];
+
+        yield 'only a failure table' => [false, 'acme_messenger_failures', true];
+
+        yield 'neither' => [false, null, false];
     }
 
     private function expectCompileFailure(ContainerBuilder $builder, string $pattern): void

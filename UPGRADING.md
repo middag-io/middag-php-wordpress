@@ -12,6 +12,17 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.25
+
+- **An erasure no longer removes a message whose delivery was lost.** Action Scheduler
+  marks such an action `failed`, and the library runs a copy of it. The privacy tool took it
+  as work that failed for good and erased it, so the work was lost. Now it stays until it
+  runs, and the answer says why. The old action goes in the next erasure.
+  What to do: nothing. An erasure that ran in 2.0.0-rc.24 may have removed work of that
+  person that was waiting to run again.
+- **The copy of a person says in words why a message stays,** in `kept_because`, beside the
+  code in `kept_after_erasure`.
+
 ### 2.0.0-rc.24
 
 Needs `middag-io/framework` 2.0.0-rc.45.

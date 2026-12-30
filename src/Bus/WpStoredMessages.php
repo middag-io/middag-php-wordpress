@@ -33,7 +33,9 @@ use Throwable;
  * the events of WP-Cron and the rows of the failure table, of the current site.
  *
  * Action Scheduler keeps an action that ran, with its whole argument, until its
- * own cleaner removes it, a month later by default. So those are here too.
+ * own cleaner removes it, a month later by default. So those are here too. A `failed`
+ * one is work that will still run ({@see WpRedelivery}): the work that failed for good
+ * is in the failure table, and its action is `canceled`.
  *
  * The queue is read first: a message that fails for good meanwhile is found in the
  * failure table. Reading claims no row.
@@ -88,8 +90,8 @@ final readonly class WpStoredMessages implements StoredMessagesInterface
                 $argument = \is_array($arguments) ? reset($arguments) : null;
 
                 yield $this->message('action-' . $row['id'], $argument, $row['at'], match ($row['status']) {
-                    'failed' => StoredMessageState::Failed,
                     'complete', 'canceled' => StoredMessageState::Done,
+                    // `failed` too: its delivery was lost, and WpRedelivery runs a copy of it.
                     default => StoredMessageState::Queued,
                 }, static fn (): ?bool => ActionSchedulerSupport::forget($row['id']));
             }
