@@ -14,6 +14,8 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.25
 
+Needs `middag-io/framework` 2.0.0-rc.46.
+
 - **An erasure no longer removes a message whose delivery was lost.** Action Scheduler
   marks such an action `failed`, and the library runs a copy of it. The privacy tool took it
   as work that failed for good and erased it, so the work was lost. Now it stays until it
@@ -25,8 +27,24 @@ The 2.0 line is not stable yet, and a release candidate may change the
   time. Now the next run is skipped, with a `warning`, until the queued one ends or fails for
   good. The same is true for `recurring run`. A worker that dies keeps the turn until its
   delivery is repeated and ends, 24 hours at most after the last sign of the work.
+  A copy of the site, or a change of the prefix of its tables, takes the turn along with the
+  other options. The turn has the hour at which it ends, so the copy waits for that hour at
+  the most, and the log has a line then.
   What to do: nothing, unless a plugin needs the runs to overlap: then send the work from a
   WP-Cron hook of its own (`CronRegistrar`).
+- **On a site without Action Scheduler, a message is no longer lost when another one is
+  scheduled during long work.** WordPress keeps every WP-Cron event in one option and writes
+  it whole, from what the process read at its start. So work that ended put the old list
+  back, and what another visit had scheduled meanwhile was gone. Now the list is read again
+  right before each write, for the events of every plugin of the site.
+- **There, two visits at the same moment no longer run one message twice.** One of them takes
+  a lock of the database for the message, and the other leaves it alone. The same holds for
+  work of more than 5 minutes: its copy waits while the work goes on.
+  What to do for these two: nothing. The lock is of the database, so it also holds with a
+  persistent object cache, and in a network each site has its own. On a database with no named
+  locks it does not hold. Handlers stay idempotent: delivery is at least once. Two writes at
+  the very same moment can still lose one event, so a site with many messages uses Action
+  Scheduler.
 - **The copy of a person says in words why a message stays,** in `kept_because`, beside the
   code in `kept_after_erasure`.
 
