@@ -13,8 +13,12 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use Closure;
+use Middag\WordPress\Database\WpNamedLock;
+use Middag\WordPress\Support\CronSupport;
+use Middag\WordPress\Support\GlobalsSupport;
 use Psr\Log\LoggerInterface;
 use Throwable;
+use wpdb;
 
 /**
  * The lease of a message sent on the WP-Cron fallback (WP-010, rules 6 and 12).
@@ -27,7 +31,9 @@ use Throwable;
  * built, removed when the task returns, and left when the task rethrows or
  * the process dies, so it runs as the next attempt. An id runs at most once
  * per process: a lease that was due in the same cron run as its original is
- * skipped.
+ * skipped. It also runs in one process at a time: a second one that reads the
+ * same event, or a lease that comes while the work still goes, leaves it alone.
+ * The lock is of the database connection, so a process that dies frees it.
  *
  * A task that throws never leaves this callback: `wp-cron.php` does not catch,
  * and an exception would stop every due event of the site until the next
@@ -70,6 +76,104 @@ final class WpCronLease
         }
 
         $this->ran[$id] = true;
+        $wpdb = GlobalsSupport::wpdb();
+        $lock = $wpdb instanceof wpdb ? new WpNamedLock($wpdb, $this->component . '_message_' . $id) : null;
+
+        if ($lock?->take() === false) {
+            $this->leaveToTheOther($id, $argument);
+
+            return;
+        }
+
+        try {
+            $this->attempt($id, $argument);
+        } finally {
+            $lock?->release();
+        }
+    }
+
+    /**
+     * The lease of an attempt: the next attempt of the same message.
+     *
+     * @param array<string, mixed> $argument
+     * @param bool                 $started  false for the lease that is written with the message, before any run
+     *
+     * @return array<string, mixed>
+     */
+    public static function leaseOf(array $argument, bool $started = true): array
+    {
+        $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
+
+        // A token, not a flag: WP-Cron drops an event equal to one scheduled
+        // within ten minutes, so each lease must differ from the previous one.
+        return ['redelivery' => $redelivery + 1, 'lease' => $started ? bin2hex(random_bytes(4)) : self::NOT_STARTED . substr(bin2hex(random_bytes(4)), 1)] + $argument;
+    }
+
+    /**
+     * Whether a lease of the message is pending in the cron array.
+     */
+    public static function hasPendingLease(string $hook, string $id): bool
+    {
+        foreach (_get_cron_array() as $hooks) {
+            foreach ($hooks[$hook] ?? [] as $event) {
+                $argument = $event['args'][0] ?? null;
+
+                if (\is_array($argument) && ($argument['id'] ?? null) === $id && isset($argument['lease'])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The WP-Cron side of a failed boot (WP-011, "Failure"): WP-Cron removed
+     * the event before it ran, so the argument is scheduled again with
+     * `redelivery + 1`, unless a lease of the same message is still pending.
+     * Needs no container.
+     *
+     * @param array<string, mixed> $argument
+     */
+    public static function rescheduleAfterFailedBoot(string $component, array $argument): void
+    {
+        $hook = WpMessengerHooks::hookFor($component);
+        $id = $argument['id'] ?? null;
+
+        if (!\is_string($id) || self::hasPendingLease($hook, $id)) {
+            return;
+        }
+
+        $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
+        $copy = ['redelivery' => $redelivery + 1] + $argument;
+
+        wp_schedule_single_event(time() + WpRedelivery::leaseDelay($redelivery), $hook, [$copy], true);
+    }
+
+    /**
+     * Another process runs this message now: two visits read the same event, or the
+     * work outlives its lease. WP-Cron took the event away, so a lease comes back,
+     * for the case that the other one dies.
+     *
+     * @param array<string, mixed> $argument
+     */
+    private function leaveToTheOther(string $id, array $argument): void
+    {
+        $hook = WpMessengerHooks::hookFor($this->component);
+        CronSupport::forgetWhatWasRead();
+
+        // The message itself has one already, written with it or by the other process.
+        if (isset($argument['lease']) && !self::hasPendingLease($hook, $id)) {
+            $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 1;
+            wp_schedule_single_event(time() + WpRedelivery::FAILURE_PERIOD, $hook, [self::leaseOf(['redelivery' => $redelivery - 1] + $argument, self::isOfARun($argument))], true);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $argument
+     */
+    private function attempt(string $id, array $argument): void
+    {
         $hook = WpMessengerHooks::hookFor($this->component);
         $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
 
@@ -152,67 +256,13 @@ final class WpCronLease
             [$at, $lease] = [$until, $later];
         };
 
-        if ($this->run($argument, $moreTime)) {
-            wp_unschedule_event($at, $hook, [$lease]);
+        $ended = $this->run($argument, $moreTime);
+
+        if ($ended) {
+            // All of them: another visit may have left one meanwhile.
+            CronSupport::forgetWhatWasRead();
+            $this->unscheduleLeases($hook, $id, []);
         }
-    }
-
-    /**
-     * The lease of an attempt: the next attempt of the same message.
-     *
-     * @param array<string, mixed> $argument
-     * @param bool                 $started  false for the lease that is written with the message, before any run
-     *
-     * @return array<string, mixed>
-     */
-    public static function leaseOf(array $argument, bool $started = true): array
-    {
-        $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
-
-        // A token, not a flag: WP-Cron drops an event equal to one scheduled
-        // within ten minutes, so each lease must differ from the previous one.
-        return ['redelivery' => $redelivery + 1, 'lease' => $started ? bin2hex(random_bytes(4)) : self::NOT_STARTED . substr(bin2hex(random_bytes(4)), 1)] + $argument;
-    }
-
-    /**
-     * Whether a lease of the message is pending in the cron array.
-     */
-    public static function hasPendingLease(string $hook, string $id): bool
-    {
-        foreach (_get_cron_array() as $hooks) {
-            foreach ($hooks[$hook] ?? [] as $event) {
-                $argument = $event['args'][0] ?? null;
-
-                if (\is_array($argument) && ($argument['id'] ?? null) === $id && isset($argument['lease'])) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * The WP-Cron side of a failed boot (WP-011, "Failure"): WP-Cron removed
-     * the event before it ran, so the argument is scheduled again with
-     * `redelivery + 1`, unless a lease of the same message is still pending.
-     * Needs no container.
-     *
-     * @param array<string, mixed> $argument
-     */
-    public static function rescheduleAfterFailedBoot(string $component, array $argument): void
-    {
-        $hook = WpMessengerHooks::hookFor($component);
-        $id = $argument['id'] ?? null;
-
-        if (!\is_string($id) || self::hasPendingLease($hook, $id)) {
-            return;
-        }
-
-        $redelivery = \is_int($argument['redelivery'] ?? null) ? $argument['redelivery'] : 0;
-        $copy = ['redelivery' => $redelivery + 1] + $argument;
-
-        wp_schedule_single_event(time() + WpRedelivery::leaseDelay($redelivery), $hook, [$copy], true);
     }
 
     /**

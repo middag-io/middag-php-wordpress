@@ -197,7 +197,7 @@ final class PublicRouteRegistrarTest extends FrontEntryTestCase
             ['regex' => '^hooks/(?:[a-z]+)/?$', 'query' => 'index.php?front_fixture_route=webhook', 'after' => 'top'],
             ['regex' => '^tag/(?:[a-z\#]+)/?$', 'query' => 'index.php?front_fixture_route=hash', 'after' => 'top'],
         ], $GLOBALS['__wp_test_rewrite_rules']);
-        self::assertSame(['wp_privacy_personal_data_exporters', 'wp_privacy_personal_data_erasers', 'query_vars', 'redirect_canonical'], array_keys($GLOBALS['__wp_test_filters']));
+        self::assertSame(['wp_privacy_personal_data_exporters', 'wp_privacy_personal_data_erasers', 'query_vars', 'redirect_canonical'], array_values(array_filter(array_keys($GLOBALS['__wp_test_filters']), static fn (string $hook): bool => !str_starts_with($hook, 'pre_'))));
         self::assertSame(['existing', 'front_fixture_route'], $this->registrar()->registerQueryVar(['existing']));
 
         // The plugin kernel's handle() is the only front dispatcher.

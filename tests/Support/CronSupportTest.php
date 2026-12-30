@@ -40,6 +40,14 @@ final class CronSupportTest extends TestCase
     }
 
     #[Test]
+    public function anAnswerOfWhoKeepsTheEventsElsewhereIsLeftAsItIs(): void
+    {
+        self::assertNull(CronSupport::beforeAWrite());
+        self::assertFalse(CronSupport::beforeAWrite(false));
+        self::assertTrue(CronSupport::beforeAWrite(true));
+    }
+
+    #[Test]
     public function nextScheduledReturnsFalseWhenHookIsNotScheduled(): void
     {
         self::assertFalse(CronSupport::nextScheduled('middag_unscheduled'));

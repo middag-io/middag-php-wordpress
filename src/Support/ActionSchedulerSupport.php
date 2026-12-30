@@ -362,7 +362,8 @@ final class ActionSchedulerSupport
     }
 
     /**
-     * Removes an action that ended, with its log.
+     * Removes an action that ended, with its log. A `failed` one did not end: its
+     * message is delivered again.
      *
      * @return null|bool false when it did not end, or runs again, and null when it was no longer there
      *
@@ -372,7 +373,7 @@ final class ActionSchedulerSupport
     {
         $wpdb = self::wpdb();
         $table = self::table($wpdb, 'actionscheduler_actions');
-        $sql = $wpdb->prepare("DELETE FROM {$table} WHERE action_id = %d AND status IN ('complete', 'failed', 'canceled')", $actionId);
+        $sql = $wpdb->prepare("DELETE FROM {$table} WHERE action_id = %d AND status IN ('complete', 'canceled')", $actionId);
         $removed = \is_string($sql) ? $wpdb->query($sql) : false;
 
         if ($removed === false) {
