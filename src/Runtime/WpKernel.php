@@ -915,7 +915,7 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         foreach (self::schemaTables($options) as $table) {
-            $found = $wpdb->get_var((string) $wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+            $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
 
             if ($found !== null || $wpdb->last_error !== '') {
                 return true;
