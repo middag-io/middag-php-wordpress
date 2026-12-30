@@ -95,18 +95,20 @@ final class PersonalDataPlacesTest extends TestCase
         $exporters = apply_filters('wp_privacy_personal_data_exporters', []);
         $erasers = apply_filters('wp_privacy_personal_data_erasers', []);
 
-        self::assertEqualsCanonicalizing(['places:shop.notes', 'places:shop.orders'], array_keys($exporters));
-        self::assertEqualsCanonicalizing(['places:shop.notes', 'places:shop.orders'], array_keys($erasers));
+        self::assertEqualsCanonicalizing(['places:middag.sessions', 'places:shop.notes', 'places:shop.orders'], array_keys($exporters));
+        self::assertEqualsCanonicalizing(['places:middag.sessions', 'places:shop.notes', 'places:shop.orders'], array_keys($erasers));
     }
 
     #[Test]
-    public function aPluginWithNoPlaceAddsNothing(): void
+    public function aPluginWithNoPlaceOfItsOwnHasTheOneOfItsSessions(): void
     {
         WpKernel::resetAll();
         remove_all_filters('wp_privacy_personal_data_exporters');
         AcmeTransactionKernel::init();
 
-        self::assertFalse(has_filter('wp_privacy_personal_data_exporters'));
+        $exporters = array_keys(apply_filters('wp_privacy_personal_data_exporters', []));
+        self::assertCount(1, $exporters);
+        self::assertStringEndsWith(':middag.sessions', $exporters[0]);
     }
 
     #[Test]
@@ -292,11 +294,11 @@ final class PersonalDataPlacesTest extends TestCase
         $filter = $operation === 'export' ? 'wp_privacy_personal_data_exporters' : 'wp_privacy_personal_data_erasers';
         $index = (int) array_search('places:' . $place, array_keys(apply_filters($filter, [])), true) + 1;
 
-        if ($this->request > 0) {
+        if ($this->request > 0 && $page === 1) {
             wp_delete_post($this->request, true);
         }
 
-        $request = wp_create_user_request(self::EMAIL, $operation === 'export' ? 'export_personal_data' : 'remove_personal_data', [], 'confirmed');
+        $request = $page > 1 ? $this->request : wp_create_user_request(self::EMAIL, $operation === 'export' ? 'export_personal_data' : 'remove_personal_data', [], 'confirmed');
         self::assertIsInt($request);
         $this->request = $request;
 

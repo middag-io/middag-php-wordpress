@@ -32,9 +32,10 @@ use wpdb;
  * available again.
  *
  * The table keeps the content of each failed message until somebody retries or
- * removes it, and the library runs no retention over it. A payload carries ids,
- * never personal data or a secret; the plugin sets the retention, and includes
- * the table in its eraser when a payload identifies a person (rule 21).
+ * removes it, and the library runs no retention over it. A payload never carries
+ * a secret, and the plugin sets the retention. The table is in the privacy tool of
+ * WordPress by itself; a message that carries data of a person says whose it is
+ * (rule 21).
  *
  * @api
  */

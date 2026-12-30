@@ -16,8 +16,10 @@ use JsonException;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Privacy\PlaceFailedException;
+use Middag\Framework\Privacy\StoredMessagesPlace;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
+use Middag\WordPress\Support\TransientSupport;
 use Middag\WordPress\Support\UserSupport;
 use WP_Error;
 use WP_User_Request;
@@ -34,8 +36,15 @@ use WP_User_Request;
  */
 final readonly class PersonalDataPlaces
 {
-    /** The items of one page: WordPress asks again until a page says it is the last. */
-    public const int PAGE = 100;
+    /** The seconds that a page has to ask for the next one. */
+    private const int STATE_LIFETIME = 3600;
+
+    /** What the reasons of the stored messages say to who reads the answer. */
+    private const array BECAUSE = [
+        'only_sent' => 'the person only sent these messages, and what they carry may be about another person',
+        'queued' => 'these messages will still run, and are gone after it; if one fails, ask again',
+        'retrying' => 'these messages are being repeated now, and are gone when it works; if one fails, ask again',
+    ];
 
     /**
      * @param string $component the plugin, in the key and in the items of each place: two plugins may have a place of the same name
@@ -84,26 +93,24 @@ final readonly class PersonalDataPlaces
         }
 
         $key = $this->component . ':' . $place;
-        $first = (max(1, $page) - 1) * self::PAGE;
-        $done = true;
+        $state = $this->resume('export', $key, $person, $page);
+
+        if ($state instanceof WP_Error) {
+            return $state;
+        }
+
+        $before = (int) ($state['items'] ?? 0);
 
         try {
-            foreach ($this->personalData->exportFrom($place, $person) as $index => $item) {
-                if ($this->closeFiles($item)) {
-                    return new WP_Error('personal_data_file', sprintf('The personal data of "%s" has a file, which the export of WordPress cannot carry.', $place), ['status' => 500]);
-                }
+            $part = $this->personalData->exportPart($place, $person, $state['next'] ?? null);
 
-                if ($index < $first) {
-                    continue;
-                }
+            // All of them first: an item that is refused leaves no file open.
+            if ($this->closeFiles($part->items)) {
+                return new WP_Error('personal_data_file', sprintf('The personal data of "%s" has a file, which the export of WordPress cannot carry.', $place), ['status' => 500]);
+            }
 
-                if (\count($data) === self::PAGE) {
-                    $done = false;
-
-                    break;
-                }
-
-                $data[] = ['group_id' => $key, 'group_label' => $key, 'item_id' => $key . '-' . ($index + 1), 'data' => $this->fields($item)];
+            foreach ($part->items as $index => $item) {
+                $data[] = ['group_id' => $key, 'group_label' => $key, 'item_id' => $key . '-' . ($before + $index + 1), 'data' => $this->fields($item)];
             }
         } catch (JsonException) {
             return new WP_Error('personal_data_unreadable', sprintf('The personal data of "%s" has a value that cannot be written as text.', $place), ['status' => 500]);
@@ -111,13 +118,17 @@ final readonly class PersonalDataPlaces
             return new WP_Error('personal_data_failed', sprintf('The personal data of "%s" could not be exported. The log of the plugin has the failure.', $place), ['status' => 500]);
         }
 
-        return ['data' => $data, 'done' => $done];
+        if ($part->next !== null) {
+            $this->goOn('export', $key, $person, $page, ['next' => $part->next, 'items' => $before + \count($data)]);
+        }
+
+        return ['data' => $data, 'done' => $part->next === null];
     }
 
     /**
-     * @return array{items_removed: bool, items_retained: bool, messages: list<string>, done: true}|WP_Error
+     * @return array{items_removed: bool, items_retained: bool, messages: list<string>, done: bool}|WP_Error
      */
-    public function erase(string $place, string $email): array|WP_Error
+    public function erase(string $place, string $email, int $page): array|WP_Error
     {
         if (!UserSupport::currentUserCan('erase_others_personal_data')) {
             return new WP_Error('forbidden', 'Sorry, you are not allowed to erase this personal data.', ['status' => 403]);
@@ -133,23 +144,98 @@ final readonly class PersonalDataPlaces
             return ['items_removed' => false, 'items_retained' => false, 'messages' => [sprintf('No account has this e-mail, so "%s" was not searched.', $place)], 'done' => true];
         }
 
+        $key = $this->component . ':' . $place;
+        $state = $this->resume('erase', $key, $person, $page);
+
+        if ($state instanceof WP_Error) {
+            return $state;
+        }
+
         try {
-            $erasure = $this->personalData->eraseFrom($place, $person);
+            $part = $this->personalData->erasePart($place, $person, $state['next'] ?? null);
         } catch (PlaceFailedException) {
             return new WP_Error('personal_data_failed', sprintf('The personal data of "%s" could not be erased. The log of the plugin has the failure. Ask again to complete it.', $place), ['status' => 500]);
         }
 
-        $messages = [];
+        $erasure = $part->erasure;
+        $kept = $this->add($state['kept'] ?? [], $erasure->kept);
+        $expiring = $this->add($state['expiring'] ?? [], $erasure->expiring);
+        $removed = $erasure->erased + $erasure->anonymized + $erasure->detached > 0;
 
-        foreach ($erasure->kept as $reason => $count) {
-            $messages[] = sprintf('"%s" kept %d item(s): %s.', $place, $count, $reason);
+        // WordPress adds up the answers, and shows every message: they are said once, at the end.
+        if ($part->next !== null) {
+            $this->goOn('erase', $key, $person, $page, ['next' => $part->next, 'kept' => $kept, 'expiring' => $expiring]);
+
+            return ['items_removed' => $removed, 'items_retained' => $kept !== [] || $expiring !== [], 'messages' => [], 'done' => false];
         }
 
-        foreach ($erasure->expiring as $days => $count) {
+        $messages = [];
+
+        foreach ($kept as $reason => $count) {
+            $messages[] = sprintf('"%s" kept %d item(s): %s.', $place, $count, ($place === StoredMessagesPlace::name() ? self::BECAUSE[$reason] ?? null : null) ?? $reason);
+        }
+
+        foreach ($expiring as $days => $count) {
             $messages[] = sprintf('"%s" has %d item(s) that are gone by themselves within %d day(s).', $place, $count, $days);
         }
 
-        return ['items_removed' => $erasure->erased + $erasure->anonymized + $erasure->detached > 0, 'items_retained' => $messages !== [], 'messages' => $messages, 'done' => true];
+        return ['items_removed' => $removed, 'items_retained' => $messages !== [], 'messages' => $messages, 'done' => true];
+    }
+
+    /**
+     * What the page before left for this one: nothing for the first page. Without
+     * it the place is not read from the start, which would repeat items, and the
+     * request stops, so it is never taken as complete.
+     *
+     * @return array{next?: string, items?: int, kept?: array<string, int>, expiring?: array<int, int>}|WP_Error
+     */
+    private function resume(string $operation, string $key, int $person, int $page): array|WP_Error
+    {
+        if ($page <= 1) {
+            return [];
+        }
+
+        $state = TransientSupport::get($this->stateName($operation, $key, $person, $page));
+
+        return \is_array($state) && \is_string($state['next'] ?? null)
+            ? $state
+            : new WP_Error('personal_data_restart', sprintf('Where the page before stopped in "%s" is not known any more. Ask again from the start.', $key), ['status' => 409]);
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     */
+    private function goOn(string $operation, string $key, int $person, int $page, array $state): void
+    {
+        TransientSupport::set($this->stateName($operation, $key, $person, max(1, $page) + 1), $state, self::STATE_LIFETIME);
+    }
+
+    /**
+     * Of one page of one request by one administrator, so two that run together
+     * never take the place of each other.
+     */
+    private function stateName(string $operation, string $key, int $person, int $page): string
+    {
+        $request = $this->requests->fromGlobals(WpSurface::Admin)->request->getInt('id');
+
+        return 'middaglib_privacy_' . hash('xxh128', implode('|', [$operation, $key, $person, $page, $request, get_current_user_id()]));
+    }
+
+    /**
+     * @template TKey of array-key
+     *
+     * @param array<TKey, int> $totals
+     * @param array<TKey, int> $more
+     *
+     * @return array<TKey, int>
+     */
+    private function add(array $totals, array $more): array
+    {
+        foreach ($more as $reason => $count) {
+            $totals[$reason] = ($totals[$reason] ?? 0) + $count;
+        }
+
+        return $totals;
     }
 
     /**

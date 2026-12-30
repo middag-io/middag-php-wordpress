@@ -14,6 +14,21 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.24
 
+Needs `middag-io/framework` 2.0.0-rc.45.
+
+- **The messages and the sessions of the plugin are in the privacy tool of WordPress,** as
+  `acme-shop:middag.messages` (a plugin with a queue or a failure table) and
+  `acme-shop:middag.sessions` (every plugin). An export has the messages that carry data of
+  the person, the name and the time of the ones that the person only sent, and until when
+  each session of the plugin is valid. An erasure removes the sessions and the messages of
+  the person that failed, and also the ones that ran: Action Scheduler keeps each one, with
+  what it carries, for about a month. What will still run stays, and the answer says why.
+  What to do: a message that carries data of a person, and not only ids, implements
+  `PersonalMessageInterface` of the framework; without it only who sent it is found. If your
+  eraser already covers the failure table, take that part out, or give your place the name
+  `middag.messages`, so nothing is counted twice. A test that lists the exporters or the
+  erasers has one or two more. After an erasure the person is still logged in to WordPress,
+  and what your plugin kept in the session is gone.
 - **The names `MIDDAGLIB_*` and `middaglib_*` are no longer read for a setting,** and nothing
   warns. `WpConfigResolver` has no default prefix, and takes two arguments.
   What to do: before the update, save each setting under the name of the component

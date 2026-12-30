@@ -19,6 +19,7 @@ use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Privacy\PersonalDataPlaces;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\NotesPlace;
 use Middag\WordPress\Tests\Integration\Privacy\Fixture\Places\OrdersPlace;
+use Middag\WordPress\Tests\Privacy\Fixture\LongPlace;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -59,7 +60,7 @@ final class PersonalDataPlacesTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_user_requests'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $_POST['id']);
+        unset($GLOBALS['__wp_test_users_by'], $GLOBALS['__wp_test_caps'], $GLOBALS['__wp_test_user_requests'], $GLOBALS['__wp_test_did_action'], $GLOBALS['__wp_test_options'], $GLOBALS['__wp_test_transients'], $GLOBALS['__wp_test_transient_deadline'], $_POST['id']);
         OrdersPlace::$orders = [];
         NotesPlace::$erasure = null;
         NotesPlace::$notes = [];
@@ -91,9 +92,44 @@ final class PersonalDataPlacesTest extends TestCase
     {
         yield 'one item' => [1, 1];
 
-        yield 'a full page' => [PersonalDataPlaces::PAGE, 1];
+        yield 'a full page' => [100, 1];
 
-        yield 'one more than a page' => [PersonalDataPlaces::PAGE + 1, 2];
+        yield 'one more than a page' => [100 + 1, 2];
+    }
+
+    #[Test]
+    public function anErasureInPartsSaysWhatStaysOnceWithTheWholeCount(): void
+    {
+        $answers = [$this->longPlace()->erase('shop.long', self::EMAIL, 1), $this->longPlace()->erase('shop.long', self::EMAIL, 2)];
+
+        self::assertSame([
+            ['items_removed' => true, 'items_retained' => true, 'messages' => [], 'done' => false],
+            ['items_removed' => false, 'items_retained' => true, 'messages' => ['"shop.long" kept 3 item(s): tax_law.'], 'done' => true],
+        ], $answers);
+    }
+
+    #[Test]
+    public function aPartWithNoItemIsNotTheLastOne(): void
+    {
+        $first = $this->longPlace()->export('shop.long', self::EMAIL, 1);
+        $last = $this->longPlace()->export('shop.long', self::EMAIL, 2);
+
+        self::assertSame(['data' => [], 'done' => false], $first);
+        self::assertIsArray($last);
+        self::assertTrue($last['done']);
+        self::assertSame(['shop:shop.long-1'], array_column($last['data'], 'item_id'));
+    }
+
+    #[Test]
+    public function aPageThatDoesNotKnowWhereToGoOnIsAnError(): void
+    {
+        $this->longPlace()->erase('shop.long', self::EMAIL, 1);
+        $GLOBALS['__wp_test_transients'] = [];
+
+        foreach ([$this->longPlace()->export('shop.long', self::EMAIL, 2), $this->longPlace()->erase('shop.long', self::EMAIL, 2)] as $answer) {
+            self::assertInstanceOf(WP_Error::class, $answer);
+            self::assertSame('personal_data_restart', $answer->get_error_code());
+        }
     }
 
     #[Test]
@@ -139,7 +175,7 @@ final class PersonalDataPlacesTest extends TestCase
         $user->ID = 5;
         $GLOBALS['__wp_test_users_by'] = ['email' => [self::EMAIL => $user]];
 
-        foreach ([$this->places->export('shop.orders', self::EMAIL, 1), $this->places->erase('shop.orders', self::EMAIL)] as $answer) {
+        foreach ([$this->places->export('shop.orders', self::EMAIL, 1), $this->places->erase('shop.orders', self::EMAIL, 1)] as $answer) {
             self::assertInstanceOf(WP_Error::class, $answer);
             self::assertSame('personal_data_other_account', $answer->get_error_code());
         }
@@ -153,7 +189,7 @@ final class PersonalDataPlacesTest extends TestCase
         NotesPlace::$fails = true;
         NotesPlace::$notes = [['text' => 'half']];
 
-        foreach ([$this->places->export('shop.notes', self::EMAIL, 1), $this->places->erase('shop.notes', self::EMAIL)] as $answer) {
+        foreach ([$this->places->export('shop.notes', self::EMAIL, 1), $this->places->erase('shop.notes', self::EMAIL, 1)] as $answer) {
             self::assertInstanceOf(WP_Error::class, $answer);
             self::assertSame('personal_data_failed', $answer->get_error_code());
             self::assertStringContainsString('shop.notes', $answer->get_error_message());
@@ -181,12 +217,12 @@ final class PersonalDataPlacesTest extends TestCase
 
         self::assertSame(
             ['items_removed' => true, 'items_retained' => true, 'messages' => ['"shop.orders" kept 2 item(s): tax_law.'], 'done' => true],
-            $this->places->erase('shop.orders', self::EMAIL),
+            $this->places->erase('shop.orders', self::EMAIL, 1),
         );
         self::assertSame([6], array_keys(OrdersPlace::$orders));
 
         OrdersPlace::$invoices = 0;
-        self::assertSame(['items_removed' => false, 'items_retained' => false, 'messages' => [], 'done' => true], $this->places->erase('shop.orders', self::EMAIL), 'again, with nothing left');
+        self::assertSame(['items_removed' => false, 'items_retained' => false, 'messages' => [], 'done' => true], $this->places->erase('shop.orders', self::EMAIL, 1), 'again, with nothing left');
     }
 
     #[Test]
@@ -196,7 +232,7 @@ final class PersonalDataPlacesTest extends TestCase
 
         self::assertSame(
             ['items_removed' => true, 'items_retained' => true, 'messages' => ['"shop.notes" has 3 item(s) that are gone by themselves within 7 day(s).'], 'done' => true],
-            $this->places->erase('shop.notes', self::EMAIL),
+            $this->places->erase('shop.notes', self::EMAIL, 1),
         );
     }
 
@@ -204,7 +240,7 @@ final class PersonalDataPlacesTest extends TestCase
     public function anEmailWithNoAccountReachesNobody(): void
     {
         self::assertSame(['data' => [], 'done' => true], $this->places->export('shop.orders', 'nobody@example.org', 1));
-        self::assertSame(['No account has this e-mail, so "shop.orders" was not searched.'], $this->places->erase('shop.orders', 'nobody@example.org')['messages']);
+        self::assertSame(['No account has this e-mail, so "shop.orders" was not searched.'], $this->places->erase('shop.orders', 'nobody@example.org', 1)['messages']);
         self::assertCount(2, OrdersPlace::$orders);
     }
 
@@ -213,10 +249,15 @@ final class PersonalDataPlacesTest extends TestCase
     {
         $GLOBALS['__wp_test_caps'] = ['export_others_personal_data' => true];
         self::assertIsArray($this->places->export('shop.orders', self::EMAIL, 1));
-        self::assertInstanceOf(WP_Error::class, $this->places->erase('shop.orders', self::EMAIL));
+        self::assertInstanceOf(WP_Error::class, $this->places->erase('shop.orders', self::EMAIL, 1));
 
         $GLOBALS['__wp_test_caps'] = ['erase_others_personal_data' => true];
         self::assertInstanceOf(WP_Error::class, $this->places->export('shop.orders', self::EMAIL, 1));
         self::assertCount(2, OrdersPlace::$orders);
+    }
+
+    private function longPlace(): PersonalDataPlaces
+    {
+        return new PersonalDataPlaces(new PersonalData(new ServiceLocator(['shop.long' => static fn (): LongPlace => new LongPlace()])), new WpRequestFactory(), 'shop');
     }
 }
