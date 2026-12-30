@@ -50,6 +50,7 @@ final class NetworkLifecycleTest extends TestCase
     {
         NetworkKernel::$throw = false;
         NetworkKernel::$throwOnSite = 0;
+        NetworkKernel::$dropTables = false;
         foreach ($this->created as $siteId) {
             if (get_site($siteId) instanceof WP_Site) {
                 wp_delete_site($siteId);
@@ -317,8 +318,8 @@ final class NetworkLifecycleTest extends TestCase
         NetworkKernel::activate(true);
         NetworkKernel::uninstall();
 
-        // The uninstall keeps the tables of the plugin and forgets their
-        // version, so the reinstall goes over them again.
+        // The uninstall keeps the tables of the plugin and their version, so
+        // the reinstall is not behind: the failure table still comes back.
         NetworkKernel::activate(true);
 
         foreach ([1, $two] as $siteId) {
@@ -327,7 +328,7 @@ final class NetworkLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function theUninstallTakesTheVersionAndTheVisitorsOfEverySite(): void
+    public function theUninstallTakesTheVisitorsOfEverySiteAndTheVersionOnlyWithTheTables(): void
     {
         $two = $this->site('visitors');
         NetworkKernel::activate(true);
@@ -343,8 +344,16 @@ final class NetworkLifecycleTest extends TestCase
         foreach ([1, $two] as $siteId) {
             self::assertFalse($this->onSite($siteId, static fn (): mixed => get_transient($name)), 'a visitor on site ' . $siteId);
             self::assertSame('{}', $this->onSite($siteId, static fn (): mixed => get_transient($other)), 'the visitor of another plugin');
-            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_schema_version')), 'the version on site ' . $siteId);
+            self::assertSame('1', (string) $this->onSite($siteId, static fn (): mixed => get_option('netk_schema_version')), 'the version of the tables that stay on site ' . $siteId);
             $this->onSite($siteId, static fn (): bool => delete_transient($other));
+        }
+
+        NetworkKernel::$dropTables = true;
+        NetworkKernel::uninstall();
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->tableExists($siteId, 'netk_notes'));
+            self::assertFalse($this->onSite($siteId, static fn (): mixed => get_option('netk_schema_version')), 'the version on site ' . $siteId);
         }
     }
 

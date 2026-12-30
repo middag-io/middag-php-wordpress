@@ -37,6 +37,9 @@ final class NetworkKernel extends FixturePluginKernel
     /** The site whose onActivate() throws; 0 for none. */
     public static int $throwOnSite = 0;
 
+    /** Whether the uninstall takes the data of the plugin too. */
+    public static bool $dropTables = false;
+
     protected static function plugin(): WpPluginOptions
     {
         return new WpPluginOptions(
@@ -81,5 +84,9 @@ final class NetworkKernel extends FixturePluginKernel
     protected static function onUninstall(): void
     {
         self::$sites[] = 'uninstall@' . get_current_blog_id();
+
+        if (self::$dropTables) {
+            $GLOBALS['wpdb']->query('DROP TABLE ' . $GLOBALS['wpdb']->prefix . 'netk_notes');
+        }
     }
 }

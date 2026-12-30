@@ -370,7 +370,7 @@ abstract class WpKernel implements HostKernelInterface
      * actions, events, options and failure table, and the dump directory),
      * the plugin's {@see onUninstall()} and the clearing of the session
      * sweep. On a network, a site that fails is logged and the next one runs;
-     * on a single install the failure reaches WordPress. It removes the version of the tables and the sessions of the plugin. It keeps the protected store (`WpPrivateFilesystem`): the files
+     * on a single install the failure reaches WordPress. It removes the sessions of the plugin, and the version of its tables when none of them is left. It keeps the protected store (`WpPrivateFilesystem`): the files
      * are the plugin's data, which only the plugin may decide to delete.
      */
     final public static function uninstall(): void
@@ -734,8 +734,8 @@ abstract class WpKernel implements HostKernelInterface
     /**
      * The uninstall of the current site: the cleanup that needs no container,
      * the plugin's step, and then what a boot during it may have written, which
-     * goes also when that step throws: the session sweep, the sessions and the
-     * version of the tables.
+     * goes also when that step throws: the session sweep, the sessions and, when
+     * no table of the plugin is left, the version of the tables.
      */
     private static function uninstallSite(WpPluginOptions $options): void
     {
@@ -745,7 +745,10 @@ abstract class WpKernel implements HostKernelInterface
             static::onUninstall();
         } finally {
             CronSupport::clearScheduledHook(WpSessionGarbageCollector::hookFor($options->componentName));
-            delete_option($options->versionOption());
+
+            if (!self::hasTablesLeft($options)) {
+                delete_option($options->versionOption());
+            }
 
             if (GlobalsSupport::wpdb() instanceof wpdb) {
                 (new WpSessionGarbageCollector(new WpComponentContext($options->componentName, '')))->removeAll();
@@ -895,6 +898,31 @@ abstract class WpKernel implements HostKernelInterface
             $names->physical(...),
             (new SchemaBuilder())->loadFromClasses(static::schemaClasses())->tables(),
         ));
+    }
+
+    /**
+     * Whether a table of the plugin is still on the site. While one is, its version
+     * stays: from version 0, a reinstall would run over the data that is there a
+     * step of the plugin that is not to be repeated. A database that does not
+     * answer counts as one left.
+     */
+    private static function hasTablesLeft(WpPluginOptions $options): bool
+    {
+        $wpdb = GlobalsSupport::wpdb();
+
+        if (!$wpdb instanceof wpdb) {
+            return true;
+        }
+
+        foreach (self::schemaTables($options) as $table) {
+            $found = $wpdb->get_var((string) $wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+
+            if ($found !== null || $wpdb->last_error !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

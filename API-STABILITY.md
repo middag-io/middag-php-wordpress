@@ -455,10 +455,10 @@ switched to: a plugin that looped over the network itself in them, or in a
 deactivation wrapper around `deactivate()`, drops the loop and moves its
 deactivation work to `onDeactivate()`.
 
-Reinstall: the uninstall drops the failure table and the option with the schema
-version, and keeps the tables of the plugin. A reinstall over them is an install:
-`dbDelta()` goes over the tables again, after `beforeSchemaUpgrade()` with 0 as the
-version they are from. The activation now creates the failure table when it is
+Reinstall: the uninstall drops the failure table and keeps the tables of the
+plugin with their schema version, so a reinstall repeats no step of
+`beforeSchemaUpgrade()` over the data. When `onUninstall()` drops every table, the
+version goes too. The activation now creates the failure table when it is
 missing, whatever the version, with the new
 `WpSchemaUpgrader::ensureFailureTable()`; before, a reinstall that was not
 behind ran without it.

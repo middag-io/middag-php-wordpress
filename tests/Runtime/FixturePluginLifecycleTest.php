@@ -191,6 +191,24 @@ final class FixturePluginLifecycleTest extends DumpTestCase
     }
 
     #[Test]
+    public function theVersionOfTheTablesGoesOnlyWhenNoTableIsLeft(): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 3;
+        $GLOBALS['__wp_test_options']['lifecycle_schema_version'] = 3;
+        $wpdb = $GLOBALS['wpdb'];
+        self::assertInstanceOf(FakeSchemaWpdb::class, $wpdb);
+        $wpdb->tables = ['wp_lifecycle_widgets' => ['columns' => ['id'], 'indexes' => []]];
+
+        LifecycleKernel::uninstall();
+        self::assertSame(3, $GLOBALS['__wp_test_options']['lifecycle_schema_version'] ?? null, 'the data is there, and so is its version');
+
+        $wpdb->tables = [];
+        LifecycleKernel::uninstall();
+        self::assertArrayNotHasKey('lifecycle_schema_version', $GLOBALS['__wp_test_options']);
+    }
+
+    #[Test]
     public function aPluginWithADumpAddsItsTestToSiteHealth(): void
     {
         $GLOBALS['__wp_test_filters'] = [];
