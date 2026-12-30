@@ -12,6 +12,15 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.24
+
+- **The names `MIDDAGLIB_*` and `middaglib_*` are no longer read for a setting,** and nothing
+  warns. `WpConfigResolver` has no default prefix, and takes two arguments.
+  What to do: before the update, save each setting under the name of the component
+  (`ACME_SHOP_*` or `acme_shop_*`), and give the two prefixes where you build or register
+  the class. Look first at the test sites: one without `ACME_SHOP_MAIL_SAFE_ADDRESS` or
+  `acme_shop_mail_safe_address` stops sending its e-mails.
+
 ### 2.0.0-rc.23
 
 Needs `middag-io/framework` 2.0.0-rc.44. Read

@@ -24,7 +24,6 @@ use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
-use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\HostKernelInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
@@ -47,7 +46,6 @@ use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
-use Middag\WordPress\Config\WpConfigResolver;
 use Middag\WordPress\Cron\CronEventMemory;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
@@ -1207,8 +1205,6 @@ abstract class WpKernel implements HostKernelInterface
         // 6. The plugin's explicit definitions win over discovery.
         static::services($builder);
 
-        self::warnSharedSettings($builder);
-
         // 7. The framework defaults, each guarded so a binding above wins.
         array_push($facades, ...FrameworkDefaults::register($builder, [...$facades, static::hookFacade()], false));
 
@@ -1257,32 +1253,6 @@ abstract class WpKernel implements HostKernelInterface
         }
 
         return $builder;
-    }
-
-    /**
-     * One `warning` per build when the plugin registered the settings reader with
-     * no prefix (WP-002): every plugin that does it reads the same
-     * `middaglib_` options and `MIDDAGLIB_` variables, so one gets the values
-     * of another.
-     */
-    private static function warnSharedSettings(ContainerBuilder $builder): void
-    {
-        if (!$builder->hasDefinition(ConfigResolverInterface::class)) {
-            return;
-        }
-
-        $definition = $builder->getDefinition(ConfigResolverInterface::class);
-
-        if ($definition->getClass() !== WpConfigResolver::class || $definition->getArguments() !== []) {
-            return;
-        }
-
-        LoggerWithoutContainer::create()->warning('The plugin {plugin} gave its settings no name of its own and reads the names every such plugin shares, {environment}* and {option}*: register {interface} as WpConfigResolver with the prefixes of the plugin.', [
-            'plugin' => static::class,
-            'environment' => 'MIDDAGLIB_',
-            'option' => 'middaglib_',
-            'interface' => ConfigResolverInterface::class,
-        ]);
     }
 
     /**

@@ -276,12 +276,8 @@ What the host must still do at boot:
   | `DiagnosticsRegistry` | filter `middaglib_diagnostics` | `$filterName` |
   | `DoctorCommandRegistrar` | WP-CLI root `middaglib` (`wp middaglib doctor`) | `$root` |
 
-  The settings that a plugin saved under `MIDDAGLIB_*` and `middaglib_*`, the
-  default before 2.0.0-rc.23, are still read when the plugin has none under its
-  own name, with one `warning` a day for each. A variable wins over an option,
-  also an old variable over a new option. Two plugins that both have old
-  settings there still read the same value, until each has its own. For another
-  prefix, register the class in `services()`; it then reads only that one:
+  A plugin reads only the settings under its own prefix, and a variable wins over
+  an option. For another prefix, register the class in `services()`:
 
   ```php
   $builder->register(ConfigResolverInterface::class, WpConfigResolver::class)
