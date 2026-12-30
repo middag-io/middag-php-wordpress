@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-rc.26](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.25...v2.0.0-rc.26) (2026-12-30)
+
+
+### Features
+
+* **http:** need the framework 2.0.0-rc.48 ([3df94b5](https://github.com/middag-io/middag-php-wordpress/commit/3df94b59f983866118055d9fab4b86729005b0e0))
+* **http:** need the framework that keeps a notice for the page that shows it ([7839b54](https://github.com/middag-io/middag-php-wordpress/commit/7839b54610721a84de73695ae29f85c441c17c06))
+
+
+### Bug Fixes
+
+* **mail:** use our own text when wp_mail() does not send ([dd52d7d](https://github.com/middag-io/middag-php-wordpress/commit/dd52d7dd3a5c032735389257e7ce5f7ef0f87992))
+
+
+### Refactoring
+
+* **http:** leave the waiting notices to the framework ([0523784](https://github.com/middag-io/middag-php-wordpress/commit/05237849ae479cc685053af4f1533798eb867619))
+
 ## [2.0.0-rc.25](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.24...v2.0.0-rc.25) (2026-12-30)
 
 
