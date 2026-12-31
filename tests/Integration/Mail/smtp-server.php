@@ -10,9 +10,9 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-// php smtp-server.php: a mail server on a free port, which it prints. It takes every
+// php smtp-server.php [file]: a mail server on a free port, which it prints. It takes every
 // message, and answers nothing to one with the subject "silence": the connection stays
-// open, as when a server hangs.
+// open, as when a server hangs. With a file, it keeps there what it took.
 
 $server = stream_socket_server('tcp://127.0.0.1:0');
 echo parse_url('tcp://' . stream_socket_get_name($server, false), PHP_URL_PORT), "\n";
@@ -46,6 +46,10 @@ while (true) {
             $clients[$id]['data'] .= $line;
 
             if ($line === ".\r\n") {
+                if (isset($argv[1])) {
+                    file_put_contents($argv[1], $clients[$id]['data'], FILE_APPEND);
+                }
+
                 $isSilent = str_contains($clients[$id]['data'], 'Subject: silence');
                 $clients[$id]['data'] = $isSilent ? '' : null;
                 if (!$isSilent) {
