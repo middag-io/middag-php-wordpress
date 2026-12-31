@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Filesystem;
 
 use Middag\WordPress\Filesystem\WpPrivateFilesystem;
+use Middag\WordPress\Runtime\WpComponentContext;
+use Middag\WordPress\Runtime\WpContainerCache;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +30,8 @@ use RuntimeException;
  * The store is opened to every reader for the request only, so that the rule,
  * not a file mode, is what refuses it; each server also serves the same file
  * without the rule (200) and a file outside the store (200), so a refusal for
- * any other reason fails the test. Run by the `private-store-over-http` job
+ * any other reason fails the test. The directory of the container dump (WP-011,
+ * control b) goes through the same proof. Run by the `private-store-over-http` job
  * of the CI (`--group private-store-over-http`), which has Docker; the
  * integration matrix excludes the group.
  *
@@ -49,7 +52,10 @@ final class PrivateStoreNotServedTest extends TestCase
     /** @var list<string> the files this test created outside the store */
     private array $paths = [];
 
-    /** The store directory this test created, removed with its files. */
+    /** The directory under the uploads that holds what the test wrote. */
+    private string $area = '';
+
+    /** The directory of the area this test created, removed with its files. */
     private ?string $store = null;
 
     /** Whether the area existed before the test; when not, the test removes it. */
@@ -65,7 +71,7 @@ final class PrivateStoreNotServedTest extends TestCase
             @unlink($path);
         }
 
-        $area = $this->area();
+        $area = $this->area;
 
         if ($this->store !== null) {
             self::removeTree($this->store, $area);
@@ -83,11 +89,38 @@ final class PrivateStoreNotServedTest extends TestCase
     {
         // The uploads directory of the suite's WordPress, as a site has it.
         self::assertTrue(wp_mkdir_p(wp_upload_dir()['basedir']));
-        $this->areaExisted = is_dir($this->area());
+        $this->useArea(WpPrivateFilesystem::AREA);
         $store = new WpPrivateFilesystem('store-http-' . bin2hex(random_bytes(3)));
         $store->write('secret.txt', 'the stored secret');
 
         $file = $this->storedPath($store, 'secret.txt');
+        $this->store = \dirname($file);
+        $this->assertNotServed($file);
+    }
+
+    #[Test]
+    public function theContainerDumpAnswers403Or404OverHttp(): void
+    {
+        self::assertTrue(wp_mkdir_p(wp_upload_dir()['basedir']));
+        $this->useArea('middaglib-cache');
+        $slug = 'dump-http-' . bin2hex(random_bytes(3));
+        $directory = WpContainerCache::defaultDirectory($slug);
+        self::assertNotNull($directory);
+        $this->store = $this->area . '/' . $slug;
+        self::assertTrue((new WpContainerCache(new WpComponentContext('acme', '1.0.0'), $directory, str_repeat('0', 16), false))->ensureDirectory());
+
+        // The two servers run no PHP, so a dump that is served is read as text.
+        $file = $directory . '/MiddagWpContainer_acme_00000000_0000000000000000.php';
+        file_put_contents($file, "<?php defined('ABSPATH') || exit;");
+        $this->assertNotServed($file);
+    }
+
+    /**
+     * Refused by Apache, through the deny files, and by nginx, through the
+     * documented rule, and served by each one without them.
+     */
+    private function assertNotServed(string $file): void
+    {
         $this->openForReading($file);
         $root = rtrim(ABSPATH, '/');
         $url = substr($file, \strlen($root));
@@ -99,15 +132,16 @@ final class PrivateStoreNotServedTest extends TestCase
 
         // Apache: the deny file of the area refuses; without it the same file is served.
         $httpd = $this->httpd($root);
-        self::assertContains($this->httpStatus($httpd . $url), [403, 404], 'Apache serves no file of the store');
-        self::assertSame(200, $this->httpStatus($httpd . $controlUrl), 'Apache serves a file outside the store');
-        // The area and the store each hold a deny file.
+        self::assertContains($this->httpStatus($httpd . $url), [403, 404], 'Apache serves no file of the area');
+        self::assertSame(200, $this->httpStatus($httpd . $controlUrl), 'Apache serves a file outside the area');
+        self::assertFileExists(\dirname($file) . '/.htaccess');
         $kept = [];
 
-        foreach ([\dirname($file, 2), \dirname($file)] as $directory) {
-            self::assertFileExists($directory . '/.htaccess');
-            $kept[$directory . '/.htaccess'] = (string) file_get_contents($directory . '/.htaccess');
-            unlink($directory . '/.htaccess');
+        foreach ($this->directoriesOf($file) as $directory) {
+            if (is_file($directory . '/.htaccess')) {
+                $kept[$directory . '/.htaccess'] = (string) file_get_contents($directory . '/.htaccess');
+                unlink($directory . '/.htaccess');
+            }
         }
 
         try {
@@ -119,7 +153,7 @@ final class PrivateStoreNotServedTest extends TestCase
         }
 
         // nginx: the documented location block refuses; without it the same file is served.
-        self::assertContains($this->httpStatus($this->nginx($root, $this->documentedLocationBlock()) . $url), [403, 404], 'nginx serves no file of the store with the documented rule');
+        self::assertContains($this->httpStatus($this->nginx($root, $this->documentedLocationBlock()) . $url), [403, 404], 'nginx serves no file of the area with the documented rule');
         $bare = $this->nginx($root, '');
         self::assertSame(200, $this->httpStatus($bare . $url), 'without the rule nginx would serve it');
         self::assertSame(200, $this->httpStatus($bare . $controlUrl));
@@ -131,14 +165,36 @@ final class PrivateStoreNotServedTest extends TestCase
     private function documentedLocationBlock(): string
     {
         $doc = (string) file_get_contents(\dirname(__DIR__, 3) . '/API-STABILITY.md');
-        self::assertSame(1, preg_match('/```nginx\s+(location ~\* \/wp-content\/uploads\/' . preg_quote(WpPrivateFilesystem::AREA, '/') . '\/ \{.*?\})\s+```/s', $doc, $match));
+        self::assertSame(1, preg_match('/```nginx\s+(location ~\* \/wp-content\/uploads\/' . preg_quote(basename($this->area), '/') . '\/ \{.*?\})\s+```/s', $doc, $match));
 
         return $match[1];
     }
 
     private function area(): string
     {
-        return wp_upload_dir()['basedir'] . '/' . WpPrivateFilesystem::AREA;
+        return $this->area;
+    }
+
+    private function useArea(string $name): void
+    {
+        $this->area = wp_upload_dir()['basedir'] . '/' . $name;
+        $this->areaExisted = is_dir($this->area);
+    }
+
+    /**
+     * The directories between the area, included, and the file.
+     *
+     * @return list<string>
+     */
+    private function directoriesOf(string $file): array
+    {
+        $directories = [];
+
+        for ($directory = \dirname($file); str_starts_with($directory . '/', $this->area . '/'); $directory = \dirname($directory)) {
+            $directories[] = $directory;
+        }
+
+        return $directories;
     }
 
     /**
@@ -167,7 +223,7 @@ final class PrivateStoreNotServedTest extends TestCase
 
     private function storedPath(WpPrivateFilesystem $store, string $name): string
     {
-        $area = $this->area();
+        $area = $this->area;
 
         foreach ((array) glob($area . '/*/' . $name) as $path) {
             if (\is_string($path) && file_get_contents($path) === 'the stored secret') {
@@ -179,15 +235,15 @@ final class PrivateStoreNotServedTest extends TestCase
     }
 
     /**
-     * The store keeps its directories and files to its owner; the servers of
+     * The library keeps its directories and files to its owner; the servers of
      * the containers run as another user, which would refuse every file.
      */
     private function openForReading(string $file): void
     {
-        $store = \dirname($file);
-        $this->store = $store;
-        chmod(\dirname($store), 0o755);
-        chmod($store, 0o755);
+        foreach ($this->directoriesOf($file) as $directory) {
+            chmod($directory, 0o755);
+        }
+
         chmod($file, 0o644);
     }
 
