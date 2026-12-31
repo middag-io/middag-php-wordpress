@@ -140,43 +140,50 @@ final class WpAfterCommitTest extends TestCase
     }
 
     /**
-     * A copy of the package from before the list opened the outermost
-     * boundary: it counts the depth and knows nothing of the work.
+     * A copy of the package with another format opened the boundary: its end is
+     * not seen from here, so the work never runs, not even later.
      */
     #[Test]
-    public function insideABoundaryOfAnOlderCopyTheWorkDoesNotRunAndTheLogSaysIt(): void
+    public function insideABoundaryOfAnotherFormatTheWorkNeverRunsAndTheLogSaysIt(): void
     {
-        $state = $this->wpdb->middaglib_transaction_state;
-        self::assertInstanceOf(stdClass::class, $state);
-        $state->depth = 1;
+        $foreign = new stdClass();
+        $foreign->version = 1;
+        $foreign->depth = 1;
+        $foreign->ended = false;
+        $before = clone $foreign;
+        $this->wpdb = new wpdb();
+        $this->wpdb->middaglib_transaction_state = $foreign;
+        $manager = $this->manager('acme_');
 
-        $this->acme->afterCommit($this->work('no end in sight'));
-        $this->acme->executeAtomic(function (): void {
-            $this->acme->afterCommit($this->work('nor here'));
-        });
-        $state->depth = 0;
-        $this->acme->executeAtomic(static fn (): null => null);
+        $manager->afterCommit($this->work('no end in sight'));
+        self::assertEquals($before, $foreign, 'the state of the other is never written');
 
-        self::assertSame([], $this->ran);
-        self::assertCount(2, $this->logged);
+        // The other ended: what is asked for now runs now, and the first one still does not.
+        $foreign->depth = 0;
+        $manager->afterCommit($this->work('nothing open'));
+
+        self::assertSame(['nothing open'], $this->ran);
+        self::assertCount(1, $this->logged);
         self::assertStringContainsString('did not run', $this->logged[0]);
     }
 
+    /**
+     * The outermost boundary is a savepoint in a transaction that somebody else
+     * opened: its commit is not seen.
+     */
     #[Test]
-    public function aListOfAnUnknownShapeIsLeftAloneAndTheTransactionStillCommits(): void
+    public function inATransactionOfSomebodyElseTheWorkDoesNotRunAndTheLogSaysIt(): void
     {
-        $foreign = new stdClass();
-        $foreign->version = 99;
-        $this->wpdb->middaglib_after_commit = $foreign;
-
         $this->acme->executeAtomic(function (): void {
-            $this->acme->afterCommit($this->work('unknown'));
+            $state = $this->wpdb->middaglib_transaction_state;
+            self::assertInstanceOf(stdClass::class, $state);
+            $state->joined = true;
+            $this->acme->afterCommit($this->work('no end in sight'));
+            $state->joined = false;
         });
 
         self::assertSame([], $this->ran);
         self::assertCount(1, $this->logged);
-        self::assertSame('COMMIT', $this->wpdb->sent[array_key_last($this->wpdb->sent)]);
-        self::assertSame($foreign, $this->wpdb->middaglib_after_commit);
     }
 
     #[Test]

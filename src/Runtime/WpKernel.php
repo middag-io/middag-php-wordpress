@@ -1010,6 +1010,7 @@ abstract class WpKernel implements HostKernelInterface
         $notice->reconcile((new LibraryVersionGuard(LoggerWithoutContainer::create(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
         (new WpTestSiteNotice($options->componentName, WpEnvironment::hint()))->register();
+        (new WpTransactionFormatNotice($options->componentName))->register();
 
         // 3. Schema upgrade, before any hook is added. A page does not wait for
         //    the upgrade of another request, and does not stop for it.

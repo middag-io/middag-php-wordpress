@@ -22,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use stdClass;
+use Throwable;
 use wpdb;
 
 /**
@@ -179,64 +180,149 @@ final class WpdbSharedTransactionStateTest extends TestCase
     }
 
     #[Test]
-    public function theStateCarriesItsVersion(): void
+    public function theStateHasThisShapeAndOnlyTypesOfPhp(): void
     {
         $wpdb = new wpdb();
-        new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
-
-        $state = $wpdb->middaglib_transaction_state ?? null;
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'), null, 'acme');
+        $state = $wpdb->middaglib_transaction_state;
         self::assertInstanceOf(stdClass::class, $state);
-        self::assertSame(1, $state->version ?? null);
-        self::assertSame(0, $state->depth ?? null);
-        self::assertFalse($state->ended ?? null);
+        $empty = ['version' => 2, 'by' => 'acme', 'depth' => 0, 'ended' => false, 'session' => null, 'rollbackOnTimeout' => null, 'joined' => false, 'frames' => [], 'works' => [], 'running' => null];
+        self::assertSame($empty, array_diff_key((array) $state, ['listeners' => true]));
+
+        $adapter->transaction(static function () use ($state, $adapter): void {
+            $adapter->afterCommit(static fn (bool $committed): null => null);
+            $adapter->transaction(static function () use ($state): void {
+                self::assertSame(2, $state->depth);
+                self::assertEquals([(object) ['plugin' => 'acme_', 'failure' => null, 'works' => 0], (object) ['plugin' => 'acme_', 'failure' => null, 'works' => 1]], $state->frames);
+            });
+        });
+
+        self::assertSame($empty, array_replace(array_diff_key((array) $state, ['listeners' => true]), ['session' => null]));
+        self::assertNull($wpdb->middaglib_after_commit ?? null);
+        self::assertNull($wpdb->middaglib_transaction_boundaries ?? null);
+    }
+
+    #[Test]
+    public function aWorkThatChangesTheCountOfTheBoundariesIsNotSaved(): void
+    {
+        foreach (['depth' => 2, 'frames' => []] as $field => $value) {
+            $wpdb = new wpdb();
+            $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
+
+            try {
+                $adapter->transaction(static function () use ($wpdb, $field, $value): void {
+                    $wpdb->middaglib_transaction_state->{$field} = $value;
+                });
+                self::fail('A boundary was saved with a wrong ' . $field . '.');
+            } catch (WordPressDatabaseException) {
+                self::assertSame('ROLLBACK', $wpdb->sent[array_key_last($wpdb->sent)]);
+                self::assertNotContains('COMMIT', $wpdb->sent);
+                self::assertSame(0, $adapter->transactionDepth());
+            }
+        }
     }
 
     /**
-     * @param mixed $foreign the state another copy of this package left on the connection
+     * A statement sent past the adapter ended the transaction, so what came
+     * before it is saved: who called has to know it.
      */
     #[Test]
-    #[DataProvider('unknownStates')]
-    public function aStateOfAnUnknownVersionFailsClosed(mixed $foreign): void
+    public function aFailureAfterTheServerEndedTheTransactionSaysThatPartMayBeSaved(): void
     {
-        // Another copy of this package, of another state version, may hold
-        // an open transaction on the connection: replacing its state would
-        // let a START TRANSACTION commit its work, so no boundary opens.
-        $wpdb = new wpdb();
-        $wpdb->middaglib_transaction_state = $foreign;
+        $wpdb = new class extends wpdb {
+            public function query(string $query): bool
+            {
+                $this->sent[] = $query;
 
+                return $query !== 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0';
+            }
+        };
         $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'));
 
         try {
-            $adapter->transaction(static fn (): null => null);
-            self::fail('A boundary opened over a transaction state of an unknown version.');
+            $adapter->transaction(static fn (): never => throw new RuntimeException('work'));
+            self::fail('The failure did not reach the caller.');
         } catch (WordPressDatabaseException $wordPressDatabaseException) {
-            self::assertStringContainsString('unknown version', $wordPressDatabaseException->getMessage());
+            self::assertStringContainsString('part of the work may be saved', $wordPressDatabaseException->getMessage());
+            $causes = [];
+
+            for ($cause = $wordPressDatabaseException; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+                $causes[] = $cause->getMessage();
+            }
+
+            self::assertContains('work', $causes, 'the first failure is kept');
         }
 
-        // The foreign state is neither read nor replaced.
+        self::assertSame('ROLLBACK', $wpdb->sent[array_key_last($wpdb->sent)]);
         self::assertSame(0, $adapter->transactionDepth());
-        self::assertSame([], $wpdb->sent);
-        self::assertSame($foreign, $wpdb->middaglib_transaction_state);
     }
 
     /**
-     * @return iterable<string, array{mixed}>
+     * @param mixed $foreign  the state another copy of this package left on the connection
+     * @param int   $depth    what can be said of the boundaries that are open
+     * @param bool  $canWrite whether a plain write is sent
+     */
+    #[Test]
+    #[DataProvider('unknownStates')]
+    public function besideAStateOfAnotherFormatNothingBreaksTheOther(mixed $foreign, int $depth, bool $canWrite, string $plugin): void
+    {
+        // Another copy of this package may hold an open transaction on the
+        // connection: a START TRANSACTION and a DDL would save its work.
+        $wpdb = new wpdb();
+        $wpdb->middaglib_transaction_state = $foreign;
+        $before = \is_object($foreign) ? clone $foreign : $foreign;
+        $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_'), null, 'acme');
+
+        self::assertSame($depth, $adapter->transactionDepth());
+
+        try {
+            $adapter->transaction(static fn (): null => null);
+            self::fail('A boundary opened beside a state of another format.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertSame('The plugin "acme" cannot save together: ' . $plugin . ' keeps the transactions of this site in another format. Update the two plugins to their latest versions.', $wordPressDatabaseException->getMessage());
+        }
+
+        foreach (['ALTER TABLE wp_t ADD b INT' => $depth === 0, 'COMMIT' => $depth === 0, 'DELETE FROM wp_t' => $canWrite] as $sql => $sent) {
+            $wpdb->sent = [];
+
+            try {
+                $adapter->execute($sql);
+                self::assertTrue($sent, $sql . ' was sent.');
+            } catch (WordPressDatabaseException) {
+                self::assertFalse($sent, $sql . ' was refused.');
+            }
+
+            self::assertSame($sent ? [$sql] : [], $wpdb->sent);
+        }
+
+        // The state of the other is never written nor replaced.
+        self::assertSame($foreign, $wpdb->middaglib_transaction_state);
+        self::assertEquals($before, $foreign);
+    }
+
+    /**
+     * @return iterable<string, array{mixed, int, bool, string}>
      */
     public static function unknownStates(): iterable
     {
-        $newer = new stdClass();
-        $newer->version = 2;
-        $newer->depth = 1;
-        $newer->ended = false;
+        $state = static fn (array $fields): stdClass => (object) $fields;
 
-        yield 'a newer version' => [$newer];
+        yield 'a newer version' => [$state(['version' => 3, 'depth' => 2, 'ended' => false, 'by' => 'orders']), 2, true, 'the plugin "orders"'];
 
-        $unversioned = new stdClass();
-        $unversioned->depth = 1;
-        $unversioned->ended = false;
+        yield 'an older version' => [$state(['version' => 1, 'depth' => 1, 'ended' => false]), 1, true, 'another active plugin'];
 
-        yield 'no version' => [$unversioned];
+        yield 'an older version with nothing open' => [$state(['version' => 1, 'depth' => 0, 'ended' => false]), 0, true, 'another active plugin'];
 
-        yield 'not a state' => ['x'];
+        yield 'an older version whose last transaction the server ended' => [$state(['version' => 1, 'depth' => 0, 'ended' => true]), 0, true, 'another active plugin'];
+
+        yield 'the server ended the open one' => [$state(['version' => 1, 'depth' => 1, 'ended' => true]), 1, false, 'another active plugin'];
+
+        yield 'no version' => [$state(['depth' => 1, 'ended' => false]), 1, true, 'another active plugin'];
+
+        yield 'this version with a part missing' => [$state(['version' => 2, 'depth' => 1, 'ended' => false, 'by' => 'orders']), 1, true, 'the plugin "orders"'];
+
+        yield 'no depth' => [$state(['version' => 3, 'ended' => false]), 1, false, 'another active plugin'];
+
+        yield 'not a state' => ['x', 1, false, 'another active plugin'];
     }
 }

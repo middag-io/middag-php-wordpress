@@ -18,7 +18,8 @@ use wpdb;
 
 /**
  * The framework's list of the open boundaries of a connection, one for each
- * `$wpdb`: {@see WpdbConnectionAdapter} tells it how each boundary ends. The
+ * `$wpdb`: {@see WpdbConnectionAdapter} tells it how each boundary ends, also one of
+ * another plugin (see its `listen()`). The
  * cache of the framework reads it, and keeps nothing of an open transaction.
  *
  * It is one per connection, and not one per plugin: a plugin that writes to its
@@ -34,7 +35,7 @@ final class AfterCommit
     /**
      * The property of the `$wpdb` object that holds the lists, by the name of
      * their class: a plugin that renames the classes of its copy of the
-     * framework has a list of its own, and sees only its own boundaries.
+     * framework has a list of its own.
      */
     private const string PROPERTY = 'middaglib_after_commit_queues';
 

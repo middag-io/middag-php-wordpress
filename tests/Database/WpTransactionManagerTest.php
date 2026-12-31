@@ -63,7 +63,7 @@ final class WpTransactionManagerTest extends TestCase
             self::assertSame($failure, $runtimeException);
         }
 
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(0, $this->connection->transactionDepth());
     }
 
@@ -77,7 +77,7 @@ final class WpTransactionManagerTest extends TestCase
 
         // At depth 0 the failure is rolled back and returned.
         self::assertSame($failure, $this->manager->executeGraceful($thrower));
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(7, $this->manager->executeGraceful(static fn (): int => 7));
 
         // Nested, it is rethrown after its savepoint is rolled back, and what
@@ -95,7 +95,7 @@ final class WpTransactionManagerTest extends TestCase
 
         self::assertInstanceOf(LogicException::class, $outer);
         self::assertSame($failure, $outer->getPrevious());
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
         self::assertSame(0, $this->connection->transactionDepth());
     }
 
@@ -110,7 +110,7 @@ final class WpTransactionManagerTest extends TestCase
         $returned = $this->manager->executeGraceful($operation);
         self::assertInstanceOf(LogicException::class, $returned);
         self::assertSame($value, $returned->getPrevious());
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
 
         // Nested, the refusal is rethrown after its savepoint is rolled back,
         // and it ends the outer boundary although the code caught it.
@@ -127,6 +127,6 @@ final class WpTransactionManagerTest extends TestCase
         self::assertInstanceOf(LogicException::class, $refusal);
         self::assertStringContainsString('returned a Throwable', $refusal->getMessage());
         self::assertSame($refusal, $outer);
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
     }
 }

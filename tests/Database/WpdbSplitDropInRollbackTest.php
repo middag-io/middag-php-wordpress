@@ -191,7 +191,7 @@ final class WpdbSplitDropInRollbackTest extends TestCase
             self::assertStringContainsString('ROLLBACK failed', $wordPressDatabaseException->getMessage());
         }
 
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
     #[Test]

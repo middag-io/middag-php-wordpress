@@ -47,7 +47,7 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
             self::assertStringContainsString('DDL', $wordPressDatabaseException->getMessage());
         }
 
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
     /**
@@ -89,7 +89,7 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
             self::assertStringContainsString('ends the open transaction', $wordPressDatabaseException->getMessage());
         }
 
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
     /**
@@ -259,7 +259,7 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
             self::assertStringContainsString('reserved by the adapter', $wordPressDatabaseException->getMessage());
         }
 
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
     /**

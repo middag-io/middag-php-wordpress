@@ -262,13 +262,15 @@ final readonly class WpBootstrap implements BootstrapInterface
         $builder->register(WpTableNames::class, WpTableNames::class)
             ->setArguments([new Reference(self::WPDB_ID), $this->options->tablePrefix]);
         $builder->register(ConnectionAdapterInterface::class, WpdbConnectionAdapter::class)
-            ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class)]);
+            // By position: a class that an older copy of the library loaded first ignores a new one, and refuses a new name.
+            ->setArguments([new Reference(self::WPDB_ID), new Reference(WpTableNames::class), null, $this->options->componentName]);
         $builder->register(SqlDialectInterface::class, WpdbSqlDialect::class)
             ->setFactory([new Reference(ConnectionAdapterInterface::class), 'dialect']);
         // With it the cache of the framework stays out of an open transaction.
         $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
             ->setFactory([AfterCommit::class, 'queue'])
-            ->setArguments([new Reference(self::WPDB_ID)]);
+            // The second argument builds the adapter, which puts the list at the depth of a transaction that is already open.
+            ->setArguments([new Reference(self::WPDB_ID), new Reference(ConnectionAdapterInterface::class)]);
         $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
             ->setArguments([new Reference(ConnectionAdapterInterface::class), new Reference(LoggerInterface::class)]);
 
