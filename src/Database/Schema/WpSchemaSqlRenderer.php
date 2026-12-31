@@ -224,7 +224,11 @@ final class WpSchemaSqlRenderer
      */
     private function fieldsOf(array $definition): array
     {
-        $fields = $definition['fields'] ?? $definition['columns'] ?? [];
+        if (isset($definition['columns'])) {
+            throw new InvalidArgumentException(sprintf('Key "%s" names its columns in "columns". Write them in "fields".', WpSqlIdentifier::excerpt((string) ($definition['name'] ?? $definition['type'] ?? ''))));
+        }
+
+        $fields = $definition['fields'] ?? [];
         $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
 
         foreach ($fields as $field) {

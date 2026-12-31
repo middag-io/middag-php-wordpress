@@ -187,6 +187,19 @@ final class WpSchemaSqlRendererTest extends TestCase
         yield 'index without columns' => [['name' => 't', 'columns' => [], 'indexes' => [['name' => 'i', 'fields' => []]]], 'wp_t'];
     }
 
+    #[Test]
+    public function aKeyThatNamesItsFieldsInColumnsIsRefusedAndTheErrorSaysWhatToWrite(): void
+    {
+        foreach (['keys' => ['name' => 'pk', 'type' => 'primary'], 'indexes' => ['name' => 'i']] as $part => $definition) {
+            try {
+                (new WpSchemaSqlRenderer())->render(['name' => 't', 'columns' => [['name' => 'a', 'type' => 'int']], $part => [$definition + ['columns' => ['a']]]], 'wp_t', '');
+                self::fail('Accepted in ' . $part . '.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame(sprintf('Key "%s" names its columns in "columns". Write them in "fields".', $definition['name']), $exception->getMessage());
+            }
+        }
+    }
+
     /**
      * @param array<string, mixed> $descriptor
      */
