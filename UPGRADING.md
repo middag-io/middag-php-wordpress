@@ -12,6 +12,21 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.28
+
+Needs `middag-io/framework` 2.0.0-rc.50. **Update together all the plugins of a site that carry
+this library.** A plugin with a release candidate from before this one and a plugin with this one
+still work side by side, but only the first that starts in a request opens transactions: the other
+one gets a `WordPressDatabaseException` that says to update the two, and the administration
+shows it.
+
+- An e-mail and a call to another system are refused also inside the transaction of another plugin, and the cache respects it. Use `afterCommit()`, or a message to a queue in the same database.
+- `WpDbDeltaSchemaBuilderAdapter` and `WpSchemaUpgrader` refuse with `WpTransactionOpenException` while a transaction is open, of your plugin or of another one. Before, the change of the tables saved that transaction half way. Change the tables outside a transaction.
+- A page that starts while a transaction is open does not upgrade the tables: the plugin starts with the ones of before, the log says so, and the next request upgrades them.
+- `WpKernel::uninstall()` is refused before its first step while another plugin saves. Nothing is removed, and the administrator reads to try again. Call it from `uninstall.php`, and not with `register_uninstall_hook()`, which does not run it again.
+- When the work of a transaction fails and the server had already ended that transaction, a `WordPressDatabaseException` says that part of the work may be saved. The failure of the work is among its previous ones. Before, you got that failure alone.
+- `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.
+
 ### 2.0.0-rc.27
 
 Needs `middag-io/framework` 2.0.0-rc.49. Read its `UPGRADING.md` too: a closure of yours in
