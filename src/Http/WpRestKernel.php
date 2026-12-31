@@ -34,6 +34,7 @@ use ReflectionMethod;
 use stdClass;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 use Throwable;
@@ -229,7 +230,7 @@ final class WpRestKernel
      * | `Granted` | `true` |
      * | `LoginRequired` | `WP_Error('unauthorized', ..., ['status' => 401, 'error' => 'unauthorized'])` |
      * | `CapabilityDenied` | `WP_Error('forbidden', ..., ['status' => 403, 'error' => 'forbidden'])` |
-     * | `CsrfRejected` | `WP_Error('csrf_token_mismatch', ..., ['status' => 403, 'error' => 'csrf_token_mismatch'])` |
+     * | `CsrfRejected` | `WP_Error('csrf_token_mismatch', ..., ['status' => 403, 'error' => 'csrf_token_mismatch'])`, or a 413 when PHP refused the form for its size |
      *
      * It never throws: a `Throwable` while converting, reading or deciding is
      * logged at `critical` and answers `forbidden`.
@@ -238,7 +239,8 @@ final class WpRestKernel
     {
         try {
             $this->authenticator?->assertKnownHostState();
-            $outcome = $this->gate->decide($this->reader->forAction($controllerClass, $action), $this->convert($request));
+            $converted = $this->convert($request);
+            $outcome = $this->gate->decide($this->reader->forAction($controllerClass, $action), $converted);
         } catch (Throwable $throwable) {
             $this->log('The REST permission check failed; the request is refused.', $throwable, $controllerClass, $action);
 
@@ -249,7 +251,9 @@ final class WpRestKernel
             AccessOutcome::Granted => true,
             AccessOutcome::LoginRequired => $this->error(Response::HTTP_UNAUTHORIZED),
             AccessOutcome::CapabilityDenied => $this->error(Response::HTTP_FORBIDDEN),
-            AccessOutcome::CsrfRejected => $this->error(Response::HTTP_FORBIDDEN, ErrorCode::CSRF_TOKEN_MISMATCH),
+            AccessOutcome::CsrfRejected => RefusedForm::of($converted) instanceof HttpException
+                ? $this->error(Response::HTTP_REQUEST_ENTITY_TOO_LARGE)
+                : $this->error(Response::HTTP_FORBIDDEN, ErrorCode::CSRF_TOKEN_MISMATCH),
         };
     }
 

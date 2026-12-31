@@ -170,6 +170,27 @@ final class WpCallbackGateTest extends FrontEntryTestCase
         self::assertNull($this->fire('admin_post_acme_approve', 'POST', ...$post));
     }
 
+    /**
+     * PHP gives no field of such a form, so the nonce is missing too.
+     */
+    #[Test]
+    public function aFormOverTheLimitOfPhpIsA413AndNotAnExpiredLink(): void
+    {
+        $this->logIn('orders.view');
+        $this->handle('admin_post_acme_approve', fn (): null => $this->gate()->enforce(CallbackActions::class, 'approve', WpSurface::Admin, ['POST']));
+        $limit = ini_parse_quantity((string) \ini_get('post_max_size'));
+
+        try {
+            foreach ([[$limit + 1, 413], [$limit, 403]] as [$length, $status]) {
+                self::assertSame($status, $this->fire('admin_post_acme_approve', 'POST', [], [], ['HTTP_ORIGIN' => 'https://example.test', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'CONTENT_LENGTH' => (string) $length]));
+            }
+        } finally {
+            unset($_SERVER['CONTENT_TYPE'], $_SERVER['CONTENT_LENGTH']);
+        }
+
+        self::assertSame([], $this->ran);
+    }
+
     #[Test]
     public function aMethodOutsideTheListIs405(): void
     {
