@@ -41,7 +41,7 @@ use Throwable;
  * The renderer returns a response and nothing else, and every error response
  * is `no-store`.
  *
- * @api
+ * @internal
  */
 final readonly class WpExceptionRenderer extends DefaultExceptionRenderer
 {

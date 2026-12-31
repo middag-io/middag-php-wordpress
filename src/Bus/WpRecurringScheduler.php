@@ -50,7 +50,7 @@ use Throwable;
  * event `<component>_recurring_reconcile` and before an Action Scheduler
  * batch, never on a front, admin or REST request.
  *
- * @api
+ * @internal
  */
 final class WpRecurringScheduler
 {

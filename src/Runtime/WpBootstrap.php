@@ -375,7 +375,7 @@ final readonly class WpBootstrap implements BootstrapInterface
         // controls of the container dump, under uploads unless the plugin
         // passes its own directory.
         $builder->register(FilesystemInterface::class, WpPrivateFilesystem::class)
-            ->setArguments([WpPrivateDirectory::pluginSlug($this->options->pluginFile), $this->options->privateDirectory, \dirname($this->options->pluginFile)]);
+            ->setArguments([$this->options->pluginSlug(), $this->options->privateDirectory, \dirname($this->options->pluginFile)]);
         $builder->register(CacheBindings::SERVICE_ID, WpObjectCacheAdapter::class)
             ->setArguments([$this->options->cacheGroup]);
 

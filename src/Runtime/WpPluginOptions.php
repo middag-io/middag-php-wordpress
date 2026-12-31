@@ -149,6 +149,21 @@ final readonly class WpPluginOptions
     }
 
     /**
+     * The slug of the plugin: the name of its directory, lowercased, with every
+     * run of characters outside `[a-z0-9_-]` written as `-`, and `plugin` when
+     * nothing is left. The library names the folders of the plugin under the
+     * uploads with it.
+     *
+     * A plugin that builds a piece of the library by itself, such as its
+     * protected store in the uninstall, passes this slug and reaches the same
+     * folder.
+     */
+    public function pluginSlug(): string
+    {
+        return WpPrivateDirectory::pluginSlug($this->pluginFile);
+    }
+
+    /**
      * Name of the option that holds the plugin's schema version.
      */
     public function versionOption(): string

@@ -22,7 +22,7 @@ use wpdb;
  * (WP-010, rule 22): without it every failed message is lost to a failing
  * insert.
  *
- * @api
+ * @internal
  */
 final readonly class FailureTableCheck implements DiagnosticCheckInterface
 {

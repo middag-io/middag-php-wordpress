@@ -27,7 +27,7 @@ use Middag\WordPress\Runtime\WpGlobals;
  * `Kernel::deactivate()` clears it. It is a system callback: it reads no
  * request input.
  *
- * @api
+ * @internal
  */
 final readonly class WpSessionGarbageCollector
 {

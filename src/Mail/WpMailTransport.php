@@ -53,7 +53,7 @@ use WP_Error;
  * This transport sends no part of a message, and every hook it adds for the call is removed in a
  * `finally`.
  *
- * @api
+ * @internal
  */
 final class WpMailTransport extends AbstractHostTransport
 {

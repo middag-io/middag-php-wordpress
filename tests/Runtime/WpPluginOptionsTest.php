@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Runtime;
 use Closure;
 use InvalidArgumentException;
 use Middag\WordPress\Runtime\WpPluginOptions;
+use Middag\WordPress\Runtime\WpPrivateDirectory;
 use Middag\WordPress\Security\WpCapabilityMap;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -94,6 +95,32 @@ final class WpPluginOptionsTest extends TestCase
         self::assertSame(str_repeat('g', 40), (new WpPluginOptions(self::PLUGIN_FILE, 'acme', 'acme_', cacheGroup: str_repeat('g', 40)))->cacheGroup);
         self::assertSame('acme-orders', $options->textDomain);
         self::assertSame('acme_orders_schema_version', $options->versionOption());
+    }
+
+    #[Test]
+    #[DataProvider('pluginFiles')]
+    public function theSlugIsTheDirectoryOfThePluginFile(string $pluginFile, string $slug): void
+    {
+        self::assertSame($slug, (new WpPluginOptions($pluginFile, 'acme', 'acme_'))->pluginSlug());
+        self::assertSame($slug, WpPrivateDirectory::pluginSlug($pluginFile), 'the library names its folders with the same slug');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function pluginFiles(): iterable
+    {
+        yield 'a name already in the form' => ['/srv/wp-content/plugins/acme-orders/acme-orders.php', 'acme-orders'];
+
+        yield 'the file has another name' => ['/srv/wp-content/plugins/acme_orders/main.php', 'acme_orders'];
+
+        yield 'upper case' => ['/srv/wp-content/plugins/Acme-Orders/plugin.php', 'acme-orders'];
+
+        yield 'a run of other characters' => ['/srv/wp-content/plugins/acme  orders.v2/plugin.php', 'acme-orders-v2'];
+
+        yield 'other characters at the beginning' => ['/srv/wp-content/plugins/__(acme)/plugin.php', 'acme-'];
+
+        yield 'nothing is left' => ['/srv/wp-content/plugins/---/plugin.php', 'plugin'];
+
+        yield 'a file with no directory' => ['plugin.php', 'plugin'];
     }
 
     #[Test]

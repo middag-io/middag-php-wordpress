@@ -22,7 +22,7 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * The transport name comes from `transport_name`, the key the messenger
  * configurator sets; the hook and the group derive from the component.
  *
- * @api
+ * @internal
  *
  * @implements TransportFactoryInterface<WpActionSchedulerTransport>
  */

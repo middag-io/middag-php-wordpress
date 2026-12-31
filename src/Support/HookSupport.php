@@ -21,12 +21,14 @@ namespace Middag\WordPress\Support;
  * when the WordPress function is absent, which keeps boot-time and CLI paths
  * predictable before the hooks API is loaded.
  *
- * @internal
+ * @api
  */
 final class HookSupport
 {
     /**
      * Register an action callback.
+     *
+     * @api
      */
     public static function addAction(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void
     {
@@ -41,6 +43,8 @@ final class HookSupport
 
     /**
      * Broadcast an action to registered callbacks.
+     *
+     * @api
      */
     public static function doAction(string $hook, mixed ...$args): void
     {
@@ -59,6 +63,8 @@ final class HookSupport
      *
      * Returns false when the hooks API is unavailable or when WordPress did
      * not find the callback at the given priority.
+     *
+     * @api
      */
     public static function removeAction(string $hook, callable $callback, int $priority = 10): bool
     {
@@ -73,6 +79,8 @@ final class HookSupport
 
     /**
      * Remove a previously registered filter or action callback at a priority.
+     *
+     * @api
      */
     public static function removeFilter(string $hook, callable $callback, int $priority = 10): bool
     {
@@ -87,6 +95,8 @@ final class HookSupport
 
     /**
      * The action or filter WordPress is running, or false outside one.
+     *
+     * @api
      */
     public static function currentAction(): false|string
     {
@@ -101,6 +111,8 @@ final class HookSupport
 
     /**
      * Register a filter callback.
+     *
+     * @api
      */
     public static function addFilter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void
     {
@@ -116,6 +128,8 @@ final class HookSupport
     /**
      * Apply registered filters to a value, returning it unchanged when the
      * filters API is unavailable.
+     *
+     * @api
      */
     public static function applyFilters(string $hook, mixed $value, mixed ...$args): mixed
     {

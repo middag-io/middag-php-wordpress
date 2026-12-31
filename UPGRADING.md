@@ -12,6 +12,31 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.27
+
+- **16 types are `@internal` now.** The library connects them by itself, or nothing
+  uses them, and no code of them changed. What to do: when your plugin names one,
+  use what is beside it.
+
+  | Internal now | Use |
+  |---|---|
+  | `Mail\WpMailTransport` | Symfony's `MailerInterface` or `TransportInterface` |
+  | `Http\WpInputTimeZoneProvider` | the framework's `InputTimeZoneProviderInterface`; for the zone of the site, `wp_timezone()` |
+  | `Http\WpExceptionRenderer` | the framework's `ExceptionRendererInterface` |
+  | `Http\Client\WpHttpOptions` | Symfony's `HttpClientInterface`, which the container gives with the options of the site |
+  | `Http\Session\WpSessionHooks`, `Http\Session\WpSessionGarbageCollector` | nothing: the kernel registers them |
+  | `Bus\WpActionSchedulerTransportFactory`, `Bus\WpFailureTransportFactory` | the DSN of the transport |
+  | `Bus\WpRecurringScheduler`, `Bus\WpMessengerUninstaller`, `Diagnostics\FailureTableCheck` | nothing: the kernel calls them |
+  | `Exception\HookRegistrationException` | nothing throws it; the base is `Exception\WordPressAdapterException` |
+  | `Domain\Comment\CommentDto`, `Domain\Media\MediaAttachmentDto`, `Domain\Taxonomy\TaxonomyDto`, `Domain\Taxonomy\TermDto` | a class of your plugin: the library neither gives one nor takes one |
+
+- **`Support\GlobalsSupport` and `Support\HookSupport` are `@api` now,** with every
+  method.
+- **`WpPluginOptions::pluginSlug()` is new.** It gives the slug that names the folders
+  of your plugin under the uploads. What to do: a plugin that called
+  `WpPrivateDirectory::pluginSlug($options->pluginFile)`, which is internal, calls
+  `$options->pluginSlug()`. The slug is the same.
+
 ### 2.0.0-rc.26
 
 Needs `middag-io/framework` 2.0.0-rc.48. Read its `UPGRADING.md` too: `props['meta']` of a
@@ -194,8 +219,8 @@ WordPress too.
   your `WpConfigResolver`. A plugin that registered none reads
   `MIDDAGLIB_MAIL_SAFE_ADDRESS` and `middaglib_mail_safe_address`. Look at the site that is real and says `staging`: its
   customers no longer receive e-mails. The service `TransportInterface` is no longer an
-  instance of `WpMailTransport`, which is inside it: code that asks for that class, such as
-  a test, asks for the interface.
+  instance of the mail transport of WordPress, which is inside it and is internal: code that
+  asks for that class, such as a test, asks for the interface.
 - **A required column that is missing is refused,** as in the other databases. WordPress
   takes the strict mode off its connection, so the server saved an empty value, and only
   warned. The writes of the library now carry the strict mode themselves, each one alone.
@@ -370,14 +395,14 @@ repeated here.
   blocked. With `keepCurrent: true` the login that asks stays, only when it is
   of that same person. Application passwords are not sessions and stay.
 - **A date and time that a person types is read in the time zone of the
-  site.** `WpBootstrap` now binds `WpInputTimeZoneProvider`. Before, a value
+  site.** `WpBootstrap` now binds it. Before, a value
   with no offset (`2026-12-11T10:00`) and a calendar date were read in UTC
-  unless the plugin bound the class itself. Dates already stored do not
+  unless the plugin bound that zone itself. Dates already stored do not
   change. A plugin that sends an offset changes nothing. To keep UTC, bind
   `InputTimeZoneProviderInterface` to the framework's
   `UtcInputTimeZoneProvider` in `services()`.
 - **A mail that fails leaves no address in the log.** The text of the
-  exception of `WpMailTransport` no longer has an address, a display name or
+  exception of the mail transport no longer has an address, a display name or
   the subject, also when WordPress repeats them in its own error. It says how
   many recipients the message had and what went wrong. What to do: code that read
   an address from that text reads the lists of the exception, `refused` and
@@ -436,8 +461,8 @@ repeated here.
   that did not end, the command does nothing and answers 3. The log says who
   asked: `--by=<text>`, else the number of the WordPress user, else the system
   account. A command declared more than once is named with its id, and the
-  error lists the ids. A plugin that builds `WpRecurringScheduler` by hand
-  passes a `RecurringTurnInterface` as the sixth argument.
+  error lists the ids. `WpRecurringScheduler` is internal: a plugin
+  that built it by hand leaves it to the library.
 - **A retry that fails for good keeps the failed message.** Before, a message
   retried from the failure table that failed with an unrecoverable error was
   deleted. It now stays until somebody removes it, with `wp <root> failed remove
@@ -639,7 +664,7 @@ repeated here.
 - The error for a failure transport that is not durable now reads "is
   <scheme>, not a durable failure transport" and names the durable schemes
   of the container.
-- `WpFailureTransportFactory` implements the contract, and
+- The factory of the library, which is internal, implements the contract, and
   `WpFailureTransport` implements `MessageCountAwareInterface`.
 - Requires `middag-io/framework` with the durable failure transport
   contract.
