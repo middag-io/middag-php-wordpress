@@ -59,7 +59,9 @@ final class WpSchemaSqlRenderer
             }
         }
 
-        $primary = $sequenceColumn !== null ? [$sequenceColumn] : $this->primaryFields($descriptor);
+        // Read also when the sequence answers, so a key that names its columns in "columns" is refused.
+        $declared = $this->primaryFields($descriptor);
+        $primary = $sequenceColumn !== null ? [$sequenceColumn] : $declared;
 
         if ($primary !== []) {
             $lines[] = 'PRIMARY KEY  (' . $this->quotedList($primary) . ')';
@@ -224,7 +226,7 @@ final class WpSchemaSqlRenderer
      */
     private function fieldsOf(array $definition): array
     {
-        if (isset($definition['columns'])) {
+        if (array_key_exists('columns', $definition)) {
             throw new InvalidArgumentException(sprintf('Key "%s" names its columns in "columns". Write them in "fields".', WpSqlIdentifier::excerpt((string) ($definition['name'] ?? $definition['type'] ?? ''))));
         }
 

@@ -131,9 +131,37 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         $this->run(sprintf('ALTER TABLE `%s` DROP COLUMN `%s`', $this->tables->physical($tableName), $columnName));
     }
 
-    public function dropIndex(string $tableName, string $indexName, array $fields = []): void
+    /**
+     * The index is looked for first, by its name: one that does not exist is no
+     * error, and one over other columns is refused before anything is dropped.
+     */
+    public function dropIndex(string $tableName, string $indexName, array $fields): void
     {
         $this->assertIdentifier($indexName);
+
+        if ($fields === []) {
+            throw new MiddagPersistenceException(sprintf('To drop the index "%s" of the table "%s", say its columns too.', $indexName, $tableName));
+        }
+
+        if (!$this->tableExists($tableName)) {
+            return;
+        }
+
+        $this->clearError();
+        $found = array_change_key_case($this->indexes($tableName))[strtolower($indexName)] ?? null;
+
+        if ($this->wpdb->last_error !== '') {
+            throw new MiddagPersistenceException(sprintf('The indexes of the table "%s" could not be read: %s', $tableName, WpDatabaseError::text($this->wpdb)));
+        }
+
+        if ($found === null) {
+            return;
+        }
+
+        if (array_map(strtolower(...), $found) !== array_map(strtolower(...), array_values($fields))) {
+            throw new MiddagPersistenceException(sprintf('The index "%s" of the table "%s" covers (%s), and not (%s): nothing was dropped.', $indexName, $tableName, implode(', ', $found), implode(', ', $fields)));
+        }
+
         $this->run(sprintf('ALTER TABLE `%s` DROP INDEX `%s`', $this->tables->physical($tableName), $indexName));
     }
 
@@ -167,25 +195,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
             return false;
         }
 
-        $rows = $this->wpdb->get_results(
-            sprintf('SHOW INDEX FROM `%s`', $this->tables->physical($tableName)),
-            ARRAY_A,
-        );
-
-        $byIndex = [];
-        foreach ($rows ?? [] as $row) {
-            $byIndex[(string) $row['Key_name']][(int) $row['Seq_in_index']] = (string) $row['Column_name'];
-        }
-
-        foreach ($byIndex as $indexColumns) {
-            ksort($indexColumns);
-
-            if (array_values($indexColumns) === array_values($columns)) {
-                return true;
-            }
-        }
-
-        return false;
+        return in_array(array_values($columns), $this->indexes($tableName), true);
     }
 
     /**
@@ -636,6 +646,28 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
         }
 
         throw new MiddagPersistenceException(sprintf('No schema descriptor is registered for table "%s".', $tableName));
+    }
+
+    /**
+     * The columns of each index of a table, in their order, by the name of the
+     * index. An expression has no name of a column, and is an empty text.
+     *
+     * @return array<string, list<string>>
+     */
+    private function indexes(string $tableName): array
+    {
+        $rows = $this->wpdb->get_results(sprintf('SHOW INDEX FROM `%s`', $this->tables->physical($tableName)), ARRAY_A);
+        $byIndex = [];
+
+        foreach ($rows ?? [] as $row) {
+            $byIndex[(string) $row['Key_name']][(int) $row['Seq_in_index']] = (string) $row['Column_name'];
+        }
+
+        return array_map(static function (array $columns): array {
+            ksort($columns);
+
+            return array_values($columns);
+        }, $byIndex);
     }
 
     private function loadUpgradeFile(): void

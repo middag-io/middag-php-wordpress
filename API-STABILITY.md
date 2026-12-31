@@ -1105,7 +1105,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 |---|---|---|---|---|---|
 | 17 | `HostEventBridgeInterface` | `Bus\WpHostEventBridge` | host port | `WpHostEventBridgeTest::dispatchBroadcastsANativePrefixedAction` | WP-011 |
 | 18 | `ConditionCompilerInterface` | `Persistence\Query\WpdbConditionCompiler` | host port | `WpdbConditionCompilerTest::equalityEmitsANamedPlaceholder` | WP-012 |
-| 19 | `SchemaBuilderAdapterInterface` | `Database\Schema\WpDbDeltaSchemaBuilderAdapter` | host port | `WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration` | WP-012 |
+| 19 | `SchemaBuilderAdapterInterface` | `Database\Schema\WpDbDeltaSchemaBuilderAdapter` | host port | `WpSchemaIndexConformanceTest` for the indexes, `WpDbDeltaSchemaBuilderAdapterTest::appliesAdditivelyAndRefusesAlteration` | WP-012 |
 | 20 | `HostSessionStorage` | `Http\Session\WpSessionStorage` | host port | `WpSessionStorageConformanceTest` | WP-013 |
 | 21 | `TransactionManagerInterface` | `Database\WpTransactionManager` | `@api` | `WpTransactionManagerTest::executeAtomicRollsBackAndRethrows` | WP-012 |
 | 22 | `ComponentNameResolverInterface` | `Runtime\WpComponentNameResolver` | `@api` | `WpComponentNameResolverTest::returnsThePluginSlug` | WP-006 |
