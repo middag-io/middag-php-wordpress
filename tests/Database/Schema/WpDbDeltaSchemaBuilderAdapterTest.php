@@ -268,8 +268,12 @@ final class WpDbDeltaSchemaBuilderAdapterTest extends TestCase
     {
         $this->stubs();
         $wpdb = new class extends FakeSchemaWpdb {
-            public function query(string $query): bool
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->last_error = "Duplicate entry 'ada' for key 'email'";
 
                 return false;

@@ -84,6 +84,10 @@ final class SqliteWpdb extends wpdb
 
     public function query(string $query): bool|int
     {
+        if ($this->answers($query, $answer)) {
+            return $answer;
+        }
+
         $this->last_error = '';
 
         try {

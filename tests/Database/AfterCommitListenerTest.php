@@ -139,8 +139,12 @@ final class AfterCommitListenerTest extends TestCase
         $wpdb = new class($refused) extends wpdb {
             public function __construct(private readonly ?string $refused) {}
 
-            public function query(string $query): bool
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->sent[] = $query;
 
                 return $query !== $this->refused;

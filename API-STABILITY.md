@@ -2119,6 +2119,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Exception\WordPressAdapterException`
 - `Middag\WordPress\Exception\WordPressConfigurationException`
 - `Middag\WordPress\Exception\WordPressDatabaseException`
+- `Middag\WordPress\Exception\WpOuterTransactionEndedException`
 - `Middag\WordPress\Exception\WpSessionPayloadException`
 - `Middag\WordPress\Exception\WpTransactionOpenException`
 - `Middag\WordPress\Exception\WpTransportException`

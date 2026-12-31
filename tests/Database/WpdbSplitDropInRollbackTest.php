@@ -174,6 +174,10 @@ final class WpdbSplitDropInRollbackTest extends TestCase
         $wpdb = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 parent::query($query);
                 $this->last_error = $query === 'ROLLBACK' ? 'Lost connection to server during query' : '';
 
@@ -263,6 +267,10 @@ final class WpdbSplitDropInRollbackTest extends TestCase
 
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->dbh = $this->primary;
                 $this->routed[] = ['primary', $query];
 

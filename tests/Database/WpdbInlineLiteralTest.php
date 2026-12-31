@@ -298,6 +298,10 @@ final class WpdbInlineLiteralTest extends TestCase
         $wpdb = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->detach();
 
                 return parent::query($query);

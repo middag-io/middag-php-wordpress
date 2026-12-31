@@ -152,6 +152,10 @@ final class WpdbReconnectInTransactionTest extends TestCase
 
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $moved = $this->reconnect === null ? null : ($this->reconnect)($query);
                 if ($moved !== null) {
                     $this->session = $moved;

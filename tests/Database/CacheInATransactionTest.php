@@ -111,6 +111,10 @@ final class CacheInATransactionTest extends TestCase
         $wpdb = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 return $query === 'COMMIT' ? false : parent::query($query);
             }
         };

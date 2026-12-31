@@ -127,6 +127,10 @@ final class WpdbThrowingControlStatementTest extends TestCase
 
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 if ($query === $this->throwing) {
                     $this->sent[] = $query . ' (threw)';
 

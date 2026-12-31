@@ -64,8 +64,12 @@ final class WpdbDuplicateRecordTest extends TestCase
         $wpdb = new class($error) extends wpdb {
             public function __construct(private readonly string $error) {}
 
-            public function query(string $query): bool
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->last_error = $this->error;
 
                 return false;

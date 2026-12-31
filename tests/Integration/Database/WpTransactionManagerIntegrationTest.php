@@ -574,22 +574,6 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         yield 'it goes on' => [static fn (Throwable $failure): null => null, 'may be committed', false];
     }
 
-    /**
-     * Known defect (#254): the START TRANSACTION of the library saves what the
-     * other had open, and its ROLLBACK does nothing any more.
-     */
-    #[Test]
-    public function knownDefectATransactionThatSomebodyElseOpenedIsSavedByTheOneOfTheLibrary(): void
-    {
-        $this->wpdb->query('START TRANSACTION');
-        $this->wpdb->query("INSERT INTO {$this->table()} (label) VALUES ('of the other')");
-
-        (new WpTransactionManager($this->connection, new NullLogger()))->executeGraceful(static fn (): never => throw new RuntimeException('ours'));
-        $this->wpdb->query('ROLLBACK');
-
-        self::assertSame(['of the other'], $this->labels());
-    }
-
     #[Test]
     public function aStatementThatEndsTheTransactionIsRefusedThroughTheAdapterInsideABoundary(): void
     {

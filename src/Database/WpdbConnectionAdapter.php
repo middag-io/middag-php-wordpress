@@ -22,6 +22,7 @@ use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Exception\WordPressDatabaseException;
+use Middag\WordPress\Exception\WpOuterTransactionEndedException;
 use Middag\WordPress\Logging\LoggerWithoutContainer;
 use mysqli;
 use stdClass;
@@ -240,6 +241,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $skipped = $this->withoutGatedComments($statements);
         $open = $this->transactionDepth() > 0;
 
+        if (!$open && $this->savesWhatIsOpen($statements, $skipped)) {
+            DdlGuard::look($this->wpdb, $this->tables->pluginPrefix(), 'The change of the tables');
+        }
+
         if ($open && ($this->isDdl($statements) || $this->isDdl($skipped))) {
             throw new WordPressDatabaseException('DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME) is refused inside a transaction boundary: the server commits the open transaction implicitly before it. Run it outside the boundary.');
         }
@@ -381,7 +386,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * (`execute()`, `insert()`, `update()`, `delete()`) is refused once the
      * transaction is known to be ended, since it would run in autocommit.
      *
-     * The outermost call holds a savepoint of its own (`wp_adapter_sp_0`)
+     * Inside a transaction that other code opened straight through `$wpdb`, the
+     * outermost call is a savepoint too: it sends no `START TRANSACTION`, no
+     * `COMMIT` and no plain `ROLLBACK`, and that code saves or undoes the work
+     * with its own. When that transaction ended before the work, a
+     * {@see WpOuterTransactionEndedException} is thrown.
+     *
+     * The outermost call holds a savepoint of its own (`wp_adapter_sp_0` and a random part)
      * and releases it before the `COMMIT`. A transaction the server ended
      * through a statement sent straight through `$wpdb`, whose error wpdb
      * swallows (a deadlock, a lock wait timeout that rolls back, DDL or any
@@ -394,134 +405,13 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      */
     public function transaction(callable $work): mixed
     {
-        // The outermost call owns the real transaction; a nested call runs in a
-        // SAVEPOINT, so the failure of another plugin rolls back only its own
-        // work. A failure of this plugin ends every boundary of this plugin.
-        $state = $this->transactionState ?? throw $this->anotherFormat();
-        $depth = $state->depth;
-        $savepoint = 'wp_adapter_sp_' . $depth;
-
-        if ($depth > 0 && $state->ended) {
-            throw $this->refusal('The transaction was ended by the server; no boundary opens in it.');
-        }
-
-        if ($depth === 0) {
-            $this->control('START TRANSACTION');
-            $state->ended = false;
-
-            try {
-                $state->session = $this->sessionId();
-            } catch (Throwable $throwable) {
-                // A drop-in without mysqli that throws on SELECT
-                // CONNECTION_ID(): the transaction is open already, so it is
-                // rolled back with a plain ROLLBACK, as on any other failure
-                // of the session check (see control()).
-                $this->wpdb->query('ROLLBACK');
-
-                throw new WordPressDatabaseException('The database session of the new transaction could not be read; the transaction was rolled back.', 0, $throwable);
-            }
-        }
-
-        $this->control('SAVEPOINT ' . $savepoint, null, true);
-        $this->openFrame($state);
-        $this->tell($state, 'open');
-
         try {
-            $result = $work($this);
-
-            if ($state->depth !== $depth + 1 || \count($state->frames) !== $depth + 1) {
-                // Nobody knows which work belongs to which boundary: none is saved.
-                $state->ended = true;
-            }
-
-            $first = $this->firstFailure($depth);
-
-            if ($first instanceof Throwable && !$state->ended) {
-                // An inner part failed and the work caught it: nothing is saved.
-                throw $first;
-            }
-        } catch (Throwable $throwable) {
-            $first = $this->firstFailure($depth) ?? $throwable;
-            // What the failed work registered goes with its rollback.
-            $this->closeFrame($state, $depth, false);
-            $this->failOwnFrames($state, $first);
-            $undone = false;
-
-            try {
-                $this->undo($state, $depth, $savepoint, $throwable);
-                $undone = !$this->endedByNow();
-            } finally {
-                $this->tell($state, $undone ? 'rollback' : 'unknown');
-            }
-
-            if ($depth === 0 && !$undone && !$throwable instanceof MiddagPersistenceException) {
-                // Whoever called receives an exception of the application, which does not say it.
-                LoggerWithoutContainer::create()->error('The server ended the transaction of the plugin "{plugin}" before its end, and then the work failed. Part of the work may be saved. Look before you do it again: {exception}', ['plugin' => $this->component, 'exception' => $throwable]);
-            }
-
-            throw $throwable;
-        }
-
-        $first = $this->firstFailure($depth);
-        $this->closeFrame($state, $depth, true);
-
-        if ($depth > 0) {
-            try {
-                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
-            } catch (Throwable $throwable) {
-                $this->tell($state, 'unknown');
-
-                throw $throwable;
-            }
-
-            $this->tell($state, $state->ended ? 'unknown' : 'commit');
-
-            return $result;
-        }
-
-        $works = $state->works;
-        $state->works = [];
-        $released = null;
-
-        if (!$state->ended) {
-            try {
-                // Gone when the server ended the transaction, even through a
-                // statement sent past the adapter whose error wpdb swallowed.
-                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
-            } catch (WordPressDatabaseException $wordPressDatabaseException) {
-                // control() rolled the transaction back already.
-                $state->ended = true;
-                $released = $wordPressDatabaseException;
+            return $this->boundary($work);
+        } finally {
+            if ($this->transactionState instanceof stdClass && $this->transactionState->depth === 0) {
+                $this->transactionState->joined = false;
             }
         }
-
-        if ($state->ended) {
-            try {
-                if (!$released instanceof WordPressDatabaseException) {
-                    $this->control('ROLLBACK');
-                }
-            } finally {
-                $this->tell($state, 'unknown');
-                $this->settle($works, false);
-            }
-
-            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released ?? $first);
-        }
-
-        try {
-            $this->control('COMMIT', null, true);
-        } catch (Throwable $throwable) {
-            $this->tell($state, 'unknown');
-            $this->settle($works, false);
-
-            throw $throwable;
-        }
-
-        // The cache first: a work that runs now may read it.
-        $this->tell($state, 'commit');
-        $this->settle($works, true);
-
-        return $result;
     }
 
     public function insert(string $table, array $record): int
@@ -750,7 +640,19 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     {
         $gap = '(?>' . self::GAP . ')';
 
-        return preg_match('~\A' . $gap . '*SAVEPOINT(?:' . $gap . '+|(?=[`"]))([`"]?)wp_adapter_sp_\d+\1(?![\w$])~is', $words) === 1;
+        return preg_match('~\A' . $gap . '*SAVEPOINT(?:' . $gap . '+|(?=[`"]))([`"]?)wp_adapter_sp_\d+(?:_[\w$]*)?\1(?![\w$])~is', $words) === 1;
+    }
+
+    /**
+     * Whether the statement is a DDL before which the server saves the open
+     * transaction. It does not for a temporary table.
+     */
+    private function savesWhatIsOpen(string $statements, string $skipped): bool
+    {
+        $gap = '(?>' . self::GAP . ')';
+
+        return ($this->isDdl($statements) || $this->isDdl($skipped))
+            && preg_match('~\A' . $gap . '*(?:CREATE|DROP)' . $gap . '+TEMPORARY' . $gap . '+TABLE(?![\w$])~is', $statements) !== 1;
     }
 
     /**
@@ -1454,6 +1356,155 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
+     * @template T
+     *
+     * @param callable(ConnectionAdapterInterface): T $work
+     *
+     * @return T
+     */
+    private function boundary(callable $work): mixed
+    {
+        // The outermost call owns the real transaction; a nested call runs in a
+        // SAVEPOINT, so the failure of another plugin rolls back only its own
+        // work. A failure of this plugin ends every boundary of this plugin.
+        $state = $this->transactionState ?? throw $this->anotherFormat();
+        $depth = $state->depth;
+        // Random, so no savepoint of other code has the same name, which would replace this one.
+        $savepoint = 'wp_adapter_sp_' . $depth . '_' . bin2hex(random_bytes(4));
+
+        if ($depth > 0 && $state->ended) {
+            throw $this->refusal('The transaction was ended by the server; no boundary opens in it.');
+        }
+
+        if ($depth === 0) {
+            // A START TRANSACTION would save what other code has open.
+            $state->joined = ServerTransaction::isOpen($this->wpdb);
+            $state->joined ? ServerTransaction::waitsForACommit($this->wpdb) : $this->control('START TRANSACTION');
+            $state->ended = false;
+
+            try {
+                $state->session = $this->sessionId();
+            } catch (Throwable $throwable) {
+                // A drop-in without mysqli that throws on SELECT
+                // CONNECTION_ID(): the transaction is open already, so it is
+                // rolled back with a plain ROLLBACK, as on any other failure
+                // of the session check (see control()). One of other code
+                // stays, and nothing was written in it.
+                if (!$state->joined) {
+                    $this->wpdb->query('ROLLBACK');
+                }
+
+                throw new WordPressDatabaseException('The database session of the new transaction could not be read; nothing of the work ran.', 0, $throwable);
+            }
+        }
+
+        $this->control('SAVEPOINT ' . $savepoint, null, true);
+        $this->openFrame($state);
+        $this->tell($state, 'open');
+
+        try {
+            $result = $work($this);
+
+            if ($state->depth !== $depth + 1 || \count($state->frames) !== $depth + 1) {
+                // Nobody knows which work belongs to which boundary: none is saved.
+                $state->ended = true;
+            }
+
+            $first = $this->firstFailure($depth);
+
+            if ($first instanceof Throwable && !$state->ended) {
+                // An inner part failed and the work caught it: nothing is saved.
+                throw $first;
+            }
+        } catch (Throwable $throwable) {
+            $first = $this->firstFailure($depth) ?? $throwable;
+            // What the failed work registered goes with its rollback.
+            $this->closeFrame($state, $depth, false);
+            $this->failOwnFrames($state, $first);
+            $undone = false;
+
+            try {
+                $this->undo($state, $depth, $savepoint, $throwable);
+                $undone = !$this->endedByNow();
+            } finally {
+                $this->tell($state, $undone ? 'rollback' : 'unknown');
+            }
+
+            if ($depth === 0 && !$undone && !$throwable instanceof MiddagPersistenceException) {
+                // Whoever called receives an exception of the application, which does not say it.
+                LoggerWithoutContainer::create()->error('The server ended the transaction of the plugin "{plugin}" before its end, and then the work failed. Part of the work may be saved. Look before you do it again: {exception}', ['plugin' => $this->component, 'exception' => $throwable]);
+            }
+
+            throw $throwable;
+        }
+
+        $first = $this->firstFailure($depth);
+        $this->closeFrame($state, $depth, true);
+
+        if ($depth > 0) {
+            try {
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            } catch (Throwable $throwable) {
+                $this->tell($state, 'unknown');
+
+                throw $throwable;
+            }
+
+            $this->tell($state, $state->ended ? 'unknown' : 'commit');
+
+            return $result;
+        }
+
+        if ($state->joined) {
+            return $this->leaveTheTransactionOfTheOther($state, $savepoint, $first, $result);
+        }
+
+        $works = $state->works;
+        $state->works = [];
+        $released = null;
+
+        if (!$state->ended) {
+            try {
+                // Gone when the server ended the transaction, even through a
+                // statement sent past the adapter whose error wpdb swallowed.
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, null, true);
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                // control() rolled the transaction back already.
+                $state->ended = true;
+                $released = $wordPressDatabaseException;
+            }
+        }
+
+        if ($state->ended) {
+            try {
+                if (!$released instanceof WordPressDatabaseException) {
+                    $this->control('ROLLBACK');
+                }
+            } finally {
+                $this->tell($state, 'unknown');
+                $this->settle($works, false);
+            }
+
+            throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $released ?? $first);
+        }
+
+        try {
+            $this->control('COMMIT', null, true);
+        } catch (Throwable $throwable) {
+            $this->tell($state, 'unknown');
+            $this->settle($works, false);
+
+            throw $throwable;
+        }
+
+        // The cache first: a work that runs now may read it.
+        $this->tell($state, 'commit');
+        $this->settle($works, true);
+
+        return $result;
+    }
+
+    /**
      * The one place that opens a boundary in the state.
      */
     private function openFrame(stdClass $state): void
@@ -1509,6 +1560,16 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             return;
         }
 
+        if ($state->joined) {
+            try {
+                $this->control('ROLLBACK TO SAVEPOINT ' . $savepoint, $failure, true);
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                throw new WpOuterTransactionEndedException($wordPressDatabaseException);
+            }
+
+            return;
+        }
+
         if (!$state->ended) {
             try {
                 $this->control('ROLLBACK TO SAVEPOINT ' . $savepoint, $failure, true);
@@ -1524,6 +1585,42 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         $this->control('ROLLBACK', $failure, true);
+    }
+
+    /**
+     * The end of an outermost boundary that is a savepoint in a transaction of
+     * other code: who opened it saves it or undoes it, so no `COMMIT` and no
+     * plain `ROLLBACK` leaves from here.
+     *
+     * @template T
+     *
+     * @param T $result
+     *
+     * @return T
+     */
+    private function leaveTheTransactionOfTheOther(stdClass $state, string $savepoint, ?Throwable $first, mixed $result): mixed
+    {
+        $left = false;
+
+        try {
+            if ($state->ended) {
+                $this->undo($state, 0, $savepoint, $first ?? new WordPressDatabaseException('The boundaries of the work do not match.'));
+
+                throw new WordPressDatabaseException('The transaction was ended by the server inside the boundary, which does not commit: work before and after that point may be committed.', 0, $first);
+            }
+
+            try {
+                $this->control('RELEASE SAVEPOINT ' . $savepoint, $first, true);
+            } catch (WordPressDatabaseException $wordPressDatabaseException) {
+                throw new WpOuterTransactionEndedException($wordPressDatabaseException);
+            }
+
+            $left = true;
+
+            return $result;
+        } finally {
+            $this->tell($state, $left ? 'commit' : 'unknown');
+        }
     }
 
     /**
@@ -1654,7 +1751,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 $this->markEnded();
             }
 
-            if ($inSession && (!$sent || $sql !== 'ROLLBACK')) {
+            // The transaction of other code is not ours to undo.
+            if ($inSession && !($this->transactionState->joined ?? false) && (!$sent || $sql !== 'ROLLBACK')) {
                 $this->wpdb->query('ROLLBACK');
             }
 

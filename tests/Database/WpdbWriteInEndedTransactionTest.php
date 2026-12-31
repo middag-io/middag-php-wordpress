@@ -378,6 +378,10 @@ final class WpdbWriteInEndedTransactionTest extends TestCase
         $wpdb = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 parent::query($query);
                 $this->last_error = str_starts_with($query, 'ROLLBACK TO') ? 'SAVEPOINT wp_adapter_sp_1 does not exist' : '';
 
