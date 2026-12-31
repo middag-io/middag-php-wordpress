@@ -94,7 +94,7 @@ final class InertiaAdapterRenderTest extends TestCase
         $html = (string) $this->serve(new WpComponentContext('middag', '5.0.0'))->render('Dashboard')->getContent();
 
         self::assertStringContainsString('id="middag-app"', $html);
-        self::assertStringContainsString('data-page=', $html);
+        self::assertStringContainsString('<script type="application/json" data-page="middag-app">', $html);
     }
 
     #[Test]

@@ -51,12 +51,11 @@ final class ScreensAdapter
             inertia: new InertiaConfiguration(),
         )->handle(Request::create('/record'))->getContent();
 
-        // WordPress has the page in an attribute of the element, inside its own page.
-        if (preg_match('~ data-page="([^"]*)"~', $html, $match) !== 1) {
+        if (preg_match('~<script type="application/json" data-page="[^"]*">([^<]*)</script>~', $html, $match) !== 1) {
             throw new RuntimeException("The page has no data: {$html}");
         }
 
-        $page = json_decode(html_entity_decode($match[1], ENT_QUOTES), true, 512, JSON_THROW_ON_ERROR);
+        $page = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
 
         return [
             'runs' => str_contains($html, '<img'),

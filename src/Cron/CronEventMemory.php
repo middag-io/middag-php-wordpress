@@ -67,9 +67,9 @@ final readonly class CronEventMemory
 
     /**
      * Remove every event of the component from WP-Cron, and the option: the
-     * remembered hooks, whatever their recurrence is now, and an event of a
-     * release that remembered nothing, found by the interval keys that only
-     * this component uses. Runs on uninstall, without the container.
+     * remembered hooks, whatever their recurrence is now, and, when the option
+     * was lost, the events on the interval keys that only this component uses.
+     * Runs on uninstall, without the container.
      */
     public function removeEvents(): void
     {

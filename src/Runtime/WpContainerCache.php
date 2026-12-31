@@ -266,7 +266,7 @@ final readonly class WpContainerCache
 
         $own = $this->className . '.php';
 
-        foreach ($this->componentFiles($directory, true) as $file) {
+        foreach ($this->componentFiles($directory) as $file) {
             $name = basename($file);
 
             if ($name !== $own && !str_starts_with($name, $own . '.')) {
@@ -288,7 +288,7 @@ final readonly class WpContainerCache
             return;
         }
 
-        foreach ($this->componentFiles($directory, false) as $file) {
+        foreach ($this->componentFiles($directory) as $file) {
             @unlink($file);
         }
     }
@@ -306,7 +306,7 @@ final readonly class WpContainerCache
             return;
         }
 
-        foreach ($this->componentFiles($directory, false) as $file) {
+        foreach ($this->componentFiles($directory) as $file) {
             @unlink($file);
         }
 
@@ -406,25 +406,11 @@ final readonly class WpContainerCache
      * and `shop_pro`) or maps to the same class-name part (`shop-pro` and
      * `shop_pro`) never matches.
      *
-     * With `$legacy` (the cold build's {@see prune()} only), a file of the
-     * name before the tag (`MiddagWpContainer_<component part>_<key>`)
-     * matches too, so the first cold build after an update prunes it. A
-     * component part that itself ends in `_<8 hex>` matches no old name:
-     * `<part>_<key>` would then also read as the current name of another
-     * component (`<other part>_<tag>_<key>`), whose live dump it would
-     * prune.
-     *
      * @return list<string>
      */
-    private function componentFiles(string $directory, bool $legacy): array
+    private function componentFiles(string $directory): array
     {
-        $prefixes = [preg_quote($this->componentPrefix(), '/')];
-
-        if ($legacy && preg_match('/_[0-9a-f]{8}$/D', $this->componentPart()) !== 1) {
-            $prefixes[] = preg_quote(self::CLASS_PREFIX . $this->componentPart() . '_', '/');
-        }
-
-        $pattern = '/^(?:' . implode('|', $prefixes) . ')[0-9a-f]{16}\.php(?:\.meta(?:\.json)?)?$/D';
+        $pattern = '/^' . preg_quote($this->componentPrefix(), '/') . '[0-9a-f]{16}\.php(?:\.meta(?:\.json)?)?$/D';
 
         return array_values(array_filter($this->dumpFiles($directory), static fn (string $file): bool => preg_match($pattern, basename($file)) === 1));
     }

@@ -140,8 +140,9 @@ final class CronRegistrar
      * True when the event must follow the code: the code asks for another
      * interval than the last time, and the site still has the one that the
      * code gave it. An event that somebody moved to another recurrence stays
-     * where they put it. A site from before the memory has nothing to compare:
-     * an event on one of this component's own intervals follows the code.
+     * where they put it. When the option of the memory was lost, there is
+     * nothing to compare: an event on one of this component's own intervals
+     * follows the code.
      */
     private function movedByTheCode(string $hook, CronInterval $interval, ?string $remembered): bool
     {

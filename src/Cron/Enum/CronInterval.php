@@ -17,8 +17,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 /**
  * Closed catalog of custom WP-Cron recurrences the adapter offers.
  *
- * Replaces the old magic-string schedule keys: a typo now fails at compile time
- * instead of silently scheduling nothing. Each case owns its interval length,
+ * A typo in the name of a case fails at once, and not silently, with nothing
+ * scheduled. Each case owns its interval length,
  * its translatable label, and the timestamp of its next run, so the registrar
  * never branches on an untyped string. The bare case value is the recurrence
  * suffix; {@see self::scheduleKey()} prefixes it with the host component so two

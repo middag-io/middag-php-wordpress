@@ -144,18 +144,6 @@ final readonly class WpPrivateDirectory
     }
 
     /**
-     * The plugin slug of a plugin main file: its directory name, lowercased,
-     * with every run of characters outside `[a-z0-9_-]` written as `-`, and
-     * `plugin` when nothing is left. A plugin asks {@see WpPluginOptions::pluginSlug()}.
-     */
-    public static function pluginSlug(string $pluginFile): string
-    {
-        $slug = ltrim((string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower(basename(\dirname($pluginFile)))), '-_');
-
-        return $slug === '' ? 'plugin' : $slug;
-    }
-
-    /**
      * Create the directory and its deny files and return the resolved path
      * that passed every check, or null when it is refused.
      */

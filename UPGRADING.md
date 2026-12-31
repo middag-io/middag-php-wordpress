@@ -14,28 +14,17 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.27
 
-- **16 types are `@internal` now.** The library connects them by itself, or nothing
-  uses them, and no code of them changed. What to do: when your plugin names one,
-  use what is beside it.
-
-  | Internal now | Use |
-  |---|---|
-  | `Mail\WpMailTransport` | Symfony's `MailerInterface` or `TransportInterface` |
-  | `Http\WpInputTimeZoneProvider` | the framework's `InputTimeZoneProviderInterface`; for the zone of the site, `wp_timezone()` |
-  | `Http\WpExceptionRenderer` | the framework's `ExceptionRendererInterface` |
-  | `Http\Client\WpHttpOptions` | Symfony's `HttpClientInterface`, which the container gives with the options of the site |
-  | `Http\Session\WpSessionHooks`, `Http\Session\WpSessionGarbageCollector` | nothing: the kernel registers them |
-  | `Bus\WpActionSchedulerTransportFactory`, `Bus\WpFailureTransportFactory` | the DSN of the transport |
-  | `Bus\WpRecurringScheduler`, `Bus\WpMessengerUninstaller`, `Diagnostics\FailureTableCheck` | nothing: the kernel calls them |
-  | `Exception\HookRegistrationException` | nothing throws it; the base is `Exception\WordPressAdapterException` |
-  | `Domain\Comment\CommentDto`, `Domain\Media\MediaAttachmentDto`, `Domain\Taxonomy\TaxonomyDto`, `Domain\Taxonomy\TermDto` | a class of your plugin: the library neither gives one nor takes one |
-
-- **`Support\GlobalsSupport` and `Support\HookSupport` are `@api` now,** with every
-  method.
-- **`WpPluginOptions::pluginSlug()` is new.** It gives the slug that names the folders
-  of your plugin under the uploads. What to do: a plugin that called
-  `WpPrivateDirectory::pluginSlug($options->pluginFile)`, which is internal, calls
-  `$options->pluginSlug()`. The slug is the same.
+- The first page of Inertia is in `<script type="application/json" data-page="<component>-app">`: code that reads `dataset.page` of the `<div>` reads that element, and an entry file on the client 3 gives no `page`.
+- `Mail\WpMailTransport` is `@internal`: use Symfony's `MailerInterface` or `TransportInterface`.
+- `Http\WpInputTimeZoneProvider` is `@internal`: use the framework's `InputTimeZoneProviderInterface`, or `wp_timezone()`.
+- `Http\WpExceptionRenderer` is `@internal`: use the framework's `ExceptionRendererInterface`.
+- `Http\Client\WpHttpOptions` is `@internal`: use Symfony's `HttpClientInterface`.
+- `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` are `@internal`: use the DSN of the transport.
+- `Http\Session\WpSessionHooks`, `Http\Session\WpSessionGarbageCollector`, `Bus\WpRecurringScheduler`, `Bus\WpMessengerUninstaller` and `Diagnostics\FailureTableCheck` are `@internal`: the kernel calls them.
+- `Exception\HookRegistrationException` is `@internal`, and nothing throws it: use `Exception\WordPressAdapterException`.
+- `CommentDto`, `MediaAttachmentDto`, `TaxonomyDto` and `TermDto` are `@internal`: use a class of your plugin.
+- `WpPrivateDirectory::pluginSlug()` is gone: call `WpPluginOptions::pluginSlug()`.
+- A key or an index of a table that names its fields in `columns` is refused, with an error that names it: write `fields`.
 
 ### 2.0.0-rc.26
 

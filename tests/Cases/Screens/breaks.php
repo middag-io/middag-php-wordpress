@@ -12,6 +12,6 @@ declare(strict_types=1);
 
 return [
     'the text of a person goes into the page as it is' => [
-        ['src/Http/Inertia/WpInertiaConfiguration.php', 'EscapeSupport::attr($json)', '$json'],
+        ['src/Http/Inertia/WpInertiaConfiguration.php', '\'">\' . $json . \'</script>\'', '\'">\' . json_encode($page, JSON_UNESCAPED_SLASHES) . \'</script>\''],
     ],
 ];

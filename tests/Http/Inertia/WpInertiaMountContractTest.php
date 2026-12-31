@@ -36,7 +36,8 @@ final class WpInertiaMountContractTest extends TestCase
         self::assertStringContainsString('class="middag-root"', $html, 'the scoped rules of the library match nothing without it');
         self::assertStringContainsString('data-middag-scope="acme"', $html);
         self::assertStringContainsString('id="acme-app"', $html);
-        self::assertStringContainsString('data-page="', $html);
+        self::assertStringEndsWith('></div><script type="application/json" data-page="acme-app">{"component":"Items"}</script>', $html);
+        self::assertStringNotContainsString('data-page', explode('</div>', $html)[0], 'the element holds no page');
     }
 
     #[Test]
@@ -48,15 +49,6 @@ final class WpInertiaMountContractTest extends TestCase
         // The class is the library's own and is the same for both; only the
         // scope tells them apart.
         self::assertStringContainsString('class="middag-root"', $this->mount('other', '{}'));
-    }
-
-    #[Test]
-    public function theScopeAndThePageAreEscaped(): void
-    {
-        $html = $this->mount('acme', '{"q":"<script>&\'"}');
-
-        self::assertStringNotContainsString('<script>', $html);
-        self::assertStringContainsString('&lt;script&gt;', $html);
     }
 
     #[Test]

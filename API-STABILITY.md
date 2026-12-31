@@ -251,6 +251,25 @@ The plugin configures Inertia the Symfony way: it overrides the
 over the default `WpBootstrap` registers
 (`tests/Runtime/Composition/InertiaConfigurationOverrideTest`).
 
+The first page is two elements. The client of Inertia, from its version 3 on,
+mounts on the first and reads the page from the second:
+
+```html
+<div id="acme-app" class="middag-root" data-middag-scope="acme"></div>
+<script type="application/json" data-page="acme-app">{"component":"Orders/List","props":{},"url":"/"}</script>
+```
+
+The id is `<component>-app`, so two plugins on one page read each one its own.
+The entry file of the plugin gives that id and no page:
+
+```tsx
+createInertiaApp({
+  id: 'acme-app',
+  resolve: (name) => pages[`./pages/${name}.tsx`],
+  setup: ({ el, App, props }) => createRoot(el).render(<App {...props} />),
+});
+```
+
 ### Hook classes
 
 A class that adds WordPress actions and filters implements the framework's
@@ -570,10 +589,7 @@ What a plugin built on this adapter does when it moves to the kernel:
   and root, and for a configured directory with a `..` segment, which is now
   refused before any directory is created; both compile in memory with the
   administrator notice. The dump file and class name gain a tag of the
-  component name (`MiddagWpContainer_<component>_<tag>_<key>`), so the first
-  request after the update compiles once and its cold build prunes the file of
-  the old name (only `prune()` matches an old name, never `clear()` or
-  `remove()`, and never for a component part that ends in `_<8 hex>`); `prune()`,
+  component name (`MiddagWpContainer_<component>_<tag>_<key>`); `prune()`,
   `clear()` and `remove()` now touch only the plugin's own dumps, and
   `remove()` (on `uninstall()`) keeps the directory and its deny files while
   another plugin's dump is in it;
@@ -1294,6 +1310,9 @@ WP-009. The container's `LoggerInterface` is
 (`middag.wordpress.logger.inner`, a `WpErrorLogLogger` by default), and a
 plugin that binds `LoggerInterface` itself, by definition or alias, replaces
 the inner logger too. The redaction and fail-safe decorators always stay.
+A logger that `set()` would give after the start (a synthetic service, or an
+alias of one) stops the start, with a message that says to register a class or a
+factory: the start itself writes to the log.
 `LoggerInterface` is a host entry. Every adapter class that logs takes the
 logger by constructor, with no null and no default; only the kernel before its
 container exists writes through the framework's `ErrorLogFallbackLogger`.
@@ -1711,6 +1730,8 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
   carries ids, never personal data or a secret; the plugin sets the retention
   of the table, and includes the table in its eraser when a payload identifies
   a person.
+- With `-vv`, `messenger:failed:retry` and `messenger:failed:show` write the
+  fields of the message as they are.
 - A message is sent with the fact it is about, in the same transaction, and its
   handler ends with no effect when the fact is not there (WP-010, Deliberate
   exceptions).

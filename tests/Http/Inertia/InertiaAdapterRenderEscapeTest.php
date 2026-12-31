@@ -19,10 +19,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * WP-04 output-boundary coverage: on a first (non-Inertia) visit the adapter
- * writes the framework's page payload into the `data-page` attribute of the
- * component-namespaced mount node (`middag-app` for the `middag` component),
- * escaped exactly once through the Escape seam — no double-escaping of the
- * framework's internal JSON, no live `<script>` breakout.
+ * writes the framework's page payload into the `<script>` element beside the
+ * component-namespaced mount node (`middag-app` for the `middag` component):
+ * no value ends the element, and what the client reads is what was given.
  *
  * Driven through the public {@see InertiaAdapter::render()} full-visit path via a
  * {@see RecordingEmitter} so the assertion exercises the real HTML shell the
@@ -35,24 +34,16 @@ final class InertiaAdapterRenderEscapeTest extends TestCase
     use InertiaHarness;
 
     #[Test]
-    public function renderEmitsThePagePayloadEscapedInTheDataPageAttribute(): void
+    public function thePageIsReadBackWholeAndNoValueLeavesTheElement(): void
     {
-        $html = $this->render('Dashboard', ['title' => '<script>alert(1)</script>']);
+        $title = '</script><script>alert("1")</script> <!-- a&b \'c\' &quot; -->';
+        $html = $this->render('Dashboard', ['title' => $title]);
 
-        // The mount element carries the root contract of the client library
-        // before the payload: the class its CSS is scoped to and the scope.
-        self::assertStringStartsWith('<div id="middag-app" class="middag-root" data-middag-scope="middag" data-page="', $html);
-        self::assertStringEndsWith('"></div>', $html);
-        self::assertStringNotContainsString('<script>', $html);
-    }
+        self::assertSame(1, preg_match('~^<div id="middag-app" class="middag-root" data-middag-scope="middag"></div><script type="application/json" data-page="middag-app">([^<>&\']*)</script>$~D', $html, $match), $html);
 
-    #[Test]
-    public function dataPageAttributeIsEscapedExactlyOnce(): void
-    {
-        $html = $this->render('X', ['q' => 'a&b"c']);
-
-        self::assertStringContainsString('data-page="', $html);
-        self::assertStringNotContainsString('&amp;amp;', $html, 'data-page must be escaped exactly once');
+        $page = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('Dashboard', $page['component']);
+        self::assertSame($title, $page['props']['title']);
     }
 
     /**
