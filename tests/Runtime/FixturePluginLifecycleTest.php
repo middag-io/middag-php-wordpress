@@ -12,11 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\WordPress\Bus\WpMessengerHooks;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
+use Middag\WordPress\Database\Schema\WpDbDeltaSchemaBuilderAdapter;
 use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Exception\WpTransactionOpenException;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Runtime\WpKernel;
@@ -25,8 +29,11 @@ use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\FaultyKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\LifecycleKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\RecordingUninstall;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Container\ContainerInterface;
+use RuntimeException;
+use WpDieSignal;
 
 /**
  * WP-011, lifecycle: `activate()` builds plain objects and never boots: it
@@ -121,6 +128,124 @@ final class FixturePluginLifecycleTest extends DumpTestCase
         LifecycleKernel::init();
 
         self::assertSame(1, substr_count($this->log(), 'started with its tables of before'), 'once a minute, and not in each page');
+    }
+
+    #[Test]
+    public function aPageStartsWithItsTablesOfBeforeWhileATransactionIsOpen(): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        $GLOBALS['wpdb']->middaglib_transaction_state = (object) ['version' => 1, 'depth' => 1, 'ended' => false];
+
+        try {
+            LifecycleKernel::activate();
+            self::fail('The activation said nothing.');
+        } catch (WpTransactionOpenException) {
+            self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+        }
+
+        LifecycleKernel::init();
+
+        self::assertInstanceOf(ContainerInterface::class, LifecycleKernel::container());
+        self::assertSame([], $GLOBALS['__wp_test_dbdelta']);
+        self::assertStringContainsString('started with its tables of before: a transaction is open', $this->log());
+    }
+
+    /**
+     * Nothing is removed, who asked reads why, and the next one removes all.
+     */
+    #[Test]
+    #[DataProvider('statesWithATransaction')]
+    public function anUninstallWithATransactionOpenIsRefusedBeforeItsFirstStep(mixed $state): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$withEntry = true;
+        $GLOBALS['__wp_test_options']['lifecycle_rewrite_fingerprint'] = 'abc';
+        $options = $GLOBALS['__wp_test_options'];
+        $GLOBALS['wpdb']->middaglib_transaction_state = $state;
+
+        try {
+            LifecycleKernel::uninstall();
+            self::fail('The uninstall ran.');
+        } catch (WpDieSignal $answer) {
+            self::assertSame('The plugin &quot;lifecycle&quot; was not deleted: another plugin was saving at that moment. Nothing was removed. Try again.', $answer->getMessage());
+            self::assertSame(['response' => 409, 'back_link' => true], $answer->wpArgs);
+        }
+
+        self::assertSame([], LifecycleKernel::$calls);
+        self::assertSame(0, RecordingUninstall::$runs);
+        self::assertSame($options, $GLOBALS['__wp_test_options']);
+        self::assertSame([], $GLOBALS['wpdb']->sent);
+        $this->assertNotBooted(LifecycleKernel::class);
+
+        WpKernel::resetAll();
+        $GLOBALS['wpdb']->middaglib_transaction_state = null;
+        LifecycleKernel::uninstall();
+
+        self::assertSame(1, RecordingUninstall::$runs);
+        self::assertSame(['uninstall'], LifecycleKernel::$calls);
+        self::assertArrayNotHasKey('lifecycle_rewrite_fingerprint', $GLOBALS['__wp_test_options']);
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function statesWithATransaction(): iterable
+    {
+        yield 'of this format' => [(object) ['version' => 2, 'depth' => 1, 'ended' => false]];
+
+        yield 'of another format' => [(object) ['version' => 1, 'depth' => 2, 'ended' => false]];
+
+        yield 'one that cannot be read' => ['x'];
+    }
+
+    /**
+     * The step of the plugin left a transaction open. Its tables go all the same,
+     * the ones of another plugin do not, and after the end all is refused again.
+     */
+    #[Test]
+    #[DataProvider('endsOfAnUninstall')]
+    public function fromItsStartOnAnUninstallChangesTheTablesOfItsPluginOnly(bool $throws): void
+    {
+        $this->schemaHost();
+        LifecycleKernel::$schemaVersion = 1;
+        LifecycleKernel::$withFailureTable = true;
+        $drop = static fn (string $prefix): mixed => (new WpDbDeltaSchemaBuilderAdapter($GLOBALS['wpdb'], new WpTableNames($GLOBALS['wpdb'], $prefix), new SchemaBuilder()))->dropTable('notes');
+        $other = null;
+        LifecycleKernel::$onUninstall = static function () use ($drop, $throws, &$other): void {
+            $GLOBALS['wpdb']->middaglib_transaction_state = (object) ['version' => 2, 'depth' => 1, 'ended' => false];
+            $drop('lifecycle_');
+
+            try {
+                $drop('orders_');
+            } catch (WpTransactionOpenException $wpTransactionOpenException) {
+                $other = $wpTransactionOpenException;
+            }
+
+            if ($throws) {
+                throw new RuntimeException('the step');
+            }
+        };
+
+        try {
+            LifecycleKernel::uninstall();
+            self::assertFalse($throws);
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame('the step', $runtimeException->getMessage());
+        }
+
+        self::assertSame(['DROP TABLE IF EXISTS wp_lifecycle_messenger_failures', 'DROP TABLE IF EXISTS `wp_lifecycle_notes`'], array_values(preg_grep('/^DROP/', $GLOBALS['wpdb']->sent)));
+        self::assertInstanceOf(WpTransactionOpenException::class, $other);
+        self::assertStringContainsString('goes on in the uninstall with a transaction open', $this->log());
+
+        $this->expectException(WpTransactionOpenException::class);
+        $drop('lifecycle_');
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function endsOfAnUninstall(): iterable
+    {
+        yield 'it ends well' => [false];
+
+        yield 'it throws' => [true];
     }
 
     #[Test]

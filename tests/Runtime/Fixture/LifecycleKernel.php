@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime\Fixture;
 
+use Closure;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Runtime\Contract\PluginUninstallInterface;
 use Middag\WordPress\Runtime\WpPluginOptions;
@@ -52,8 +53,12 @@ final class LifecycleKernel extends FixturePluginKernel
     /** The site whose onUninstall() throws; 0 for none. */
     public static int $throwOnUninstallOfSite = 0;
 
+    /** What onUninstall() does besides, as a step of the plugin. */
+    public static ?Closure $onUninstall = null;
+
     public static function reset(): void
     {
+        self::$onUninstall = null;
         self::$calls = [];
         self::$sites = [];
         self::$schemaVersion = 0;
@@ -107,6 +112,10 @@ final class LifecycleKernel extends FixturePluginKernel
         // A step that starts the plugin writes this again.
         update_option('lifecycle_version_started', '1.0.0');
         self::$sites[] = 'uninstall@' . get_current_blog_id();
+
+        if (self::$onUninstall instanceof Closure) {
+            (self::$onUninstall)();
+        }
 
         if (self::$purge) {
             delete_option('lifecycle_schema_version');

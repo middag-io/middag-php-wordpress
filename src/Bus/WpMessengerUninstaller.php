@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Bus;
 
 use LogicException;
+use Middag\WordPress\Database\DdlGuard;
 use Middag\WordPress\Exception\WordPressConfigurationException;
 use Middag\WordPress\Support\ActionSchedulerSupport;
 use wpdb;
@@ -31,7 +32,7 @@ final class WpMessengerUninstaller
     /**
      * @throws WordPressConfigurationException when the failure table is not a failure table name ({@see WpFailureTable::PATTERN}); nothing is removed then
      */
-    public static function uninstall(string $component, ?string $failureTable): void
+    public static function uninstall(string $component, ?string $failureTable, string $tablePrefix = ''): void
     {
         if ($failureTable !== null) {
             WpFailureTable::assertName($failureTable);
@@ -65,6 +66,7 @@ final class WpMessengerUninstaller
             throw new LogicException('The messenger uninstall needs the global $wpdb.');
         }
 
+        DdlGuard::look($wpdb, $tablePrefix, sprintf('The removal of the table %s', WpFailureTable::name($wpdb, $failureTable)));
         $wpdb->query('DROP TABLE IF EXISTS ' . WpFailureTable::name($wpdb, $failureTable));
     }
 }

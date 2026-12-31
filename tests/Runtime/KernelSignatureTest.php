@@ -37,6 +37,7 @@ final class KernelSignatureTest extends TestCase
      */
     private const array SIGNATURES = [
         'init' => 'final public static init(): void',
+        'isUninstalling' => 'final public static isUninstalling(string $tablePrefix): bool',
         'handle' => 'final public static handle(): void',
         'container' => 'final public static container(): ' . ContainerInterface::class,
         'dispatch' => 'final public static dispatch(object $event, ?string $eventName = NULL): object',
