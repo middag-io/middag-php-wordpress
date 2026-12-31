@@ -471,6 +471,69 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         self::assertSame(['before', 'after'], $this->labels());
     }
 
+    /**
+     * A statement sent past the library ended the transaction, and then the work
+     * failed: who called has to know that part may be saved.
+     *
+     * @param list<string> $saved
+     */
+    #[Test]
+    #[DataProvider('directStatements')]
+    public function aFailureAfterADirectStatementSaysThatPartMayBeSaved(string $sql, array $saved): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $failure = $manager->executeGraceful(function () use ($sql): never {
+                $this->connection->insert('items', ['label' => 'before']);
+                $this->wpdb->query(sprintf($sql, $this->table()));
+
+                throw new RuntimeException('the work');
+            });
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $failure);
+        self::assertStringContainsString('part of the work may be saved', $failure->getMessage());
+        self::assertSame(\count($saved), $this->countOnASecondConnection());
+        self::assertSame($saved, $this->labels());
+        self::assertSame(0, $this->connection->transactionDepth());
+
+        // The connection is whole again.
+        $manager->executeAtomic(fn (): int => $this->connection->insert('items', ['label' => 'next']));
+        self::assertSame([...$saved, 'next'], $this->labels());
+    }
+
+    /** @return iterable<string, array{string, list<string>}> */
+    public static function directStatements(): iterable
+    {
+        yield 'START TRANSACTION' => ['START TRANSACTION', ['before']];
+
+        yield 'COMMIT' => ['COMMIT', ['before']];
+
+        yield 'ROLLBACK' => ['ROLLBACK', []];
+
+        yield 'ALTER TABLE' => ["ALTER TABLE %s COMMENT = 'x'", ['before']];
+    }
+
+    /**
+     * Known defect (#254): the START TRANSACTION of the library saves what the
+     * other had open, and its ROLLBACK does nothing any more.
+     */
+    #[Test]
+    public function knownDefectATransactionThatSomebodyElseOpenedIsSavedByTheOneOfTheLibrary(): void
+    {
+        $this->wpdb->query('START TRANSACTION');
+        $this->wpdb->query("INSERT INTO {$this->table()} (label) VALUES ('of the other')");
+
+        (new WpTransactionManager($this->connection, new NullLogger()))->executeGraceful(static fn (): never => throw new RuntimeException('ours'));
+        $this->wpdb->query('ROLLBACK');
+
+        self::assertSame(['of the other'], $this->labels());
+    }
+
     #[Test]
     public function aStatementThatEndsTheTransactionIsRefusedThroughTheAdapterInsideABoundary(): void
     {

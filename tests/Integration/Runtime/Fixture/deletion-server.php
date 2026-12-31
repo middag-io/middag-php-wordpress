@@ -10,13 +10,16 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-// The router of `php -S` for DeletionWhileSavingTest: the administration of the
+// The router of `php -S` for DeletionWhileSavingTest and AnotherFormatOverHttpTest: the
 // WordPress of WORDPRESS_DIR, with the administrator signed in. With `?saving=1`
 // another plugin has a transaction open when WordPress starts to delete one.
+// With `?format=older` or `?format=unreadable` another plugin keeps the
+// transactions in a format that this version does not know, and a plugin starts.
 // `/nonce?of=<action>` answers with the nonce of a form.
 
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Tests\Integration\Database\Fixture\AcmeTransactionKernel;
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
 
@@ -36,6 +39,17 @@ $GLOBALS['wp_filter'] = [
     'determine_current_user' => [99 => [['function' => static fn (): int => 1, 'accepted_args' => 0]]],
     // The administration asks WordPress.org for updates, which the tests do not reach.
     'pre_http_request' => [10 => [['function' => static fn (): array => ['headers' => [], 'body' => '', 'response' => ['code' => 503, 'message' => ''], 'cookies' => [], 'filename' => null], 'accepted_args' => 0]]],
+    'plugins_loaded' => [10 => [['function' => static function (): void {
+        global $wpdb;
+
+        if (isset($_GET['format'])) {
+            $wpdb->middaglib_transaction_state = $_GET['format'] === 'older' ? (object) ['version' => 1, 'depth' => 0, 'ended' => false] : 'x';
+            AcmeTransactionKernel::init();
+            // The page fails when the plugin did not start.
+            AcmeTransactionKernel::container();
+            header('X-Plugin-Started: yes');
+        }
+    }, 'accepted_args' => 0]]],
     'pre_uninstall_plugin' => [10 => [['function' => static function () use ($saving): void {
         global $wpdb;
 
@@ -56,8 +70,9 @@ if ($path === '/nonce') {
     return;
 }
 
+$path = $path === '/' ? '/index.php' : $path;
 $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = $path;
 $_SERVER['SCRIPT_FILENAME'] = $wordpressDir . $path;
-chdir($wordpressDir . '/wp-admin');
+chdir(\dirname($wordpressDir . $path));
 
-require basename($path);
+require $wordpressDir . $path;

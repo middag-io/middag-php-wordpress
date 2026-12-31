@@ -193,7 +193,7 @@ final class CopiesOfTheLibraryTest extends TestCase
         $lines = explode("\n", trim($output));
         self::assertSame(0, $exit, $output . file_get_contents($errors));
 
-        return json_decode((string) end($lines), true, 512, JSON_THROW_ON_ERROR);
+        return json_decode(end($lines), true, 512, JSON_THROW_ON_ERROR);
     }
 
     private function mailServer(string $kept): string

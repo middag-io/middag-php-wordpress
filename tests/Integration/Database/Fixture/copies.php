@@ -10,6 +10,8 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
+use Middag\Framework\Database\AfterCommitQueue;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\WordPress\Tests\Integration\Database\Fixture\RenamedCopies;
 use Psr\Log\AbstractLogger;
 use Symfony\Component\Mailer\Transport\TransportInterface;
@@ -81,9 +83,9 @@ $cases = [
     'nothing open' => static function () use ($first, $second, $plugin, $try, $write, $later, $rows, $table, &$seen): void {
         $a = $plugin($first, 'first');
         $b = $plugin($second, 'second');
-        $seen['first'] = $try(static fn () => $a->work->executeAtomic(static fn () => $write($a, 'first')));
-        $seen['second'] = $try(static fn () => $b->work->executeAtomic(static fn () => $write($b, 'second')));
-        $seen['write'] = $try(static fn () => $write($b, 'plain'));
+        $seen['first'] = $try(static fn () => $a->work->executeAtomic(static fn (): int => $write($a, 'first')));
+        $seen['second'] = $try(static fn () => $b->work->executeAtomic(static fn (): int => $write($b, 'second')));
+        $seen['write'] = $try(static fn (): int => $write($b, 'plain'));
         $seen['ddl'] = $try(static fn () => $b->db->execute("ALTER TABLE {$table} ADD extra INT NULL"));
         $later($b, 'second');
         $seen['rows'] = $rows();
@@ -95,8 +97,8 @@ $cases = [
             $write($a, 'first');
             $later($a, 'first');
             $later($b, 'second');
-            $seen['second'] = $try(static fn () => $b->work->executeAtomic(static fn () => $write($b, 'second')));
-            $seen['write'] = $try(static fn () => $write($b, 'plain'));
+            $seen['second'] = $try(static fn () => $b->work->executeAtomic(static fn (): int => $write($b, 'second')));
+            $seen['write'] = $try(static fn (): int => $write($b, 'plain'));
 
             // A copy that does not know the state of the other has no way to refuse it.
             if (getenv('WITH_DDL') === '1') {
@@ -111,10 +113,10 @@ $cases = [
     'the outer one fails' => static function () use ($first, $second, $plugin, $try, $write, $later, $rows, &$seen): void {
         $a = $plugin($first, 'first');
         $b = $plugin($second, 'second');
-        $seen['first'] = $try(static fn () => $a->work->executeAtomic(static function () use ($a, $b, $try, $write, $later): void {
+        $seen['first'] = $try(static fn () => $a->work->executeAtomic(static function () use ($a, $b, $try, $write, $later): never {
             $write($a, 'first');
-            $try(static fn () => $b->work->executeAtomic(static fn () => $write($b, 'second')));
-            $try(static fn () => $write($b, 'plain'));
+            $try(static fn () => $b->work->executeAtomic(static fn (): int => $write($b, 'second')));
+            $try(static fn (): int => $write($b, 'plain'));
             $later($a, 'first');
             $later($b, 'second');
 
@@ -128,7 +130,7 @@ $cases = [
         $inside = static function () use ($a, $b, $try, $write, $later, &$seen): void {
             $write($a, 'first');
             $later($a, 'first');
-            $seen['second'] = $try(static fn () => $b->work->executeAtomic(static function () use ($b, $write, $later): void {
+            $seen['second'] = $try(static fn () => $b->work->executeAtomic(static function () use ($b, $write, $later): never {
                 $write($b, 'second');
                 $later($b, 'second');
 
@@ -158,8 +160,8 @@ $cases = [
             $seen['mail ' . $when] = $try(static fn () => $kernel::get(TransportInterface::class)->send((new Email())->from('shop@example.com')->to('ada@example.com')->subject($when)->text('Hi')));
             $seen['call ' . $when] = $try(static fn () => $kernel::get(HttpClientInterface::class)->request('GET', 'https://93.184.216.34/' . rawurlencode($when))->getContent());
         };
-        $manager = static fn (string $kernel): object => $kernel::get(strstr($kernel, '\\', true) . '\Middag\Framework\Database\Contract\TransactionManagerInterface');
-        $manager($a)->executeAtomic(static function () use ($a, &$b, $second, $kernel, $leaves, $manager, &$seen): void {
+        $manager = static fn (string $kernel): object => $kernel::get(strstr($kernel, '\\', true) . TransactionManagerInterface::class);
+        $manager($a)->executeAtomic(static function () use ($a, &$b, $second, $kernel, $leaves, $manager): void {
             $b ??= $kernel($second, 'Other');
             $leaves($a, 'first inside its own');
             $leaves($b, 'second inside the other');
@@ -180,7 +182,7 @@ $cases = [
 
         foreach (['commit', 'rollback', 'unknown'] as $end) {
             $inside = static function () use ($second, $end, $wpdb, &$seen): void {
-                $queue = $wpdb->middaglib_after_commit_queues[$second . '\Middag\Framework\Database\AfterCommitQueue'];
+                $queue = $wpdb->middaglib_after_commit_queues[$second . AfterCommitQueue::class];
                 $queue->addFirst(static function () use ($end, &$seen): void {
                     $seen['cleared'][] = $end;
                 });
