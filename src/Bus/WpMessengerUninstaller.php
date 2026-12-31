@@ -24,7 +24,7 @@ use wpdb;
  * recurring hooks, its parked and recurring options, and its failure table.
  * Another plugin's group, hooks, options and tables are left alone.
  *
- * @api
+ * @internal
  */
 final class WpMessengerUninstaller
 {

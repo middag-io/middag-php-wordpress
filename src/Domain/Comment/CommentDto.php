@@ -15,7 +15,7 @@ namespace Middag\WordPress\Domain\Comment;
 /**
  * Host-neutral shape for a WordPress comment.
  *
- * @api
+ * @internal
  */
 final readonly class CommentDto
 {

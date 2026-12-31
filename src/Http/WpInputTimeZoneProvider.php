@@ -34,7 +34,7 @@ use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
  * or that wants another zone, binds its own `InputTimeZoneProviderInterface`
  * in `services()`.
  *
- * @api
+ * @internal
  */
 final readonly class WpInputTimeZoneProvider implements InputTimeZoneProviderInterface
 {

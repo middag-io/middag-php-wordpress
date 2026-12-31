@@ -15,6 +15,6 @@ namespace Middag\WordPress\Exception;
 /**
  * Raised when WordPress hook discovery cannot be configured.
  *
- * @api
+ * @internal
  */
 final class HookRegistrationException extends WordPressAdapterException {}

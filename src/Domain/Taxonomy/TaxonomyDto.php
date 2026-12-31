@@ -15,7 +15,7 @@ namespace Middag\WordPress\Domain\Taxonomy;
 /**
  * Host-neutral shape for a WordPress taxonomy.
  *
- * @api
+ * @internal
  */
 final readonly class TaxonomyDto
 {

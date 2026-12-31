@@ -38,7 +38,7 @@ use Middag\WordPress\Support\HookSupport;
  * - Mutual TLS uses Symfony's own `local_cert`, `local_pk` and `passphrase`
  *   options on the request; no cURL handle is touched.
  *
- * @api
+ * @internal
  */
 final readonly class WpHttpOptions
 {

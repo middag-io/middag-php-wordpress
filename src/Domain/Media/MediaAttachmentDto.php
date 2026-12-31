@@ -15,7 +15,7 @@ namespace Middag\WordPress\Domain\Media;
 /**
  * Host-neutral shape for a WordPress media attachment.
  *
- * @api
+ * @internal
  */
 final readonly class MediaAttachmentDto
 {

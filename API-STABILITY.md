@@ -34,7 +34,6 @@ appears in `src/`.
 The public surface is the set of `@api`-annotated types: the consumer-facing API
 of the adapter — the REST controller base and its `Http\Contract\` interfaces,
 the `Domain\Post` / `Domain\User` repositories and meta helpers, the
-`Domain\Taxonomy`, `Domain\Media` and `Domain\Comment` value objects, the
 optional `Domain\WooCommerce\WooCommerceAvailability` probe, the
 adapter-specific `Exception\*` types, the `Persistence` query builder, the
 `Settings` and `Definition` builders, the `Support` façade helpers, the mail
@@ -45,13 +44,13 @@ the `Diagnostics` boot report: `BootReport`, `PackageReport`, `PackageProbe`,
 `DoctorCommandRegistrar`, `Contract\DiagnosticCheckInterface` and the
 `Enum\CheckStatus` / `Enum\CheckScope` enums.
 
-**Composition-root concretes are public too.** This adapter ships no container
-builder: the consumer's composition root binds the framework contracts itself, so
-it *has* to name the host-bridge concretes it registers or instantiates at boot.
-Those are `@api` — `Database\WpdbConnectionAdapter`, `Database\WpdbSqlDialect`,
+**Composition-root concretes are public too, when a plugin may name them.**
+`Runtime\WpBootstrap` binds the framework contracts, and a plugin that binds one
+again, or that builds a piece with no container, names the concrete. Those are
+`@api` — `Database\WpdbConnectionAdapter`, `Database\WpdbSqlDialect`,
 `Config\WpConfigResolver`, `Bus\WpUserContext`,
 `Persistence\Query\WpdbConditionCompiler`, `Translation\WpTranslator`,
-`Http\WpInputTimeZoneProvider`, `Runtime\WpBootstrap` — alongside the host-context,
+`Runtime\WpBootstrap` — alongside the host-context,
 event-bridge and component-name seams. Type-hint the **framework** contract in
 your own code: the concrete is public because you must *name* it when wiring, not
 because you should depend on its shape.
@@ -60,7 +59,13 @@ the library in the plugin's container with the callback gate, and read by id.
 
 The concretes a consumer never names stay `@internal` wiring:
 `Runtime\WpMaintenanceGate`, the SAPI seam of the emitter
-(`Http\Emission\SapiInterface`, `Http\Emission\PhpSapi`) and `Support\HookSupport`.
+(`Http\Emission\SapiInterface`, `Http\Emission\PhpSapi`), the mail transport
+(`Mail\WpMailTransport`), the input time zone (`Http\WpInputTimeZoneProvider`),
+the exception renderer (`Http\WpExceptionRenderer`), the options of the HTTP
+client (`Http\Client\WpHttpOptions`), the hooks and the sweep of the session, the
+factories of the messenger transports, and the scheduler and the uninstaller of
+the messenger. A plugin asks for the contract of the framework or of Symfony, and
+binds an end of its own over that contract when it wants another.
 The diagnostics helpers `Diagnostics\PackageInspector`
 and `Diagnostics\BootReportRenderer` are `@internal` too, and so are the
 WooCommerce value objects `Domain\WooCommerce\OrderReference` and
@@ -252,10 +257,10 @@ A class that adds WordPress actions and filters implements the framework's
 `Middag\Framework\Kernel\Contract\HookRegisterInterface`. Discovery makes it a
 service, autoconfiguration tags it `middag.hook_register`, and boot step 6
 calls its `register(HookManagerInterface $hooks)` with the plugin's hook manager. The adapter's former hook registrar and hook
-interface are gone, with no alias. `Support\HookSupport` is `@internal`: it is
-the library's one caller of `add_action()`, `add_filter()`, `do_action()` and
-`apply_filters()`; a plugin calls those functions in its own hook classes or
-uses `on()` in `wire()`.
+interface are gone, with no alias. `Support\HookSupport` is the
+library's one caller of `add_action()`, `add_filter()`, `do_action()` and
+`apply_filters()`, and is `@api`: a plugin may call it, or those functions, in
+its own hook classes, or use `on()` in `wire()`.
 
 ### Host events
 
@@ -614,8 +619,7 @@ What a plugin built on this adapter does when it moves to the kernel:
   class that extends another plugin's facade base, or a facade copied from
   another plugin, was accepted at boot and resolved from that plugin's
   container; it now fails the boot with `LogicException`;
-- give every attachment of an `Email` sent through `WpMailTransport` its own
-  file name: two attachments with one name were sent as one (the second
+- give every attachment of an `Email` a file name of its own: two attachments with one name were sent as one (the second
   replaced the first) and now throw `TransportException` before `wp_mail()`;
 - expect `WpdbConnectionAdapter::execute()`, `fetch()` and `fetchAll()` to
   refuse, with `WordPressDatabaseException` and before `$wpdb` is called,
@@ -977,9 +981,11 @@ From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `mood
 
 A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR carries breaking `@api` changes, following [Deprecation](#deprecation). The one rare exception, a break of the host itself, is in [Extending](#extending).
 
-A platform floor (the lowest PHP version or the lowest Symfony line) rises only in a MAJOR. Support for a new PHP version or a new Symfony LTS line is added in a MINOR.
+**The result of a public piece is part of the promise,** as its name and its shape are: what it answers, the value it takes when nobody gives one, what it saves, what it accepts and what it refuses. The words of a message, the speed and a new field are not.
 
-The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line once it is released, and drops the PHP versions that no longer receive security support.
+**An improvement that changes a result arrives turned off,** in a MINOR: the changelog says what changes and how to turn it on, and it becomes the default only in a MAJOR. The correction of a defect or of a security failure holds at once. It is a defect when the documentation or a test says that the result should be another one.
+
+A platform floor (the lowest PHP version or the lowest Symfony line) rises only in a MAJOR. Support for a new PHP version or a new Symfony LTS line is added in a MINOR.
 
 The supported host versions belong to this adapter. Adding a host version is a MINOR. Dropping a host version whose upstream support has ended is not a breaking change and ships in a MINOR, unless the WordPress rule below says otherwise.
 
@@ -1017,13 +1023,16 @@ is classified when it is added and joins the table.
   The capability catalogues mirror WordPress capabilities and classify each
   case as meta or primitive in `isMeta()`; `CheckStatus` is ranked by an
   exhaustive `match`; `CheckScope` decides whether a boot report covers
-  rendering.
+  rendering; `WpScheduleTarget` decides where a recurring command runs, and
+  `WpSurface` which stored address is the origin of a request.
 
 | Enum | Kind |
 |---|---|
+| `Bus\WpScheduleTarget` | control |
 | `Cron\Enum\CronInterval` | input catalogue |
 | `Diagnostics\Enum\CheckScope` | control |
 | `Diagnostics\Enum\CheckStatus` | control |
+| `Http\WpSurface` | control |
 | `Security\Enum\WooCommerceCapability` | control |
 | `Security\Enum\WpCapability` | control |
 | `Settings\Enum\FieldType` | input catalogue |
@@ -1034,7 +1043,7 @@ A removal or incompatible change of an `@api` element ships only in a MAJOR, apa
 
 ## Support
 
-Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
+Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. What a previous MAJOR receives after the next one ships, and for how long, is in [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
 
 ## How releases are cut
 
@@ -1066,7 +1075,7 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 10 | `AuthenticatorInterface` with `CapabilityCheckerInterface` | `Http\Auth\WpAuthenticator` with `Security\WpCapabilityChecker` and `Security\WpCapabilityMap` | full | `WpKernelAccessConformanceTest` and `WpRestAccessConformanceTest` on the stubs, `WpKernelAccessOnWordPressTest` and `WpRestAccessOnWordPressTest` on a real WordPress (all extend `AccessConformanceTestCase`), and `WpRestPermissionCallbackAgreesWithTheGateTest` | WP-008 |
 | 11 | `CsrfTokenVerifierInterface` | `Security\WpNonceVerifier` | full | `WpNonceVerifierConformanceTest` | WP-004 |
 | 12 | `ResponseEmitterInterface` | `Http\WpResponseEmitter` | full | `WpResponseEmitterConformanceTest` | WP-007 |
-| 13 | Symfony mail `TransportInterface` | `Mail\WpMailTransport` | full | `WpMailTransportConformanceTest` | WP-012 |
+| 13 | Symfony mail `TransportInterface` | `Mail\WpMailTransport` (`@internal`) | full | `WpMailTransportConformanceTest` | WP-012 |
 | 14 | Symfony `TranslatorInterface` with `TranslationProbeInterface` | `Translation\WpTranslator` | full | `WpTranslatorConformanceTest` | WP-012 |
 | 15 | Symfony cache `AdapterInterface` | `Cache\WpObjectCacheAdapter` | full | `WpObjectCacheAdapterConformanceTest` and `WpTransientCacheAdapterConformanceTest` (one per backend) | WP-012 |
 | 16 | Symfony `HttpClientInterface` as a guarded decorator | the framework's `GuardedHttpClient` with `Http\Client\WpDestinationGuard` (`@internal`) | full | `WpHttpClientDecoratorConformanceTest` | WP-012 |
@@ -1099,10 +1108,10 @@ WordPress classes are under `Middag\WordPress\` and are `@api` unless the mark s
 | 29 | `ActorResolverInterface` | `Logging\WpActorResolver` | full | `WpActorResolverTest::valuesByEntry` | WP-009 |
 | 30 | `OriginResolverInterface` | `Logging\WpOriginResolver` | full | `WpOriginResolverTest::valuesByEntry` | WP-009 |
 | 31 | PSR-3 `LoggerInterface` | `Logging\WpErrorLogLogger` as the inner logger of `FailSafeLogger(RedactingLogger(inner))` | full | `WpErrorLogLoggerTest::createsNoFileAndRaisesNoError` | WP-009 |
-| 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
-| 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` and `Bus\WpFailureTransportFactory` | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
-| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
-| 48 | `InputTimeZoneProviderInterface` | `Http\WpInputTimeZoneProvider`, the site time zone (`wp_timezone()`: the `timezone_string` option, or `gmt_offset` as a fixed offset; WordPress has no time zone per user). `configure()` binds it; a plugin binds another end in `services()` | full | `WpInputTimeZoneProviderTest::thePluginBindsItByTheInterfaceIdBeforeOrAfterTheDefaults` and `WpInputTimeZoneProviderTest::theBootstrapReadsInTheSiteZoneAndAPluginMayChooseAnother` | WP-006 |
+| 32 | `ExceptionRendererInterface` | `Http\WpExceptionRenderer` (`@internal`) | full | `WpExceptionRendererTest::isBoundAsTheFrameworkRenderer` | WP-009 |
+| 33 | Messenger host transport (`SenderInterface`, `ReceiverInterface`, `TransportInterface`, `ListableReceiverInterface`) | `Bus\WpActionSchedulerTransport` (send side over Action Scheduler with the WP-Cron fallback; its receive side is inert), `Bus\WpActionReceiver` (`@internal`, one delivery) and `Bus\WpFailureTransport`, built from the DSN by `Bus\WpActionSchedulerTransportFactory` (`@internal`) and `Bus\WpFailureTransportFactory` (`@internal`) | full | `WpHostReceiverConformanceTest` and `WpHostTaskFailureSemanticsTest` | WP-010 |
+| 34 | `RecurringCommandCatalog` (read API) | `Bus\WpRecurringProjection::plan()` with `Bus\WpRecurringScheduler` (`@internal`) and `Bus\WpMessengerHooks` (`@internal`) | full | `WpRecurringProjectionTest::refusesSixFieldsHashedAndUnknownMacros` | WP-010 |
+| 48 | `InputTimeZoneProviderInterface` | `Http\WpInputTimeZoneProvider` (`@internal`), the site time zone (`wp_timezone()`: the `timezone_string` option, or `gmt_offset` as a fixed offset; WordPress has no time zone per user). `configure()` binds it; a plugin binds another end in `services()` | full | `WpInputTimeZoneProviderTest::thePluginBindsItByTheInterfaceIdBeforeOrAfterTheDefaults` and `WpInputTimeZoneProviderTest::theBootstrapReadsInTheSiteZoneAndAPluginMayChooseAnother` | WP-006 |
 
 Row 32 is a class C port that FW-024 leaves out of its table: the framework binds `DefaultExceptionRenderer` and a host overrides it (FW-010). This record classifies it. `PortMatrixTest` carries the row until the framework table has it.
 
@@ -1145,7 +1154,7 @@ declared in `middag-io/framework`. Depend on the **framework**
 | Symfony `TranslatorInterface` and `TranslationProbeInterface` | `Middag\WordPress\Translation\WpTranslator` | `@api` |
 | `MaintenanceGateInterface` | `Middag\WordPress\Runtime\WpMaintenanceGate` | `@internal` |
 | `BootstrapInterface` | `Middag\WordPress\Runtime\WpBootstrap` | `@api` |
-| `InputTimeZoneProviderInterface` | `Middag\WordPress\Http\WpInputTimeZoneProvider` | `@api` |
+| `InputTimeZoneProviderInterface` | `Middag\WordPress\Http\WpInputTimeZoneProvider` | `@internal` |
 
 The adapter also implements the framework's host-context, event-bridge and
 component-name seams (`WpComponentContext`, `WpHookfileLoader`, …). Those are
@@ -1302,7 +1311,7 @@ answers no detail.
 Added: `Security\WpNonceVerifier::TOKEN_ISSUED_ATTRIBUTE`,
 `Runtime\WpBootstrap::INNER_LOGGER_ID` and
 `Runtime\WpBootstrap::REDACTED_FRAGMENTS` (public constants of `@api`
-classes), `Http\WpExceptionRenderer`, `Logging\WpActorResolver`,
+classes), `Http\WpExceptionRenderer` (`@internal`), `Logging\WpActorResolver`,
 `Logging\WpOriginResolver`.
 
 A plugin that decorates `LoggerInterface` with `decorates:` wraps the chain
@@ -1325,8 +1334,8 @@ passes its own; code that builds one of them with `new` passes a
 | `Http\Auth\WpAuthenticator` | `?Closure $bearerTokenCheck = null, ?LoggerInterface $logger = null` | `LoggerInterface $logger, ?Closure $bearerTokenCheck = null` |
 | `Security\WpCapabilityChecker` | `$map, ?CapabilityDefinitionLocator $definitions = null, ?LoggerInterface $logger = null` | `$map, LoggerInterface $logger, ?CapabilityDefinitionLocator $definitions = null` |
 | `Security\WpCallbackGate` | `…, $nonces, ?LoggerInterface $logger = null, $authenticator = null` | `…, $nonces, LoggerInterface $logger, $authenticator = null` |
-| `Bus\WpFailureTransportFactory` | `$wpdb, ?LoggerInterface $logger = null` | `$wpdb, LoggerInterface $logger` |
-| `Bus\WpRecurringScheduler` | `…, $bus, ?LoggerInterface $logger = null` | `…, $bus, LoggerInterface $logger` |
+| `Bus\WpFailureTransportFactory` (`@internal`) | `$wpdb, ?LoggerInterface $logger = null` | `$wpdb, LoggerInterface $logger` |
+| `Bus\WpRecurringScheduler` (`@internal`) | `…, $bus, ?LoggerInterface $logger = null` | `…, $bus, LoggerInterface $logger` |
 | `Runtime\Loader\WpHookfileLoader` | `$filterName = …, $contentDir = null, $activeTheme = null, LoggerInterface $logger = new NullLogger(), $hookfileName = …` | `LoggerInterface $logger, $filterName = …, $contentDir = null, $activeTheme = null, $hookfileName = …` |
 
 Fatal errors (WP-009, rule 16): the serving plugin's main request registers
@@ -1708,7 +1717,7 @@ naming the command without it; a fixed frequency runs on WP-Cron and must be
 - A plugin with an async transport declares a `wp-failure://` failure
   transport on that table; the compile fails otherwise.
 - `WpFailureTable`, `WpFailureTransport`, its factory and
-  `WpMessengerUninstaller` refuse any failure table name that does not end
+  the uninstall refuse any failure table name that does not end
   with `messenger_failures`, so none of them creates, reads or drops a
   WordPress table such as `options` or `users`.
 - A stamped user that is not an integer id goes to the failure transport
@@ -1794,7 +1803,7 @@ The container binds Symfony's `HttpClientInterface` (and the framework the
 PSR-18 `ClientInterface` over it) to the framework's `GuardedHttpClient`
 with the WordPress destination guard, built at run time by
 `Http\Client\WpHttpClientFactory`, so the dump holds the call and no option.
-The options come from `Http\Client\WpHttpOptions` (`@api`): the CA bundle
+The options come from `Http\Client\WpHttpOptions` (`@internal`): the CA bundle
 WordPress ships, `https_ssl_verify`, WordPress's 5-second timeout and 5
 redirects, and the proxy of `WP_PROXY_HOST`, `WP_PROXY_PORT`,
 `WP_PROXY_USERNAME`, `WP_PROXY_PASSWORD` and `WP_PROXY_BYPASS_HOSTS`; without
@@ -1993,14 +2002,10 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Bus\MessengerCommandRegistrar`
 - `Middag\WordPress\Bus\MessengerConsole`
 - `Middag\WordPress\Bus\WpActionSchedulerTransport`
-- `Middag\WordPress\Bus\WpActionSchedulerTransportFactory`
 - `Middag\WordPress\Bus\WpFailureTable`
 - `Middag\WordPress\Bus\WpFailureTransport`
-- `Middag\WordPress\Bus\WpFailureTransportFactory`
 - `Middag\WordPress\Bus\WpHostEventBridge`
-- `Middag\WordPress\Bus\WpMessengerUninstaller`
 - `Middag\WordPress\Bus\WpRecurringProjection`
-- `Middag\WordPress\Bus\WpRecurringScheduler`
 - `Middag\WordPress\Bus\WpScheduleTarget`
 - `Middag\WordPress\Bus\WpScheduledCommand`
 - `Middag\WordPress\Bus\WpUserContext`
@@ -2049,25 +2054,19 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Diagnostics\DoctorCommandRegistrar`
 - `Middag\WordPress\Diagnostics\Enum\CheckScope`
 - `Middag\WordPress\Diagnostics\Enum\CheckStatus`
-- `Middag\WordPress\Diagnostics\FailureTableCheck`
 - `Middag\WordPress\Diagnostics\PackageProbe`
 - `Middag\WordPress\Diagnostics\PackageReport`
 
 ### Domain
 
-- `Middag\WordPress\Domain\Comment\CommentDto`
-- `Middag\WordPress\Domain\Media\MediaAttachmentDto`
 - `Middag\WordPress\Domain\Post\PostMetaRepository`
 - `Middag\WordPress\Domain\Post\PostRepository`
-- `Middag\WordPress\Domain\Taxonomy\TaxonomyDto`
-- `Middag\WordPress\Domain\Taxonomy\TermDto`
 - `Middag\WordPress\Domain\User\UserMeta`
 - `Middag\WordPress\Domain\User\UserRepository`
 - `Middag\WordPress\Domain\WooCommerce\WooCommerceAvailability`
 
 ### Exception
 
-- `Middag\WordPress\Exception\HookRegistrationException`
 - `Middag\WordPress\Exception\KernelBootException`
 - `Middag\WordPress\Exception\SettingsRenderException`
 - `Middag\WordPress\Exception\WordPressAdapterException`
@@ -2083,7 +2082,6 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Http
 
 - `Middag\WordPress\Http\Auth\WpAuthenticator`
-- `Middag\WordPress\Http\Client\WpHttpOptions`
 - `Middag\WordPress\Http\Contract\RestControllerInterface`
 - `Middag\WordPress\Http\Contract\RouterInterface`
 - `Middag\WordPress\Http\Controller\AbstractWpController`
@@ -2096,11 +2094,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Http\Routing\RestRouteRegistrar`
 - `Middag\WordPress\Http\Routing\WpRouteAccessReport`
 - `Middag\WordPress\Http\Routing\WpRouter`
-- `Middag\WordPress\Http\Session\WpSessionGarbageCollector`
-- `Middag\WordPress\Http\Session\WpSessionHooks`
 - `Middag\WordPress\Http\Session\WpSessionStorage`
-- `Middag\WordPress\Http\WpExceptionRenderer`
-- `Middag\WordPress\Http\WpInputTimeZoneProvider`
 - `Middag\WordPress\Http\WpRequestFactory`
 - `Middag\WordPress\Http\WpResponseEmitter`
 - `Middag\WordPress\Http\WpRestKernel`
@@ -2115,7 +2109,6 @@ Every type tagged `@api` in `src/`, by namespace.
 ### Mail
 
 - `Middag\WordPress\Mail\EmailTemplateBuilder`
-- `Middag\WordPress\Mail\WpMailTransport`
 
 ### Persistence
 
@@ -2167,6 +2160,8 @@ Every type tagged `@api` in `src/`, by namespace.
 
 - `Middag\WordPress\Support\AdminSupport`
 - `Middag\WordPress\Support\CacheSupport`
+- `Middag\WordPress\Support\GlobalsSupport`
+- `Middag\WordPress\Support\HookSupport`
 - `Middag\WordPress\Support\MetaSupport`
 - `Middag\WordPress\Support\OptionSupport`
 - `Middag\WordPress\Support\PostTypeSupport`

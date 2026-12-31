@@ -28,7 +28,7 @@ use wpdb;
  * durable failure transport factory of the framework's contract, with the
  * scheme `wp-failure://`.
  *
- * @api
+ * @internal
  *
  * @implements DurableFailureTransportFactoryInterface<WpFailureTransport>
  */

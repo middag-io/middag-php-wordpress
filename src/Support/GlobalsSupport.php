@@ -22,16 +22,18 @@ use wpdb;
  * accessor that returns null when the global is missing or not a wpdb instance,
  * instead of scattering `isset($GLOBALS['wpdb'])` checks across the container.
  *
- * Note: {@see WpdbConnectionAdapter} keeps its direct
- * `$wpdb` use — it is the framework's database boundary. This seam only covers
- * resolving the global before it is handed to that adapter.
+ * A plugin calls it where it needs the `$wpdb` object itself, such as in its
+ * uninstall. To read and write its own tables it asks for the framework's
+ * connection, which is {@see WpdbConnectionAdapter} here.
  *
- * @internal
+ * @api
  */
 final class GlobalsSupport
 {
     /**
      * The active `$wpdb` instance, or null when it has not been initialized.
+     *
+     * @api
      */
     public static function wpdb(): ?wpdb
     {

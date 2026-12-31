@@ -15,7 +15,7 @@ namespace Middag\WordPress\Domain\Taxonomy;
 /**
  * Host-neutral shape for a WordPress term.
  *
- * @api
+ * @internal
  */
 final readonly class TermDto
 {

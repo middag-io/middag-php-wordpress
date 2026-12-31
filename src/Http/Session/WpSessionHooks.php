@@ -35,7 +35,7 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
  * The anonymous data is dropped at a login, never migrated: the anonymous id
  * may have been planted by another party.
  *
- * @api
+ * @internal
  */
 final readonly class WpSessionHooks
 {
