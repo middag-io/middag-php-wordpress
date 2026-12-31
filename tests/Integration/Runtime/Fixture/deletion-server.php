@@ -12,7 +12,8 @@ declare(strict_types=1);
 
 // The router of `php -S` for DeletionWhileSavingTest and AnotherFormatOverHttpTest: the
 // WordPress of WORDPRESS_DIR, with the administrator signed in. With `?saving=1`
-// another plugin has a transaction open when WordPress starts to delete one.
+// another plugin has a transaction open when WordPress starts to delete one, and
+// with `?saving=direct` it opened it straight through `$wpdb`.
 // With `?format=older` or `?format=unreadable` another plugin keeps the
 // transactions in a format that this version does not know, and a plugin starts.
 // With `?plugins=First,Next` two plugins start in that order, each with its own copy
@@ -29,7 +30,7 @@ require dirname(__DIR__, 4) . '/vendor/autoload.php';
 $wordpressDir = rtrim((string) getenv('WORDPRESS_DIR'), '/');
 $path = (string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $address = static fn (): string => 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
-$saving = isset($_GET['saving']);
+$saving = $_GET['saving'] ?? null;
 
 define('FS_METHOD', 'direct');
 
@@ -69,7 +70,9 @@ $GLOBALS['wp_filter'] = [
     'pre_uninstall_plugin' => [10 => [['function' => static function () use ($saving): void {
         global $wpdb;
 
-        if ($saving) {
+        if ($saving === 'direct') {
+            $wpdb->query('START TRANSACTION');
+        } elseif ($saving !== null) {
             $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'orders_'));
             $GLOBALS['saving'] = new Fiber(static fn (): mixed => $adapter->transaction(static fn (): mixed => Fiber::suspend()));
             $GLOBALS['saving']->start();
