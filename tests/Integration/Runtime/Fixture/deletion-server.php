@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/wordpress — MIDDAG WordPress adapter.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+// The router of `php -S` for DeletionWhileSavingTest: the administration of the
+// WordPress of WORDPRESS_DIR, with the administrator signed in. With `?saving=1`
+// another plugin has a transaction open when WordPress starts to delete one.
+// `/nonce?of=<action>` answers with the nonce of a form.
+
+use Middag\WordPress\Database\WpdbConnectionAdapter;
+use Middag\WordPress\Database\WpTableNames;
+
+require dirname(__DIR__, 4) . '/vendor/autoload.php';
+
+$wordpressDir = rtrim((string) getenv('WORDPRESS_DIR'), '/');
+$path = (string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$address = static fn (): string => 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+$saving = isset($_GET['saving']);
+
+define('FS_METHOD', 'direct');
+
+// The administrator has no cookie here.
+function auth_redirect(): void {}
+
+$GLOBALS['wp_filter'] = [
+    'pre_option_home' => [10 => [['function' => $address, 'accepted_args' => 0]]],
+    'pre_option_siteurl' => [10 => [['function' => $address, 'accepted_args' => 0]]],
+    'determine_current_user' => [99 => [['function' => static fn (): int => 1, 'accepted_args' => 0]]],
+    // The administration asks WordPress.org for updates, which the tests do not reach.
+    'pre_http_request' => [10 => [['function' => static fn (): array => ['headers' => [], 'body' => '', 'response' => ['code' => 503, 'message' => ''], 'cookies' => [], 'filename' => null], 'accepted_args' => 0]]],
+    'pre_uninstall_plugin' => [10 => [['function' => static function () use ($saving): void {
+        global $wpdb;
+
+        if ($saving) {
+            $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'orders_'));
+            $GLOBALS['saving'] = new Fiber(static fn (): mixed => $adapter->transaction(static fn (): mixed => Fiber::suspend()));
+            $GLOBALS['saving']->start();
+        }
+    }, 'accepted_args' => 0]]],
+];
+
+if ($path === '/nonce') {
+    define('WP_USE_THEMES', false);
+
+    require $wordpressDir . '/wp-load.php';
+    echo wp_create_nonce((string) $_GET['of']);
+
+    return;
+}
+
+$_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = $path;
+$_SERVER['SCRIPT_FILENAME'] = $wordpressDir . $path;
+chdir($wordpressDir . '/wp-admin');
+
+require basename($path);
