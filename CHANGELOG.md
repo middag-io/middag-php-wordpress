@@ -1,5 +1,42 @@
 # Changelog
 
+## [2.0.0-rc.27](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.26...v2.0.0-rc.27) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* need the framework 2.0.0-rc.49
+* **schema:** dropIndex needs the columns, and refuses the ones of another index
+* **runtime:** keep the slug of a plugin in one place
+* **schema:** refuse a key that names its fields in columns
+* **inertia:** write the first page where the client 3 reads it
+
+### Features
+
+* need the framework 2.0.0-rc.49 ([ceb04c9](https://github.com/middag-io/middag-php-wordpress/commit/ceb04c9d9483db808232a047124f73f8a0a9aac9))
+* **schema:** dropIndex needs the columns, and refuses the ones of another index ([5447853](https://github.com/middag-io/middag-php-wordpress/commit/544785318bc898ce1ead5d446432dadd7172dceb))
+
+
+### Bug Fixes
+
+* **http:** say that a form is too large, and not that its token is missing ([e59a10b](https://github.com/middag-io/middag-php-wordpress/commit/e59a10b8e266be36d845bca3ffbb433271591039))
+* **inertia:** write the first page where the client 3 reads it ([c0cb9dc](https://github.com/middag-io/middag-php-wordpress/commit/c0cb9dce09b669a1a1f858f7fae4ce410d3b1593))
+* **logging:** say what to do when the logger is given after the start ([5841bc3](https://github.com/middag-io/middag-php-wordpress/commit/5841bc32921d3e764b61c290b520c6a441a90ab8))
+* **runtime:** give a plugin the slug that names its folders ([5e8f1cf](https://github.com/middag-io/middag-php-wordpress/commit/5e8f1cf68faa5b3eead8cc32fb5e81cab7434094))
+* **schema:** refuse a key that names its fields in columns ([7a7f963](https://github.com/middag-io/middag-php-wordpress/commit/7a7f963d77975cb8b318e85b2670494521ec68df))
+
+
+### Refactoring
+
+* **runtime:** keep the slug of a plugin in one place ([2ba98f2](https://github.com/middag-io/middag-php-wordpress/commit/2ba98f22d3e1636599620a5d5236c1896f5f3446))
+
+
+### Documentation
+
+* **cron:** say why an event may not be in the option ([22a064c](https://github.com/middag-io/middag-php-wordpress/commit/22a064c76102b55bd5799039abc8d0e0b0c99773))
+* **stability:** say which types are public and which are internal ([5761ea6](https://github.com/middag-io/middag-php-wordpress/commit/5761ea61ddb570d12534dfa0dc1e5037639dd74b))
+* **stability:** show the first page, and what -vv writes ([bbc6b07](https://github.com/middag-io/middag-php-wordpress/commit/bbc6b072715faf9e186df738d41894ffd0f5f132))
+
 ## [2.0.0-rc.26](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.25...v2.0.0-rc.26) (2026-12-30)
 
 
