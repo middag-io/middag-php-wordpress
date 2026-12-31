@@ -146,7 +146,7 @@ final readonly class WpPrivateDirectory
     /**
      * The plugin slug of a plugin main file: its directory name, lowercased,
      * with every run of characters outside `[a-z0-9_-]` written as `-`, and
-     * `plugin` when nothing is left.
+     * `plugin` when nothing is left. A plugin asks {@see WpPluginOptions::pluginSlug()}.
      */
     public static function pluginSlug(string $pluginFile): string
     {

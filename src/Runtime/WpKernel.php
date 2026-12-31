@@ -1335,7 +1335,7 @@ abstract class WpKernel implements HostKernelInterface
             return $options->containerDirectory;
         }
 
-        return WpContainerCache::defaultDirectory(WpPrivateDirectory::pluginSlug($options->pluginFile));
+        return WpContainerCache::defaultDirectory($options->pluginSlug());
     }
 
     private function vendorDirectory(WpPluginOptions $options): string
