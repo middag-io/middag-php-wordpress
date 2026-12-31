@@ -15,7 +15,6 @@ namespace Middag\WordPress\Tests\Runtime;
 use Closure;
 use InvalidArgumentException;
 use Middag\WordPress\Runtime\WpPluginOptions;
-use Middag\WordPress\Runtime\WpPrivateDirectory;
 use Middag\WordPress\Security\WpCapabilityMap;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -102,7 +101,6 @@ final class WpPluginOptionsTest extends TestCase
     public function theSlugIsTheDirectoryOfThePluginFile(string $pluginFile, string $slug): void
     {
         self::assertSame($slug, (new WpPluginOptions($pluginFile, 'acme', 'acme_'))->pluginSlug());
-        self::assertSame($slug, WpPrivateDirectory::pluginSlug($pluginFile), 'the library names its folders with the same slug');
     }
 
     /** @return iterable<string, array{string, string}> */

@@ -160,7 +160,9 @@ final readonly class WpPluginOptions
      */
     public function pluginSlug(): string
     {
-        return WpPrivateDirectory::pluginSlug($this->pluginFile);
+        $slug = ltrim((string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower(basename(\dirname($this->pluginFile)))), '-_');
+
+        return $slug === '' ? 'plugin' : $slug;
     }
 
     /**

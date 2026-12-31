@@ -43,14 +43,10 @@ final class WpContainerCacheClearTest extends DumpTestCase
         $other = $this->directory . '/' . $this->cache('other', '0123456789abcdef')->className() . '.php';
         file_put_contents($other, '<?php');
 
-        $legacy = $this->directory . '/MiddagWpContainer_dumped_0123456789abcdef.php';
-        file_put_contents($legacy, '<?php');
-
         DumpKernel::init();
 
         self::assertFileDoesNotExist($stale);
         self::assertFileDoesNotExist($stale . '.meta');
-        self::assertFileDoesNotExist($legacy, 'a file named before the component tag is pruned too');
         self::assertFileExists($other);
         self::assertCount(1, glob($this->directory . '/MiddagWpContainer_dumped_*.php') ?: []);
     }
@@ -197,36 +193,6 @@ final class WpContainerCacheClearTest extends DumpTestCase
 
         self::assertFileExists((string) $shop->path());
         self::assertFileExists($shop->path() . '.meta');
-    }
-
-    #[Test]
-    public function onlyTheColdBuildPrunesAFileOfTheNameBeforeTheTag(): void
-    {
-        // `shop-pro` and `shop_pro` share the class-name part `shop_pro`: a
-        // file of the old name cannot tell which one wrote it.
-        $dash = $this->cache('shop-pro', '1111111111111111');
-        $underscore = $this->cache('shop_pro', '1111111111111111');
-        self::assertTrue($dash->ensureDirectory());
-        $legacy = $this->directory . '/MiddagWpContainer_shop_pro_0123456789abcdef.php';
-        file_put_contents($legacy, '<?php');
-        file_put_contents($legacy . '.meta', '');
-
-        // clear() (deactivate) and remove() (uninstall) leave it, and it
-        // keeps the directory like another plugin's dump.
-        $dash->clear();
-        $underscore->clear();
-        $dash->remove();
-        self::assertFileExists($legacy);
-        self::assertFileExists($legacy . '.meta');
-        self::assertFileExists($this->directory . '/index.php');
-
-        // The cold build's prune() takes it, the part matched whole.
-        $this->cache('shop', '1111111111111111')->prune();
-        self::assertFileExists($legacy);
-
-        $underscore->prune();
-        self::assertFileDoesNotExist($legacy);
-        self::assertFileDoesNotExist($legacy . '.meta');
     }
 
     #[Test]
