@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Bus;
 
-use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
@@ -105,12 +104,12 @@ final class AnotherFormatOfTheTransactionsTest extends MessengerIntegrationTestC
 
     private function aTransactionIsRefused(): void
     {
-        $manager = new WpTransactionManager($this->connection(), new NullLogger());
-        self::assertInstanceOf(TransactionManagerInterface::class, $manager);
-        $failure = $manager->executeGraceful(static fn (): null => null);
-
-        self::assertInstanceOf(WordPressDatabaseException::class, $failure);
-        self::assertStringContainsString('cannot save together', $failure->getMessage());
+        try {
+            (new WpTransactionManager($this->connection(), new NullLogger()))->executeAtomic(static fn (): null => null);
+            self::fail('A transaction opened.');
+        } catch (WordPressDatabaseException $wordPressDatabaseException) {
+            self::assertStringContainsString('cannot save together', $wordPressDatabaseException->getMessage());
+        }
     }
 
     private function connection(): WpdbConnectionAdapter

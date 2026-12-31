@@ -309,6 +309,8 @@ final class WpdbSharedTransactionStateTest extends TestCase
 
         yield 'a newer version' => [$state(['version' => 3, 'depth' => 2, 'ended' => false, 'by' => 'orders']), 2, true, 'the plugin "orders"'];
 
+        yield 'a newer version with every part of this one' => [$state(['version' => 3, 'by' => 'orders', 'depth' => 1, 'ended' => false, 'session' => null, 'rollbackOnTimeout' => null, 'joined' => false, 'frames' => [(object) ['plugin' => 'orders_', 'failure' => null, 'works' => 0]], 'works' => [], 'running' => null, 'listeners' => []]), 1, true, 'the plugin "orders"'];
+
         yield 'an older version' => [$state(['version' => 1, 'depth' => 1, 'ended' => false]), 1, true, 'another active plugin'];
 
         yield 'an older version with nothing open' => [$state(['version' => 1, 'depth' => 0, 'ended' => false]), 0, true, 'another active plugin'];

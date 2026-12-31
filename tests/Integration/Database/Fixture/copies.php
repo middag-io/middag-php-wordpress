@@ -10,8 +10,6 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-use Middag\Framework\Database\AfterCommitQueue;
-use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\WordPress\Tests\Integration\Database\Fixture\RenamedCopies;
 use Psr\Log\AbstractLogger;
 use Symfony\Component\Mailer\Transport\TransportInterface;
@@ -160,7 +158,7 @@ $cases = [
             $seen['mail ' . $when] = $try(static fn () => $kernel::get(TransportInterface::class)->send((new Email())->from('shop@example.com')->to('ada@example.com')->subject($when)->text('Hi')));
             $seen['call ' . $when] = $try(static fn () => $kernel::get(HttpClientInterface::class)->request('GET', 'https://93.184.216.34/' . rawurlencode($when))->getContent());
         };
-        $manager = static fn (string $kernel): object => $kernel::get(strstr($kernel, '\\', true) . TransactionManagerInterface::class);
+        $manager = static fn (string $kernel): object => $kernel::get(sprintf('%s\Middag\Framework\Database\Contract\TransactionManagerInterface', strstr($kernel, '\\', true)));
         $manager($a)->executeAtomic(static function () use ($a, &$b, $second, $kernel, $leaves, $manager): void {
             $b ??= $kernel($second, 'Other');
             $leaves($a, 'first inside its own');
@@ -182,7 +180,7 @@ $cases = [
 
         foreach (['commit', 'rollback', 'unknown'] as $end) {
             $inside = static function () use ($second, $end, $wpdb, &$seen): void {
-                $queue = $wpdb->middaglib_after_commit_queues[$second . AfterCommitQueue::class];
+                $queue = $wpdb->middaglib_after_commit_queues[sprintf('%s\Middag\Framework\Database\AfterCommitQueue', $second)];
                 $queue->addFirst(static function () use ($end, &$seen): void {
                     $seen['cleared'][] = $end;
                 });
