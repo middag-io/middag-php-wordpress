@@ -15,16 +15,25 @@ declare(strict_types=1);
 // HTTP proxy, as `WP_PROXY_HOST` names one: `CONNECT host:port` is written in the
 // file of the hits and opens a tunnel to the same target, whatever the host is.
 // Plain HTTP is passed on as it is, so that a request that should not have left
-// is seen too.
+// is seen too. It says in its error output that it listens, and why it closed a
+// connection before it was open.
 //
 // Usage: tls-relay.php <address> <port> <upstream port> <certificate> <log> <tag>
 [, $address, $port, $upstream, $certificate, $log, $tag] = $argv;
 
-$server = stream_socket_server('tcp://' . $address . ':' . (int) $port, $errno, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create(['ssl' => ['local_cert' => $certificate]]));
+$say = static function (string $what) use ($address, $port): void {
+    fwrite(STDERR, 'relay ' . $address . ':' . $port . ' ' . $what . "\n");
+};
+
+$server = @stream_socket_server('tcp://' . $address . ':' . (int) $port, $errno, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create(['ssl' => ['local_cert' => $certificate]]));
 
 if ($server === false) {
+    $say('cannot listen: ' . $error);
+
     exit(1);
 }
+
+$say('listens');
 
 /** @var array<int, resource> $streams every open connection */
 $streams = [];
@@ -32,11 +41,13 @@ $streams = [];
 /** @var array<int, resource> $other the other end of each connection, by the id of this one */
 $other = [];
 
-$open = static function ($client) use ($upstream, $log, $tag): mixed {
+$open = static function ($client) use ($upstream, $log, $tag, $say): mixed {
     stream_set_timeout($client, 5);
     $first = (string) stream_socket_recvfrom($client, 8, STREAM_PEEK);
 
     if ($first === '') {
+        $say('closed: the client sent nothing');
+
         return false;
     }
 
@@ -53,10 +64,18 @@ $open = static function ($client) use ($upstream, $log, $tag): mixed {
     }
 
     if ($first[0] === "\x16" && @stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLS_SERVER) !== true) {
+        $say('closed: no TLS, ' . (error_get_last()['message'] ?? 'and PHP gave no reason'));
+
         return false;
     }
 
-    return @stream_socket_client('tcp://127.0.0.1:' . (int) $upstream, $errno, $error, 5);
+    $target = @stream_socket_client('tcp://127.0.0.1:' . (int) $upstream, $errno, $error, 5);
+
+    if ($target === false) {
+        $say('closed: the server behind did not answer, ' . $error);
+    }
+
+    return $target;
 };
 
 while (true) {
