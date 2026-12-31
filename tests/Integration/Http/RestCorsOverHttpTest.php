@@ -129,7 +129,7 @@ final class RestCorsOverHttpTest extends TestCase
 
         self::assertSame($expected, $status, $who);
         self::assertIsArray($answer);
-        self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/', $headers['x-request-id'] ?? '', $who);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $headers['x-request-id'] ?? '', $who);
         self::assertSame($headers['x-request-id'], $answer['request'] ?? $answer['data']['request'] ?? null, $who);
 
         [, $theirs, $body] = $this->request('GET', '/wp/v2/nowhere', []);

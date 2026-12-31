@@ -97,7 +97,7 @@ final class ServingPluginOverHttpTest extends TestCase
         [, $second] = $this->request('GET', self::NS . '/ping', []);
 
         self::assertSame(200, $status, $body);
-        self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/', $first['x-request-id'] ?? '');
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $first['x-request-id'] ?? '');
         self::assertNotSame($first['x-request-id'] ?? null, $second['x-request-id'] ?? null);
     }
 

@@ -60,7 +60,7 @@ final class WpInertiaConfiguration
 
         return new InertiaConfiguration(
             version: $component->assetVersion(),
-            htmlBootstrap: static fn (array $page, string $json, string $attribute, Request $request): Response => new Response(
+            htmlBootstrap: static fn (array $page, string $json, Request $request): Response => new Response(
                 '<div id="' . EscapeSupport::attr($mountId)
                 . '" class="' . self::ROOT_CLASS
                 . '" data-middag-scope="' . EscapeSupport::attr($scope) . '"></div>'
