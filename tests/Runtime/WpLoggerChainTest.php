@@ -12,12 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Runtime;
 
+use Closure;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\WordPress\Exception\KernelBootException;
 use Middag\WordPress\Logging\WpErrorLogLogger;
 use Middag\WordPress\Runtime\WpBootstrap;
 use Middag\WordPress\Tests\Runtime\Fixture\DumpKernel;
 use Middag\WordPress\Tests\Runtime\Fixture\StaticRecordingLogger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -139,6 +142,43 @@ final class WpLoggerChainTest extends DumpTestCase
         DumpKernel::init();
 
         $this->logASecretAndAFailure();
+    }
+
+    /**
+     * @param Closure(ContainerBuilder): void $given
+     */
+    #[Test]
+    #[DataProvider('loggersGivenReady')]
+    public function aLoggerGivenReadyStopsTheStartAndTheErrorSaysWhatToDo(Closure $given): void
+    {
+        DumpKernel::$change = $given;
+        DumpKernel::init();
+
+        try {
+            DumpKernel::container();
+            self::fail('The plugin started.');
+        } catch (KernelBootException $kernelBootException) {
+            self::assertStringContainsString('Register LoggerInterface with a class or with a factory', (string) $kernelBootException->getPrevious()?->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ContainerBuilder): void}>
+     */
+    public static function loggersGivenReady(): iterable
+    {
+        yield 'the service' => [static function (ContainerBuilder $builder): void {
+            $builder->register(LoggerInterface::class)->setSynthetic(true)->setPublic(true);
+        }];
+
+        yield 'an alias of one' => [static function (ContainerBuilder $builder): void {
+            $builder->register('acme.logger')->setSynthetic(true)->setPublic(true);
+            $builder->setAlias(LoggerInterface::class, 'acme.logger')->setPublic(true);
+        }];
+
+        yield 'the inner logger' => [static function (ContainerBuilder $builder): void {
+            $builder->register(WpBootstrap::INNER_LOGGER_ID)->setSynthetic(true)->setPublic(true);
+        }];
     }
 
     /**
