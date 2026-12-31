@@ -12,9 +12,9 @@ declare(strict_types=1);
 
 return [
     'what waits for the commit runs at once' => [
-        ['src/Database/WpdbConnectionAdapter.php', '$pending->works[] = $work;', '$work(true);'],
+        ['src/Database/WpdbConnectionAdapter.php', '$state->works[] = $work;', '$work(true);'],
     ],
     'what failed is committed' => [
-        ['src/Database/WpdbConnectionAdapter.php', "\$this->control(\$depth === 0 ? 'ROLLBACK' :", "\$this->control(\$depth === 0 ? 'COMMIT' :"],
+        ['src/Database/WpdbConnectionAdapter.php', '$this->undo($state, $depth, $savepoint, $throwable);', "\$this->control(\$depth === 0 ? 'COMMIT' : 'ROLLBACK TO SAVEPOINT ' . \$savepoint);"],
     ],
 ];

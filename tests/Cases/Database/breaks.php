@@ -16,7 +16,7 @@ return [
     'what waits for the commit runs at once' => [
         // In d13 the mail is refused inside the transaction, which is another barrier.
         'by' => ['d12'],
-        ['src/Database/WpdbConnectionAdapter.php', '$pending->works[] = $work;', '$work(true);'],
+        ['src/Database/WpdbConnectionAdapter.php', '$state->works[] = $work;', '$work(true);'],
     ],
     'a version that is recorded is applied again' => [
         'by' => ['m01'],
@@ -24,7 +24,7 @@ return [
         ['src/Database/Schema/WpSchemaUpgrader.php', 'if ($this->runner->freshInstalledVersion() >= $this->targetVersion) {', 'if (false) {'],
     ],
     'what failed is committed' => [
-        ["{$database}/WpdbConnectionAdapter.php", "\$this->control(\$depth === 0 ? 'ROLLBACK' :", "\$this->control(\$depth === 0 ? 'COMMIT' :"],
+        ["{$database}/WpdbConnectionAdapter.php", '$this->undo($state, $depth, $savepoint, $throwable);', "\$this->control(\$depth === 0 ? 'COMMIT' : 'ROLLBACK TO SAVEPOINT ' . \$savepoint);"],
     ],
     'a failure that the code caught is forgotten' => [
         ["{$database}/WpdbConnectionAdapter.php", 'if ($first instanceof Throwable && !$state->ended) {', 'if (false) {'],
