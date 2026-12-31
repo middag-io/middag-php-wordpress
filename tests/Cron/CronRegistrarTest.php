@@ -175,9 +175,9 @@ final class CronRegistrarTest extends TestCase
 
         yield 'nothing changed' => [['acme_sync' => 'hourly'], 'acme_hourly', false];
 
-        yield 'an installed site from before the memory, on an older interval of the code' => [[], 'acme_daily_morning', true];
+        yield 'the option was lost, and the event is on an older interval of the code' => [[], 'acme_daily_morning', true];
 
-        yield 'an installed site from before the memory, on a recurrence of the site' => [[], 'weekly', false];
+        yield 'the option was lost, and the event is on a recurrence of the site' => [[], 'weekly', false];
     }
 
     #[Test]

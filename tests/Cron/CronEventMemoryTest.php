@@ -33,7 +33,7 @@ final class CronEventMemoryTest extends TestCase
             100 => [
                 // Remembered, and moved on the site to a recurrence of WordPress.
                 'sync_orders' => ['k' => ['schedule' => 'weekly', 'args' => []]],
-                // From a release that remembered nothing.
+                // Not in the option, which was lost once.
                 'old_cleanup' => ['k' => ['schedule' => 'acme_daily_morning', 'args' => []]],
                 'shop_sync' => ['k' => ['schedule' => 'acme_shop_hourly', 'args' => []]],
                 'wp_version_check' => ['k' => ['schedule' => 'twicedaily', 'args' => []]],
