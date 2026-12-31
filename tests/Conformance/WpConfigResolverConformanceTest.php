@@ -66,4 +66,16 @@ final class WpConfigResolverConformanceTest extends ConfigResolverConformanceTes
 
         return $this->createResolver();
     }
+
+    /**
+     * The server fixes the general value, and the screen has the one of the entity.
+     */
+    protected function createResolverWithAFixedGeneralValue(string $key, string $entitySlug, string $general, string $own): ConfigResolverInterface
+    {
+        $this->variable = 'FIXTURE_' . strtoupper($key);
+        putenv($this->variable . '=' . $general);
+        $this->seed($key, $entitySlug, $own);
+
+        return $this->createResolver();
+    }
 }

@@ -14,6 +14,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.27
 
+Needs `middag-io/framework` 2.0.0-rc.49. Read its `UPGRADING.md` too: a closure of yours in
+`htmlBootstrap` no longer receives the name of the attribute.
+
 - The first page of Inertia is in `<script type="application/json" data-page="<component>-app">`: code that reads `dataset.page` of the `<div>` reads that element, and an entry file on the client 3 gives no `page`.
 - `Mail\WpMailTransport` is `@internal`: use Symfony's `MailerInterface` or `TransportInterface`.
 - `Http\WpInputTimeZoneProvider` is `@internal`: use the framework's `InputTimeZoneProviderInterface`, or `wp_timezone()`.
@@ -25,6 +28,9 @@ The 2.0 line is not stable yet, and a release candidate may change the
 - `CommentDto`, `MediaAttachmentDto`, `TaxonomyDto` and `TermDto` are `@internal`: use a class of your plugin.
 - `WpPrivateDirectory::pluginSlug()` is gone: call `WpPluginOptions::pluginSlug()`.
 - A key or an index of a table that names its fields in `columns` is refused, with an error that names it: write `fields`.
+- `dropIndex()` needs the columns of the index, as its third argument, and refuses when the index with that name covers others. An index that does not exist is not an error any more.
+- A form larger than `post_max_size` is a 413, also in a page of the administration and in a callback of `WpCallbackGate::enforce()`. It was a 403 that spoke of the token or of an expired link.
+- The id of a request has 32 characters, and had 16: make room for it where you keep it.
 
 ### 2.0.0-rc.26
 

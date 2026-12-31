@@ -22,10 +22,12 @@ use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Http\Security\SafeRequest;
 use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Http\RefusedForm;
 use Middag\WordPress\Http\WpRequestFactory;
 use Middag\WordPress\Http\WpSurface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 /**
@@ -98,7 +100,8 @@ final readonly class WpCallbackGate
     /**
      * Return on a grant; otherwise end the request through `wp_die()`: 405
      * for a method outside the list, 401 for a caller who is not logged in,
-     * 403 for the rest, 500 for an unknown host state.
+     * 413 for a form that PHP refused for its size, 403 for the rest, 500 for an
+     * unknown host state.
      *
      * @param list<string> $methods           the HTTP methods the callback accepts
      * @param null|bool    $nonceOnSafeMethod whether a safe method needs the action link's nonce; required when the list holds a safe method and the action checks CSRF
@@ -130,7 +133,9 @@ final readonly class WpCallbackGate
             AccessOutcome::Granted => null,
             AccessOutcome::LoginRequired => $this->refuse('Authentication required.', 401),
             AccessOutcome::CapabilityDenied => $this->refuse('Access denied.', 403),
-            AccessOutcome::CsrfRejected => $this->refuse('The link you followed has expired.', 403),
+            AccessOutcome::CsrfRejected => RefusedForm::of($request) instanceof HttpException
+                ? $this->refuse('The form is larger than the server accepts.', 413)
+                : $this->refuse('The link you followed has expired.', 403),
         };
     }
 

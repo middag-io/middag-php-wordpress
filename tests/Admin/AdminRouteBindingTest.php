@@ -63,7 +63,7 @@ final class AdminRouteBindingTest extends AdminEntryTestCase
         // The body and the Vary header are the kernel's own 404's.
         $kernel = $this->kernelAnswer();
         self::assertSame(404, $kernel->getStatusCode());
-        self::assertSame(preg_replace('#<code>[0-9a-f]{16}</code>#', '', (string) $kernel->getContent()), $foreign['body']);
+        self::assertSame(preg_replace('#<code>[0-9a-f]{32}</code>#', '', (string) $kernel->getContent()), $foreign['body']);
         self::assertSame($kernel->headers->all('vary'), $foreign['headers']['Vary'] ?? null);
 
         // The holder of the reports key reaches the route through its page.

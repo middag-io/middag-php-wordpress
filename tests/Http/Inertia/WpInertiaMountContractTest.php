@@ -65,6 +65,6 @@ final class WpInertiaMountContractTest extends TestCase
 
         self::assertInstanceOf(Closure::class, $bootstrap);
 
-        return (string) $bootstrap([], $json, 'data-page', new Request())->getContent();
+        return (string) $bootstrap([], $json, new Request())->getContent();
     }
 }

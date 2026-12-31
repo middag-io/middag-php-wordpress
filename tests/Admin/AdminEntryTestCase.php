@@ -264,7 +264,7 @@ abstract class AdminEntryTestCase extends TestCase
             'status' => $emitter->status,
             'headers' => $headers,
             // Each request has its own id.
-            'body' => preg_replace('#<code>[0-9a-f]{16}</code>#', '', $emitter->body),
+            'body' => preg_replace('#<code>[0-9a-f]{32}</code>#', '', $emitter->body),
             'ended' => $this->ended,
             'ran' => ThingsController::$ran,
             'fallback' => PageFallback::$calls,

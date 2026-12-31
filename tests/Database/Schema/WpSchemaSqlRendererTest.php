@@ -190,12 +190,19 @@ final class WpSchemaSqlRendererTest extends TestCase
     #[Test]
     public function aKeyThatNamesItsFieldsInColumnsIsRefusedAndTheErrorSaysWhatToWrite(): void
     {
-        foreach (['keys' => ['name' => 'pk', 'type' => 'primary'], 'indexes' => ['name' => 'i']] as $part => $definition) {
+        $id = ['name' => 'id', 'type' => 'bigint', 'sequence' => true];
+
+        foreach ([
+            'a primary key' => ['pk', ['keys' => [['name' => 'pk', 'type' => 'primary', 'columns' => ['a']]]]],
+            'an index' => ['i', ['indexes' => [['name' => 'i', 'columns' => ['a']]]]],
+            'null' => ['i', ['indexes' => [['name' => 'i', 'fields' => ['a'], 'columns' => null]]]],
+            'a primary key that the sequence answers for' => ['pk', ['columns' => [$id], 'keys' => [['name' => 'pk', 'type' => 'primary', 'columns' => ['id']]]]],
+        ] as $case => [$name, $descriptor]) {
             try {
-                (new WpSchemaSqlRenderer())->render(['name' => 't', 'columns' => [['name' => 'a', 'type' => 'int']], $part => [$definition + ['columns' => ['a']]]], 'wp_t', '');
-                self::fail('Accepted in ' . $part . '.');
+                (new WpSchemaSqlRenderer())->render($descriptor + ['name' => 't', 'columns' => [['name' => 'a', 'type' => 'int']]], 'wp_t', '');
+                self::fail('Accepted: ' . $case . '.');
             } catch (InvalidArgumentException $exception) {
-                self::assertSame(sprintf('Key "%s" names its columns in "columns". Write them in "fields".', $definition['name']), $exception->getMessage());
+                self::assertSame(sprintf('Key "%s" names its columns in "columns". Write them in "fields".', $name), $exception->getMessage(), $case);
             }
         }
     }

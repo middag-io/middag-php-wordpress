@@ -91,7 +91,7 @@ final class ErrorListenerLoggingTest extends FrontEntryTestCase
         $this->boot();
         $this->request('/explode');
         $this->templateRedirect();
-        $answer = fn (): array => [$this->emitter()->status, preg_replace('#<code>[0-9a-f]{16}</code>#', '', $this->emitter()->body)];
+        $answer = fn (): array => [$this->emitter()->status, preg_replace('#<code>[0-9a-f]{32}</code>#', '', $this->emitter()->body)];
         $logged = $answer();
 
         $this->resetPlugin();

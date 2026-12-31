@@ -77,6 +77,19 @@ final class WpRestKernelAuthorizeTest extends RestFixtureTestCase
     }
 
     #[Test]
+    public function aFormOverTheLimitOfPhpIsA413AndNotAMissingToken(): void
+    {
+        $this->as('editor');
+        $limit = ini_parse_quantity((string) \ini_get('post_max_size'));
+
+        foreach ([[$limit + 1, 413], [$limit, 403]] as [$length, $status]) {
+            self::assertSame($status, $this->dispatch('POST', '/items', ['Content-Type' => 'application/x-www-form-urlencoded', 'Content-Length' => (string) $length])->get_status());
+        }
+
+        self::assertSame([], ItemsController::$ran);
+    }
+
+    #[Test]
     public function unauthorizedCarriesTheChallenge(): void
     {
         self::assertSame(WpRestKernel::CHALLENGE, $this->dispatch('GET', '/items/5')->get_headers()['WWW-Authenticate'] ?? null);

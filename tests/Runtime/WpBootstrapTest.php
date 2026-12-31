@@ -83,7 +83,6 @@ use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
-use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use wpdb;
 
@@ -320,7 +319,15 @@ final class WpBootstrapTest extends TestCase
         FrameworkDefaults::register($this->builder);
 
         self::assertTrue($this->builder->has(PasswordHasherInterface::class), 'The framework default of the hasher stays bound.');
-        self::assertSame(NativePasswordHasher::class, $this->builder->findDefinition(PasswordHasherInterface::class)->getClass());
+        $hasher = $this->builder->findDefinition(PasswordHasherInterface::class)->getClass();
+        self::assertNotNull($hasher);
+        self::assertTrue(is_a($hasher, PasswordHasherInterface::class, true));
+        $hasher = new $hasher();
+        $hash = $hasher->hash('the right one');
+        self::assertTrue($hasher->verify($hash, 'the right one'));
+        self::assertFalse($hasher->verify($hash, 'another one'));
+        // The same letter, typed as one character or as a letter and its accent.
+        self::assertTrue($hasher->verify($hasher->hash("se\u{F1}a"), "sen\u{303}a"));
         self::assertSame(NullErrorReporter::class, $this->builder->findDefinition(ErrorReporterInterface::class)->getClass(), 'The framework default of the error reporter stays bound.');
     }
 

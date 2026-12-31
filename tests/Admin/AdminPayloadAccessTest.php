@@ -53,4 +53,27 @@ final class AdminPayloadAccessTest extends AdminEntryTestCase
 
         self::assertSame(422, $this->emitter()->status);
     }
+
+    /**
+     * PHP gives no field of a form over `post_max_size`, the token included: the
+     * answer names the size, and not the token.
+     */
+    #[Test]
+    public function aFormOverTheLimitOfPhpSaysItAndNotThatTheTokenIsMissing(): void
+    {
+        $this->grant('things.view');
+        $limit = ini_parse_quantity((string) \ini_get('post_max_size'));
+        self::assertGreaterThan(0, $limit);
+
+        foreach ([[$limit + 1, 413], [$limit, 403]] as [$length, $status]) {
+            $this->reboot();
+            $this->request('admin.php', ['page' => 'admin-fixture-things', 'route' => '/things/create'], 'POST', [], ['HTTP_ORIGIN' => 'https://example.test', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'CONTENT_LENGTH' => (string) $length] + self::XHR);
+            $this->adminInit();
+
+            self::assertSame($status, $this->emitter()->status);
+            self::assertSame([], ThingsController::$ran);
+        }
+
+        unset($_SERVER['CONTENT_LENGTH']);
+    }
 }

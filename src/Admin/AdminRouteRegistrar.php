@@ -31,6 +31,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Http\Contract\RouterInterface;
 use Middag\WordPress\Http\EntryResponder;
+use Middag\WordPress\Http\RefusedForm;
 use Middag\WordPress\Http\Routing\ApprovedRoute;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRequestFactory;
@@ -47,6 +48,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\EventListener\RouterListener;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
@@ -387,7 +389,7 @@ final class AdminRouteRegistrar
         if ($outcome !== AccessOutcome::Granted) {
             return match ($outcome) {
                 AccessOutcome::LoginRequired => $this->refusal(new MiddagAuthenticationException('Authentication required.'), $request, Response::HTTP_UNAUTHORIZED),
-                AccessOutcome::CsrfRejected => $this->refusal(new MiddagCsrfTokenMismatchException('CSRF token mismatch.'), $request, Response::HTTP_FORBIDDEN),
+                AccessOutcome::CsrfRejected => $this->withoutToken($request),
                 default => $this->refusal(new MiddagAuthorizationException('Access denied.'), $request, Response::HTTP_FORBIDDEN),
             };
         }
@@ -412,6 +414,15 @@ final class AdminRouteRegistrar
         }
 
         return $this->kernel->handle($request, $this->type);
+    }
+
+    private function withoutToken(Request $request): Response
+    {
+        $refused = RefusedForm::of($request);
+
+        return $refused instanceof HttpException
+            ? $this->responder->rendered($refused, $request, $refused->getStatusCode(), ErrorCode::resolve($refused->getStatusCode()), $refused->getMessage())
+            : $this->refusal(new MiddagCsrfTokenMismatchException('CSRF token mismatch.'), $request, Response::HTTP_FORBIDDEN);
     }
 
     /**
