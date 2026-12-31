@@ -33,6 +33,9 @@ use Symfony\Component\HttpFoundation\Response;
  * which is the scope of that CSS, of the theme tokens and of the portal
  * container, so two plugins on one page never share them.
  *
+ * The page goes in a `<script type="application/json">` element beside it, whose
+ * `data-page` is the same id: that is where the client of Inertia reads it.
+ *
  * @internal
  */
 final class WpInertiaConfiguration
@@ -60,8 +63,9 @@ final class WpInertiaConfiguration
             htmlBootstrap: static fn (array $page, string $json, string $attribute, Request $request): Response => new Response(
                 '<div id="' . EscapeSupport::attr($mountId)
                 . '" class="' . self::ROOT_CLASS
-                . '" data-middag-scope="' . EscapeSupport::attr($scope)
-                . '" data-page="' . EscapeSupport::attr($json) . '"></div>',
+                . '" data-middag-scope="' . EscapeSupport::attr($scope) . '"></div>'
+                // The framework writes `<`, `>`, `&` and the quotes of the JSON as \u escapes, so no value ends the element.
+                . '<script type="application/json" data-page="' . EscapeSupport::attr($mountId) . '">' . $json . '</script>',
             ),
             appId: $mountId,
         );
