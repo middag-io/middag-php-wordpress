@@ -34,7 +34,6 @@
 ### Documentation
 
 * **cron:** say why an event may not be in the option ([22a064c](https://github.com/middag-io/middag-php-wordpress/commit/22a064c76102b55bd5799039abc8d0e0b0c99773))
-* **stability:** say which types are public and which are internal ([bd79c4b](https://github.com/middag-io/middag-php-wordpress/commit/bd79c4b8dd8b998a3cd818566b76a0b50645eebd))
 * **stability:** say which types are public and which are internal ([5761ea6](https://github.com/middag-io/middag-php-wordpress/commit/5761ea61ddb570d12534dfa0dc1e5037639dd74b))
 * **stability:** show the first page, and what -vv writes ([bbc6b07](https://github.com/middag-io/middag-php-wordpress/commit/bbc6b072715faf9e186df738d41894ffd0f5f132))
 
