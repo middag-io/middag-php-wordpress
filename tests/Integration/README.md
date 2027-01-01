@@ -68,6 +68,18 @@ required: the generated `wp-config.php` refuses to run without them instead of
 falling back to a guessed database. `WORDPRESS_MAJOR` is optional; when set, a test asserts that the loaded
 WordPress belongs to that major.
 
+## A plugin inside `WP_UnitTestCase`
+
+`tests/WpUnitTestCase` installs, activates and deletes a plugin inside the test
+case of WordPress itself, which turns `autocommit` off, opens a transaction
+before each test and undoes it after. It has dependencies of its own, because
+that class needs PHPUnit 9. It takes the same variables and puts a site of its
+own, `wputc_`, in the same database:
+
+```bash
+composer test:wp-unit-test-case
+```
+
 ## The multisite suite
 
 `tests/Integration/Multisite` runs the WP-011 multisite rules on a real

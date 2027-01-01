@@ -452,6 +452,11 @@ jobs:
       - name: Multisite suite
         run: composer test:multisite
 
+      # A plugin inside WP_UnitTestCase, as the suite of a plugin runs it: that
+      # class opens a transaction before each test and undoes it after.
+      - name: A plugin in the test case of WordPress
+        run: composer test:wp-unit-test-case
+
   # The cases of middag-io/test-cases (tests/Cases) on a real WordPress, apart
   # from the integration suite: they replace functions of PHP for the whole
   # process, and each process creates a database, so the user is root. Each

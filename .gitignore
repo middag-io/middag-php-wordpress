@@ -6,3 +6,4 @@ composer.lock
 .idea/
 .wordpress/
 /.docs-dist/
+/tests/WpUnitTestCase/vendor/
