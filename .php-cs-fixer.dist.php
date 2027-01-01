@@ -6,7 +6,7 @@ use PhpCsFixer\Config;
 use PhpCsFixer\Finder;
 use PhpCsFixer\Runner\Parallel\ParallelConfigFactory;
 
-$currentYear = date('Y');
+$currentYear = '2026';
 $header = <<<"EOF"
 middag-io/wordpress — MIDDAG WordPress adapter.
 
