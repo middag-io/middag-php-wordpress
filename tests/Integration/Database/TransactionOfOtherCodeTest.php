@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -113,7 +113,7 @@ final class TransactionOfOtherCodeTest extends TestCase
 
         $returned = $this->manager->executeGraceful(function () use ($oursFails): string {
             $this->write('ours');
-            $this->manager->executeAtomic(fn () => $this->write('ours inside'));
+            $this->manager->executeAtomic(fn (): int => $this->write('ours inside'));
 
             if ($oursFails) {
                 throw new RuntimeException('ours');
@@ -133,7 +133,7 @@ final class TransactionOfOtherCodeTest extends TestCase
         self::assertFalse($this->wpdb->middaglib_transaction_state->joined);
 
         // With nothing open, the next one is whole again.
-        $this->manager->executeAtomic(fn () => $this->write('after'));
+        $this->manager->executeAtomic(fn (): int => $this->write('after'));
         self::assertSame([...['after'], ...$saved], $this->saved());
     }
 
@@ -275,7 +275,7 @@ final class TransactionOfOtherCodeTest extends TestCase
         $this->sent = [];
 
         foreach (['one', 'two'] as $label) {
-            $this->manager->executeAtomic(fn () => $this->write($label));
+            $this->manager->executeAtomic(fn (): int => $this->write($label));
             $this->plugin('other_')->transaction(static fn (): null => null);
         }
 

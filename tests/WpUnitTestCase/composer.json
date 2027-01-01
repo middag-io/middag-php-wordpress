@@ -16,5 +16,5 @@
     },
     "minimum-stability": "dev",
     "prefer-stable": true,
-    "config": {"allow-plugins": true, "lock": false}
+    "config": {"vendor-dir": "../../.cache/wp-unit-test-case", "allow-plugins": true, "lock": false}
 }

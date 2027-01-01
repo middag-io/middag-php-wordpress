@@ -9,4 +9,4 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../tests/WpUnitTestCase"
 composer update --no-interaction --no-progress --with "wp-phpunit/wp-phpunit:~${WORDPRESS_MAJOR}.0"
-vendor/bin/phpunit
+../../.cache/wp-unit-test-case/bin/phpunit
