@@ -36,12 +36,22 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
 {
     use HoldsTheRowsOfAGroup;
 
+    /** A row between the two of a record in the index, as the other plugins of a site have. */
+    private const string NEIGHBOUR = 'neighbour';
+
     /** @var list<array{string, string, array<string, mixed>}> */
     private array $log = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        set_transient(self::NEIGHBOUR, 'x');
+    }
 
     protected function tearDown(): void
     {
         $this->letTheRowsGo();
+        delete_transient(self::NEIGHBOUR);
         parent::tearDown();
     }
 
@@ -61,6 +71,10 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
         self::assertTrue($cookie->isCleared(), 'the browser drops the cookie');
         $this->assertLogged('The session of a visitor was not deleted.');
 
+        $this->letTheRowsGo();
+        self::assertSame([], $this->inAnotherProcess([]), 'the browser sends no cookie now');
+        wp_cache_flush();
+
         // The same process reads it no more, in this request or in the next one with that cookie.
         self::assertNull($session->get('note'));
         $this->visit($cookies);
@@ -70,7 +84,11 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
     #[Test]
     public function whatAVisitorChangedIsSavedInAnotherRecord(): void
     {
-        $cookies = $this->aVisitorWith(['note' => 'old', 'kept' => 'yes']);
+        // Near the end of the names, where few ids come after it.
+        do {
+            $cookies = $this->aVisitorWith(['note' => 'old', 'kept' => 'yes']);
+        } while (!str_contains($this->nameOf($cookies[$this->cookieName()]), '_e'));
+
         $created = $this->anonymousRecord($this->idOf($cookies[$this->cookieName()]))['created'] ?? null;
         $this->visit($cookies);
         $storage = $this->logged();
@@ -87,9 +105,7 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
         $this->letTheRowsGo();
         wp_cache_flush();
 
-        $this->visit([$this->cookieName() => (string) $cookie->getValue()]);
-        $next = $this->session($this->storage());
-        self::assertSame(['new', 'yes'], [$next->get('note'), $next->get('kept')]);
+        self::assertSame(['note' => 'new', 'kept' => 'yes'], $this->inAnotherProcess([$this->cookieName() => (string) $cookie->getValue()]));
         self::assertSame($created, $this->anonymousRecord($this->idOf((string) $cookie->getValue()))['created'] ?? null, 'the absolute lifetime does not start again');
 
         // The process that changed it follows the new record, also with the cookie of before.
@@ -156,19 +172,23 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
     }
 
     #[Test]
-    public function withNoRoomForAnotherRecordTheCookieIsExpired(): void
+    public function withNoRoomForAnotherRecordOnlyTheChangeIsLost(): void
     {
         global $wpdb;
 
-        $cookies = $this->aVisitorWith(['note' => 'old']);
+        $cookies = $this->aVisitorWith(['note' => 'old', 'taken' => 'yes']);
         $this->visit($cookies);
         $storage = $this->logged();
-        $this->session($storage)->set('note', 'new');
+        $session = $this->session($storage);
+        $session->set('note', 'new');
+        $session->remove('taken');
         $this->holdTheTable($wpdb->options);
         $storage->save();
 
-        self::assertTrue($storage->pendingCookie()?->isCleared());
-        self::assertCount(2, $this->log);
+        self::assertNull($storage->pendingCookie(), 'the cookie stays');
+        $this->assertLogged('The session of a visitor was not saved.', times: 2);
+        $this->letTheRowsGo();
+        self::assertSame(['note' => 'old', 'taken' => 'yes'], $this->inAnotherProcess($cookies));
     }
 
     #[Test]
@@ -349,9 +369,21 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
         }]);
     }
 
-    private function assertLogged(string $message): void
+    /**
+     * What a new process, with a WordPress of its own, reads with these cookies.
+     *
+     * @param array<string, string> $cookies
+     *
+     * @return array<string, mixed>
+     */
+    private function inAnotherProcess(array $cookies): array
     {
-        self::assertSame([['error', $message]], array_map(static fn (array $line): array => [$line[0], $line[1]], $this->log));
+        return SessionReadByAnotherProcess::read(self::COMPONENT, $cookies);
+    }
+
+    private function assertLogged(string $message, int $times = 1): void
+    {
+        self::assertSame(array_fill(0, $times, ['error', $message]), array_map(static fn (array $line): array => [$line[0], $line[1]], $this->log));
         $cause = $this->log[0][2]['exception'] ?? null;
         self::assertInstanceOf(WordPressDatabaseException::class, $cause);
         self::assertStringContainsString('Lock wait timeout', $cause->getMessage());

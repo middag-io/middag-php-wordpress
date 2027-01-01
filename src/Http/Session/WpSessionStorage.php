@@ -21,6 +21,7 @@ use Middag\Framework\Http\Session\HostSessionOwnedException;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\WordPress\Database\WpDatabaseError;
+use Middag\WordPress\Exception\WordPressAdapterException;
 use Middag\WordPress\Exception\WpSessionPayloadException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
 use Middag\WordPress\Support\GlobalsSupport;
@@ -55,8 +56,9 @@ use wpdb;
  *   anonymous record, when less than half of its idle lifetime is left. The
  *   record is JSON, never PHP serialization, and has a size limit.
  * - A record that the store did not write or delete is an error in the log, and
- *   `save()` does not throw for it. An anonymous visitor leaves that record: the
- *   new data goes to another one, with a new cookie.
+ *   `save()` does not throw for it. An anonymous visitor who emptied the session
+ *   leaves that record, and one who changed it goes on with another one, with a
+ *   new cookie. When the other one is refused too, only the change is lost.
  * - The storage follows the main request of the plugin's stack: when it
  *   changes, the next use loads the record of the new request.
  *
@@ -364,7 +366,12 @@ final class WpSessionStorage implements HostSessionStorage
 
         if (!$this->holdsData()) {
             if ($this->recordExists && !$this->deleteRecord()) {
-                $this->leaveTheRecord();
+                $other = $this->otherIdentity();
+
+                if ($other !== null) {
+                    $this->leaveTheRecordFor($other);
+                    $this->pendingCookie = $this->cookie->expired();
+                }
             }
 
             $this->fingerprint = $fingerprint;
@@ -729,11 +736,15 @@ final class WpSessionStorage implements HostSessionStorage
 
         if (!$this->writeOfVisitor($identity['id'], $json, $lifetime)) {
             // What is there is still right when only its lifetime would change.
-            $identity = $changed ? $this->leaveTheRecord() : null;
+            $other = $changed ? $this->otherIdentity() : null;
 
-            if ($identity === null || !$this->writeOfVisitor($identity['id'], $json, $lifetime)) {
+            // With no other record, the one of before is all that the visitor has.
+            if ($other === null || !$this->writeOfVisitor($other['id'], $json, $lifetime)) {
                 return;
             }
+
+            $this->leaveTheRecordFor($other);
+            $identity = $other;
         }
 
         $this->recordExists = true;
@@ -811,21 +822,25 @@ final class WpSessionStorage implements HostSessionStorage
 
         $cause = $this->causeOfTheTransient();
 
-        // An object cache does not say why, and the record was there when this request began.
-        return (!$cause instanceof Throwable && !wp_using_ext_object_cache()) || $this->refused('The session of a visitor was not deleted.', $cause);
+        // An object cache answers false also for a record that is gone, such as after
+        // another request of the visitor. One that takes an empty record has no data left.
+        if (wp_using_ext_object_cache() && set_transient(self::transientName($this->component->componentName(), $id), '', 1)) {
+            return true;
+        }
+
+        return !$cause instanceof Throwable || $this->refused('The session of a visitor was not deleted.', $cause);
     }
 
     /**
-     * An anonymous visitor leaves a record that the store did not change. The
-     * cookie that names it is expired, and the visitor has a new id from here on,
-     * whose cookie replaces that one when there is data to keep.
+     * The identity that an anonymous visitor goes on with when the store did not
+     * change the record of this one.
      *
      * A logged-in person has the id of the login, and a cookie does not leave
      * after the headers: then the record stays, and the log is what there is.
      *
-     * @return null|array{kind: string, user: int, token: string, tokenExpires: int, id: string, fresh: bool} the new identity; null when the record stays
+     * @return null|array{kind: string, user: int, token: string, tokenExpires: int, id: string, fresh: bool}
      */
-    private function leaveTheRecord(): ?array
+    private function otherIdentity(): ?array
     {
         $held = $this->identity;
 
@@ -833,20 +848,33 @@ final class WpSessionStorage implements HostSessionStorage
             return null;
         }
 
-        $this->left[$held['id']] = true;
-        $identity = ['kind' => self::KIND_ANONYMOUS, 'user' => 0, 'token' => '', 'tokenExpires' => 0, 'id' => $this->idAfter($held['id']), 'fresh' => true];
-        $this->identity = $identity;
+        return ['kind' => self::KIND_ANONYMOUS, 'user' => 0, 'token' => '', 'tokenExpires' => 0, 'id' => $this->idAfter($held['id']), 'fresh' => true];
+    }
+
+    /**
+     * @param array{kind: string, user: int, token: string, tokenExpires: int, id: string, fresh: bool} $other
+     */
+    private function leaveTheRecordFor(array $other): void
+    {
+        if ($this->identity !== null) {
+            $this->left[$this->identity['id']] = true;
+        }
+
+        $this->identity = $other;
         $this->issuedId = null;
         $this->recordExists = false;
-        $this->pendingCookie = $this->cookie->expired();
-
-        return $identity;
     }
 
     /**
      * A new id whose record comes after the one of `$id` in the index of the names.
      * Who holds a row may also hold the room just before it, and a new row there
-     * would be refused too, after one more wait.
+     * would be refused too, after one more wait. It is less likely after it, and
+     * not impossible: the row that comes next may be held too.
+     *
+     * Each id is 160 bits of `random_bytes()`, and keeps them all: the order is the
+     * one of the sha256 in the name, and no part of the id says it. To choose among
+     * ids takes 1.44 bits on average from what a guess has to find, and never more
+     * than 10.
      */
     private function idAfter(string $id): string
     {
@@ -873,7 +901,7 @@ final class WpSessionStorage implements HostSessionStorage
 
     private function causeOfTheTransient(): ?Throwable
     {
-        return wp_using_ext_object_cache() ? null : $this->causeOfTheDatabase();
+        return wp_using_ext_object_cache() ? new WordPressAdapterException('The object cache does not answer, or refused the record.') : $this->causeOfTheDatabase();
     }
 
     private function causeOfTheDatabase(): ?Throwable
