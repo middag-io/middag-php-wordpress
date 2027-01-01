@@ -31,6 +31,8 @@ final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConforman
 {
     use HoldsTheRowsOfAGroup;
 
+    use LosesTheDatabase;
+
     private ?bool $external = null;
 
     protected function setUp(): void
@@ -41,6 +43,7 @@ final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConforman
     protected function tearDown(): void
     {
         $this->letTheRowsGo();
+        $this->bringTheDatabaseBack();
         wp_using_ext_object_cache($this->external);
         (new WpObjectCacheAdapter('acme_kit_wp'))->clear();
     }
@@ -51,7 +54,7 @@ final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConforman
     }
 
     /**
-     * Another connection holds the rows, so the database does not delete them.
+     * The server ends the connection, and WordPress finds no server to open another.
      *
      * The clause about the pause is not run. It asks for a reading that fails, and
      * `get_transient()` gives one answer to that and to a value that is not there. To
@@ -63,7 +66,15 @@ final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConforman
             return null;
         }
 
-        $this->holdTheRowsOf('acme_kit_wp');
+        $this->loseTheDatabase();
+
+        return $this->bringTheDatabaseBack(...);
+    }
+
+    /** Another connection holds the row. */
+    protected function refuseToClear(string $key): Closure
+    {
+        $this->holdTheRowsOf('acme_kit_wp', ':' . $key);
 
         return $this->letTheRowsGo(...);
     }

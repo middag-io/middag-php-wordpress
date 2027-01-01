@@ -43,7 +43,36 @@ final class WpDatabaseError
         'Unable to retrieve the error message from the database server',
     ];
 
+    /**
+     * The numbers that say that the server does not answer this connection, of
+     * MySQL, of MariaDB and of their client. Any other one is about a statement.
+     */
+    private const array DOWN = [
+        1040, // too many connections
+        1053, // the server is shutting down
+        1927, // the connection was killed (MariaDB)
+        2002, 2003, // no connection to the server
+        2006, 2013, 2055, // it went away
+        4031, // the server closed it for its idle time (MySQL)
+    ];
+
     private function __construct() {}
+
+    /**
+     * Whether the last statement failed because the server does not answer.
+     * WordPress says nothing of a connection that it could not open again: it
+     * keeps none.
+     */
+    public static function isDown(wpdb $wpdb): bool
+    {
+        if ($wpdb->last_error === '') {
+            $own = Closure::bind(static fn (wpdb $wpdb): array => get_object_vars($wpdb), null, wpdb::class)($wpdb);
+
+            return \array_key_exists('dbh', $own) && empty($own['dbh']);
+        }
+
+        return \in_array(self::ofServer($wpdb)[0], self::DOWN, true);
+    }
 
     /**
      * The cause of an exception, or `$previous` when the database said nothing.
@@ -83,9 +112,14 @@ final class WpDatabaseError
      */
     private static function ofServer(wpdb $wpdb): array
     {
-        $connection = Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class)($wpdb);
+        $connection = self::connection($wpdb);
 
         return $connection instanceof mysqli ? self::ofConnection($connection, $wpdb->last_error) : [0, ''];
+    }
+
+    private static function connection(wpdb $wpdb): mixed
+    {
+        return Closure::bind(static fn (wpdb $wpdb): mixed => $wpdb->dbh ?? null, null, wpdb::class)($wpdb);
     }
 
     /**

@@ -43,6 +43,8 @@ trait HoldsTheRowsOfAGroup
             '%' . $wpdb->esc_like('_' . $group . '_') . '%' . $wpdb->esc_like($end),
         ));
         self::assertNotSame([], $names, 'The other connection holds no row.');
+        // Only the rows, and not the places next to them, where another value would enter.
+        $this->other->query('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $this->other->query('START TRANSACTION');
 
         // One by one: a search by a part of the name holds every row that it reads.

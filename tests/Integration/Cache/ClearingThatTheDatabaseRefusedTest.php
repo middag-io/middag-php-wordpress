@@ -19,11 +19,13 @@ use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Logging\DebugSwitch;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Clock\MockClock;
@@ -38,6 +40,8 @@ use Symfony\Component\Clock\MockClock;
 final class ClearingThatTheDatabaseRefusedTest extends TestCase
 {
     use HoldsTheRowsOfAGroup;
+
+    use LosesTheDatabase;
 
     private const string GROUP = 'acme_refused_wp';
 
@@ -55,6 +59,7 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
     protected function tearDown(): void
     {
         $this->letTheRowsGo();
+        $this->bringTheDatabaseBack();
         $this->pool()->clear();
         wp_using_ext_object_cache($this->external);
     }
@@ -85,7 +90,7 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
             remove_filter('query', $listen);
         }
 
-        $causes = array_values(array_filter(array_map(static fn (array $record): mixed => $record['context']['exception'] ?? null, $logger->records)));
+        $causes = array_values(array_filter(array_map(static fn (array $record): mixed => $record['context']['cause'] ?? null, $logger->records)));
         self::assertCount(1, $causes);
         self::assertInstanceOf(WordPressDatabaseException::class, $causes[0]);
         self::assertStringContainsString('Lock wait timeout exceeded', $causes[0]->getMessage());
@@ -114,7 +119,7 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
         self::assertSame('old', $this->inAnotherProcess('k'));
 
         $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
-        $pool->getItem('another');
+        $pool->deleteItem('another');
         self::assertNull($this->inAnotherProcess('k'));
     }
 
@@ -128,6 +133,108 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
         yield 'two keys, one of them held' => [':k', static fn (CacheItemPoolInterface $pool): bool => $pool->deleteItems(['k', 'j']), 3];
 
         yield 'everything, by the version' => [':', static fn (CacheItemPoolInterface $pool): bool => $pool->clear(), 0];
+    }
+
+    /**
+     * @param list<string> $order
+     */
+    #[Test]
+    #[TestWith([['k', 'j']])]
+    #[TestWith([['j', 'k']])]
+    public function aRowThatIsHeldStopsNoOtherAndMakesNoReadingWait(array $order): void
+    {
+        $clock = new MockClock();
+        $pool = GuardedPool::over($this->pool(), new FailurePause(clock: $clock));
+        $this->holdTheRowsOf(self::GROUP, ':k');
+
+        foreach ($order as $key) {
+            self::assertSame($key === 'j', $pool->deleteItem($key));
+        }
+
+        self::assertNull($this->inAnotherProcess('j'));
+        self::assertSame('old', $this->inAnotherProcess('k'));
+
+        // It is time to try again, and the row is still held: a reading does not.
+        $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
+        $start = microtime(true);
+        $pool->getItem('k');
+        $pool->getItem('j');
+        $pool->get('a miss', static fn (): string => 'computed');
+        self::assertLessThan(0.5, microtime(true) - $start, 'A reading waited for the row.');
+    }
+
+    /** The version of the group is held, so the whole group stays, and what is cleared one by one still leaves. */
+    #[Test]
+    public function afterAClearingOfTheGroupThatWasRefusedTheOthersAreStillCleared(): void
+    {
+        $clock = new MockClock();
+        $pool = GuardedPool::over($this->pool(), new FailurePause(clock: $clock));
+        $this->holdTheRowsOf(self::GROUP, ':');
+        self::assertFalse($pool->clear());
+        self::assertTrue($pool->deleteItem('j'));
+        self::assertNull($this->inAnotherProcess('j'));
+        self::assertSame('old', $this->inAnotherProcess('k'));
+
+        $this->letTheRowsGo();
+        $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
+        $pool->deleteItem('another');
+        self::assertNull($this->inAnotherProcess('k'));
+    }
+
+    /** That one still pauses the whole pool: nobody waits for the server once for each entry. */
+    #[Test]
+    public function aConnectionThatIsLostPausesThePoolAndNothingIsForgotten(): void
+    {
+        $clock = new MockClock();
+        $logger = new RecordingLogger();
+        $bound = $this->pool();
+        $bound->setLogger($logger);
+        $pool = GuardedPool::over($bound, new FailurePause(clock: $clock));
+        $this->loseTheDatabase();
+        $start = microtime(true);
+        self::assertFalse($pool->deleteItems(['k', 'j']));
+        self::assertFalse($pool->deleteItem('k'));
+        self::assertFalse($pool->clear());
+        // WordPress waits for 1 second in each try.
+        self::assertLessThan(1.9, microtime(true) - $start, 'Each entry waited for the server.');
+        self::assertCount(1, $logger->records);
+        self::assertSame('The connection to the database was lost.', $logger->records[0]['context']['exception']->getMessage());
+        $this->bringTheDatabaseBack();
+        self::assertSame('old', $this->inAnotherProcess('k'));
+
+        $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
+        $pool->getItem('another');
+        self::assertNull($this->inAnotherProcess('k'));
+        self::assertNull($this->inAnotherProcess('j'));
+
+        // And a row that is held after that is only a row again.
+        self::assertTrue($bound->save($bound->getItem('k')->set('old')));
+        $this->holdTheRowsOf(self::GROUP, ':k');
+        self::assertFalse($bound->deleteItem('k'));
+        self::assertArrayNotHasKey('exception', $logger->records[1]['context']);
+    }
+
+    /** The server says the number, as when it ends the connection of a statement that runs. */
+    #[Test]
+    public function theNumberSaysWhetherTheDatabaseAnswers(): void
+    {
+        global $wpdb;
+
+        $wpdb->suppress_errors(true);
+
+        try {
+            foreach ([1040, 1053, 1927, 2002, 2003, 2006, 2013, 2055, 4031, 1205, 1213, 1290, 1317, 9999] as $number) {
+                $wpdb->query("SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = {$number}, MESSAGE_TEXT = 'x'");
+
+                self::assertNotSame('', $wpdb->last_error);
+                self::assertSame(!in_array($number, [1205, 1213, 1290, 1317, 9999], true), WpDatabaseError::isDown($wpdb), (string) $number);
+            }
+        } finally {
+            $wpdb->suppress_errors(false);
+            $wpdb->query('DO 1');
+        }
+
+        self::assertFalse(WpDatabaseError::isDown($wpdb));
     }
 
     #[Test]
