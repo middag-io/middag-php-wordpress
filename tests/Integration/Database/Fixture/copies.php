@@ -76,6 +76,23 @@ $kernel = static function (string $copy, string $name): string {
 
     return $class;
 };
+// Every other way of the library to change a table, in the copy of a plugin.
+$changes = static function (string $copy) use ($wpdb): array {
+    $database = $copy . '\Middag\WordPress\Database\\';
+    $builder = new (sprintf('%s\Middag\Framework\Database\Schema\SchemaBuilder', $copy))();
+    $schema = new ($database . 'Schema\WpDbDeltaSchemaBuilderAdapter')($wpdb, new ($database . 'WpTableNames')($wpdb, 'copies_'), $builder);
+    $options = new (sprintf('%s\Middag\WordPress\Runtime\WpPluginOptions', $copy))('/p/copies/copies.php', 'copies', 'copies_', 1);
+    $upgrader = sprintf('%sSchema\WpSchemaUpgrader', $database);
+    $uninstaller = sprintf('%s\Middag\WordPress\Bus\WpMessengerUninstaller', $copy);
+
+    return [
+        'createTable()' => static fn () => $schema->createTable(['name' => 'made', 'columns' => [['name' => 'id', 'type' => 'bigint', 'sequence' => true]]]),
+        'dropColumn()' => static fn () => $schema->dropColumn('rows', 'label'),
+        'dropTable()' => static fn () => $schema->dropTable('rows'),
+        'the upgrade' => static fn () => $upgrader::forPlugin($options, [])->run(),
+        'the uninstall of the messages' => static fn () => $uninstaller::uninstall('copies', 'copies_messenger_failures', 'copies_'),
+    ];
+};
 
 $cases = [
     'nothing open' => static function () use ($first, $second, $plugin, $try, $write, $later, $rows, $table, &$seen): void {
@@ -88,10 +105,10 @@ $cases = [
         $later($b, 'second');
         $seen['rows'] = $rows();
     },
-    'one inside the other' => static function () use ($first, $second, $plugin, $try, $write, $later, $rows, $table, &$seen): void {
+    'one inside the other' => static function () use ($first, $second, $plugin, $changes, $try, $write, $later, $rows, $table, &$seen): void {
         $a = $plugin($first, 'first');
         $b = $plugin($second, 'second');
-        $inside = static function () use ($a, $b, $try, $write, $later, $rows, $table, &$seen): void {
+        $inside = static function () use ($a, $b, $second, $changes, $try, $write, $later, $rows, $table, &$seen): void {
             $write($a, 'first');
             $later($a, 'first');
             $later($b, 'second');
@@ -101,6 +118,10 @@ $cases = [
             // A copy that does not know the state of the other has no way to refuse it.
             if (getenv('WITH_DDL') === '1') {
                 $seen['ddl'] = $try(static fn () => $b->db->execute("ALTER TABLE {$table} ADD extra INT NULL"));
+
+                foreach ($changes($second) as $name => $change) {
+                    $seen['changes'][$name] = $try($change);
+                }
             }
 
             $seen['meanwhile'] = $rows();
@@ -148,7 +169,7 @@ $cases = [
             $mailer->SMTPAutoTLS = false;
         });
         // Only HTTPS to a public address leaves: the server of the test is the proxy of the site.
-        define('WP_PROXY_HOST', '127.0.0.1');
+        define('WP_PROXY_HOST', getenv('PROXY_HOST'));
         define('WP_PROXY_PORT', getenv('PROXY_PORT'));
         add_filter('https_ssl_verify', '__return_false');
         $late = getenv('LATE') === '1';

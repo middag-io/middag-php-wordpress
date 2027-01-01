@@ -127,6 +127,11 @@ final class CopiesOfTheLibraryTest extends TestCase
 
         self::assertSame(['done', 'done', 'done', [], ['first', 'plain', 'second'], ['first', 'second'], []], [$seen['first'], $seen['second'], $seen['write'], $seen['meanwhile'], $seen['rows'], $seen['ran'], $seen['log']]);
         self::assertStringContainsString('DDL', $seen['ddl']);
+        self::assertCount(5, $seen['changes']);
+
+        foreach ($seen['changes'] as $way => $refusal) {
+            self::assertStringContainsString('a transaction is open', $refusal, $way);
+        }
 
         $seen = $this->request('the inner one fails and it is caught', $first, $second);
 
@@ -140,7 +145,7 @@ final class CopiesOfTheLibraryTest extends TestCase
         foreach (['0', '1'] as $late) {
             $mails = $this->file();
             $calls = $this->file();
-            $seen = $this->request('what leaves', $first, $second, ['LATE' => $late, 'SMTP_PORT' => $this->mailServer($mails), 'PROXY_PORT' => $this->callServer($calls)]);
+            $seen = $this->request('what leaves', $first, $second, ['LATE' => $late, 'SMTP_PORT' => $this->mailServer($mails), 'PROXY_HOST' => '127.0.0.1', 'PROXY_PORT' => $this->callServer($calls)]);
 
             foreach (['first inside its own', 'second inside the other', 'second inside both', 'second after its own'] as $when) {
                 foreach (['mail', 'call'] as $what) {
