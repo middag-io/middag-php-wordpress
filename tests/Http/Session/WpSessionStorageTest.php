@@ -82,6 +82,7 @@ final class WpSessionStorageTest extends TestCase
             new WpComponentContext('session-unit', '1.0.0'),
             $stack,
             new WpAuthenticator(new NullLogger()),
+            new NullLogger(),
             sapi: 'fpm-fcgi',
             headersSent: static fn (): bool => false,
             sendHeader: static function (string $line): void {},

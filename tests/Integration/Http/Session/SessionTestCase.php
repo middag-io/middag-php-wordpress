@@ -102,6 +102,7 @@ abstract class SessionTestCase extends TestCase
             'component' => new WpComponentContext($component, '1.0.0'),
             'requests' => $this->stack,
             'authenticator' => new WpAuthenticator(new NullLogger()),
+            'logger' => new NullLogger(),
             'sapi' => 'fpm-fcgi',
             'headersSent' => fn (): bool => $this->headersSent,
             'sendHeader' => function (string $line): void {

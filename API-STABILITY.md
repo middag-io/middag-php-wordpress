@@ -1590,6 +1590,12 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   planted before the login is useless after it.
   `Integration\Http\Session\WpSessionFixationTest::aPlantedAnonymousIdIsUselessAfterLogin`,
   `Integration\Http\Session\WpSessionHooksTest::anonymousDataIsNotMigrated`.
+- **A session that the database refused is in the log.** `save()` does not
+  throw when the row was not written or deleted: the log has an error with the
+  cause. An anonymous visitor leaves that record for another one, with a new
+  cookie, or with an expired one when there is nothing to keep. The record of a
+  logged-in person, and any record after the headers were sent, stays as it was.
+  `Integration\Http\Session\WpSessionStoreRefusedTest`.
 - **The record is bounded JSON.** No PHP serialization is written or read; an
   object or a resource fails `save()`; a record over 64 KiB (8 KiB for an
   anonymous one) fails `save()` and writes nothing.

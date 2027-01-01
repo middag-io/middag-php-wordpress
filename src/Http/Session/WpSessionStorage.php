@@ -20,15 +20,20 @@ use Middag\Framework\Http\Session\HostSessionInactiveException;
 use Middag\Framework\Http\Session\HostSessionOwnedException;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WpSessionPayloadException;
 use Middag\WordPress\Http\Auth\WpAuthenticator;
+use Middag\WordPress\Support\GlobalsSupport;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\SessionBagInterface;
 use Symfony\Component\HttpFoundation\Session\Storage\MetadataBag;
+use Throwable;
 use WeakReference;
 use WP_Session_Tokens;
+use wpdb;
 
 /**
  * The session of one plugin on WordPress, with no PHP session (WP-013).
@@ -49,6 +54,9 @@ use WP_Session_Tokens;
  * - `save()` writes only when the bags changed since `start()` or, for an
  *   anonymous record, when less than half of its idle lifetime is left. The
  *   record is JSON, never PHP serialization, and has a size limit.
+ * - A record that the store did not write or delete is an error in the log, and
+ *   `save()` does not throw for it. An anonymous visitor leaves that record: the
+ *   new data goes to another one, with a new cookie.
  * - The storage follows the main request of the plugin's stack: when it
  *   changes, the next use loads the record of the new request.
  *
@@ -64,6 +72,9 @@ final class WpSessionStorage implements HostSessionStorage
 
     /** The prefix of an anonymous transient name; `<c>_<i>` follows. */
     public const string TRANSIENT_PREFIX = 'middaglib_s';
+
+    /** How many ids are tried for a name after the one that is held: each costs a hash, and no statement. */
+    private const int IDS_TRIED = 1000;
 
     private const string KIND_USER = 'user';
 
@@ -101,6 +112,9 @@ final class WpSessionStorage implements HostSessionStorage
     /** The anonymous id this process issued a cookie for; a later handling of the same visitor reuses it. */
     private ?string $issuedId = null;
 
+    /** @var array<string, true> the anonymous ids whose record the store did not change: this process reads them no more */
+    private array $left = [];
+
     private readonly Closure $headersSent;
 
     private readonly Closure $sendHeader;
@@ -109,6 +123,7 @@ final class WpSessionStorage implements HostSessionStorage
      * @param HostComponentContextInterface $component                the plugin
      * @param RequestStack                  $requests                 the plugin's request stack
      * @param WpAuthenticator               $authenticator            the one object that says which request is stateless
+     * @param LoggerInterface               $logger                   hears of a record that the store did not write or delete
      * @param int                           $anonymousIdleTtl         seconds an anonymous record lives after its last write
      * @param int                           $anonymousMaxLifetime     seconds an anonymous record lives at most
      * @param int                           $maxPayloadBytes          the size limit of a record
@@ -125,6 +140,7 @@ final class WpSessionStorage implements HostSessionStorage
         private readonly HostComponentContextInterface $component,
         private readonly RequestStack $requests,
         private readonly WpAuthenticator $authenticator,
+        private readonly LoggerInterface $logger,
         private readonly int $anonymousIdleTtl = 7200,
         private readonly int $anonymousMaxLifetime = 43200,
         private readonly int $maxPayloadBytes = 65536,
@@ -316,6 +332,9 @@ final class WpSessionStorage implements HostSessionStorage
      * its idle lifetime slid; deletes the record when the bags are empty. A
      * request that only read writes nothing.
      *
+     * It does not throw when the store refuses: the page is ready by then. The
+     * log has the cause.
+     *
      * @throws WpSessionPayloadException for a value JSON cannot carry or a record over the limit; nothing is written
      */
     public function save(): void
@@ -344,8 +363,8 @@ final class WpSessionStorage implements HostSessionStorage
         }
 
         if (!$this->holdsData()) {
-            if ($this->recordExists) {
-                $this->deleteRecord();
+            if ($this->recordExists && !$this->deleteRecord()) {
+                $this->leaveTheRecord();
             }
 
             $this->fingerprint = $fingerprint;
@@ -353,7 +372,7 @@ final class WpSessionStorage implements HostSessionStorage
             return;
         }
 
-        $this->write();
+        $this->write($fingerprint !== $this->fingerprint);
         $this->fingerprint = $fingerprint;
     }
 
@@ -467,7 +486,7 @@ final class WpSessionStorage implements HostSessionStorage
             return;
         }
 
-        delete_user_meta($userId, self::metaKey($this->component->componentName(), $token));
+        $this->deleteOfUser($userId, $token);
 
         if ($this->identity !== null && $this->identity['kind'] === self::KIND_USER && $this->identity['token'] === $token) {
             $this->discard();
@@ -523,7 +542,7 @@ final class WpSessionStorage implements HostSessionStorage
         $value = $request->cookies->all()[$this->cookie->name()] ?? null;
         $id = \is_string($value) ? $this->cookie->verify($value) : null;
 
-        if ($id !== null) {
+        if ($id !== null && !isset($this->left[$id])) {
             return ['kind' => self::KIND_ANONYMOUS, 'user' => 0, 'token' => '', 'tokenExpires' => 0, 'id' => $id, 'fresh' => false];
         }
 
@@ -675,9 +694,11 @@ final class WpSessionStorage implements HostSessionStorage
     }
 
     /**
+     * @param bool $changed whether the data is other than what the store holds, and not only its lifetime
+     *
      * @throws WpSessionPayloadException
      */
-    private function write(): void
+    private function write(bool $changed): void
     {
         $identity = $this->identity ?? throw new LogicException('The identity is resolved before the record is written.');
         $anonymous = $identity['kind'] === self::KIND_ANONYMOUS;
@@ -699,34 +720,167 @@ final class WpSessionStorage implements HostSessionStorage
         }
 
         if (!$anonymous) {
-            update_user_meta($identity['user'], self::metaKey($this->component->componentName(), $identity['token']), wp_slash($json));
-            $this->recordExists = true;
+            $this->recordExists = $this->writeOfUser($identity['user'], $identity['token'], $json) || $this->recordExists;
 
             return;
         }
 
-        set_transient(self::transientName($this->component->componentName(), $identity['id']), $json, max(1, $expires - $now));
+        $lifetime = max(1, $expires - $now);
+
+        if (!$this->writeOfVisitor($identity['id'], $json, $lifetime)) {
+            // What is there is still right when only its lifetime would change.
+            $identity = $changed ? $this->leaveTheRecord() : null;
+
+            if ($identity === null || !$this->writeOfVisitor($identity['id'], $json, $lifetime)) {
+                return;
+            }
+        }
+
         $this->recordExists = true;
         $this->expires = $expires;
 
         if ($identity['fresh']) {
             $this->pendingCookie = $this->cookie->cookie($identity['id']);
             $this->issuedId = $identity['id'];
-            $this->identity['fresh'] = false;
+            $this->identity = ['fresh' => false] + $identity;
         }
     }
 
-    private function deleteRecord(): void
+    private function writeOfUser(int $userId, string $token, string $json): bool
+    {
+        $key = self::metaKey($this->component->componentName(), $token);
+
+        if (update_user_meta($userId, $key, wp_slash($json)) !== false) {
+            return true;
+        }
+
+        $cause = $this->causeOfTheDatabase();
+
+        // WordPress answers false also for a value that is the same.
+        return get_user_meta($userId, $key, true) === $json || $this->refused('The session of a logged-in person was not saved.', $cause);
+    }
+
+    private function writeOfVisitor(string $id, string $json, int $lifetime): bool
+    {
+        $name = self::transientName($this->component->componentName(), $id);
+
+        if (set_transient($name, $json, $lifetime)) {
+            return true;
+        }
+
+        $cause = $this->causeOfTheTransient();
+
+        return get_transient($name) === $json || $this->refused('The session of a visitor was not saved.', $cause);
+    }
+
+    /**
+     * Whether the record is gone.
+     */
+    private function deleteRecord(): bool
     {
         $identity = $this->identity ?? throw new LogicException('The identity is resolved before the record is deleted.');
 
         if ($identity['kind'] === self::KIND_USER) {
-            delete_user_meta($identity['user'], self::metaKey($this->component->componentName(), $identity['token']));
+            $deleted = $this->deleteOfUser($identity['user'], $identity['token']);
         } else {
-            delete_transient(self::transientName($this->component->componentName(), $identity['id']));
+            $deleted = $this->deleteOfVisitor($identity['id']);
         }
 
+        $this->recordExists = !$deleted;
+
+        return $deleted;
+    }
+
+    private function deleteOfUser(int $userId, string $token): bool
+    {
+        if (delete_user_meta($userId, self::metaKey($this->component->componentName(), $token))) {
+            return true;
+        }
+
+        // WordPress answers false also for a row that is not there.
+        $cause = $this->causeOfTheDatabase();
+
+        return !$cause instanceof Throwable || $this->refused('The session of a logged-in person was not deleted.', $cause);
+    }
+
+    private function deleteOfVisitor(string $id): bool
+    {
+        if (delete_transient(self::transientName($this->component->componentName(), $id))) {
+            return true;
+        }
+
+        $cause = $this->causeOfTheTransient();
+
+        // An object cache does not say why, and the record was there when this request began.
+        return (!$cause instanceof Throwable && !wp_using_ext_object_cache()) || $this->refused('The session of a visitor was not deleted.', $cause);
+    }
+
+    /**
+     * An anonymous visitor leaves a record that the store did not change. The
+     * cookie that names it is expired, and the visitor has a new id from here on,
+     * whose cookie replaces that one when there is data to keep.
+     *
+     * A logged-in person has the id of the login, and a cookie does not leave
+     * after the headers: then the record stays, and the log is what there is.
+     *
+     * @return null|array{kind: string, user: int, token: string, tokenExpires: int, id: string, fresh: bool} the new identity; null when the record stays
+     */
+    private function leaveTheRecord(): ?array
+    {
+        $held = $this->identity;
+
+        if ($held === null || $held['kind'] !== self::KIND_ANONYMOUS || $held['fresh'] || ($this->headersSent)()) {
+            return null;
+        }
+
+        $this->left[$held['id']] = true;
+        $identity = ['kind' => self::KIND_ANONYMOUS, 'user' => 0, 'token' => '', 'tokenExpires' => 0, 'id' => $this->idAfter($held['id']), 'fresh' => true];
+        $this->identity = $identity;
+        $this->issuedId = null;
         $this->recordExists = false;
+        $this->pendingCookie = $this->cookie->expired();
+
+        return $identity;
+    }
+
+    /**
+     * A new id whose record comes after the one of `$id` in the index of the names.
+     * Who holds a row may also hold the room just before it, and a new row there
+     * would be refused too, after one more wait.
+     */
+    private function idAfter(string $id): string
+    {
+        $component = $this->component->componentName();
+        $held = self::transientName($component, $id);
+        $tries = 0;
+
+        do {
+            $new = $this->cookie->issue();
+        } while (strcmp(self::transientName($component, $new), $held) < 0 && ++$tries < self::IDS_TRIED);
+
+        return $new;
+    }
+
+    /**
+     * @return false always, the answer of who was refused
+     */
+    private function refused(string $what, ?Throwable $cause): bool
+    {
+        $this->logger->error($what, $cause instanceof Throwable ? ['exception' => $cause] : []);
+
+        return false;
+    }
+
+    private function causeOfTheTransient(): ?Throwable
+    {
+        return wp_using_ext_object_cache() ? null : $this->causeOfTheDatabase();
+    }
+
+    private function causeOfTheDatabase(): ?Throwable
+    {
+        $wpdb = GlobalsSupport::wpdb();
+
+        return $wpdb instanceof wpdb ? WpDatabaseError::cause($wpdb) : null;
     }
 
     /**
