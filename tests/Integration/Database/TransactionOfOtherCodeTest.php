@@ -234,6 +234,34 @@ final class TransactionOfOtherCodeTest extends TestCase
         }
     }
 
+    /**
+     * They go back to a savepoint of their own inside our work, which takes ours
+     * away and leaves their transaction open: it is theirs to save.
+     */
+    #[Test]
+    public function aFailureOfOursNeverUndoesTheirTransaction(): void
+    {
+        $this->wpdb->query('START TRANSACTION');
+        $this->write('theirs');
+        $this->wpdb->query('SAVEPOINT of_theirs');
+        $shown = $this->wpdb->suppress_errors(true);
+
+        try {
+            $this->manager->executeGraceful(function (): void {
+                $this->write('ours');
+                $this->wpdb->query('ROLLBACK TO SAVEPOINT of_theirs');
+            });
+            self::fail('Our work is gone, and nobody said it.');
+        } catch (WpOuterTransactionEndedException $ended) {
+            self::assertStringContainsString('ended or went back', $ended->getMessage());
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        $this->wpdb->query('COMMIT');
+        self::assertSame(['theirs'], $this->saved());
+    }
+
     /** The server undid their work with ours, and only we have the error. */
     #[Test]
     public function aDeadlockInOursIsThrownByTheGracefulCall(): void

@@ -617,11 +617,16 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         try {
             foreach ([fn (): int => $this->connection->insert('items', ['label' => 'after']), static fn (): mixed => $manager->executeAtomic(static fn (): null => null)] as $next) {
                 $failures[] = $manager->executeGraceful(function () use ($other, $next): void {
-                    $other->executeGraceful(function (): never {
-                        $this->wpdb->query("ALTER TABLE {$this->table()} COMMENT = 'x'");
+                    try {
+                        $other->executeAtomic(function (): never {
+                            $this->wpdb->query("ALTER TABLE {$this->table()} COMMENT = 'x'");
 
-                        throw new RuntimeException('the inner work');
-                    });
+                            throw new RuntimeException('the inner work');
+                        });
+                    } catch (Throwable) {
+                        // The outer work does not look at it.
+                    }
+
                     $next();
                 });
             }
@@ -631,7 +636,7 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
         foreach ($failures as $failure) {
             self::assertInstanceOf(WordPressDatabaseException::class, $failure);
-            self::assertStringContainsString('part of the work may be saved', $failure->getMessage());
+            self::assertStringContainsString('was ended by the server, and part of the work may be saved', $failure->getMessage());
         }
     }
 

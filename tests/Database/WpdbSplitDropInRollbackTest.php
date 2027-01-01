@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Database;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Exception\WordPressDatabaseException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -198,8 +199,12 @@ final class WpdbSplitDropInRollbackTest extends TestCase
         self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $wpdb->sent);
     }
 
+    /**
+     * @param list<string> $sent
+     */
     #[Test]
-    public function aSessionIdThatThrowsRollsBackTheNewTransaction(): void
+    #[DataProvider('whoOpenedIt')]
+    public function aSessionIdThatThrowsRollsBackTheNewTransaction(bool $ofOtherCode, array $sent): void
     {
         // A drop-in without mysqli that throws on SELECT CONNECTION_ID()
         // right after START TRANSACTION: the open transaction is rolled
@@ -221,6 +226,7 @@ final class WpdbSplitDropInRollbackTest extends TestCase
                 return parent::get_var($query, $x, $y);
             }
         };
+        $wpdb->open_elsewhere = $ofOtherCode;
         $adapter = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, ''));
         $ran = false;
 
@@ -235,8 +241,16 @@ final class WpdbSplitDropInRollbackTest extends TestCase
         }
 
         self::assertFalse($ran);
-        self::assertSame(['START TRANSACTION', 'ROLLBACK'], $wpdb->sent);
+        self::assertSame($sent, $wpdb->sent);
         self::assertSame(0, $adapter->transactionDepth());
+    }
+
+    /** @return iterable<string, array{bool, list<string>}> */
+    public static function whoOpenedIt(): iterable
+    {
+        yield 'the library' => [false, ['START TRANSACTION', 'ROLLBACK']];
+
+        yield 'other code, whose transaction stays' => [true, ['SELECT @@autocommit']];
     }
 
     /**
