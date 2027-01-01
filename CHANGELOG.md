@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0-rc.29](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.28...v2.0.0-rc.29) (2027-01-01)
+
+
+### Bug Fixes
+
+* **session:** delete the record of the visitor at a login ([062c67b](https://github.com/middag-io/middag-php-wordpress/commit/062c67b153b970d8378a1b968594734418a5bbd2))
+
+
+### Documentation
+
+* the runner of the queue may wait for an open transaction ([61cc93c](https://github.com/middag-io/middag-php-wordpress/commit/61cc93cfab2f575fd8efad405930984edf204297))
+* the runner of the queue may wait for an open transaction, and what was only read about split databases ([a400ba3](https://github.com/middag-io/middag-php-wordpress/commit/a400ba3687867107ff6137d29adb3d7b2435591b))
+
 ## [2.0.0-rc.28](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.27...v2.0.0-rc.28) (2027-01-01)
 
 
