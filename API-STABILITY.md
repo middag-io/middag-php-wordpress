@@ -942,6 +942,14 @@ What a plugin built on this adapter does when it moves to the kernel:
   it. Through `listeners` each copy knows when a boundary of another one opens
   and ends, so an e-mail, a call to another system and the cache of your
   plugin respect the transaction of another plugin too.
+  Inside a transaction that other code opened straight through `$wpdb`, which
+  the library asks the server about before each outermost boundary, yours is a
+  savepoint: that code saves or undoes your work with its own, the work of
+  `afterCommit()` does not run and the log names the plugin. When that
+  transaction ends before your work, `WpOuterTransactionEndedException` is
+  always thrown, by `executeGraceful()` too. With `autocommit` off a
+  transaction is always open: a change of the tables is sent there, with one
+  warning in the log for each request.
   Beside a state of another version, or another value, an adapter writes
   nothing there and opens no boundary (it throws
   `WordPressDatabaseException`, which says to update the two plugins, and the
@@ -991,7 +999,7 @@ What a plugin built on this adapter does when it moves to the kernel:
   `sql_mode=ORACLE` a block that opens with `DECLARE` or a `<<label>>`;
   `CALL`; `EXECUTE`, MariaDB's
   `EXECUTE IMMEDIATE` included). It also refuses a `SAVEPOINT` with a
-  name the adapter reserves (`wp_adapter_sp_<n>`, bare or quoted, in any
+  name the adapter reserves (`wp_adapter_sp_<n>`, with or without more after it, bare or quoted, in any
   case), which would replace the savepoint a failed boundary rolls back
   to. Not guarded: `fetch()` and `fetchAll()`, which are reads; a
   statement sent straight through `$wpdb`; and a second statement a

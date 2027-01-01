@@ -481,6 +481,10 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   `ROLLBACK` or a statement that ends a transaction, sent straight through
   `$wpdb` inside a `transaction()`, ends it. The caller receives an error, and what
   came after that statement stays.
+- **It does not hold an e-mail in a transaction that it did not open.** Inside a
+  `START TRANSACTION` sent straight through `$wpdb`, an e-mail or a call to another
+  system leaves at once unless it is inside a `transaction()` of a plugin, where it
+  is refused. Use the queue, whose message is saved or undone with the rest.
 - **It does not read a body before WordPress.** The REST API answers 400 to a
   broken JSON before the route, whoever sends it.
 - **It does not make an address for a file.** The files are in a private folder,

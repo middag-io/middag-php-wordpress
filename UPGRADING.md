@@ -31,6 +31,12 @@ What changes in this version:
 - A page that starts while a transaction is open does not upgrade the tables: the plugin starts with the ones of before, the log says so, and the next request upgrades them.
 - `WpKernel::uninstall()` is refused before its first step while another plugin saves. Nothing is removed, and the administrator reads to try again. Call it from `uninstall.php`, and not with `register_uninstall_hook()`, which does not run it again.
 - When the work of a transaction fails and the server had already ended that transaction, a `WordPressDatabaseException` says that part of the work may be saved. The failure of the work is among its previous ones. Before, you got that failure alone. When the library knew it before and your code throws an exception of its own, that exception reaches you as it is, and the log of errors says it.
+- **Inside a transaction that WordPress or a plugin opened straight through `$wpdb`, `transaction()` is a part of it.** Before, it saved that transaction. Now nothing is saved when your call ends: who opened the transaction saves it or undoes it.
+  - The work of `afterCommit()` does not run there, and the log names your plugin. Send a message to a queue in the same database, which is saved or undone with the rest.
+  - When that transaction ends before your work, you get a `WpOuterTransactionEndedException`, from `executeGraceful()` too. Let it pass: part of the work may be saved.
+  - A change of the tables, and `WpKernel::uninstall()`, are refused there too.
+  - With `SET autocommit = 0` a transaction is always open. There a change of the tables is sent, which saves what is open, and the log warns once for each request.
+  - In a test of `WP_UnitTestCase`, the rows of your plugin are undone after each test, and the work of `afterCommit()` does not run.
 - `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.
 
 ### 2.0.0-rc.27

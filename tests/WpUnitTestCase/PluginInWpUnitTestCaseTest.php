@@ -59,7 +59,7 @@ final class PluginInWpUnitTestCaseTest extends WP_UnitTestCase
     }
 
     /** @dataProvider twice */
-    public function test_the_plugin_is_installed_activated_and_saves(): void
+    public function testThePluginIsInstalledActivatedAndSaves(): void
     {
         global $wpdb;
 
@@ -83,7 +83,7 @@ final class PluginInWpUnitTestCaseTest extends WP_UnitTestCase
         return ['once' => [], 'again' => []];
     }
 
-    public function test_the_plugin_is_deleted(): void
+    public function testThePluginIsDeleted(): void
     {
         self::assertNull(activate_plugin(DeletedKernel::PLUGIN));
         deactivate_plugins(DeletedKernel::PLUGIN);
