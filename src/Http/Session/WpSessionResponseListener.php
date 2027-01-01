@@ -52,11 +52,15 @@ final readonly class WpSessionResponseListener
             $this->keepASubRequestPrivate($event);
         }
 
-        if ($event->getRequest() !== $this->requests->getMainRequest() || !$this->storage->isStarted()) {
+        if ($event->getRequest() !== $this->requests->getMainRequest()) {
             return;
         }
 
-        $this->storage->save();
+        // A controller may have saved it already: then only its cookie is missing.
+        if ($this->storage->isStarted()) {
+            $this->storage->save();
+        }
+
         $cookie = $this->storage->pendingCookie();
 
         if (!$cookie instanceof Cookie) {

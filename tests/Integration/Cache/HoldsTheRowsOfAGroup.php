@@ -34,10 +34,7 @@ trait HoldsTheRowsOfAGroup
     {
         global $wpdb;
 
-        $this->wait = (string) $wpdb->get_var('SELECT @@SESSION.innodb_lock_wait_timeout');
-        $wpdb->query('SET SESSION innodb_lock_wait_timeout = 1');
-        $wpdb->suppress_errors(true);
-        $this->other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $this->startTheOther();
         $names = $wpdb->get_col($wpdb->prepare(
             "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s",
             '%' . $wpdb->esc_like('_' . $group . '_') . '%' . $wpdb->esc_like($end),
@@ -51,6 +48,26 @@ trait HoldsTheRowsOfAGroup
         foreach ($names as $name) {
             $this->other->get_var($this->other->prepare("SELECT option_id FROM {$wpdb->options} WHERE option_name = %s FOR UPDATE", $name));
         }
+    }
+
+    /**
+     * Every row of a table, and the room for a new one.
+     */
+    private function holdTheTable(string $table): void
+    {
+        $this->startTheOther();
+        $this->other->query('START TRANSACTION');
+        self::assertNotSame([], $this->other->get_col("SELECT * FROM {$table} FOR UPDATE"));
+    }
+
+    private function startTheOther(): void
+    {
+        global $wpdb;
+
+        $this->wait = (string) $wpdb->get_var('SELECT @@SESSION.innodb_lock_wait_timeout');
+        $wpdb->query('SET SESSION innodb_lock_wait_timeout = 1');
+        $wpdb->suppress_errors(true);
+        $this->other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
     }
 
     private function letTheRowsGo(): void

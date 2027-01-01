@@ -68,7 +68,7 @@ final class WpNonceVerifierConformanceTest extends CsrfTokenVerifierConformanceT
 
         $component = new WpComponentContext('acme', '1.0.0');
         $this->verifier = new WpNonceVerifier($component, $this->authenticator());
-        $this->verifier->useHostSession(new WpSessionStorage($component, $this->requests, $this->authenticator(), sapi: 'fpm-fcgi'));
+        $this->verifier->useHostSession(new WpSessionStorage($component, $this->requests, $this->authenticator(), new NullLogger(), sapi: 'fpm-fcgi'));
 
         return $this->verifier;
     }

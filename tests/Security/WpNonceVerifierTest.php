@@ -132,7 +132,7 @@ final class WpNonceVerifierTest extends TestCase
         $this->statelessGlobals(function (): void {
             $authenticator = new WpAuthenticator(new NullLogger());
             $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
-            $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
+            $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator, new NullLogger()));
 
             $factory = new WpRequestFactory(false, $authenticator);
 
@@ -159,7 +159,7 @@ final class WpNonceVerifierTest extends TestCase
             $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer opaque-token';
             $authenticator = new WpAuthenticator(new NullLogger(), static fn (): int => 7);
             $verifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $authenticator);
-            $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator));
+            $verifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $authenticator, new NullLogger()));
 
             $factory = new WpRequestFactory(false, $authenticator);
 
@@ -169,7 +169,7 @@ final class WpNonceVerifierTest extends TestCase
             $_SERVER['PHP_AUTH_USER'] = 'admin';
             $withBasic = new WpAuthenticator(new NullLogger(), static fn (): int => 7);
             $basicVerifier = new WpNonceVerifier(new WpComponentContext('acme', '1.0.0'), $withBasic);
-            $basicVerifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $withBasic));
+            $basicVerifier->useHostSession(new WpSessionStorage(new WpComponentContext('acme', '1.0.0'), new RequestStack(), $withBasic, new NullLogger()));
             self::assertFalse($basicVerifier->isRequestValid((new WpRequestFactory(false, $withBasic))->fromRestRequest($this->restPost('https://elsewhere.example')), 'middag'));
         });
     }
