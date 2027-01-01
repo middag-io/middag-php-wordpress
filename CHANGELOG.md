@@ -19,10 +19,8 @@
 ### Bug Fixes
 
 * **cache:** a clearing outside any transaction() is done again after the transaction of other code ([cb15c25](https://github.com/middag-io/middag-php-wordpress/commit/cb15c2503e6373595259b3ca9279cd137ae3953a))
-* **cache:** a clearing that the database refused answers false, with the cause in the log ([e361523](https://github.com/middag-io/middag-php-wordpress/commit/e36152352bb334724d7825a804383e26eaebf2d9))
 * **cache:** a clearing that the database refused answers false, with the cause in the log ([433aa32](https://github.com/middag-io/middag-php-wordpress/commit/433aa321a0a741cbff8c189b849f814d0f7fd977))
 * **cache:** a database that takes no write at all pauses the cache ([1c17449](https://github.com/middag-io/middag-php-wordpress/commit/1c1744923d244122a3d71b7d96654a6edf671192))
-* **cache:** a row that the database holds stops the clearing of no other entry ([1db0690](https://github.com/middag-io/middag-php-wordpress/commit/1db0690c1cd6074dd26c98424a45bbe220759eca))
 * **cache:** a row that the database holds stops the clearing of no other entry ([483cd1a](https://github.com/middag-io/middag-php-wordpress/commit/483cd1a235c2551367ab08484f0101fab719b68a))
 * **cache:** what was cleared inside a transaction of other code is cleared once more after it ([91cfdf7](https://github.com/middag-io/middag-php-wordpress/commit/91cfdf7e9b03beac1d972b324321e43aad420d51))
 * **database:** a refused write after the end says that part may be saved ([b6f76e3](https://github.com/middag-io/middag-php-wordpress/commit/b6f76e39a91120ebd84f6b567f345411b50275b8))
@@ -32,7 +30,6 @@
 * **runtime:** of two formats of the transactions one is always told, also before anybody saves ([6391641](https://github.com/middag-io/middag-php-wordpress/commit/6391641d8750675ef0da7efb618742aa4f6d77ae))
 * **schema:** a plugin with a failure table is activated inside WP_UnitTestCase ([9f9635c](https://github.com/middag-io/middag-php-wordpress/commit/9f9635c504afe457307b3997880d951f3986594a))
 * **session:** a change that no record took leaves the visitor with the session of before ([9abd5c4](https://github.com/middag-io/middag-php-wordpress/commit/9abd5c4917088e2e6d1cb7a2ab3dbdea9897cc81))
-* **session:** a session that the database refused goes to the log, and the visitor goes on with another record ([361b4fa](https://github.com/middag-io/middag-php-wordpress/commit/361b4fa156d0bc9b292f2262f953ce2fcc617a94))
 * **session:** a session that the database refused goes to the log, and the visitor goes on with another record ([0dc0ca0](https://github.com/middag-io/middag-php-wordpress/commit/0dc0ca047f13af766eeaa5af6174517620002b05))
 
 
