@@ -1,5 +1,47 @@
 # Changelog
 
+## [2.0.0-rc.28](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.27...v2.0.0-rc.28) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **database:** inside a transaction of other code, ours is a part of it
+* **database:** a change of the tables waits for the end of the open transaction
+* **database:** the plugins of a site share one transaction state, and tell each other its ends
+
+### Features
+
+* **database:** a change of the tables waits for the end of the open transaction ([90d81ed](https://github.com/middag-io/middag-php-wordpress/commit/90d81ed4c39bf019d00648d175503d89c84f1899))
+* **database:** inside a transaction of other code, ours is a part of it ([4aea035](https://github.com/middag-io/middag-php-wordpress/commit/4aea035161412384544cd2f48937d4f636764acb))
+* **database:** the plugins of a site share one transaction state, and tell each other its ends ([793809f](https://github.com/middag-io/middag-php-wordpress/commit/793809f5f1cf57c3979eb7da3bf97686bf4841f5))
+
+
+### Bug Fixes
+
+* **cache:** a clearing outside any transaction() is done again after the transaction of other code ([cb15c25](https://github.com/middag-io/middag-php-wordpress/commit/cb15c2503e6373595259b3ca9279cd137ae3953a))
+* **cache:** a clearing that the database refused answers false, with the cause in the log ([433aa32](https://github.com/middag-io/middag-php-wordpress/commit/433aa321a0a741cbff8c189b849f814d0f7fd977))
+* **cache:** a database that takes no write at all pauses the cache ([1c17449](https://github.com/middag-io/middag-php-wordpress/commit/1c1744923d244122a3d71b7d96654a6edf671192))
+* **cache:** a row that the database holds stops the clearing of no other entry ([483cd1a](https://github.com/middag-io/middag-php-wordpress/commit/483cd1a235c2551367ab08484f0101fab719b68a))
+* **cache:** what was cleared inside a transaction of other code is cleared once more after it ([91cfdf7](https://github.com/middag-io/middag-php-wordpress/commit/91cfdf7e9b03beac1d972b324321e43aad420d51))
+* **database:** a refused write after the end says that part may be saved ([b6f76e3](https://github.com/middag-io/middag-php-wordpress/commit/b6f76e39a91120ebd84f6b567f345411b50275b8))
+* **database:** a transaction that the server ended is never silent when the work fails ([9a6a1a9](https://github.com/middag-io/middag-php-wordpress/commit/9a6a1a9f8c04d3b159ec43015048fd42717a9a55))
+* **database:** afterCommit() sees a transaction that other code opened ([cb492be](https://github.com/middag-io/middag-php-wordpress/commit/cb492bec6de0591754067f5a2fc39b67f4246185))
+* **database:** the question about a transaction leaves no error behind ([ec4f31e](https://github.com/middag-io/middag-php-wordpress/commit/ec4f31e827ef3dd9f1f1f44abe84c1577f3079db))
+* **runtime:** of two formats of the transactions one is always told, also before anybody saves ([6391641](https://github.com/middag-io/middag-php-wordpress/commit/6391641d8750675ef0da7efb618742aa4f6d77ae))
+* **schema:** a plugin with a failure table is activated inside WP_UnitTestCase ([9f9635c](https://github.com/middag-io/middag-php-wordpress/commit/9f9635c504afe457307b3997880d951f3986594a))
+* **session:** a change that no record took leaves the visitor with the session of before ([9abd5c4](https://github.com/middag-io/middag-php-wordpress/commit/9abd5c4917088e2e6d1cb7a2ab3dbdea9897cc81))
+* **session:** a session that the database refused goes to the log, and the visitor goes on with another record ([0dc0ca0](https://github.com/middag-io/middag-php-wordpress/commit/0dc0ca047f13af766eeaa5af6174517620002b05))
+
+
+### Documentation
+
+* a transaction that other code opened, and a test of the question to the server ([ae36285](https://github.com/middag-io/middag-php-wordpress/commit/ae362856c080fe4b32ba4b8297ad8f39dd26d562))
+* **cache:** what a worker that only reads, and the first reading after a pause, do ([adca44e](https://github.com/middag-io/middag-php-wordpress/commit/adca44e42ac3d93184a1cb710179106bda1cc702))
+* **session:** what a visitor loses when the other record is refused too ([6cfd877](https://github.com/middag-io/middag-php-wordpress/commit/6cfd877ddf3ca79605bd9fd519f66fc2620cb739))
+* the plugins of a site must be updated in the same window ([1eb1307](https://github.com/middag-io/middag-php-wordpress/commit/1eb1307968e9978dd1e433a5348bc8da4b0e713e))
+* the shared state of the transactions, and what waits for the end of one ([4a9ac88](https://github.com/middag-io/middag-php-wordpress/commit/4a9ac88e526e55ad451f86e24d1e53a75eb196cc))
+* who is refused on a page of the administration ([b3e6141](https://github.com/middag-io/middag-php-wordpress/commit/b3e61416ae20951995529dde10f87665eca887b3))
+
 ## [2.0.0-rc.27](https://github.com/middag-io/middag-php-wordpress/compare/v2.0.0-rc.26...v2.0.0-rc.27) (2026-12-31)
 
 
