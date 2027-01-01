@@ -14,7 +14,7 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.28
 
-Needs `middag-io/framework` 2.0.0-rc.50.
+Needs `middag-io/framework` 2.0.0-rc.52.
 
 **You must update all the plugins of a site that carry this library in the same window.** The
 format of the shared transactions changes here, and does not change again in the 2.x. While a plugin
