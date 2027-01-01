@@ -82,6 +82,29 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
     }
 
     #[Test]
+    public function aVisitorWhoseCookieThisProcessGaveLeavesTheRecordToo(): void
+    {
+        $this->visit();
+        $storage = $this->logged();
+        $session = $this->session($storage);
+        $session->set('note', 'old');
+        $storage->save();
+
+        // The same visitor again, before the browser sent the new cookie.
+        $this->visit();
+        self::assertSame('old', $session->get('note'));
+        $session->clear();
+        $this->holdTheRowsOf($this->group());
+        $storage->save();
+        $this->assertLogged('The session of a visitor was not deleted.');
+        $this->letTheRowsGo();
+        wp_cache_flush();
+
+        $this->visit();
+        self::assertNull($session->get('note'));
+    }
+
+    #[Test]
     public function whatAVisitorChangedIsSavedInAnotherRecord(): void
     {
         // Near the end of the names, where few ids come after it.
