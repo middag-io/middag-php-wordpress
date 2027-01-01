@@ -437,6 +437,9 @@ protected static function messengerOptions(): MessengerOptions
 - A message runs as the user of its `UserContextStamp`; a WordPress user is an
   integer id above zero, and any other id sends the message to the failure
   transport unhandled.
+- The runner of Action Scheduler may wait for a transaction that is open in another
+  process, up to the limit of the database, and lose that turn. It happens with any
+  plugin, with or without this library, and the next turn runs everything.
 - `#[RecurringCommand]` with a fixed frequency of 60 seconds or more runs on
   WP-Cron. A cron expression (five fields or one of the six macros, in UTC) or
   a calendar frequency runs on Action Scheduler: install and activate the
@@ -496,6 +499,9 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   `START TRANSACTION` sent straight through `$wpdb`, an e-mail or a call to another
   system leaves at once unless it is inside a `transaction()` of a plugin, where it
   is refused. Use the queue, whose message is saved or undone with the rest.
+- **It has no test on a real site that splits reads and writes.** The question whether
+  a transaction is open goes through `$wpdb`. HyperDB and LudicrousDB send such a
+  statement to a server that writes: that was read in their code, and not run.
 - **It does not read a body before WordPress.** The REST API answers 400 to a
   broken JSON before the route, whoever sends it.
 - **It does not make an address for a file.** The files are in a private folder,
