@@ -22,7 +22,7 @@ trait ResetsCacheGlobals
 {
     private function resetCacheGlobals(): void
     {
-        foreach (['__wp_test_transients', '__wp_test_transient_expiry', '__wp_test_transient_deadline', '__wp_test_object_cache', '__wp_test_object_cache_expire', '__wp_test_object_cache_deadline', '__wp_test_ext_object_cache', '__wp_test_ext_object_cache_calls', '__wp_test_cache_flushes', 'wpdb'] as $name) {
+        foreach (['__wp_test_transients', '__wp_test_transient_expiry', '__wp_test_transient_deadline', '__wp_test_transient_delete_refused', '__wp_test_installing', '__wp_test_object_cache', '__wp_test_object_cache_expire', '__wp_test_object_cache_deadline', '__wp_test_object_cache_off', '__wp_test_ext_object_cache', '__wp_test_ext_object_cache_calls', '__wp_test_cache_flushes', 'wpdb'] as $name) {
             unset($GLOBALS[$name]);
         }
     }

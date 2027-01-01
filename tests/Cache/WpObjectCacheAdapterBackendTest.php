@@ -19,6 +19,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use ReflectionMethod;
+use wpdb;
 
 /**
  * @internal
@@ -179,6 +180,24 @@ final class WpObjectCacheAdapterBackendTest extends WpCacheTestCase
             self::assertFalse($pool->hasItem('k'));
 
             self::assertSame(['other' => true], $GLOBALS['__wp_test_object_cache']['options']['notoptions'], $prefix);
+        }
+    }
+
+    /** While WordPress is installed, a transient is only in memory, and the last error is of something else. */
+    #[Test]
+    public function theLastErrorIsNotOfATransientWhileWordPressIsInstalled(): void
+    {
+        $this->useDropIn(false);
+        $GLOBALS['wpdb'] = new wpdb();
+        $GLOBALS['__wp_test_transient_delete_refused'] = true;
+        $pool = new WpObjectCacheAdapter('acme');
+
+        try {
+            self::assertFalse($pool->deleteItem('k'));
+            $GLOBALS['__wp_test_installing'] = true;
+            self::assertTrue($pool->deleteItem('k'));
+        } finally {
+            unset($GLOBALS['__wp_test_transient_delete_refused'], $GLOBALS['__wp_test_installing']);
         }
     }
 

@@ -1485,10 +1485,30 @@ if (!function_exists('register_taxonomy')) {
     }
 }
 
+// Stubbed wp_installing() — reads global $__wp_test_installing.
+if (!function_exists('wp_installing')) {
+    function wp_installing(?bool $is_installing = null): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_installing'] ?? false);
+    }
+}
+
 // Stubbed delete_transient() — removes from global $__wp_test_transients.
 if (!function_exists('delete_transient')) {
     function delete_transient(string $transient): bool
     {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+        // True: the database keeps the row, as with one that another connection holds.
+        $refused = $GLOBALS['__wp_test_transient_delete_refused'] ?? false;
+
+        if ($wpdb instanceof wpdb) {
+            $wpdb->last_error = $refused ? 'Lock wait timeout exceeded; try restarting transaction' : '';
+        }
+
+        if ($refused) {
+            return false;
+        }
+
         $existed = isset($GLOBALS['__wp_test_transients'][$transient]);
         unset($GLOBALS['__wp_test_transients'][$transient]);
 
@@ -1533,6 +1553,13 @@ if (!function_exists('delete_site_transient')) {
 if (!function_exists('wp_cache_get')) {
     function wp_cache_get(string $key, string $group = '', bool $force = false, ?bool &$found = null): mixed
     {
+        // With its server off, a drop-in finds nothing.
+        if ($GLOBALS['__wp_test_object_cache_off'] ?? false) {
+            $found = false;
+
+            return false;
+        }
+
         // An expiration is honoured as a persistent drop-in does.
         $deadline = $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] ?? 0;
 

@@ -31,6 +31,7 @@ What changes in this version:
 - A page that starts while a transaction is open does not upgrade the tables: the plugin starts with the ones of before, the log says so, and the next request upgrades them.
 - `WpKernel::uninstall()` is refused before its first step while another plugin saves. Nothing is removed, and the administrator reads to try again. Call it from `uninstall.php`, and not with `register_uninstall_hook()`, which does not run it again.
 - When the work of a transaction fails and the server had already ended that transaction, a `WordPressDatabaseException` says that part of the work may be saved. The failure of the work is among its previous ones. Before, you got that failure alone. When the library knew it before and your code throws an exception of its own, that exception reaches you as it is, and the log of errors says it.
+- `deleteItem()`, `deleteItems()` and `clear()` of the cache on transients answer `false` when the database kept the row, such as one that another connection holds. They answered `true`. The log has the cause. `DebugSwitch::turnOff()` throws then. A process that goes on, such as a worker, clears again after the pause of the cache. A short request does not, and the old value may be read until it expires.
 - `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.
 
 ### 2.0.0-rc.27

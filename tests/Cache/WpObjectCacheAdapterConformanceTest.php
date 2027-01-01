@@ -45,6 +45,26 @@ final class WpObjectCacheAdapterConformanceTest extends CacheAdapterConformanceT
         return new WpObjectCacheAdapter('acme_kit');
     }
 
+    /**
+     * The server behind the drop-in goes off, and comes back with what it had.
+     *
+     * The clause about the pause is not run. It saves an entry before the server goes
+     * off, and after an answer in the request a reading that finds nothing does not ask
+     * whether the server is there (WP-012, 2026-12-29). So the pause begins later.
+     */
+    protected function breakBackend(): ?Closure
+    {
+        if ($this->name() === 'aBackendThatFailedIsNotAskedForAWhile') {
+            return null;
+        }
+
+        $GLOBALS['__wp_test_object_cache_off'] = true;
+
+        return static function (): void {
+            $GLOBALS['__wp_test_object_cache_off'] = false;
+        };
+    }
+
     protected function createMisconfigured(): Closure
     {
         return static fn (): WpObjectCacheAdapter => new WpObjectCacheAdapter('');
