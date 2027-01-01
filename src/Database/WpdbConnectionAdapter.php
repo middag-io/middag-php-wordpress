@@ -340,6 +340,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
     public function afterCommit(Closure $work): bool
     {
         if ($this->transactionDepth() === 0) {
+            if ($this->isInsideAnother()) {
+                return false;
+            }
+
             $this->settle([$work], true);
 
             return true;
@@ -1502,6 +1506,26 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $this->settle($works, true);
 
         return $result;
+    }
+
+    /**
+     * Whether other code has a transaction open, or the server does not say
+     * that none is.
+     */
+    private function isInsideAnother(): bool
+    {
+        try {
+            $open = ServerTransaction::isOpen($this->wpdb);
+
+            if ($open) {
+                // For its line in the log, when `autocommit` is off.
+                ServerTransaction::waitsForACommit($this->wpdb);
+            }
+
+            return $open;
+        } catch (WordPressDatabaseException) {
+            return true;
+        }
     }
 
     /**

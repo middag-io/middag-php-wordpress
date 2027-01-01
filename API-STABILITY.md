@@ -945,7 +945,8 @@ What a plugin built on this adapter does when it moves to the kernel:
   Inside a transaction that other code opened straight through `$wpdb`, which
   the library asks the server about before each outermost boundary, yours is a
   savepoint: that code saves or undoes your work with its own, the work of
-  `afterCommit()` does not run and the log names the plugin. When that
+  `afterCommit()`, asked inside or outside a `transaction()`, does not run
+  and the log names the plugin. When that
   transaction ends before your work, `WpOuterTransactionEndedException` is
   always thrown, by `executeGraceful()` too. With `autocommit` off a
   transaction is always open: a change of the tables is sent there, with one

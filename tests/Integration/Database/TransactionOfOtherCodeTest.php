@@ -183,6 +183,16 @@ final class TransactionOfOtherCodeTest extends TestCase
 
         self::assertFalse($ran);
         self::assertCount(1, $this->logged);
+
+        // And outside any transaction() of a plugin.
+        $this->wpdb->query('START TRANSACTION');
+        $this->manager->afterCommit(static function () use (&$ran): void {
+            $ran = true;
+        });
+        $this->wpdb->query('ROLLBACK');
+        self::assertFalse($ran);
+        self::assertCount(2, $this->logged);
+        self::assertSame($this->logged[0], $this->logged[1]);
         self::assertStringContainsString('the plugin "joined"', $this->logged[0]);
         self::assertStringContainsString('queue in the same database', $this->logged[0]);
     }

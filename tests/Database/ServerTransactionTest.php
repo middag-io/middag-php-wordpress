@@ -86,8 +86,12 @@ final class ServerTransactionTest extends TestCase
         }
 
         self::assertFalse($ran);
+        self::assertFalse((new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'acme_')))->afterCommit(static function () use (&$ran): void {
+            $ran = true;
+        }));
+        self::assertFalse($ran, 'a work of after the commit does not run either');
         self::assertSame([], preg_grep('/SAVEPOINT middaglib_ask_/', $wpdb->seen, PREG_GREP_INVERT));
-        self::assertSame([true, false], $wpdb->suppressed);
+        self::assertSame([true, false, true, false], $wpdb->suppressed);
     }
 
     /** @return iterable<string, array{string, string}> */

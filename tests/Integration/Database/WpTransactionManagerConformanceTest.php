@@ -76,13 +76,13 @@ final class WpTransactionManagerConformanceTest extends TransactionManagerConfor
         $this->connection->transaction(static fn () => $operation());
     }
 
-    /**
-     * MySQL does not tell a connection that a transaction was opened straight
-     * through `$wpdb`, so the manager cannot see one (WP-006, row 21).
-     */
-    protected function openATransactionOutside(): ?Closure
+    protected function openATransactionOutside(): Closure
     {
-        return null;
+        $GLOBALS['wpdb']->query('START TRANSACTION');
+
+        return static function (): void {
+            $GLOBALS['wpdb']->query('ROLLBACK');
+        };
     }
 
     private function table(): string

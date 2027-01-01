@@ -53,9 +53,9 @@ use Throwable;
  * boundary returns whatever the operation returns.
  *
  * {@see afterCommit()} keeps its list on the connection too, so a boundary
- * of another plugin around this one runs the work after its own commit. A
- * transaction that a plugin opens straight through `$wpdb`, past every
- * adapter, is not seen: the work then runs at once.
+ * of another plugin around this one runs the work after its own commit. Inside
+ * a transaction that other code opened straight through `$wpdb` the work does
+ * not run, and the log says so: its end is not seen.
  *
  * @api
  */
@@ -112,7 +112,7 @@ final readonly class WpTransactionManager implements TransactionManagerInterface
      *
      * The work does not run, and the log says so, when the end of the
      * transaction cannot be seen: the server ended it, the commit failed, the
-     * boundary is inside a transaction that other code opened, or another
+     * work is inside a transaction that other code opened, or another
      * copy of this package keeps the transactions in another format.
      *
      * @param callable(): void $work
