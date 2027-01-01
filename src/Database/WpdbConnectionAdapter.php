@@ -1271,8 +1271,10 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
      * - `works` (the closures that wait for the commit) and `running` (the list
      *   that runs now, or null);
      * - `listeners`: one closure for each copy, by the name of the class of its
-     *   list ({@see listen()}). It receives a word (`open`, `commit`,
-     *   `rollback` or `unknown`) and the `depth` that results.
+     *   list ({@see listen()}). It receives a word and the `depth` that results:
+     *   `open`, `join` (the outermost one, inside a transaction of other code),
+     *   `commit`, `rollback`, `unknown`, or `over` (no transaction of other code
+     *   is open any more).
      *
      * The shape does not change in the 2.x, and `version`, `depth`, `ended` and
      * `by` keep their name and meaning in every version. Only this class
@@ -1337,8 +1339,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             return;
         }
 
-        $listener = new AfterCommitListener(AfterCommit::queue($this->wpdb));
-        $listener->follow('unknown', $state->depth);
+        $listener = new AfterCommitListener(AfterCommit::queue($this->wpdb), new LateClearings($this->wpdb));
+        $listener->follow($state->joined ? 'join' : 'unknown', $state->depth);
         $state->listeners[AfterCommitQueue::class] = $listener->follow(...);
     }
 
@@ -1383,7 +1385,14 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         if ($depth === 0) {
             // A START TRANSACTION would save what other code has open.
             $state->joined = ServerTransaction::isOpen($this->wpdb);
-            $state->joined ? ServerTransaction::waitsForACommit($this->wpdb) : $this->control('START TRANSACTION');
+
+            if ($state->joined) {
+                ServerTransaction::waitsForACommit($this->wpdb);
+            } else {
+                $this->tell($state, 'over');
+                $this->control('START TRANSACTION');
+            }
+
             $state->ended = false;
 
             try {
@@ -1404,7 +1413,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
         $this->control('SAVEPOINT ' . $savepoint, null, true);
         $this->openFrame($state);
-        $this->tell($state, 'open');
+        $this->tell($state, $state->joined && $depth === 0 ? 'join' : 'open');
 
         try {
             $result = $work($this);
@@ -1520,6 +1529,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             if ($open) {
                 // For its line in the log, when `autocommit` is off.
                 ServerTransaction::waitsForACommit($this->wpdb);
+            } elseif ($this->transactionState instanceof stdClass) {
+                $this->tell($this->transactionState, 'over');
             }
 
             return $open;

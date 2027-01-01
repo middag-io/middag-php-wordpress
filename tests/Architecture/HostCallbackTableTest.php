@@ -36,6 +36,9 @@ final class HostCallbackTableTest extends TestCase
 
     private const string SANCTIONED_USER = 'Bus/WpRecurringScheduler.php';
 
+    /** The one hook of an entry that another class adds: the cache is cleared at the end of the request, for nobody in particular. */
+    private const string SANCTIONED_END = 'Database/LateClearings.php';
+
     private static ?HostCallbackScanner $source = null;
 
     #[Test]
@@ -48,7 +51,11 @@ final class HostCallbackTableTest extends TestCase
         // Every registration is in its seam, a forwarded callback comes
         // through a forwarding seam, and no function registers a user
         // callback the library has no gated seam for.
-        self::assertSame([], $scanner->misplaced());
+        $misplaced = $scanner->misplaced();
+        self::assertSame([], array_values(array_filter($misplaced, static fn (string $finding): bool => !self::isTheSanctionedEnd($finding))));
+        self::assertCount(1, array_filter($misplaced, self::isTheSanctionedEnd(...)));
+        // It is held to the rule of a system callback.
+        self::assertSame([], array_values(array_filter($scanner->reads([HostCallbackScanner::ENTRY], ['request', 'user']), static fn (string $read): bool => str_starts_with($read, self::SANCTIONED_END . ':'))));
 
         // The scan sees the user callbacks the library registers itself.
         $users = array_filter($scanner->registrations(), static fn (array $r): bool => $r['class'] === HostCallbackScanner::USER && $r['callback'] !== 'forwarded');
@@ -227,6 +234,11 @@ final class HostCallbackTableTest extends TestCase
     private function source(): HostCallbackScanner
     {
         return self::$source ??= HostCallbackScanner::source();
+    }
+
+    private static function isTheSanctionedEnd(string $finding): bool
+    {
+        return str_starts_with($finding, self::SANCTIONED_END . ':') && str_contains($finding, 'adds the entry hook "shutdown" outside an entry class');
     }
 
     private static function isSanctionedUserRead(string $read): bool

@@ -481,6 +481,13 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   `ROLLBACK` or a statement that ends a transaction, sent straight through
   `$wpdb` inside a `transaction()`, ends it. The caller receives an error, and what
   came after that statement stays.
+- **It does not hold the cache in a transaction that it did not open, unless your work
+  is in a `transaction()`.** Code inside a `START TRANSACTION` sent straight through
+  `$wpdb` that clears the cache clears it at once, and a request that reads before
+  the commit puts the old value back. A value that it computes there is kept, also when
+  that transaction is undone. Put the write and the clearing in `transaction()`: the
+  cache is then neither read nor written inside it, and is cleared once more after the
+  other code ends its transaction, or at the end of the request.
 - **It does not hold an e-mail in a transaction that it did not open.** Inside a
   `START TRANSACTION` sent straight through `$wpdb`, an e-mail or a call to another
   system leaves at once unless it is inside a `transaction()` of a plugin, where it
