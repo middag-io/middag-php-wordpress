@@ -1905,7 +1905,9 @@ literal URL is refused because `wp_http_validate_url()` refuses it.
 The backend is chosen once per pool and per installation: the object cache
 when a persistent drop-in is loaded, transients otherwise, never the
 per-request object cache. `clear()` bumps a namespace version, lists no
-key and never flushes a group: the old entries go when they expire. PSR-16 is Symfony's `Psr16Cache` over the pool. The
+key and never flushes a group: the old entries go when they expire. A clearing that the
+object cache or the database refused answers `false`, with the cause in the log. Until it is
+done again the old value may be read, at most until it expires. PSR-16 is Symfony's `Psr16Cache` over the pool. The
 framework's cache kit runs on both backends and on the transient backend of
 a real WordPress (`WpObjectCacheAdapterConformanceTest`,
 `WpTransientCacheAdapterConformanceTest`,

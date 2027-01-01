@@ -1485,10 +1485,30 @@ if (!function_exists('register_taxonomy')) {
     }
 }
 
+// Stubbed wp_installing() — reads global $__wp_test_installing.
+if (!function_exists('wp_installing')) {
+    function wp_installing(?bool $is_installing = null): bool
+    {
+        return (bool) ($GLOBALS['__wp_test_installing'] ?? false);
+    }
+}
+
 // Stubbed delete_transient() — removes from global $__wp_test_transients.
 if (!function_exists('delete_transient')) {
     function delete_transient(string $transient): bool
     {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+        // True: the database keeps the row, as with one that another connection holds.
+        $refused = $GLOBALS['__wp_test_transient_delete_refused'] ?? false;
+
+        if ($wpdb instanceof wpdb) {
+            $wpdb->last_error = $refused ? 'Lock wait timeout exceeded; try restarting transaction' : '';
+        }
+
+        if ($refused) {
+            return false;
+        }
+
         $existed = isset($GLOBALS['__wp_test_transients'][$transient]);
         unset($GLOBALS['__wp_test_transients'][$transient]);
 
