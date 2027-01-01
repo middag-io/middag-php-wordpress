@@ -36,8 +36,9 @@ final readonly class ConsoleAdapter
     public function __construct(private string $folder)
     {
         new HostedApplication($folder, self::options(), self::plugin());
-        // The command of 3 in the morning is run by hand here. In that minute it is due, and would take the turn of an order.
-        as_unschedule_all_actions('', [], 'proof');
+        // The command of 3 in the morning is run by hand here. Each turn of the runner would schedule it
+        // first, and in that minute it would take the turn of an order.
+        remove_all_actions('action_scheduler_before_process_queue');
 
         for ($order = 0; $order < 2; ++$order) {
             CaseKernel::get(Services::class)->bus->dispatch(new Order());
