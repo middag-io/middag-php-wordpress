@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Tests\Integration\Database;
 
+use Closure;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
@@ -516,6 +517,61 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         yield 'ROLLBACK' => ['ROLLBACK', []];
 
         yield 'ALTER TABLE' => ["ALTER TABLE %s COMMENT = 'x'", ['before']];
+    }
+
+    /**
+     * The failure is in an inner boundary, which knows it, and the outer work
+     * may answer in its own way: who called, or the log, still says it.
+     */
+    #[Test]
+    #[DataProvider('answersOfTheOuterWork')]
+    public function aFailureInsideAfterADirectStatementIsNeverSilent(Closure $answer, string $message, bool $isInTheLog): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $other = new WpTransactionManager(new WpdbConnectionAdapter($this->wpdb, new WpTableNames($this->wpdb, 'other_')), new NullLogger());
+        $shown = $this->wpdb->suppress_errors();
+        $log = (string) tempnam(sys_get_temp_dir(), 'silent');
+        $before = ini_set('error_log', $log);
+        $inner = null;
+
+        try {
+            $failure = $manager->executeGraceful(function () use ($other, $answer, &$inner): void {
+                $this->connection->insert('items', ['label' => 'before']);
+
+                try {
+                    $other->executeAtomic(function (): never {
+                        $this->wpdb->query("ALTER TABLE {$this->table()} COMMENT = 'x'");
+
+                        throw new RuntimeException('the inner work');
+                    });
+                } catch (Throwable $throwable) {
+                    $inner = $throwable;
+                    $answer($throwable);
+                }
+            });
+        } finally {
+            ini_set('error_log', (string) $before);
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        $logged = (string) file_get_contents($log);
+        unlink($log);
+        self::assertInstanceOf(WordPressDatabaseException::class, $inner);
+        self::assertStringContainsString('part of the work may be saved', $inner->getMessage());
+        self::assertInstanceOf(Throwable::class, $failure);
+        self::assertStringContainsString($message, $failure->getMessage());
+        self::assertSame($isInTheLog ? 1 : 0, substr_count($logged, 'Part of the work may be saved. Look before you do it again'), $logged);
+        self::assertSame(['before'], $this->labels());
+    }
+
+    /** @return iterable<string, array{Closure(Throwable): void, string, bool}> */
+    public static function answersOfTheOuterWork(): iterable
+    {
+        yield 'it lets the failure pass' => [static fn (Throwable $failure): never => throw $failure, 'part of the work may be saved', false];
+
+        yield 'it throws its own' => [static fn (Throwable $failure): never => throw new RuntimeException('of the application', 0, $failure), 'of the application', true];
+
+        yield 'it goes on' => [static fn (Throwable $failure): null => null, 'may be committed', false];
     }
 
     /**

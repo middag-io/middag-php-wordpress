@@ -454,6 +454,11 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
                 $this->tell($state, $undone ? 'rollback' : 'unknown');
             }
 
+            if ($depth === 0 && !$undone && !$throwable instanceof MiddagPersistenceException) {
+                // Whoever called receives an exception of the application, which does not say it.
+                LoggerWithoutContainer::create()->error('The server ended the transaction of the plugin "{plugin}" before its end, and then the work failed. Part of the work may be saved. Look before you do it again: {exception}', ['plugin' => $this->component, 'exception' => $throwable]);
+            }
+
             throw $throwable;
         }
 
@@ -1633,7 +1638,8 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             if ($this->wpdb->query($sql) === false) {
                 $this->markEnded();
 
-                throw new WordPressDatabaseException(sprintf('The transaction statement %s failed.', $sql), 0, WpDatabaseError::cause($this->wpdb, $previous));
+                // The savepoint is gone: a direct statement, or the server, ended the transaction.
+                throw new WordPressDatabaseException(sprintf(str_contains($sql, ' SAVEPOINT ') ? 'The transaction statement %s failed: the server had already ended the transaction, and part of the work may be saved.' : 'The transaction statement %s failed.', $sql), 0, WpDatabaseError::cause($this->wpdb, $previous));
             }
 
             if ($inSession) {
@@ -1666,6 +1672,9 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
 
     /**
      * A failed statement of an open transaction means that the server ended it.
+     * The outermost boundary is closed in the state before its own statements
+     * run, so for them this writes `false`: the `RELEASE`, the `COMMIT` and
+     * {@see undo()} each take care of their own failure.
      */
     private function markEnded(): void
     {

@@ -135,7 +135,7 @@ final readonly class WpSchemaUpgrader
             throw new LogicException('The schema upgrader needs the global $wpdb.');
         }
 
-        // Before the lock, so a refused upgrade wrote nothing.
+        // Before the lock, so a refused upgrade changed no table and holds no lock.
         DdlGuard::look($wpdb, $this->tablePrefix, 'The upgrade of the tables', true);
 
         $lock = $this->runner->lockOptionName();
