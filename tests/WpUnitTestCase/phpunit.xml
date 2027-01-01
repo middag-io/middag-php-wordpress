@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- See composer.json, and tests/Integration/README.md for how to run it. -->
+<phpunit bootstrap="bootstrap.php" colors="true" cacheResult="false" failOnWarning="true" failOnRisky="true">
+    <testsuites>
+        <testsuite name="a plugin in the test case of WordPress">
+            <file>PluginInWpUnitTestCaseTest.php</file>
+        </testsuite>
+    </testsuites>
+</phpunit>

@@ -19,6 +19,7 @@ use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -105,12 +106,49 @@ final class CacheInATransactionTest extends TestCase
         self::assertSame('new', $this->read('later'));
     }
 
+    /**
+     * Inside a transaction that other code opened, a work of `afterCommit()` is
+     * dropped. The clearing of the cache does not go by that list, and is never lost.
+     */
+    #[Test]
+    #[DataProvider('insideATransactionOfOtherCode')]
+    public function whatWasForgottenInsideATransactionOfOtherCodeIsForgotten(bool $inOurs): void
+    {
+        $this->read('old');
+        $this->wpdb->open_elsewhere = true;
+        $ran = false;
+        $manager = $this->manager('acme_');
+        $work = function () use ($manager, &$ran): void {
+            $this->cache->delete('price');
+            $manager->afterCommit(static function () use (&$ran): void {
+                $ran = true;
+            });
+        };
+
+        $inOurs ? $manager->executeAtomic($work) : $work();
+
+        self::assertFalse($ran);
+        self::assertSame('new', $this->read('new'));
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function insideATransactionOfOtherCode(): iterable
+    {
+        yield 'in a transaction() of the plugin, at its end' => [true];
+
+        yield 'outside one, at once' => [false];
+    }
+
     #[Test]
     public function aCommitThatFailsLeavesTheCacheWorking(): void
     {
         $wpdb = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 return $query === 'COMMIT' ? false : parent::query($query);
             }
         };

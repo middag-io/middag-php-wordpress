@@ -88,6 +88,7 @@ final class WpBootstrapInfrastructureBindingsTest extends DumpTestCase
         self::assertSame(WpPrivateFilesystem::class, $builder->findDefinition(FilesystemInterface::class)->getClass());
         self::assertSame(['acme', '/srv/private/acme', '/srv/plugins/acme'], $builder->findDefinition(FilesystemInterface::class)->getArguments());
         self::assertSame(WpTransactionManager::class, $builder->findDefinition(TransactionManagerInterface::class)->getClass());
+        self::assertSame('acme', $builder->findDefinition(TransactionManagerInterface::class)->getArguments()[2] ?? null);
 
         // The container of a plugin with these pieces in use compiles and dumps.
         DumpKernel::$change = static function (ContainerBuilder $builder): void {

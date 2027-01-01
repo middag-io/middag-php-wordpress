@@ -242,6 +242,10 @@ final class WpdbDeadlockInTransactionTest extends TestCase
 
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 parent::query($query);
 
                 return $this->fails($query) ? false : 1;

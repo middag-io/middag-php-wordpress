@@ -272,7 +272,7 @@ final readonly class WpBootstrap implements BootstrapInterface
             // The second argument builds the adapter, which puts the list at the depth of a transaction that is already open.
             ->setArguments([new Reference(self::WPDB_ID), new Reference(ConnectionAdapterInterface::class)]);
         $builder->register(TransactionManagerInterface::class, WpTransactionManager::class)
-            ->setArguments([new Reference(ConnectionAdapterInterface::class), new Reference(LoggerInterface::class)]);
+            ->setArguments([new Reference(ConnectionAdapterInterface::class), new Reference(LoggerInterface::class), $this->options->componentName]);
 
         // Infrastructure ends that already exist. Each takes the identity of the
         // plugin from its options, so two plugins never share a prefix, a group,

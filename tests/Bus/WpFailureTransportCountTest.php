@@ -150,6 +150,10 @@ final class WpFailureTransportCountTest extends TestCase
 
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $answer = parent::query($query);
 
                 return $this->said($query) ? false : $answer;

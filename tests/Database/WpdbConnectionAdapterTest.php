@@ -107,8 +107,12 @@ final class WpdbConnectionAdapterTest extends TestCase
     public function executeFailureThrowsWithTheWpdbError(): void
     {
         $failing = new class extends wpdb {
-            public function query(string $query): bool
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->last_error = 'syntax error';
 
                 return false;
@@ -127,8 +131,12 @@ final class WpdbConnectionAdapterTest extends TestCase
         // wpdb::query() returns true for CREATE, ALTER, TRUNCATE and DROP;
         // (int) true would read as one affected row.
         $ddl = new class extends wpdb {
-            public function query(string $query): bool
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 return true;
             }
         };
@@ -140,8 +148,12 @@ final class WpdbConnectionAdapterTest extends TestCase
     public function withoutAMysqliConnectionTheCountWpdbReturnsIsReturned(): void
     {
         $dml = new class extends wpdb {
-            public function query(string $query): int
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 return 3;
             }
         };
@@ -161,8 +173,12 @@ final class WpdbConnectionAdapterTest extends TestCase
     public function ddlThatWpdbAnswersWithACountIsZeroAffectedRows(string $sql): void
     {
         $counting = new class extends wpdb {
-            public function query(string $query): int
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 return 3;
             }
         };
@@ -216,8 +232,12 @@ final class WpdbConnectionAdapterTest extends TestCase
     public function aStatementThatIsNotDdlKeepsTheCountWpdbReturns(string $sql): void
     {
         $counting = new class extends wpdb {
-            public function query(string $query): int
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 return 3;
             }
         };
@@ -279,8 +299,12 @@ final class WpdbConnectionAdapterTest extends TestCase
                 $this->dbh = mysqli_init();
             }
 
-            public function query(string $query): int
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->sent[] = $query;
 
                 return 3;
@@ -512,6 +536,10 @@ final class WpdbConnectionAdapterTest extends TestCase
         $ended = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 parent::query($query);
                 $this->last_error = $query === 'RELEASE SAVEPOINT wp_adapter_sp_0' ? 'SAVEPOINT wp_adapter_sp_0 does not exist' : '';
 
@@ -544,6 +572,10 @@ final class WpdbConnectionAdapterTest extends TestCase
         $ended = new class extends wpdb {
             public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 parent::query($query);
                 $this->last_error = str_starts_with($query, 'ROLLBACK TO') ? 'SAVEPOINT wp_adapter_sp_1 does not exist' : '';
 

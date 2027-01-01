@@ -68,7 +68,7 @@ final class HostCallbackTableTest extends TestCase
         // The scan reaches the system callbacks of the table.
         $hooks = array_column(array_filter($scanner->registrations(), static fn (array $r): bool => $r['class'] === HostCallbackScanner::SYSTEM), 'hook');
 
-        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'query', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_before_execute', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue', 'wp_initialize_site', 'wp_uninitialize_site', 'wpmu_drop_tables'] as $hook) {
+        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'query', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_before_execute', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue', 'wp_initialize_site', 'wp_uninitialize_site', 'wpmu_drop_tables', 'shutdown'] as $hook) {
             self::assertContains($hook, $hooks);
         }
     }
@@ -82,6 +82,18 @@ final class HostCallbackTableTest extends TestCase
         // The tick saves the user only to restore it after it dispatched
         // with user 0 (WP-010, rule 28), and reads it nowhere else.
         self::assertCount(1, array_filter($reads, self::isSanctionedUserRead(...)));
+    }
+
+    /** The end of the request is of the entries, and of the one piece of plumbing that clears the cache there. */
+    #[Test]
+    public function theEndOfTheRequestIsASystemCallbackInOneClassOnly(): void
+    {
+        $code = static fn (string $class, string $body): string => "<?php\nnamespace Middag\\WordPress\\Database;\nuse Middag\\WordPress\\Support\\HookSupport;\nfinal class {$class}\n{\n    public function keep(): void { HookSupport::addAction('shutdown', static function (): void { {$body} }); }\n}\n";
+
+        self::assertSame([], (new HostCallbackScanner(['Database/LateClearings.php' => $code('LateClearings', '')]))->misplaced());
+        self::assertCount(1, (new HostCallbackScanner(['Database/Another.php' => $code('Another', '')]))->misplaced());
+        self::assertCount(1, (new HostCallbackScanner(['Database/LateClearings.php' => $code('LateClearings', "\$_GET['a'];")]))->reads([HostCallbackScanner::SYSTEM], ['request']));
+        self::assertCount(1, (new HostCallbackScanner(['Database/LateClearings.php' => $code('LateClearings', 'get_current_user_id();')]))->reads([HostCallbackScanner::SYSTEM], ['user']));
     }
 
     #[Test]

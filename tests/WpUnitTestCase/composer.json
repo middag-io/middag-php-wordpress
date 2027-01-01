@@ -1,0 +1,20 @@
+{
+    "description": "A plugin inside the test case of WordPress itself (WP_UnitTestCase), which opens a transaction before each test. Apart from the suites of the library, because it needs an older PHPUnit.",
+    "type": "project",
+    "license": "Apache-2.0",
+    "repositories": [
+        {"type": "path", "url": "../..", "options": {"symlink": true, "versions": {"middag-io/wordpress": "2.0.x-dev"}}}
+    ],
+    "require": {
+        "middag-io/wordpress": "2.0.x-dev",
+        "phpunit/phpunit": "^9.6",
+        "wp-phpunit/wp-phpunit": "*",
+        "yoast/phpunit-polyfills": "^2.0 || ^3.0 || ^4.0"
+    },
+    "autoload": {
+        "psr-4": {"Middag\\WordPress\\Tests\\": "../"}
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "config": {"vendor-dir": "../../.cache/wp-unit-test-case", "allow-plugins": true, "lock": false}
+}

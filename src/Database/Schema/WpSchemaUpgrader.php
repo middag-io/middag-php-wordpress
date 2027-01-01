@@ -223,8 +223,28 @@ final readonly class WpSchemaUpgrader
 
         // dbDelta() reports no failure: the table itself is the answer.
         // A server with lower_case_table_names keeps the name in lower case.
-        if (strtolower((string) $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name)))) !== strtolower($name)) {
+        if (strtolower((string) $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->wpdb->esc_like($name)))) !== strtolower($name) && !$this->isTemporary($name)) {
             throw new MiddagPersistenceException(sprintf('The failure table %s was not created%s', $name, $error));
+        }
+    }
+
+    /**
+     * Whether the table is there for this connection only. `SHOW TABLES` has no
+     * temporary table, and a test of `WP_UnitTestCase` turns every `CREATE TABLE`
+     * into one.
+     */
+    private function isTemporary(string $name): bool
+    {
+        if (!$this->wpdb instanceof wpdb) {
+            return false;
+        }
+
+        $suppressed = $this->wpdb->suppress_errors(true);
+
+        try {
+            return (array) $this->wpdb->get_results("SHOW COLUMNS FROM `{$name}`") !== [];
+        } finally {
+            $this->wpdb->suppress_errors($suppressed);
         }
     }
 

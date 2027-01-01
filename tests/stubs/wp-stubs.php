@@ -283,6 +283,9 @@ if (!class_exists('wpdb')) {
         /** @var array<int, array{method: string, args: array<int, mixed>}> Recorded calls */
         public array $calls = [];
 
+        /** Whether other code opened a transaction on the connection. */
+        public bool $open_elsewhere = false;
+
         /** @var list<string> SQL each query method sent to the database, after the `query` filter */
         public array $sent = [];
 
@@ -478,6 +481,10 @@ if (!class_exists('wpdb')) {
 
         public function query(string $query): bool|int
         {
+            if ($this->answers($query, $answer)) {
+                return $answer;
+            }
+
             $this->calls[] = ['method' => 'query', 'args' => [$query]];
             $this->send($query);
 
@@ -491,6 +498,25 @@ if (!class_exists('wpdb')) {
         public function suppress_errors(bool $suppress = true): bool
         {
             return false;
+        }
+
+        /**
+         * Answers the question of the library about an open transaction, which
+         * no list of the sent statements has, and takes the random part of the
+         * names of its savepoints away.
+         */
+        protected function answers(string &$query, mixed &$answer): bool
+        {
+            $query = (string) preg_replace('/^((?:ROLLBACK TO |RELEASE )?SAVEPOINT wp_adapter_sp_\d+)_[0-9a-f]{8}$/', '$1', $query);
+
+            if (preg_match('/^(RELEASE )?SAVEPOINT (middaglib_ask_[0-9a-f]{8})$/', $query, $m) !== 1) {
+                return false;
+            }
+
+            $answer = $m[1] === '' || $this->open_elsewhere ? 1 : false;
+            $this->last_error = $answer === false ? "SAVEPOINT {$m[2]} does not exist" : $this->last_error;
+
+            return true;
         }
 
         /**

@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Integration\Runtime;
 
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Tests\Integration\Runtime\Fixture\DeletedKernel;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -56,11 +57,12 @@ final class DeletionWhileSavingTest extends AdministrationOverHttpTestCase
     }
 
     #[Test]
-    public function theListOfPluginsShowsTheReasonInTheRowOfThePlugin(): void
+    #[DataProvider('transactions')]
+    public function theListOfPluginsShowsTheReasonInTheRowOfThePlugin(string $saving): void
     {
         $fields = ['action' => 'delete-plugin', 'slug' => 'deleted', 'plugin' => DeletedKernel::PLUGIN, '_ajax_nonce' => $this->nonce('updates')];
 
-        [$status, $body] = $this->post('/wp-admin/admin-ajax.php?saving=1', $fields);
+        [$status, $body] = $this->post('/wp-admin/admin-ajax.php?saving=' . $saving, $fields);
         $answer = json_decode($body, true);
 
         self::assertSame(200, $status, $body);
@@ -77,11 +79,12 @@ final class DeletionWhileSavingTest extends AdministrationOverHttpTestCase
     }
 
     #[Test]
-    public function aCommonPageShowsTheReasonWithALinkBack(): void
+    #[DataProvider('transactions')]
+    public function aCommonPageShowsTheReasonWithALinkBack(string $saving): void
     {
         $fields = ['action' => 'delete-selected', 'verify-delete' => '1', 'checked[]' => DeletedKernel::PLUGIN, '_wpnonce' => $this->nonce('bulk-plugins')];
 
-        [$status, $body] = $this->post('/wp-admin/plugins.php?saving=1', $fields);
+        [$status, $body] = $this->post('/wp-admin/plugins.php?saving=' . $saving, $fields);
 
         self::assertSame(409, $status, $body);
         self::assertStringContainsString('another plugin was saving at that moment. Nothing was removed. Try again.', $body);
@@ -92,6 +95,14 @@ final class DeletionWhileSavingTest extends AdministrationOverHttpTestCase
 
         self::assertSame(302, $status);
         self::assertSame([false, false, false], $this->left());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function transactions(): iterable
+    {
+        yield 'of a plugin with the library' => ['1'];
+
+        yield 'opened straight through $wpdb' => ['direct'];
     }
 
     /** @return array{bool, bool, bool} the files, the table of the plugin and the one of its messages */

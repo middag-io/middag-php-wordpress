@@ -25,6 +25,7 @@ use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpSiteActivationNotice;
 use Middag\WordPress\Tests\Integration\EndsAConnection;
 use Middag\WordPress\Tests\Integration\Multisite\Fixture\NetworkKernel;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -348,7 +349,8 @@ final class NetworkLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function anUninstallWhileAnotherPluginSavesLeavesEverySiteAsItWasAndTheNextOneCleansAll(): void
+    #[DataProvider('transactions')]
+    public function anUninstallWhileAnotherPluginSavesLeavesEverySiteAsItWasAndTheNextOneCleansAll(bool $direct): void
     {
         global $wpdb;
 
@@ -360,13 +362,15 @@ final class NetworkLifecycleTest extends TestCase
         $other = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'orders_'));
 
         try {
-            $other->transaction(NetworkKernel::uninstall(...));
+            $direct ? $wpdb->query('START TRANSACTION') : null;
+            $direct ? NetworkKernel::uninstall() : $other->transaction(NetworkKernel::uninstall(...));
             self::fail('The uninstall ran in the transaction of another plugin.');
         } catch (DomainException $refused) {
             self::assertStringContainsString('Nothing was removed. Try again.', $refused->getMessage());
             self::assertSame(409, $refused->getCode());
         } finally {
             remove_filter('wp_die_handler', $answer);
+            $wpdb->query('ROLLBACK');
         }
 
         foreach ([1, $two] as $siteId) {
@@ -384,6 +388,14 @@ final class NetworkLifecycleTest extends TestCase
             self::assertFalse($this->tableExists($siteId, 'netk_notes'));
             self::assertFalse($this->tableExists($siteId, 'netk_messenger_failures'));
         }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function transactions(): iterable
+    {
+        yield 'of a plugin with the library' => [false];
+
+        yield 'opened straight through $wpdb' => [true];
     }
 
     /** WordPress drops the tables of the site in the same request, so nothing waits there. */

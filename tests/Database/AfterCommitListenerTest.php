@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Database;
 use Middag\Framework\Database\AfterCommitQueue;
 use Middag\WordPress\Database\AfterCommit;
 use Middag\WordPress\Database\AfterCommitListener;
+use Middag\WordPress\Database\LateClearings;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -61,7 +62,7 @@ final class AfterCommitListenerTest extends TestCase
     public function theListFollowsTheDepthAndEndsWithNothingOpen(array $told, array $ran): void
     {
         $queue = new AfterCommitQueue(new NullLogger());
-        $listener = new AfterCommitListener($queue);
+        $listener = new AfterCommitListener($queue, new LateClearings(new wpdb()));
 
         foreach ($told as [$word, $depth]) {
             $listener->follow($word, $depth);
@@ -101,7 +102,7 @@ final class AfterCommitListenerTest extends TestCase
     #[Test]
     public function aWordThatIsNotKnownIsToldInTheLog(): void
     {
-        (new AfterCommitListener(new AfterCommitQueue(new NullLogger())))->follow('prepared', 0);
+        (new AfterCommitListener(new AfterCommitQueue(new NullLogger()), new LateClearings(new wpdb())))->follow('prepared', 0);
 
         self::assertStringContainsString('"prepared"', (string) file_get_contents($this->log));
     }
@@ -129,6 +130,31 @@ final class AfterCommitListenerTest extends TestCase
         self::assertFalse(AfterCommit::queue($wpdb)->isOpen());
     }
 
+    /** It arrives inside a boundary that is in a transaction of other code, and clears again after that one. */
+    #[Test]
+    public function aCopyThatArrivesLateKnowsThatOtherCodeOpenedTheTransaction(): void
+    {
+        $wpdb = new wpdb();
+        $wpdb->open_elsewhere = true;
+        $tables = new WpTableNames($wpdb, 'acme_');
+        $first = new WpdbConnectionAdapter($wpdb, $tables);
+        $first->transaction(function () use ($wpdb, $tables): void {
+            $wpdb->middaglib_transaction_state->listeners = [];
+            unset($wpdb->middaglib_after_commit_queues);
+            new WpdbConnectionAdapter($wpdb, $tables);
+            AfterCommit::queue($wpdb)->addFirst(fn (): string => $this->ran[] = 'cleared', 'prices');
+        });
+        self::assertSame(['cleared'], $this->ran);
+
+        $first->transaction(static fn (): null => null);
+        self::assertSame(['cleared'], $this->ran, 'their transaction is still open');
+
+        $wpdb->open_elsewhere = false;
+        $first->transaction(static fn (): null => null);
+        $first->transaction(static fn (): null => null);
+        self::assertSame(['cleared', 'cleared'], $this->ran);
+    }
+
     /**
      * @param list<array{string, int}> $expected
      */
@@ -139,8 +165,12 @@ final class AfterCommitListenerTest extends TestCase
         $wpdb = new class($refused) extends wpdb {
             public function __construct(private readonly ?string $refused) {}
 
-            public function query(string $query): bool
+            public function query(string $query): bool|int
             {
+                if ($this->answers($query, $answer)) {
+                    return $answer;
+                }
+
                 $this->sent[] = $query;
 
                 return $query !== $this->refused;
@@ -162,7 +192,7 @@ final class AfterCommitListenerTest extends TestCase
             // The end is what is asked for.
         }
 
-        self::assertSame($expected, $told);
+        self::assertSame([['over', 0], ...$expected], $told, 'before its START TRANSACTION it knows that no other is open');
         self::assertFalse(AfterCommit::queue($wpdb)->isOpen());
     }
 

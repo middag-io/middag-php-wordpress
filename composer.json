@@ -112,6 +112,7 @@
     "test": "phpunit",
     "test:integration": "phpunit --configuration=phpunit.integration.xml",
     "test:multisite": "phpunit --configuration=phpunit.multisite.xml",
+    "test:wp-unit-test-case": "bin/wp-unit-test-case.sh",
     "test:cases": "@php -d disable_functions=gethostbyname vendor/bin/phpunit --configuration=tests/Cases/phpunit.xml",
     "test:cases:break": "@php tests/Cases/break.php",
     "test:cov": "XDEBUG_MODE=coverage phpunit --coverage-text",

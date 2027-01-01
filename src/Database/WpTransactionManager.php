@@ -14,6 +14,7 @@ namespace Middag\WordPress\Database;
 
 use LogicException;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
+use Middag\WordPress\Exception\WpOuterTransactionEndedException;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -52,22 +53,26 @@ use Throwable;
  * boundary returns whatever the operation returns.
  *
  * {@see afterCommit()} keeps its list on the connection too, so a boundary
- * of another plugin around this one runs the work after its own commit. A
- * transaction that a plugin opens straight through `$wpdb`, past every
- * adapter, is not seen: the work then runs at once.
+ * of another plugin around this one runs the work after its own commit. Inside
+ * a transaction that other code opened straight through `$wpdb` the work does
+ * not run, and the log says so: its end is not seen. So do not clear a cache in
+ * it: clear the cache of the framework directly, and it is cleared after the
+ * commit, also there.
  *
  * @api
  */
 final readonly class WpTransactionManager implements TransactionManagerInterface
 {
-    private const string NOT_RUN = 'A work registered for after the commit did not run: the end of its transaction could not be seen from here.';
+    private const string NOT_RUN = 'A work that the plugin "{plugin}" registered for after the commit did not run: the end of its transaction could not be seen from here. A message to a queue in the same database is saved or undone with that transaction.';
 
     /**
-     * @param LoggerInterface $logger where a work of {@see afterCommit()} that failed or did not run is told
+     * @param string          $component the name of the plugin, for the log
+     * @param LoggerInterface $logger    where a work of {@see afterCommit()} that failed or did not run is told
      */
     public function __construct(
         private WpdbConnectionAdapter $connection,
         private LoggerInterface $logger,
+        private string $component = '',
     ) {}
 
     public function executeAtomic(callable $operation): mixed
@@ -93,6 +98,9 @@ final readonly class WpTransactionManager implements TransactionManagerInterface
 
         try {
             return $this->executeAtomic($refusing);
+        } catch (WpOuterTransactionEndedException $wpOuterTransactionEndedException) {
+            // Who opened that transaction must not go on as if it were open.
+            throw $wpOuterTransactionEndedException;
         } catch (Throwable $throwable) {
             return $throwable;
         }
@@ -105,19 +113,20 @@ final readonly class WpTransactionManager implements TransactionManagerInterface
      * log, stops no other and undoes nothing.
      *
      * The work does not run, and the log says so, when the end of the
-     * transaction cannot be seen: the server ended it, the commit failed, or
-     * a boundary around this one belongs to a copy of this package from
-     * before 2.0.0-rc.20.
+     * transaction cannot be seen: the server ended it, the commit failed, the
+     * work is inside a transaction that other code opened, or another
+     * copy of this package keeps the transactions in another format.
      *
      * @param callable(): void $work
      */
     public function afterCommit(callable $work): void
     {
         $logger = $this->logger;
+        $plugin = ['plugin' => $this->component];
 
-        $kept = $this->connection->afterCommit(static function (bool $committed) use ($work, $logger): void {
+        $kept = $this->connection->afterCommit(static function (bool $committed) use ($work, $logger, $plugin): void {
             if (!$committed) {
-                $logger->warning(self::NOT_RUN);
+                $logger->warning(self::NOT_RUN, $plugin);
 
                 return;
             }
@@ -130,7 +139,7 @@ final readonly class WpTransactionManager implements TransactionManagerInterface
         });
 
         if (!$kept) {
-            $logger->warning(self::NOT_RUN);
+            $logger->warning(self::NOT_RUN, $plugin);
         }
     }
 }
