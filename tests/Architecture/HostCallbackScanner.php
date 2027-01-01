@@ -15,6 +15,7 @@ namespace Middag\WordPress\Tests\Architecture;
 use Middag\WordPress\Admin\AdminRouteRegistrar;
 use Middag\WordPress\Bus\WpHostEventBridge;
 use Middag\WordPress\Cron\CronRegistrar;
+use Middag\WordPress\Database\LateClearings;
 use Middag\WordPress\Definition\DefinitionRegistrar;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\WpRestKernel;
@@ -170,6 +171,14 @@ final class HostCallbackScanner
         'settings field' => self::SCREEN,
         'settings sanitize' => self::SCREEN,
     ];
+
+    /**
+     * A hook of the table that is a system one when this class adds it: its
+     * callback is plumbing of the library, and no entry.
+     *
+     * @var array<string, string> class => hook
+     */
+    public const array SYSTEM_IN = [LateClearings::class => 'shutdown'];
 
     /** The classes that enter the kernel with a `Request` (WP-008, rules 16 to 23). */
     public const array ENTRY_CLASSES = [AdminRouteRegistrar::class, WpRestKernel::class, PublicRouteRegistrar::class];
@@ -512,7 +521,7 @@ final class HostCallbackScanner
             }
 
             foreach ($hooks as $hook) {
-                $class = $hook === '?' && \is_int($hookSpec) && $this->isOwnHook($this->argument($call, $hookSpec, 'hook'), $owner) ? self::SYSTEM : self::classify($hook);
+                $class = $hook === '?' && \is_int($hookSpec) && $this->isOwnHook($this->argument($call, $hookSpec, 'hook'), $owner) || (self::SYSTEM_IN[$this->classOf($owner)] ?? null) === $hook ? self::SYSTEM : self::classify($hook);
 
                 $this->registrations[] = ['file' => $file, 'line' => $call->getStartLine(), 'owner' => $owner, 'hook' => $hook, 'class' => $class, 'callback' => $callback, 'site' => $site . ' (' . $owner . ')'];
             }

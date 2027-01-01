@@ -19,13 +19,14 @@ use Throwable;
 use wpdb;
 
 /**
- * The clearings of the cache that a boundary inside a transaction of other code
- * did at its end, which run once more after that transaction: until it commits,
- * another request reads the old value and puts it back in the cache.
+ * The clearings of the cache done inside a transaction of other code, at the end
+ * of a boundary of ours or outside any, which run once more after that
+ * transaction: until it commits, another request reads the old value and puts it
+ * back in the cache.
  *
  * They run when the server says that no transaction is open, at the next question
  * of the library, or at the end of the request. To clear once too often does no
- * harm. Without such a boundary there is nothing here, and nothing is asked.
+ * harm. Without such a transaction there is nothing here.
  *
  * @internal
  */

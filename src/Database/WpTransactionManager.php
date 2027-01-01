@@ -56,8 +56,8 @@ use Throwable;
  * of another plugin around this one runs the work after its own commit. Inside
  * a transaction that other code opened straight through `$wpdb` the work does
  * not run, and the log says so: its end is not seen. So do not clear a cache in
- * it: clear the cache of the framework directly, inside {@see executeAtomic()} or
- * {@see executeGraceful()}, and it is cleared after the commit, also there.
+ * it: clear the cache of the framework directly, and it is cleared after the
+ * commit, also there.
  *
  * @api
  */

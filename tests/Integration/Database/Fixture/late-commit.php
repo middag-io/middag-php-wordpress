@@ -18,14 +18,14 @@ use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 
-// php late-commit.php <directory> <table> <when>: one request where other code
+// php late-commit.php <directory> <table> <when> <yes or no, in a transaction() of ours>: one request where other code
 // opens a transaction, our work changes a price and clears it, another request
 // puts the old one back, and the other code commits `before` the end, in the
 // `hook` shutdown, in a `function` of the end of the process, or `never`.
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
 
-[, $directory, $table, $when] = $argv;
+[, $directory, $table, $when, $inOurs] = $argv;
 $_SERVER += ['HTTP_HOST' => 'localhost', 'SERVER_NAME' => 'localhost', 'SERVER_PROTOCOL' => 'HTTP/1.1', 'REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/'];
 define('WP_USE_THEMES', false);
 
@@ -41,10 +41,12 @@ if ($when === 'hook') {
 }
 
 $wpdb->query('START TRANSACTION');
-(new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'late_')))->transaction(static function (WpdbConnectionAdapter $connection) use ($cache, $table): void {
+$connection = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'late_'));
+$work = static function () use ($connection, $cache, $table): void {
     $connection->execute("UPDATE {$table} SET price = 'new'");
     $cache->deleteItem('price');
-});
+};
+$inOurs === 'yes' ? $connection->transaction($work) : $work();
 
 $other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
 $read = static fn (): string => GuardedPool::over(new FilesystemAdapter('', 0, $directory))->get('price', static fn (): string => (string) $other->get_var("SELECT price FROM {$table}"));

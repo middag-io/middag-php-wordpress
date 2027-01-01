@@ -481,13 +481,17 @@ An e-mail that a plugin hands straight to `wp_mail()` does not pass here.
   `ROLLBACK` or a statement that ends a transaction, sent straight through
   `$wpdb` inside a `transaction()`, ends it. The caller receives an error, and what
   came after that statement stays.
-- **It does not hold the cache in a transaction that it did not open, unless your work
-  is in a `transaction()`.** Code inside a `START TRANSACTION` sent straight through
-  `$wpdb` that clears the cache clears it at once, and a request that reads before
-  the commit puts the old value back. A value that it computes there is kept, also when
-  that transaction is undone. Put the write and the clearing in `transaction()`: the
-  cache is then neither read nor written inside it, and is cleared once more after the
-  other code ends its transaction, or at the end of the request.
+- **It keeps in the cache a value that is computed in a transaction that it did not
+  open.** Code inside a `START TRANSACTION` sent straight through `$wpdb`, and outside
+  any `transaction()` of a plugin, writes, computes a value and stores it in the cache.
+  When that transaction is undone, the value stays there until it expires or is
+  cleared. Do that work in `transaction()`, where the cache is neither read nor written.
+- **It clears the cache after a transaction that it did not open, and not at the same
+  instant.** What a plugin clears inside one is cleared at once, and once more after
+  it ends: at the next question of the library to the server, or at the end of the
+  request. Between the commit of the other code and that second clearing, a request may
+  still read the old value. When the other code commits in a destructor, after the last
+  function of the process, the old value may stay until it expires.
 - **It does not hold an e-mail in a transaction that it did not open.** Inside a
   `START TRANSACTION` sent straight through `$wpdb`, an e-mail or a call to another
   system leaves at once unless it is inside a `transaction()` of a plugin, where it

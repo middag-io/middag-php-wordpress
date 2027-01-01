@@ -36,9 +36,6 @@ final class HostCallbackTableTest extends TestCase
 
     private const string SANCTIONED_USER = 'Bus/WpRecurringScheduler.php';
 
-    /** The one hook of an entry that another class adds: the cache is cleared at the end of the request, for nobody in particular. */
-    private const string SANCTIONED_END = 'Database/LateClearings.php';
-
     private static ?HostCallbackScanner $source = null;
 
     #[Test]
@@ -51,11 +48,7 @@ final class HostCallbackTableTest extends TestCase
         // Every registration is in its seam, a forwarded callback comes
         // through a forwarding seam, and no function registers a user
         // callback the library has no gated seam for.
-        $misplaced = $scanner->misplaced();
-        self::assertSame([], array_values(array_filter($misplaced, static fn (string $finding): bool => !self::isTheSanctionedEnd($finding))));
-        self::assertCount(1, array_filter($misplaced, self::isTheSanctionedEnd(...)));
-        // It is held to the rule of a system callback.
-        self::assertSame([], array_values(array_filter($scanner->reads([HostCallbackScanner::ENTRY], ['request', 'user']), static fn (string $read): bool => str_starts_with($read, self::SANCTIONED_END . ':'))));
+        self::assertSame([], $scanner->misplaced());
 
         // The scan sees the user callbacks the library registers itself.
         $users = array_filter($scanner->registrations(), static fn (array $r): bool => $r['class'] === HostCallbackScanner::USER && $r['callback'] !== 'forwarded');
@@ -75,7 +68,7 @@ final class HostCallbackTableTest extends TestCase
         // The scan reaches the system callbacks of the table.
         $hooks = array_column(array_filter($scanner->registrations(), static fn (array $r): bool => $r['class'] === HostCallbackScanner::SYSTEM), 'hook');
 
-        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'query', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_before_execute', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue', 'wp_initialize_site', 'wp_uninitialize_site', 'wpmu_drop_tables'] as $hook) {
+        foreach (['wp_login', 'set_logged_in_cookie', 'wp_logout', 'cron_schedules', 'wp_mail_failed', 'query', 'option_page_capability_*', '*_messenger_envelope', '*_recurring_*', 'action_scheduler_before_execute', 'action_scheduler_failed_execution', 'action_scheduler_unexpected_shutdown', 'action_scheduler_failed_action', 'action_scheduler_before_process_queue', 'wp_initialize_site', 'wp_uninitialize_site', 'wpmu_drop_tables', 'shutdown'] as $hook) {
             self::assertContains($hook, $hooks);
         }
     }
@@ -89,6 +82,18 @@ final class HostCallbackTableTest extends TestCase
         // The tick saves the user only to restore it after it dispatched
         // with user 0 (WP-010, rule 28), and reads it nowhere else.
         self::assertCount(1, array_filter($reads, self::isSanctionedUserRead(...)));
+    }
+
+    /** The end of the request is of the entries, and of the one piece of plumbing that clears the cache there. */
+    #[Test]
+    public function theEndOfTheRequestIsASystemCallbackInOneClassOnly(): void
+    {
+        $code = static fn (string $class, string $body): string => "<?php\nnamespace Middag\\WordPress\\Database;\nuse Middag\\WordPress\\Support\\HookSupport;\nfinal class {$class}\n{\n    public function keep(): void { HookSupport::addAction('shutdown', static function (): void { {$body} }); }\n}\n";
+
+        self::assertSame([], (new HostCallbackScanner(['Database/LateClearings.php' => $code('LateClearings', '')]))->misplaced());
+        self::assertCount(1, (new HostCallbackScanner(['Database/Another.php' => $code('Another', '')]))->misplaced());
+        self::assertCount(1, (new HostCallbackScanner(['Database/LateClearings.php' => $code('LateClearings', "\$_GET['a'];")]))->reads([HostCallbackScanner::SYSTEM], ['request']));
+        self::assertCount(1, (new HostCallbackScanner(['Database/LateClearings.php' => $code('LateClearings', 'get_current_user_id();')]))->reads([HostCallbackScanner::SYSTEM], ['user']));
     }
 
     #[Test]
@@ -234,11 +239,6 @@ final class HostCallbackTableTest extends TestCase
     private function source(): HostCallbackScanner
     {
         return self::$source ??= HostCallbackScanner::source();
-    }
-
-    private static function isTheSanctionedEnd(string $finding): bool
-    {
-        return str_starts_with($finding, self::SANCTIONED_END . ':') && str_contains($finding, 'adds the entry hook "shutdown" outside an entry class');
     }
 
     private static function isSanctionedUserRead(string $read): bool

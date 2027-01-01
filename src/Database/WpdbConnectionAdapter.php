@@ -1339,7 +1339,15 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
             return;
         }
 
-        $listener = new AfterCommitListener(AfterCommit::queue($this->wpdb), new LateClearings($this->wpdb));
+        $queue = AfterCommit::queue($this->wpdb);
+        $late = new LateClearings($this->wpdb);
+        // One with no boundary open: the server is asked once for each, and for nothing else of the cache.
+        $queue->whenCleared(function (callable $work, string $name) use ($late): void {
+            if ($this->isInsideAnother()) {
+                $late->keep([$name => $work]);
+            }
+        });
+        $listener = new AfterCommitListener($queue, $late);
         $listener->follow($state->joined ? 'join' : 'unknown', $state->depth);
         $state->listeners[AfterCommitQueue::class] = $listener->follow(...);
     }

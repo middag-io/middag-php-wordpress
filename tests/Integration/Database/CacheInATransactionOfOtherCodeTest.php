@@ -105,6 +105,47 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
         }];
     }
 
+    /** A plain write, and no `transaction()` of ours around it. */
+    #[Test]
+    #[DataProvider('nextQuestions')]
+    public function theSameHoldsForAClearingOutsideAnyWorkOfOurs(Closure $next): void
+    {
+        $this->wpdb->query('START TRANSACTION');
+        $this->change();
+        self::assertSame('old', $this->anotherRequestReads(), 'their transaction is open');
+        $this->wpdb->query('COMMIT');
+
+        $next($this);
+
+        self::assertSame('new', $this->anotherRequestReads());
+    }
+
+    #[Test]
+    public function theServerIsAskedOnceForEachClearingAndForNothingElseOfTheCache(): void
+    {
+        $asked = 0;
+        $watch = static function (string $query) use (&$asked): string {
+            $asked += (int) str_starts_with($query, 'SAVEPOINT middaglib_ask');
+
+            return $query;
+        };
+        add_filter('query', $watch);
+
+        try {
+            $this->cache->get('price', static fn (): string => 'kept');
+            $this->cache->get('another', static fn (): string => 'computed');
+            $this->cache->save($this->cache->getItem('third')->set('stored'));
+            $this->cache->deleteItems([]);
+            self::assertSame(0, $asked);
+
+            $this->cache->deleteItem('price');
+            $this->cache->deleteItems(['another', 'third']);
+            self::assertSame(2, $asked);
+        } finally {
+            remove_filter('query', $watch);
+        }
+    }
+
     /** An inner part of another plugin, and a failure of ours that they go past. */
     #[Test]
     public function aNestedClearingIsNotForgottenAndAnUndoneOneDoesNoHarm(): void
@@ -179,10 +220,10 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
     /** A process of its own, to its real end, over a cache in files. */
     #[Test]
     #[DataProvider('endsOfTheRequest')]
-    public function atTheEndOfTheRequestNothingOldStays(string $when, string $saved): void
+    public function atTheEndOfTheRequestNothingOldStays(string $when, string $saved, string $inOurs): void
     {
         $directory = sys_get_temp_dir() . '/middaglib-late-' . bin2hex(random_bytes(6));
-        $process = proc_open([PHP_BINARY, __DIR__ . '/Fixture/late-commit.php', $directory, $this->table(), $when], [['file', '/dev/null', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
+        $process = proc_open([PHP_BINARY, __DIR__ . '/Fixture/late-commit.php', $directory, $this->table(), $when, $inOurs], [['file', '/dev/null', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
         self::assertIsResource($process);
         $said = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
         proc_close($process);
@@ -198,16 +239,18 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
         }
     }
 
-    /** @return iterable<string, array{string, string}> */
+    /** @return iterable<string, array{string, string, string}> */
     public static function endsOfTheRequest(): iterable
     {
-        yield 'they commit before it' => ['before', 'new'];
+        foreach (['in our work' => 'yes', 'outside it' => 'no'] as $where => $inOurs) {
+            yield $where . ', they commit before it' => ['before', 'new', $inOurs];
 
-        yield 'they commit in the last hook of WordPress' => ['hook', 'new'];
+            yield $where . ', they commit in the last hook of WordPress' => ['hook', 'new', $inOurs];
 
-        yield 'they commit in a function of the end of the process' => ['function', 'new'];
+            yield $where . ', they commit in a function of the end of the process' => ['function', 'new', $inOurs];
 
-        yield 'nobody commits, and the server undoes it' => ['never', 'old'];
+            yield $where . ', nobody commits, and the server undoes it' => ['never', 'old', $inOurs];
+        }
     }
 
     private function change(): void
