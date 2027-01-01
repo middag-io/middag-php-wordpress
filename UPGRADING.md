@@ -14,7 +14,7 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.28
 
-Needs `middag-io/framework` 2.0.0-rc.50.
+Needs `middag-io/framework` 2.0.0-rc.52.
 
 **You must update all the plugins of a site that carry this library in the same window.** The
 format of the shared transactions changes here, and does not change again in the 2.x. While a plugin
@@ -31,7 +31,8 @@ What changes in this version:
 - A page that starts while a transaction is open does not upgrade the tables: the plugin starts with the ones of before, the log says so, and the next request upgrades them.
 - `WpKernel::uninstall()` is refused before its first step while another plugin saves. Nothing is removed, and the administrator reads to try again. Call it from `uninstall.php`, and not with `register_uninstall_hook()`, which does not run it again.
 - When the work of a transaction fails and the server had already ended that transaction, a `WordPressDatabaseException` says that part of the work may be saved. The failure of the work is among its previous ones. Before, you got that failure alone. When the library knew it before and your code throws an exception of its own, that exception reaches you as it is, and the log of errors says it.
-- `deleteItem()`, `deleteItems()` and `clear()` of the cache on transients answer `false` when the database kept the row, such as one that another connection holds. They answered `true`. The log has the cause. `DebugSwitch::turnOff()` throws then. A process that goes on, such as a worker, clears again after the pause of the cache. A short request does not, and the old value may be read until it expires.
+- `deleteItem()`, `deleteItems()` and `clear()` of the cache on transients answer `false` when the database kept the row, such as one that another connection holds. They answered `true`. The log has the cause. `DebugSwitch::turnOff()` throws then. The other entries are cleared. A process that goes on, such as a worker, tries that one again after 30 seconds, at its next write or clearing in the cache. A short request does not, and neither does a worker that only reads, and the old value may be read until it expires.
+- A clearing on transients answers `false` when the connection to the database is lost, or the database takes no write at all, as one that only reads or has a full disk, and the cache is not asked for 30 seconds. **The answer changed:** it was `true`, and for a lost connection the log had nothing. The first reading after those 30 seconds clears first what was not cleared, and may wait for a row that another connection holds.
 - A failure of the database or of the object cache to write or delete a session goes to the log, as an error. `save()` does not throw for it. An anonymous visitor who emptied the session has the cookie expired. One who changed it goes on with another record and a new cookie. When that one is refused too, only the change is lost, and what the visitor took out of the session may come back. For a logged-in person, or after the headers were sent, the record of before stays.
 - `WpSessionStorage` takes a `LoggerInterface` as the fourth argument. The container gives it.
 - `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.

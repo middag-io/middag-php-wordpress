@@ -48,7 +48,7 @@ final class WpTransientCacheAdapterConformanceTest extends CacheAdapterConforman
     }
 
     /**
-     * The database keeps the row that it is asked to delete.
+     * The connection to the database is lost.
      *
      * The clause about the pause is not run. It asks for a reading that fails, and
      * `get_transient()` gives one answer to that and to a value that is not there. To
@@ -61,10 +61,10 @@ final class WpTransientCacheAdapterConformanceTest extends CacheAdapterConforman
         }
 
         $GLOBALS['wpdb'] = new wpdb();
-        $GLOBALS['__wp_test_transient_delete_refused'] = true;
+        $GLOBALS['wpdb']->dbh = null;
 
         return static function (): void {
-            $GLOBALS['__wp_test_transient_delete_refused'] = false;
+            unset($GLOBALS['wpdb']->dbh);
         };
     }
 
