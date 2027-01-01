@@ -1533,6 +1533,13 @@ if (!function_exists('delete_site_transient')) {
 if (!function_exists('wp_cache_get')) {
     function wp_cache_get(string $key, string $group = '', bool $force = false, ?bool &$found = null): mixed
     {
+        // With its server off, a drop-in finds nothing.
+        if ($GLOBALS['__wp_test_object_cache_off'] ?? false) {
+            $found = false;
+
+            return false;
+        }
+
         // An expiration is honoured as a persistent drop-in does.
         $deadline = $GLOBALS['__wp_test_object_cache_deadline'][$group][$key] ?? 0;
 
