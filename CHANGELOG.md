@@ -5,7 +5,6 @@
 
 ### Bug Fixes
 
-* **session:** delete the record of the visitor at a login ([d2c99f2](https://github.com/middag-io/middag-php-wordpress/commit/d2c99f27d76ee1f48676c66b993dd797e4608496))
 * **session:** delete the record of the visitor at a login ([062c67b](https://github.com/middag-io/middag-php-wordpress/commit/062c67b153b970d8378a1b968594734418a5bbd2))
 
 
