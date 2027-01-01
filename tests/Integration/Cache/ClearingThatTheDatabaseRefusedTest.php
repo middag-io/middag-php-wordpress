@@ -22,6 +22,7 @@ use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WordPressDatabaseException;
 use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use mysqli;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -353,10 +354,14 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
     private function makeTheServerOnlyRead(): Closure
     {
         $password = getenv('WORDPRESS_DB_ROOT_PASSWORD');
-        $admin = new wpdb('root', is_string($password) ? $password : DB_PASSWORD, DB_NAME, DB_HOST);
+        [$host, $port, $socket] = $GLOBALS['wpdb']->parse_db_host(DB_HOST);
+        $admin = mysqli_init();
+        self::assertInstanceOf(mysqli::class, $admin);
+        // Not with wpdb: it ends the process, with the code 0, when the password is wrong.
+        $isIn = @$admin->real_connect($host, 'root', is_string($password) ? $password : DB_PASSWORD, null, (int) $port, $socket);
+        self::assertTrue($isIn, 'This test needs the root of the database (tests/Integration/README.md).');
         // With MySQL an administrator still writes on a server that is only read_only.
-        $admin->query(sprintf('SET GLOBAL %s = 1', str_contains((string) $admin->get_var('SELECT VERSION()'), 'MariaDB') ? 'read_only' : 'super_read_only'));
-        self::assertSame('', $admin->last_error, 'This test needs the root of the database (tests/Integration/README.md).');
+        self::assertTrue($admin->query(sprintf('SET GLOBAL %s = 1', str_contains($admin->server_info, 'MariaDB') ? 'read_only' : 'super_read_only')), $admin->error);
 
         return static function () use ($admin): void {
             $admin->query('SET GLOBAL read_only = 0');
