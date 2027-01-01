@@ -16,10 +16,13 @@ use Closure;
 use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Cache\Internal\OpenTransaction;
 use Middag\Framework\Database\AfterCommitQueue;
+use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Middag\WordPress\Database\AfterCommit;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Database\WpTransactionManager;
+use Middag\WordPress\Tests\Bus\Fixture\RecordingLogger;
+use Middag\WordPress\Tests\Integration\Cache\HoldsTheRowsOfAGroup;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -39,9 +42,11 @@ use wpdb;
  */
 final class CacheInATransactionOfOtherCodeTest extends TestCase
 {
+    use HoldsTheRowsOfAGroup;
+
     private wpdb $wpdb;
 
-    private wpdb $other;
+    private wpdb $second;
 
     private ArrayAdapter $shared;
 
@@ -56,10 +61,10 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
     protected function setUp(): void
     {
         $this->wpdb = $GLOBALS['wpdb'];
-        $this->other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
-        $this->other->query("DROP TABLE IF EXISTS {$this->table()}");
-        $this->other->query("CREATE TABLE {$this->table()} (price VARCHAR(20) NOT NULL) ENGINE=InnoDB");
-        $this->other->query("INSERT INTO {$this->table()} VALUES ('old')");
+        $this->second = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $this->second->query("DROP TABLE IF EXISTS {$this->table()}");
+        $this->second->query("CREATE TABLE {$this->table()} (price VARCHAR(20) NOT NULL) ENGINE=InnoDB");
+        $this->second->query("INSERT INTO {$this->table()} VALUES ('old')");
         $this->shared = new ArrayAdapter();
         $this->cache = GuardedPool::over($this->shared, transaction: new OpenTransaction(fn (): AfterCommitQueue => AfterCommit::queue($this->wpdb)));
         $this->cacheOfTheOther = GuardedPool::over($this->shared);
@@ -71,9 +76,9 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
     protected function tearDown(): void
     {
         $this->wpdb->query('ROLLBACK');
-        $this->other->query("DROP TABLE IF EXISTS {$this->table()}");
-        remove_filter('query', [$this->other, 'remove_placeholder_escape'], 0);
-        $this->other->close();
+        $this->second->query("DROP TABLE IF EXISTS {$this->table()}");
+        remove_filter('query', [$this->second, 'remove_placeholder_escape'], 0);
+        $this->second->close();
     }
 
     /**
@@ -172,7 +177,7 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
     public function aClearingIsCalledDirectlyAndNotInAfterCommit(): void
     {
         foreach (['directly' => 'new', 'in afterCommit()' => 'old'] as $how => $expected) {
-            $this->other->query("UPDATE {$this->table()} SET price = 'old'");
+            $this->second->query("UPDATE {$this->table()} SET price = 'old'");
             $this->shared->clear();
             $this->anotherRequestReads();
             $this->wpdb->query('START TRANSACTION');
@@ -217,6 +222,41 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
         self::assertSame('new', $this->anotherRequestReads());
     }
 
+    /** The database keeps the row of one cache: that is in the log, and another cache is cleared. */
+    #[Test]
+    public function aSecondClearingThatTheDatabaseRefusesIsInTheLogAndStopsNoOtherCache(): void
+    {
+        $external = wp_using_ext_object_cache(false);
+        $logger = new RecordingLogger();
+        $refused = new WpObjectCacheAdapter('late_refused');
+        $refused->setLogger($logger);
+        $guarded = GuardedPool::over($refused, transaction: new OpenTransaction(fn (): AfterCommitQueue => AfterCommit::queue($this->wpdb)));
+
+        try {
+            $this->wpdb->query('START TRANSACTION');
+            $this->manager->executeAtomic(function () use ($guarded): void {
+                $guarded->deleteItem('name');
+                $this->change();
+            });
+            self::assertSame('old', $this->anotherRequestReads());
+            $this->wpdb->query('COMMIT');
+            self::assertSame([], $logger->records);
+            $back = new WpObjectCacheAdapter('late_refused');
+            self::assertTrue($back->save($back->getItem('name')->set('old')));
+            $this->holdTheRowsOf('late_refused', ':name');
+
+            $this->manager->executeAtomic(static fn (): null => null);
+
+            self::assertCount(1, $logger->records);
+            self::assertStringContainsString('Lock wait timeout exceeded', $logger->records[0]['message']);
+            self::assertSame('new', $this->anotherRequestReads());
+        } finally {
+            $this->letTheRowsGo();
+            (new WpObjectCacheAdapter('late_refused'))->clear();
+            wp_using_ext_object_cache($external);
+        }
+    }
+
     /** A process of its own, to its real end, over a cache in files. */
     #[Test]
     #[DataProvider('endsOfTheRequest')]
@@ -231,7 +271,7 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
         try {
             self::assertStringContainsString('another request read old', $said);
             self::assertSame($when === 'function', str_contains($said, 'and once more old'), $said);
-            self::assertSame($saved, $this->other->get_var("SELECT price FROM {$this->table()}"));
+            self::assertSame($saved, $this->second->get_var("SELECT price FROM {$this->table()}"));
             $item = (new FilesystemAdapter('', 0, $directory))->getItem('price');
             self::assertContains($item->isHit() ? $item->get() : $saved, [$saved], 'the cache has the value of the database, or nothing');
         } finally {
@@ -261,7 +301,7 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
 
     private function anotherRequestReads(): string
     {
-        return $this->cacheOfTheOther->get('price', fn (): string => (string) $this->other->get_var("SELECT price FROM {$this->table()}"));
+        return $this->cacheOfTheOther->get('price', fn (): string => (string) $this->second->get_var("SELECT price FROM {$this->table()}"));
     }
 
     private function table(): string
