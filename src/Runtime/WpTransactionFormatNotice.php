@@ -14,6 +14,7 @@ namespace Middag\WordPress\Runtime;
 
 use Middag\WordPress\Database\SeenTransactionState;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
+use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Support\GlobalsSupport;
 use Middag\WordPress\Support\HookSupport;
 use wpdb;
@@ -26,7 +27,7 @@ use wpdb;
  */
 final readonly class WpTransactionFormatNotice
 {
-    public function __construct(private string $componentName) {}
+    public function __construct(private string $componentName, private string $tablePrefix) {}
 
     public function register(): void
     {
@@ -41,6 +42,10 @@ final readonly class WpTransactionFormatNotice
             return;
         }
 
+        // The state is there only after a plugin builds its adapter, which reads
+        // and writes nothing in the database. Each plugin builds one here, so of
+        // two formats exactly one finds the other, also when nobody saved yet.
+        new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, $this->tablePrefix), null, $this->componentName);
         $seen = SeenTransactionState::on($wpdb);
 
         if ($seen->kept && $seen->version !== WpdbConnectionAdapter::STATE_VERSION) {

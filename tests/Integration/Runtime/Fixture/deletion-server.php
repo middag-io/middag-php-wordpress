@@ -15,11 +15,14 @@ declare(strict_types=1);
 // another plugin has a transaction open when WordPress starts to delete one.
 // With `?format=older` or `?format=unreadable` another plugin keeps the
 // transactions in a format that this version does not know, and a plugin starts.
+// With `?plugins=First,Next` two plugins start in that order, each with its own copy
+// of the library (COPIES), and nobody uses the database.
 // `/nonce?of=<action>` answers with the nonce of a form.
 
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
 use Middag\WordPress\Tests\Integration\Database\Fixture\AcmeTransactionKernel;
+use Middag\WordPress\Tests\Integration\Database\Fixture\RenamedCopies;
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
 
@@ -41,6 +44,19 @@ $GLOBALS['wp_filter'] = [
     'pre_http_request' => [10 => [['function' => static fn (): array => ['headers' => [], 'body' => '', 'response' => ['code' => 503, 'message' => ''], 'cookies' => [], 'filename' => null], 'accepted_args' => 0]]],
     'plugins_loaded' => [10 => [['function' => static function (): void {
         global $wpdb;
+
+        if (isset($_GET['plugins'])) {
+            RenamedCopies::load((string) getenv('COPIES'));
+
+            foreach (explode(',', (string) $_GET['plugins']) as $copy) {
+                $kernel = sprintf('%s\Middag\WordPress\Tests\Integration\Database\Fixture\%sTransactionKernel', $copy, $copy === 'First' ? 'Acme' : 'Other');
+                $kernel::init();
+                $kernel::container();
+            }
+
+            header('X-Plugin-Started: yes');
+            header('X-State: ' . (isset($wpdb->middaglib_transaction_state) ? 'there' : 'none'));
+        }
 
         if (isset($_GET['format'])) {
             $wpdb->middaglib_transaction_state = $_GET['format'] === 'older' ? (object) ['version' => 1, 'depth' => 0, 'ended' => false] : 'x';

@@ -41,7 +41,7 @@ final class WpTransactionFormatNoticeTest extends TestCase
     {
         $GLOBALS['wpdb']->middaglib_transaction_state = $state;
         ob_start();
-        (new WpTransactionFormatNotice('acme'))->render();
+        (new WpTransactionFormatNotice('acme', 'acme_'))->render();
         $html = (string) ob_get_clean();
 
         $shown === null ? self::assertSame('', $html) : self::assertStringContainsString($shown, $html);
@@ -70,6 +70,22 @@ final class WpTransactionFormatNoticeTest extends TestCase
         $GLOBALS['__wp_test_caps'] = ['activate_plugins' => false];
         $this->expectOutputString('');
 
-        (new WpTransactionFormatNotice('acme'))->render();
+        (new WpTransactionFormatNotice('acme', 'acme_'))->render();
+
+        // And it costs them nothing.
+        unset($GLOBALS['wpdb']->middaglib_transaction_state);
+        (new WpTransactionFormatNotice('acme', 'acme_'))->render();
+        self::assertFalse(isset($GLOBALS['wpdb']->middaglib_transaction_state));
+    }
+
+    /** Nobody used the database yet: the notice leaves the state for the next plugin to find, and sends nothing. */
+    #[Test]
+    public function itLeavesTheFormatOfThisPluginForTheNextOne(): void
+    {
+        $this->expectOutputString('');
+        (new WpTransactionFormatNotice('acme', 'acme_'))->render();
+
+        self::assertSame([2, 'acme'], [$GLOBALS['wpdb']->middaglib_transaction_state->version, $GLOBALS['wpdb']->middaglib_transaction_state->by]);
+        self::assertSame([], $GLOBALS['wpdb']->calls);
     }
 }

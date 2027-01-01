@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\WordPress\Tests\Integration\Database\Fixture;
 
 use FilesystemIterator;
+use LogicException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -20,13 +21,14 @@ use SplFileInfo;
 /**
  * Copies of the library with the classes renamed, as the plugins that are
  * distributed carry it: `First\Middag\WordPress\...`, with a framework of its own.
- * `Older` has the database classes of 2.0.0-rc.26, kept in `rc26/`.
+ * `Older` has the database classes of 2.0.0-rc.26, kept in `rc26/`, and `Next`
+ * keeps the transactions in a later format.
  *
  * @internal
  */
 final class RenamedCopies
 {
-    private const array NAMES = ['First', 'Second', 'Older'];
+    private const array NAMES = ['First', 'Second', 'Older', 'Next'];
 
     private const string OLDER = __DIR__ . '/rc26/';
 
@@ -51,7 +53,16 @@ final class RenamedCopies
                         mkdir(\dirname($copy), 0o700, true);
                     }
 
-                    file_put_contents($copy, self::renamed((string) file_get_contents($isOlder ? $older : $file->getPathname()), $name));
+                    $code = self::renamed((string) file_get_contents($isOlder ? $older : $file->getPathname()), $name);
+
+                    if ($name === 'Next' && basename($path) === 'WpdbConnectionAdapter.php') {
+                        $code = str_replace('STATE_VERSION = 2;', 'STATE_VERSION = 3;', $code, $changed);
+                        if ($changed !== 1) {
+                            throw new LogicException('The version of the state is not where the fixture looks for it.');
+                        }
+                    }
+
+                    file_put_contents($copy, $code);
                 }
             }
         }
