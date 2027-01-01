@@ -93,7 +93,8 @@ final class WpSessionStoreRefusedTest extends SessionTestCase
         $this->visit($cookies);
         $storage = $this->logged();
         $this->session($storage)->set('note', 'new');
-        $this->holdTheRowsOf($this->group());
+        // Only the rows of this visitor: the others that the search made may come right after.
+        $this->holdTheRowsOf($this->group(), substr($this->nameOf($cookies[$this->cookieName()]), -40));
         $storage->save();
 
         $cookie = $storage->pendingCookie();
