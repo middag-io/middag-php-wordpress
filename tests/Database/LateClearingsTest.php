@@ -14,6 +14,7 @@ namespace Middag\WordPress\Tests\Database;
 
 use Closure;
 use Middag\WordPress\Database\LateClearings;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -76,6 +77,44 @@ final class LateClearingsTest extends TestCase
 
         self::assertSame(['good'], $this->ran);
         self::assertStringContainsString('the cache is down', (string) file_get_contents($this->log));
+    }
+
+    /**
+     * At the last hook of the request they run, and stay for the last function of the
+     * process when a transaction may still be open.
+     */
+    #[Test]
+    #[DataProvider('ends')]
+    public function theyStayForTheLastFunctionWhileATransactionMayBeOpen(wpdb $wpdb, int $times): void
+    {
+        $late = new LateClearings($wpdb);
+        $late->keep(['prices' => $this->clear('prices')]);
+        ($GLOBALS['__wp_test_actions']['shutdown'][0]['callback'])();
+        self::assertSame(['prices'], $this->ran);
+
+        // What the function of the end of the process does.
+        $late->run();
+        self::assertCount($times, $this->ran);
+    }
+
+    /** @return iterable<string, array{wpdb, int}> */
+    public static function ends(): iterable
+    {
+        yield 'none is open' => [new wpdb(), 1];
+
+        $open = new wpdb();
+        $open->open_elsewhere = true;
+
+        yield 'one is open' => [$open, 2];
+
+        yield 'the server does not say' => [new class extends wpdb {
+            public function query(string $query): bool
+            {
+                $this->last_error = 'Server shutdown in progress';
+
+                return false;
+            }
+        }, 2];
     }
 
     /** A worker where `autocommit` is off never sees the end. */

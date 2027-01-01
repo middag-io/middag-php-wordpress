@@ -40,6 +40,58 @@ final class ServerTransactionTest extends TestCase
         self::assertTrue(ServerTransaction::isOpen($wpdb));
     }
 
+    /** WordPress lists each error of the request. The answer is none, and the others stay. */
+    #[Test]
+    public function onlyTheEntryOfTheQuestionLeavesTheListOfErrors(): void
+    {
+        $wpdb = new class extends wpdb {
+            public function query(string $query): bool|int
+            {
+                $answer = parent::query($query);
+
+                if ($answer === false) {
+                    $GLOBALS['EZSQL_ERROR'][] = ['query' => $query, 'error_str' => $this->last_error];
+                }
+
+                return $answer;
+            }
+        };
+        $wpdb->last_error = 'of other code';
+        $others = [['query' => 'of other code', 'error_str' => 'x'], ['query' => 'RELEASE SAVEPOINT of_other_code', 'error_str' => 'SAVEPOINT of_other_code does not exist'], 'not an entry'];
+        $GLOBALS['EZSQL_ERROR'] = $others;
+
+        try {
+            self::assertFalse(ServerTransaction::isOpen($wpdb));
+            self::assertSame($others, $GLOBALS['EZSQL_ERROR']);
+            self::assertSame('of other code', $wpdb->last_error);
+        } finally {
+            unset($GLOBALS['EZSQL_ERROR']);
+        }
+    }
+
+    /** One line for each request, however many plugins ask. */
+    #[Test]
+    public function autocommitThatIsOffIsToldOnce(): void
+    {
+        $log = (string) tempnam(sys_get_temp_dir(), 'autocommit');
+        $before = ini_set('error_log', $log);
+        $wpdb = new wpdb();
+
+        try {
+            $wpdb->mock_var = '1';
+            self::assertFalse(ServerTransaction::waitsForACommit($wpdb));
+            self::assertSame('', file_get_contents($log));
+
+            $wpdb->mock_var = '0';
+            self::assertTrue(ServerTransaction::waitsForACommit($wpdb));
+            self::assertTrue(ServerTransaction::waitsForACommit($wpdb));
+            self::assertSame(1, substr_count((string) file_get_contents($log), 'turned autocommit off'));
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink($log);
+        }
+    }
+
     /** Nobody knows whether one is open, so nothing that could save it is sent. */
     #[Test]
     #[DataProvider('otherAnswers')]
