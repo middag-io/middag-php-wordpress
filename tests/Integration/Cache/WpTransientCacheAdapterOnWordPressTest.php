@@ -29,6 +29,8 @@ use Symfony\Component\Cache\Adapter\AdapterInterface;
  */
 final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConformanceTestCase
 {
+    use HoldsTheRowsOfAGroup;
+
     private ?bool $external = null;
 
     protected function setUp(): void
@@ -38,6 +40,7 @@ final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConforman
 
     protected function tearDown(): void
     {
+        $this->letTheRowsGo();
         wp_using_ext_object_cache($this->external);
         (new WpObjectCacheAdapter('acme_kit_wp'))->clear();
     }
@@ -45,6 +48,24 @@ final class WpTransientCacheAdapterOnWordPressTest extends CacheAdapterConforman
     protected function createAdapter(): AdapterInterface&CacheItemPoolInterface
     {
         return new WpObjectCacheAdapter('acme_kit_wp');
+    }
+
+    /**
+     * Another connection holds the rows, so the database does not delete them.
+     *
+     * The clause about the pause is not run. It asks for a reading that fails, and
+     * `get_transient()` gives one answer to that and to a value that is not there. To
+     * tell them apart, each of those readings would need one more statement (WP-012).
+     */
+    protected function breakBackend(): ?Closure
+    {
+        if ($this->name() === 'aBackendThatFailedIsNotAskedForAWhile') {
+            return null;
+        }
+
+        $this->holdTheRowsOf('acme_kit_wp');
+
+        return $this->letTheRowsGo(...);
     }
 
     protected function createMisconfigured(): Closure

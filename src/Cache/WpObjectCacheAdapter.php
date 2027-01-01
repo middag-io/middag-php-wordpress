@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\WordPress\Cache;
 
+use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WordPressAdapterException;
+use Middag\WordPress\Support\GlobalsSupport;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
 use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
 use Throwable;
+use wpdb;
 
 /**
  * PSR-6 cache pool over the WordPress object cache or, without a persistent
@@ -73,6 +76,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /** Whether the server took an entry in this request: a reading that finds nothing does not ask again. */
     private bool $answered = false;
 
+    /** Why the database did not write a transient, since the last clearing began. */
+    private ?Throwable $refusal = null;
+
     private readonly DefaultMarshaller $marshaller;
 
     /**
@@ -108,13 +114,29 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     public function clear(string $prefix = ''): bool
     {
+        $this->refusal = null;
+
         try {
-            return parent::clear($prefix);
+            $cleared = parent::clear($prefix);
+
+            return !$this->wasRefused('Failed to clear the cache') && $cleared;
         } catch (WordPressAdapterException $exception) {
             CacheItem::log($this->logger, 'Failed to clear the cache: ' . $exception->getMessage(), ['exception' => $exception, 'cache-adapter' => self::class]);
 
             return false;
         }
+    }
+
+    /**
+     * False when the database kept one of them: its old value is still read, here
+     * and in the other processes, until it expires or is cleared again.
+     */
+    public function deleteItems(array $keys): bool
+    {
+        $this->refusal = null;
+        $deleted = parent::deleteItems($keys);
+
+        return !$this->wasRefused('Failed to delete from the cache') && $deleted;
     }
 
     protected function doFetch(array $ids): iterable
@@ -153,7 +175,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
                     $this->assertAnswers();
                 }
             } else {
-                delete_transient($this->transientName($id));
+                // An exception here would make Symfony send each one again, and wait again for a row that is locked.
+                if (!delete_transient($this->transientName($id))) {
+                    $this->refusal ??= $this->causeOfTheDatabase();
+                }
             }
         }
 
@@ -199,6 +224,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
                 // A lifetime of 0 would make set_transient() autoload the row.
                 $saved = set_transient($name, $wrapped, $lifetime > 0 ? $lifetime : $this->noExpiryTransientLifetime);
 
+                if (!$saved) {
+                    $this->refusal ??= $this->causeOfTheDatabase();
+                }
+
                 // update_option() answers false when the value is unchanged.
                 if (!$saved && get_transient($name) === $wrapped) {
                     $saved = true;
@@ -225,6 +254,34 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             : self::TRANSIENT_NAME_LIMIT - strlen($this->group) - 1;
 
         return parent::getId($key, $namespace);
+    }
+
+    /**
+     * Says to the log why the database did not clear. The exception goes with it,
+     * so whoever guards the pool clears again later.
+     */
+    private function wasRefused(string $what): bool
+    {
+        if (!$this->refusal instanceof Throwable) {
+            return false;
+        }
+
+        CacheItem::log($this->logger, $what . ': ' . $this->refusal->getMessage(), ['exception' => $this->refusal, 'cache-adapter' => self::class]);
+
+        return true;
+    }
+
+    /**
+     * WordPress answers false for a transient that is not there, for a value that is
+     * the same, and for a statement that failed. `$wpdb` empties its error before
+     * each statement, so what is there now is of the last one. While WordPress is
+     * installed, a transient never reaches the database.
+     */
+    private function causeOfTheDatabase(): ?Throwable
+    {
+        $wpdb = GlobalsSupport::wpdb();
+
+        return $wpdb instanceof wpdb && !wp_installing() ? WpDatabaseError::cause($wpdb) : null;
     }
 
     private function usesObjectCache(): bool

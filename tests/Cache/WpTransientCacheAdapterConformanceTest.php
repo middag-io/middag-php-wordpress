@@ -17,6 +17,7 @@ use Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase;
 use Middag\WordPress\Cache\WpObjectCacheAdapter;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
+use wpdb;
 
 /**
  * The cache kit (FW-024) on the transient backend: no persistent object
@@ -44,6 +45,27 @@ final class WpTransientCacheAdapterConformanceTest extends CacheAdapterConforman
     protected function createAdapter(): AdapterInterface&CacheItemPoolInterface
     {
         return new WpObjectCacheAdapter('acme_kit');
+    }
+
+    /**
+     * The database keeps the row that it is asked to delete.
+     *
+     * The clause about the pause is not run. It asks for a reading that fails, and
+     * `get_transient()` gives one answer to that and to a value that is not there. To
+     * tell them apart, each of those readings would need one more statement (WP-012).
+     */
+    protected function breakBackend(): ?Closure
+    {
+        if ($this->name() === 'aBackendThatFailedIsNotAskedForAWhile') {
+            return null;
+        }
+
+        $GLOBALS['wpdb'] = new wpdb();
+        $GLOBALS['__wp_test_transient_delete_refused'] = true;
+
+        return static function (): void {
+            $GLOBALS['__wp_test_transient_delete_refused'] = false;
+        };
     }
 
     protected function createMisconfigured(): Closure
