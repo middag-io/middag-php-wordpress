@@ -1527,6 +1527,13 @@ if (!function_exists('delete_transient')) {
         // True: the database keeps the row, as with one that another connection holds.
         $refused = $GLOBALS['__wp_test_transient_delete_refused'] ?? false;
 
+        // WordPress keeps no connection, and says nothing, when it could not open it again.
+        if ($wpdb instanceof wpdb && property_exists($wpdb, 'dbh') && $wpdb->dbh === null) {
+            $wpdb->last_error = '';
+
+            return false;
+        }
+
         if ($wpdb instanceof wpdb) {
             $wpdb->last_error = $refused ? 'Lock wait timeout exceeded; try restarting transaction' : '';
         }

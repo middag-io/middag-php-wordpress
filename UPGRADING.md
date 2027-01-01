@@ -38,7 +38,8 @@ What changes in this version:
   - A change of the tables, and `WpKernel::uninstall()`, are refused there too.
   - With `SET autocommit = 0` a transaction is always open. There the work of `afterCommit()` never runs, and a change of the tables is sent, which saves what is open. The log says both.
   - In a test of `WP_UnitTestCase`, the rows of your plugin are undone after each test, and the work of `afterCommit()` does not run.
-- `deleteItem()`, `deleteItems()` and `clear()` of the cache on transients answer `false` when the database kept the row, such as one that another connection holds. They answered `true`. The log has the cause. `DebugSwitch::turnOff()` throws then. A process that goes on, such as a worker, clears again after the pause of the cache. A short request does not, and the old value may be read until it expires.
+- `deleteItem()`, `deleteItems()` and `clear()` of the cache on transients answer `false` when the database kept the row, such as one that another connection holds. They answered `true`. The log has the cause. `DebugSwitch::turnOff()` throws then. The other entries are cleared. A process that goes on, such as a worker, tries that one again after 30 seconds, at its next write or clearing in the cache. A short request does not, and neither does a worker that only reads, and the old value may be read until it expires.
+- A clearing on transients answers `false` when the connection to the database is lost, and the cache is not asked for 30 seconds. **The answer changed:** it was `true`, and the log had nothing. The first reading after those 30 seconds clears first what was not cleared, and may wait for a row that another connection holds.
 - `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.
 
 ### 2.0.0-rc.27

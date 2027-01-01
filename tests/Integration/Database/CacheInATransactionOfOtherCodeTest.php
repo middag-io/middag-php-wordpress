@@ -222,9 +222,9 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
         self::assertSame('new', $this->anotherRequestReads());
     }
 
-    /** The database keeps the row of one cache: that is in the log, and another cache is cleared. */
+    /** The database keeps one row: that is in the log, and the others of the same cache and of another one are cleared. */
     #[Test]
-    public function aSecondClearingThatTheDatabaseRefusesIsInTheLogAndStopsNoOtherCache(): void
+    public function aSecondClearingThatTheDatabaseRefusesIsInTheLogAndStopsNoOther(): void
     {
         $external = wp_using_ext_object_cache(false);
         $logger = new RecordingLogger();
@@ -236,6 +236,7 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
             $this->wpdb->query('START TRANSACTION');
             $this->manager->executeAtomic(function () use ($guarded): void {
                 $guarded->deleteItem('name');
+                $guarded->deleteItem('free');
                 $this->change();
             });
             self::assertSame('old', $this->anotherRequestReads());
@@ -243,12 +244,17 @@ final class CacheInATransactionOfOtherCodeTest extends TestCase
             self::assertSame([], $logger->records);
             $back = new WpObjectCacheAdapter('late_refused');
             self::assertTrue($back->save($back->getItem('name')->set('old')));
+            self::assertTrue($back->save($back->getItem('free')->set('old')));
             $this->holdTheRowsOf('late_refused', ':name');
 
             $this->manager->executeAtomic(static fn (): null => null);
 
             self::assertCount(1, $logger->records);
             self::assertStringContainsString('Lock wait timeout exceeded', $logger->records[0]['message']);
+            wp_cache_flush();
+            $read = new WpObjectCacheAdapter('late_refused');
+            self::assertTrue($read->hasItem('name'));
+            self::assertFalse($read->hasItem('free'));
             self::assertSame('new', $this->anotherRequestReads());
         } finally {
             $this->letTheRowsGo();
