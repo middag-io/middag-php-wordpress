@@ -86,7 +86,8 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   `Http\Controller\AbstractWpRestController`. Their overridable signatures
   change only in a MAJOR. `Runtime\WpKernel` is extended too, by the plugin's
   `final class Kernel`, and is `@api`: its public and protected members
-  change only in a MAJOR.
+  change only in a MAJOR, except the ones marked `@internal`, which only the
+  library calls (`isUninstalling()` is one).
 - **Host wrappers carry the full promise.** An `@api` class that wraps a
   WordPress API is an extension point only where the adapter names it as one,
   and it carries the full `@api` promise. When the host changes that API, a

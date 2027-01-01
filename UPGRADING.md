@@ -14,17 +14,23 @@ The 2.0 line is not stable yet, and a release candidate may change the
 
 ### 2.0.0-rc.28
 
-Needs `middag-io/framework` 2.0.0-rc.50. **Update together all the plugins of a site that carry
-this library.** A plugin with a release candidate from before this one and a plugin with this one
-still work side by side, but only the first that starts in a request opens transactions: the other
-one gets a `WordPressDatabaseException` that says to update the two, and the administration
-shows it.
+Needs `middag-io/framework` 2.0.0-rc.50.
+
+**You must update all the plugins of a site that carry this library in the same window.** The
+format of the shared transactions changes here, and does not change again in the 2.x. While a plugin
+with a release candidate from before this one is active beside a plugin with this one:
+
+- Only one of the two opens transactions: in each request, the one that uses the database through the library first. The other one reads and writes, and gets a `WordPressDatabaseException` when it opens one. So the plugin that is refused may change from one request to the next.
+- The administration may show nothing. This version finds an older plugin only after that one used the database through the library in the same request, and an older one has no notice. Its message says that the state "was left by another copy of middag-io/wordpress".
+- An older plugin that changes a table inside a transaction of a plugin with this version saves that transaction half way. The plugin with this version then says that part of the work may be saved.
+
+What changes in this version:
 
 - An e-mail and a call to another system are refused also inside the transaction of another plugin, and the cache respects it. Use `afterCommit()`, or a message to a queue in the same database.
 - `WpDbDeltaSchemaBuilderAdapter` and `WpSchemaUpgrader` refuse with `WpTransactionOpenException` while a transaction is open, of your plugin or of another one. Before, the change of the tables saved that transaction half way. Change the tables outside a transaction.
 - A page that starts while a transaction is open does not upgrade the tables: the plugin starts with the ones of before, the log says so, and the next request upgrades them.
 - `WpKernel::uninstall()` is refused before its first step while another plugin saves. Nothing is removed, and the administrator reads to try again. Call it from `uninstall.php`, and not with `register_uninstall_hook()`, which does not run it again.
-- When the work of a transaction fails and the server had already ended that transaction, a `WordPressDatabaseException` says that part of the work may be saved. The failure of the work is among its previous ones. Before, you got that failure alone.
+- When the work of a transaction fails and the server had already ended that transaction, a `WordPressDatabaseException` says that part of the work may be saved. The failure of the work is among its previous ones. Before, you got that failure alone. When the library knew it before and your code throws an exception of its own, that exception reaches you as it is, and the log of errors says it.
 - `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.
 
 ### 2.0.0-rc.27
