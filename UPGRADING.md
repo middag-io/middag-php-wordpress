@@ -35,7 +35,7 @@ What changes in this version:
   - The work of `afterCommit()` does not run there, inside or outside a `transaction()` of yours, and the log names your plugin. Outside one, it ran at once. Send a message to a queue in the same database, which is saved or undone with the rest.
   - When that transaction ends before your work, you get a `WpOuterTransactionEndedException`, from `executeGraceful()` too. Let it pass: part of the work may be saved.
   - A change of the tables, and `WpKernel::uninstall()`, are refused there too.
-  - With `SET autocommit = 0` a transaction is always open. There a change of the tables is sent, which saves what is open, and the log warns once for each request.
+  - With `SET autocommit = 0` a transaction is always open. There the work of `afterCommit()` never runs, and a change of the tables is sent, which saves what is open. The log says both.
   - In a test of `WP_UnitTestCase`, the rows of your plugin are undone after each test, and the work of `afterCommit()` does not run.
 - `middaglib_transaction_state` of `$wpdb` has `version` 2, and `middaglib_after_commit` and `middaglib_transaction_boundaries` are gone. Nothing outside the library writes them.
 
