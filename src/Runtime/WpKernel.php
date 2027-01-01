@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -47,6 +47,7 @@ use Middag\WordPress\Bus\WpMessengerUninstaller;
 use Middag\WordPress\Bus\WpRecurringScheduler;
 use Middag\WordPress\Bus\WpRedelivery;
 use Middag\WordPress\Cron\CronEventMemory;
+use Middag\WordPress\Database\DdlGuard;
 use Middag\WordPress\Database\Schema\WpSchemaUpgrader;
 use Middag\WordPress\Database\Schema\WpSchemaUpgradeRunningException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
@@ -55,6 +56,7 @@ use Middag\WordPress\Diagnostics\Contract\DiagnosticCheckInterface;
 use Middag\WordPress\Diagnostics\FailureTableCheck;
 use Middag\WordPress\Diagnostics\PermalinkStructureCheck;
 use Middag\WordPress\Exception\KernelBootException;
+use Middag\WordPress\Exception\WpTransactionOpenException;
 use Middag\WordPress\Http\Auth\WpBearerTokenCheck;
 use Middag\WordPress\Http\Routing\PublicRouteRegistrar;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
@@ -128,6 +130,9 @@ abstract class WpKernel implements HostKernelInterface
 
     /** Whether the fatal error guard of this process was registered (WP-009, rule 16). */
     private static bool $shutdownGuard = false;
+
+    /** @var array<string, true> the plugins whose uninstall runs now, by table prefix */
+    private static array $uninstalling = [];
 
     private ?ContainerInterface $container = null;
 
@@ -370,41 +375,29 @@ abstract class WpKernel implements HostKernelInterface
      * sweep. On a network, a site that fails is logged and the next one runs;
      * on a single install the failure reaches WordPress. It removes the sessions of the plugin, and the version of its tables when none of them is left. It keeps the protected store (`WpPrivateFilesystem`): the files
      * are the plugin's data, which only the plugin may decide to delete.
+     *
+     * While a transaction is open, of this plugin or of another one, it is
+     * refused before its first step: nothing is removed, the request ends with a
+     * message that says to try again, and the next deletion runs it. Call it
+     * from `uninstall.php`: with `register_uninstall_hook()` WordPress forgets the
+     * plugin before the call, and the next deletion would not run it.
      */
     final public static function uninstall(): void
     {
         $options = self::pluginOptions();
+        $wpdb = GlobalsSupport::wpdb();
 
-        // Only a plugin that lists an uninstall entry boots, and it boots
-        // first: the boot runs the schema step and schedules the session
-        // sweep, so the cleanup that follows removes what it wrote.
-        if (\in_array(PluginUninstallInterface::class, static::hostEntries(), true)) {
-            self::runUninstallEntry($options);
-        }
-
-        // The plugin's files are shared by every network of the install.
-        $sites = self::sitesOf(NetworkSupport::EVERY_NETWORK);
-
-        if ($sites === []) {
-            self::uninstallSite($options);
-
-            return;
-        }
-
-        foreach ($sites as $siteId) {
-            // WordPress deletes the plugin after this request, so a site that
-            // is not cleaned now never is: one that fails does not keep the
-            // others from it.
-            try {
-                NetworkSupport::onSite($siteId, static fn () => self::uninstallSite($options));
-            } catch (Throwable $throwable) {
-                LoggerWithoutContainer::create()->error('The uninstall of the plugin {plugin} failed on the site {site}; the next sites go on: {exception}', [
-                    'plugin' => $options->componentName,
-                    'site' => $siteId,
-                    'exception' => $throwable,
-                ]);
+        // Before the first step: later a refusal would come with a part of the
+        // plugin already removed.
+        try {
+            if ($wpdb instanceof wpdb) {
+                DdlGuard::look($wpdb, $options->tablePrefix, 'The uninstall', true);
             }
+        } catch (WpTransactionOpenException $wpTransactionOpenException) {
+            (new WpUninstallRefusal($options->componentName, $options->pluginFile))->stop($wpTransactionOpenException);
         }
+
+        self::duringUninstall($options->tablePrefix, static fn () => self::uninstallEverySite($options));
     }
 
     /**
@@ -423,6 +416,7 @@ abstract class WpKernel implements HostKernelInterface
         self::$serving = null;
         self::$mainHandled = false;
         self::$shutdownGuard = false;
+        self::$uninstalling = [];
         WpRequestId::reset();
     }
 
@@ -464,6 +458,17 @@ abstract class WpKernel implements HostKernelInterface
         self::$shutdownGuard = true;
 
         return true;
+    }
+
+    /**
+     * Whether the uninstall of the plugin with this table prefix runs now. It is
+     * of this copy of the library and of that plugin only.
+     *
+     * @internal called by {@see DdlGuard}
+     */
+    final public static function isUninstalling(string $tablePrefix): bool
+    {
+        return isset(self::$uninstalling[$tablePrefix]);
     }
 
     /**
@@ -730,6 +735,55 @@ abstract class WpKernel implements HostKernelInterface
     }
 
     /**
+     * @param callable(): void $work
+     */
+    private static function duringUninstall(string $tablePrefix, callable $work): void
+    {
+        $before = self::$uninstalling;
+        self::$uninstalling[$tablePrefix] = true;
+
+        try {
+            $work();
+        } finally {
+            self::$uninstalling = $before;
+        }
+    }
+
+    private static function uninstallEverySite(WpPluginOptions $options): void
+    {
+        // Only a plugin that lists an uninstall entry boots, and it boots
+        // first: the boot runs the schema step and schedules the session
+        // sweep, so the cleanup that follows removes what it wrote.
+        if (\in_array(PluginUninstallInterface::class, static::hostEntries(), true)) {
+            self::runUninstallEntry($options);
+        }
+
+        // The plugin's files are shared by every network of the install.
+        $sites = self::sitesOf(NetworkSupport::EVERY_NETWORK);
+
+        if ($sites === []) {
+            self::uninstallSite($options);
+
+            return;
+        }
+
+        foreach ($sites as $siteId) {
+            // WordPress deletes the plugin after this request, so a site that
+            // is not cleaned now never is: one that fails does not keep the
+            // others from it.
+            try {
+                NetworkSupport::onSite($siteId, static fn () => self::uninstallSite($options));
+            } catch (Throwable $throwable) {
+                LoggerWithoutContainer::create()->error('The uninstall of the plugin {plugin} failed on the site {site}; the next sites go on: {exception}', [
+                    'plugin' => $options->componentName,
+                    'site' => $siteId,
+                    'exception' => $throwable,
+                ]);
+            }
+        }
+    }
+
+    /**
      * The uninstall of the current site: the cleanup that needs no container,
      * the plugin's step, and then what a boot during it may have written, which
      * goes also when that step throws: the session sweep, the sessions and, when
@@ -821,7 +875,8 @@ abstract class WpKernel implements HostKernelInterface
 
         HookSupport::addAction('wp_uninitialize_site', static function (object $site) use ($options, $failures): void {
             $siteId = self::siteId($site);
-            NetworkSupport::onSite($siteId, static fn () => self::removeWithoutContainer($options));
+            // WordPress drops the tables of the site in this request, whatever is answered here.
+            NetworkSupport::onSite($siteId, static fn () => self::duringUninstall($options->tablePrefix, static fn () => self::removeWithoutContainer($options)));
             $failures->clear([$siteId]);
         }, 5);
 
@@ -931,7 +986,7 @@ abstract class WpKernel implements HostKernelInterface
      */
     private static function removeWithoutContainer(WpPluginOptions $options): void
     {
-        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable);
+        WpMessengerUninstaller::uninstall($options->componentName, $options->failureTable, $options->tablePrefix);
         (new CronEventMemory($options->componentName))->removeEvents();
         self::lifecycleCache($options)?->remove();
         delete_option(self::rewriteFingerprintOption($options));
@@ -1010,19 +1065,21 @@ abstract class WpKernel implements HostKernelInterface
         $notice->reconcile((new LibraryVersionGuard(LoggerWithoutContainer::create(), $notice))->check($options->componentName, $this->vendorDirectory($options)));
 
         (new WpTestSiteNotice($options->componentName, WpEnvironment::hint()))->register();
+        (new WpTransactionFormatNotice($options->componentName, $options->tablePrefix))->register();
 
         // 3. Schema upgrade, before any hook is added. A page does not wait for
         //    the upgrade of another request, and does not stop for it.
         try {
             self::upgradeSchema($options);
         } catch (WpSchemaUpgradeRunningException) {
-            $told = $options->componentName . '_upgrade_told';
-
-            // Every page of the site passes here until the upgrade ends.
-            if (TransientSupport::get($told) === false) {
-                TransientSupport::set($told, 1, 60);
-                LoggerWithoutContainer::create()->warning('The plugin {plugin} started with its tables of before: another request or command is upgrading them.', ['plugin' => static::class]);
+            self::tellTablesOfBefore($options, 'another request or command is upgrading them');
+        } catch (WpTransactionOpenException $wpTransactionOpenException) {
+            // Past the start, it is the plugin's own step that left one open.
+            if (!$wpTransactionOpenException->nothingDone) {
+                throw $wpTransactionOpenException;
             }
+
+            self::tellTablesOfBefore($options, 'a transaction is open, and the upgrade would save it before its end');
         }
 
         // 4. Container: the component context, then the build.
@@ -1382,6 +1439,20 @@ abstract class WpKernel implements HostKernelInterface
         static::facadeBase()::setFacadeContainer(null);
         static::modelBase()::resetSlot();
         $this->slotsBound = false;
+    }
+
+    /**
+     * Every page of the site passes here until the upgrade ends, so the log
+     * gets one line for each minute.
+     */
+    private static function tellTablesOfBefore(WpPluginOptions $options, string $why): void
+    {
+        $told = $options->componentName . '_upgrade_told';
+
+        if (TransientSupport::get($told) === false) {
+            TransientSupport::set($told, 1, 60);
+            LoggerWithoutContainer::create()->warning('The plugin {plugin} started with its tables of before: {why}.', ['plugin' => static::class, 'why' => $why]);
+        }
     }
 
     private static function upgradeSchema(WpPluginOptions $options): void

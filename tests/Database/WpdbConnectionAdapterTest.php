@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -487,7 +487,7 @@ final class WpdbConnectionAdapterTest extends TestCase
         self::assertSame($failure, $thrown);
 
         self::assertSame(
-            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK']],
+            [['START TRANSACTION'], ['SAVEPOINT wp_adapter_sp_0'], ['SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_1'], ['ROLLBACK TO SAVEPOINT wp_adapter_sp_0'], ['ROLLBACK']],
             array_column($this->wpdb->calls, 'args'),
         );
     }
@@ -830,6 +830,6 @@ final class WpdbConnectionAdapterTest extends TestCase
 
         self::assertSame([1, 2, 1], $seen);
         self::assertSame(0, $this->adapter->transactionDepth());
-        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK'], $this->wpdb->sent);
+        self::assertSame(['START TRANSACTION', 'SAVEPOINT wp_adapter_sp_0', 'SAVEPOINT wp_adapter_sp_1', 'RELEASE SAVEPOINT wp_adapter_sp_1', 'SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_1', 'ROLLBACK TO SAVEPOINT wp_adapter_sp_0', 'ROLLBACK'], $this->wpdb->sent);
     }
 }

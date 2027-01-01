@@ -6,12 +6,13 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
 namespace Middag\WordPress\Tests\Integration\Database;
 
+use Closure;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpTableNames;
@@ -469,6 +470,124 @@ final class WpTransactionManagerIntegrationTest extends TestCase
 
         self::assertSame(0, $this->connection->transactionDepth());
         self::assertSame(['before', 'after'], $this->labels());
+    }
+
+    /**
+     * A statement sent past the library ended the transaction, and then the work
+     * failed: who called has to know that part may be saved.
+     *
+     * @param list<string> $saved
+     */
+    #[Test]
+    #[DataProvider('directStatements')]
+    public function aFailureAfterADirectStatementSaysThatPartMayBeSaved(string $sql, array $saved): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $shown = $this->wpdb->suppress_errors();
+
+        try {
+            $failure = $manager->executeGraceful(function () use ($sql): never {
+                $this->connection->insert('items', ['label' => 'before']);
+                $this->wpdb->query(sprintf($sql, $this->table()));
+
+                throw new RuntimeException('the work');
+            });
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        self::assertInstanceOf(WordPressDatabaseException::class, $failure);
+        self::assertStringContainsString('part of the work may be saved', $failure->getMessage());
+        self::assertSame(\count($saved), $this->countOnASecondConnection());
+        self::assertSame($saved, $this->labels());
+        self::assertSame(0, $this->connection->transactionDepth());
+
+        // The connection is whole again.
+        $manager->executeAtomic(fn (): int => $this->connection->insert('items', ['label' => 'next']));
+        self::assertSame([...$saved, 'next'], $this->labels());
+    }
+
+    /** @return iterable<string, array{string, list<string>}> */
+    public static function directStatements(): iterable
+    {
+        yield 'START TRANSACTION' => ['START TRANSACTION', ['before']];
+
+        yield 'COMMIT' => ['COMMIT', ['before']];
+
+        yield 'ROLLBACK' => ['ROLLBACK', []];
+
+        yield 'ALTER TABLE' => ["ALTER TABLE %s COMMENT = 'x'", ['before']];
+    }
+
+    /**
+     * The failure is in an inner boundary, which knows it, and the outer work
+     * may answer in its own way: who called, or the log, still says it.
+     */
+    #[Test]
+    #[DataProvider('answersOfTheOuterWork')]
+    public function aFailureInsideAfterADirectStatementIsNeverSilent(Closure $answer, string $message, bool $isInTheLog): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $other = new WpTransactionManager(new WpdbConnectionAdapter($this->wpdb, new WpTableNames($this->wpdb, 'other_')), new NullLogger());
+        $shown = $this->wpdb->suppress_errors();
+        $log = (string) tempnam(sys_get_temp_dir(), 'silent');
+        $before = ini_set('error_log', $log);
+        $inner = null;
+
+        try {
+            $failure = $manager->executeGraceful(function () use ($other, $answer, &$inner): void {
+                $this->connection->insert('items', ['label' => 'before']);
+
+                try {
+                    $other->executeAtomic(function (): never {
+                        $this->wpdb->query("ALTER TABLE {$this->table()} COMMENT = 'x'");
+
+                        throw new RuntimeException('the inner work');
+                    });
+                } catch (Throwable $throwable) {
+                    $inner = $throwable;
+                    $answer($throwable);
+                }
+            });
+        } finally {
+            ini_set('error_log', (string) $before);
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        $logged = (string) file_get_contents($log);
+        unlink($log);
+        self::assertInstanceOf(WordPressDatabaseException::class, $inner);
+        self::assertStringContainsString('part of the work may be saved', $inner->getMessage());
+        self::assertInstanceOf(Throwable::class, $failure);
+        self::assertStringContainsString($message, $failure->getMessage());
+        self::assertSame($isInTheLog ? 1 : 0, substr_count($logged, 'Part of the work may be saved. Look before you do it again'), $logged);
+        self::assertSame(['before'], $this->labels());
+    }
+
+    /** @return iterable<string, array{Closure(Throwable): void, string, bool}> */
+    public static function answersOfTheOuterWork(): iterable
+    {
+        yield 'it lets the failure pass' => [static fn (Throwable $failure): never => throw $failure, 'part of the work may be saved', false];
+
+        yield 'it throws its own' => [static fn (Throwable $failure): never => throw new RuntimeException('of the application', 0, $failure), 'of the application', true];
+
+        yield 'it goes on' => [static fn (Throwable $failure): null => null, 'may be committed', false];
+    }
+
+    /**
+     * Known defect (#254): the START TRANSACTION of the library saves what the
+     * other had open, and its ROLLBACK does nothing any more.
+     */
+    #[Test]
+    public function knownDefectATransactionThatSomebodyElseOpenedIsSavedByTheOneOfTheLibrary(): void
+    {
+        $this->wpdb->query('START TRANSACTION');
+        $this->wpdb->query("INSERT INTO {$this->table()} (label) VALUES ('of the other')");
+
+        (new WpTransactionManager($this->connection, new NullLogger()))->executeGraceful(static fn (): never => throw new RuntimeException('ours'));
+        $this->wpdb->query('ROLLBACK');
+
+        self::assertSame(['of the other'], $this->labels());
     }
 
     #[Test]

@@ -31,3 +31,6 @@ wordpress.org                   # WordPress releases of the integration set-up
 developer.wordpress.org         # the WordPress reference cited by the PHPStan stubs
 make.wordpress.org              # the WP-CLI reference cited by the PHPStan stubs
 actionscheduler.org             # the Action Scheduler reference cited by the PHPStan stubs
+
+# --- Tests
+93.184.215.14                   # the other system of a test: the HTTP client refuses a documentation address, and the local proxy of the test answers, so no request leaves the machine

@@ -86,7 +86,8 @@ WooCommerce value objects `Domain\WooCommerce\OrderReference` and
   `Http\Controller\AbstractWpRestController`. Their overridable signatures
   change only in a MAJOR. `Runtime\WpKernel` is extended too, by the plugin's
   `final class Kernel`, and is `@api`: its public and protected members
-  change only in a MAJOR.
+  change only in a MAJOR, except the ones marked `@internal`, which only the
+  library calls (`isUninstalling()` is one).
 - **Host wrappers carry the full promise.** An `@api` class that wraps a
   WordPress API is an extension point only where the adapter names it as one,
   and it carries the full `@api` promise. When the host changes that API, a
@@ -122,6 +123,14 @@ runs the plugin's static `onActivate()`. `deactivate()` runs the plugin's
 static `onDeactivate()` after its own. `uninstall()` runs the library's
 container-free cleanup, then the plugin's static `onUninstall()`. None of these
 hooks reads the container.
+
+While a transaction is open, of this plugin or of another one, `uninstall()` is
+refused before its first step: nothing is removed on any site, the administrator
+reads to try again, and the next deletion runs it whole. From its first step on, a
+change of the tables of the plugin is sent with a warning in the log, whatever is
+open, because WordPress deletes the plugin after it. Call it from `uninstall.php`:
+with `register_uninstall_hook()` WordPress forgets the plugin before the call, so
+after a refusal the next deletion does not run it, and the tables stay.
 
 On multisite the lifecycle covers every site the plugin is on (WP-011,
 "Multisite"): `activate()` and `deactivate()` take the `$networkWide` that
@@ -924,13 +933,28 @@ What a plugin built on this adapter does when it moves to the kernel:
   yours is a savepoint and commits with yours. `afterCommit()` keeps a work
   for after the outermost commit, whichever plugin opened it. The copies of this package
   that the plugins on a site bundle share that state through the
-  `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with
-  `version` (1), `depth`, `ended`, `session` and `rollbackOnTimeout`; this
-  shape is part of the promise, and a change of it raises `version`. An
-  adapter that finds a state of another version there, or another value,
-  leaves it as it is and opens no boundary (it throws
-  `WordPressDatabaseException`), since the copy that left it may hold an
-  open transaction. `executeGraceful()` refuses
+  `middaglib_transaction_state` property of `$wpdb`, a `stdClass` with only
+  the types of PHP: `version` (2), `by`, `depth`, `ended`, `session`,
+  `rollbackOnTimeout`, `joined`, `frames`, `works`, `running` and
+  `listeners` (the shape is on `WpdbConnectionAdapter`). It is part of the
+  promise: it does not change in the 2.x, and `version`, `depth`, `ended` and
+  `by` keep their name and meaning in every version. Only the library writes
+  it. Through `listeners` each copy knows when a boundary of another one opens
+  and ends, so an e-mail, a call to another system and the cache of your
+  plugin respect the transaction of another plugin too.
+  Beside a state of another version, or another value, an adapter writes
+  nothing there and opens no boundary (it throws
+  `WordPressDatabaseException`, which says to update the two plugins, and the
+  administration shows it), since the copy that left it may hold an open
+  transaction. A plain write is still sent, as a part of what is open, unless
+  the server ended that transaction or the state cannot be read; the work of
+  `afterCommit()` does not run while something may be open, and the log says
+  so. A change of the tables while a transaction is open, of your plugin or of
+  another one, is refused: `execute()` as said below, and
+  `WpDbDeltaSchemaBuilderAdapter` and `WpSchemaUpgrader` with
+  `WpTransactionOpenException`, because the server would save that transaction.
+  When the work fails and the server had already ended the transaction, the
+  exception says that part of the work may be saved. `executeGraceful()` refuses
   an operation that returns a `Throwable` with a `LogicException`. When the
   server ends the transaction (a deadlock, MariaDB's record changed since
   last read (1020), DDL, a lock wait timeout when
@@ -1499,7 +1523,9 @@ entry's own gate is a typed 401 or 403 rendered by the kernel's renderer
 (`Admin\AdminXhrRefusalTest::anXhrRefusalIsATypedErrorAndNeverWpDie`).
 `WpCallbackGate::enforce()` ends a refused `admin_post_*` or `wp_ajax_*`
 handler with `wp_die()`, which picks the format for the request type, because
-such a handler has no response to return.
+such a handler has no response to return. A form larger than `post_max_size` is a
+413 there, unless the action is `#[Csrf(disabled: true)]`: a callback that asks for
+no token receives it with no fields.
 
 WordPress-native behaviour that stays on REST: the REST server matches the route and
 answers an `OPTIONS` that is no CORS preflight itself, before any permission
@@ -2094,6 +2120,7 @@ Every type tagged `@api` in `src/`, by namespace.
 - `Middag\WordPress\Exception\WordPressConfigurationException`
 - `Middag\WordPress\Exception\WordPressDatabaseException`
 - `Middag\WordPress\Exception\WpSessionPayloadException`
+- `Middag\WordPress\Exception\WpTransactionOpenException`
 - `Middag\WordPress\Exception\WpTransportException`
 
 ### Filesystem

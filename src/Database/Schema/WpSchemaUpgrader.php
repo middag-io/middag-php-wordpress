@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -18,10 +18,12 @@ use LogicException;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\WordPress\Bus\WpFailureTable;
+use Middag\WordPress\Database\DdlGuard;
 use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpNamedLock;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Exception\WpTransactionOpenException;
 use Middag\WordPress\Persistence\VersionTracker;
 use Middag\WordPress\Runtime\WpKernel;
 use Middag\WordPress\Runtime\WpPluginOptions;
@@ -54,6 +56,7 @@ final readonly class WpSchemaUpgrader
      * @param null|string                  $failureTable  the plugin's failure table, created with the schema (WP-010)
      * @param null|wpdb                    $wpdb          the connection that creates the failure table; required with `$failureTable`
      * @param null|Closure(int, int): void $beforeUpgrade the plugin's own step of an upgrade, with the stored and the target version: it runs inside the lock, before the runner compares and applies anything, and never on an install
+     * @param string                       $tablePrefix   the prefix of the plugin's tables, by which its uninstall is known
      *
      * @throws InvalidArgumentException when the target is lower than 1, or a failure table is given without `$wpdb`
      */
@@ -63,6 +66,7 @@ final readonly class WpSchemaUpgrader
         private ?string $failureTable = null,
         private ?wpdb $wpdb = null,
         private ?Closure $beforeUpgrade = null,
+        private string $tablePrefix = '',
     ) {
         if ($targetVersion < 1) {
             throw new InvalidArgumentException(sprintf('Schema target version must be 1 or more, %d given.', $targetVersion));
@@ -102,12 +106,12 @@ final readonly class WpSchemaUpgrader
         );
 
         $step = $beforeUpgrade instanceof Closure
-            ? static function (int $from, int $to) use ($beforeUpgrade, $wpdb, $tables): void {
-                $beforeUpgrade($from, $to, new WpdbConnectionAdapter($wpdb, $tables));
+            ? static function (int $from, int $to) use ($beforeUpgrade, $wpdb, $tables, $options): void {
+                $beforeUpgrade($from, $to, new WpdbConnectionAdapter($wpdb, $tables, null, $options->componentName));
             }
         : null;
 
-        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb, $step);
+        return new self($runner, $options->schemaVersion, $options->failureTable, $wpdb, $step, $options->tablePrefix);
     }
 
     /**
@@ -120,6 +124,7 @@ final readonly class WpSchemaUpgrader
 
     /**
      * @throws WpSchemaUpgradeRunningException when another request or command runs this upgrade now: nothing was applied
+     * @throws WpTransactionOpenException      when a transaction is open, of this plugin or of another one: refused before the lock (`nothingDone`), or at a table when the plugin's own step left one open
      * @throws LogicException                  when `$wpdb` is not loaded: without it no lock can be taken
      */
     public function run(): void
@@ -129,6 +134,9 @@ final readonly class WpSchemaUpgrader
         if (!$wpdb instanceof wpdb) {
             throw new LogicException('The schema upgrader needs the global $wpdb.');
         }
+
+        // Before the lock, so a refused upgrade changed no table and holds no lock.
+        DdlGuard::look($wpdb, $this->tablePrefix, 'The upgrade of the tables', true);
 
         $lock = $this->runner->lockOptionName();
         $held = $this->acquire($wpdb, $lock);
@@ -209,6 +217,7 @@ final readonly class WpSchemaUpgrader
         }
 
         $name = WpFailureTable::name($this->wpdb, $this->failureTable);
+        DdlGuard::look($this->wpdb, $this->tablePrefix, sprintf('The change of the table %s', $name));
         dbDelta(WpFailureTable::createSql($this->wpdb, $this->failureTable));
         $error = $this->wpdb->last_error === '' ? '.' : ': ' . WpDatabaseError::text($this->wpdb);
 

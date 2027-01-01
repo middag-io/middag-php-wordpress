@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -16,9 +16,11 @@ use InvalidArgumentException;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\WordPress\Database\DdlGuard;
 use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Database\WpSqlIdentifier;
 use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Exception\WpTransactionOpenException;
 use Middag\WordPress\Support\HookSupport;
 use wpdb;
 
@@ -52,6 +54,11 @@ use wpdb;
  * The existence checks use `SHOW TABLES LIKE`, `SHOW COLUMNS` and `SHOW INDEX`
  * with `$wpdb->prepare()` and `$wpdb->esc_like()`. `dropTable()` and its
  * siblings exist for a plugin's `uninstall.php`; no upgrade path calls them.
+ *
+ * Every statement that changes a table is refused with a
+ * {@see WpTransactionOpenException} while a transaction is open, of this plugin
+ * or of another one: the server would save it. In the uninstall of the plugin,
+ * which asks before its first step, it is sent with a warning.
  *
  * Table names given to this adapter are logical only: {@see WpTableNames} makes
  * the physical name, and a name that already carries the prefix is prefixed again.
@@ -283,6 +290,7 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
      */
     private function runDbDelta(string $sql, string $physical, array $sameDefaults): void
     {
+        $this->look($physical);
         $failure = null;
         $watch = function (mixed $query) use (&$failure, $physical, $sameDefaults): mixed {
             $failure ??= $this->failedStatement();
@@ -683,12 +691,21 @@ final readonly class WpDbDeltaSchemaBuilderAdapter implements SchemaBuilderAdapt
 
     private function run(string $sql): void
     {
+        $this->look($sql);
         $this->clearError();
         $this->wpdb->query($sql);
 
         if ($this->wpdb->last_error !== '') {
             throw new MiddagPersistenceException(sprintf('Schema statement failed: %s', WpDatabaseError::text($this->wpdb)));
         }
+    }
+
+    /**
+     * @throws WpTransactionOpenException when a transaction is open: nothing was sent
+     */
+    private function look(string $what): void
+    {
+        DdlGuard::look($this->wpdb, $this->tables->pluginPrefix(), sprintf('The change of the tables (%s)', $what));
     }
 
     private function clearError(): void

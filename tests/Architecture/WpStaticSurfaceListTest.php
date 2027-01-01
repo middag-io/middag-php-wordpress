@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -44,6 +44,7 @@ final class WpStaticSurfaceListTest extends TestCase
         WpKernel::class . '::$serving',
         WpKernel::class . '::$mainHandled',
         WpKernel::class . '::$shutdownGuard',
+        WpKernel::class . '::$uninstalling',
     ];
 
     #[Test]
@@ -83,6 +84,7 @@ final class WpStaticSurfaceListTest extends TestCase
         WpKernel::claimMainRequest('acme');
         WpKernel::claimShutdownGuard();
         WpRequestId::current();
+        (new ReflectionProperty(WpKernel::class, 'uninstalling'))->setValue(null, ['acme_' => true]);
 
         foreach ($initial as $name => [$property, $default]) {
             self::assertNotSame($default, $property->getValue(), $name . ' must be set before the reset.');

@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -37,6 +37,7 @@ final class KernelSignatureTest extends TestCase
      */
     private const array SIGNATURES = [
         'init' => 'final public static init(): void',
+        'isUninstalling' => 'final public static isUninstalling(string $tablePrefix): bool',
         'handle' => 'final public static handle(): void',
         'container' => 'final public static container(): ' . ContainerInterface::class,
         'dispatch' => 'final public static dispatch(object $event, ?string $eventName = NULL): object',

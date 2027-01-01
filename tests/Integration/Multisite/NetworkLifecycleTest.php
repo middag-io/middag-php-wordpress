@@ -6,14 +6,19 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
 namespace Middag\WordPress\Tests\Integration\Multisite;
 
+use Closure;
+use DomainException;
 use Middag\WordPress\Bus\WpRecurringTurnStore;
+use Middag\WordPress\Database\WpdbConnectionAdapter;
 use Middag\WordPress\Database\WpNamedLock;
+use Middag\WordPress\Database\WpTableNames;
+use Middag\WordPress\Exception\WordPressDatabaseException;
 use Middag\WordPress\Http\Session\WpSessionGarbageCollector;
 use Middag\WordPress\Http\Session\WpSessionStorage;
 use Middag\WordPress\Runtime\WpKernel;
@@ -340,6 +345,68 @@ final class NetworkLifecycleTest extends TestCase
         }
 
         self::assertSame(['uninstall@1', 'uninstall@' . $two], array_values(array_filter(NetworkKernel::$sites, static fn (string $call): bool => str_starts_with($call, 'uninstall@'))));
+    }
+
+    #[Test]
+    public function anUninstallWhileAnotherPluginSavesLeavesEverySiteAsItWasAndTheNextOneCleansAll(): void
+    {
+        global $wpdb;
+
+        $two = $this->site('saving');
+        NetworkKernel::activate(true);
+        NetworkKernel::$dropTables = true;
+        $answer = static fn (): Closure => static fn (string $message, string $title, array $arguments): never => throw new DomainException($message, $arguments['response']);
+        add_filter('wp_die_handler', $answer);
+        $other = new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'orders_'));
+
+        try {
+            $other->transaction(NetworkKernel::uninstall(...));
+            self::fail('The uninstall ran in the transaction of another plugin.');
+        } catch (DomainException $refused) {
+            self::assertStringContainsString('Nothing was removed. Try again.', $refused->getMessage());
+            self::assertSame(409, $refused->getCode());
+        } finally {
+            remove_filter('wp_die_handler', $answer);
+        }
+
+        foreach ([1, $two] as $siteId) {
+            self::assertTrue($this->tableExists($siteId, 'netk_notes'), 'the table of the plugin on site ' . $siteId);
+            self::assertTrue($this->tableExists($siteId, 'netk_messenger_failures'), 'the failure table on site ' . $siteId);
+            self::assertNotFalse($this->onSite($siteId, static fn (): false|int => wp_next_scheduled(WpSessionGarbageCollector::hookFor(NetworkKernel::COMPONENT))));
+            self::assertSame('1', (string) $this->onSite($siteId, static fn (): mixed => get_option('netk_schema_version')));
+        }
+
+        self::assertNotContains('uninstall@1', NetworkKernel::$sites);
+
+        NetworkKernel::uninstall();
+
+        foreach ([1, $two] as $siteId) {
+            self::assertFalse($this->tableExists($siteId, 'netk_notes'));
+            self::assertFalse($this->tableExists($siteId, 'netk_messenger_failures'));
+        }
+    }
+
+    /** WordPress drops the tables of the site in the same request, so nothing waits there. */
+    #[Test]
+    public function aSiteDeletedWhileAnotherPluginSavesLosesTheTablesOfThePluginToo(): void
+    {
+        global $wpdb;
+
+        $doomed = $this->site('doomed-saving');
+        NetworkKernel::activate(true);
+        NetworkKernel::init();
+
+        $this->quietly(static function () use ($wpdb, $doomed): void {
+            try {
+                (new WpdbConnectionAdapter($wpdb, new WpTableNames($wpdb, 'orders_')))->transaction(static fn (): mixed => wp_delete_site($doomed));
+            } catch (WordPressDatabaseException) {
+                // The server ended the transaction of the other, which is told.
+            }
+        });
+
+        self::assertNull(get_site($doomed));
+        self::assertFalse($this->tableExists($doomed, 'netk_notes'));
+        self::assertFalse($this->tableExists($doomed, 'netk_messenger_failures'));
     }
 
     #[Test]

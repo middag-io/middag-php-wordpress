@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -117,7 +117,7 @@ final class WpdbThrowingControlStatementTest extends TestCase
         }
 
         self::assertSame(0, $adapter->transactionDepth());
-        self::assertSame(1, count(array_filter($wpdb->sent, static fn (string $sql): bool => str_starts_with($sql, 'ROLLBACK'))));
+        self::assertSame(1, count(array_filter($wpdb->sent, static fn (string $sql): bool => str_starts_with($sql, 'ROLLBACK') && !str_starts_with($sql, 'ROLLBACK TO'))));
     }
 
     private function throwingOn(string $statement): wpdb

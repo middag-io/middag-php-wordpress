@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -151,11 +151,13 @@ final class WpBootstrapTest extends TestCase
         self::assertFalse($definition->isPublic());
 
         $arguments = $definition->getArguments();
-        self::assertCount(2, $arguments);
+        self::assertSame([0, 1, 2, 3], array_keys($arguments), 'by position, for a class that an older copy loaded first');
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(WpBootstrap::WPDB_ID, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);
         self::assertSame(WpTableNames::class, (string) $arguments[1]);
+        self::assertNull($arguments[2]);
+        self::assertSame('acme', $arguments[3], 'the name that the message of another plugin says');
     }
 
     #[Test]

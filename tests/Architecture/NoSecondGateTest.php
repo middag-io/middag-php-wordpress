@@ -6,7 +6,7 @@ declare(strict_types=1);
  * middag-io/wordpress — MIDDAG WordPress adapter.
  *
  * @author      MIDDAG <opensource@middag.io>
- * @copyright   2026 MIDDAG (https://middag.io)
+ * @copyright   2027 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
 
@@ -96,6 +96,7 @@ final class NoSecondGateTest extends TestCase
         'Runtime/WpBootFailureNotice.php' => ['current_user_can'],
         'Runtime/WpContainerCacheNotice.php' => ['current_user_can'],
         'Runtime/WpTestSiteNotice.php' => ['current_user_can'],
+        'Runtime/WpTransactionFormatNotice.php' => ['current_user_can'],
         'Runtime/WpSiteActivationNotice.php' => ['current_user_can'],
         // Rule 24, User: a place of personal data has no action of the plugin, so the
         // capability of WordPress's privacy tool is asked again.
