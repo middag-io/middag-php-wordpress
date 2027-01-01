@@ -147,15 +147,19 @@ final class WpSessionHooksTest extends SessionTestCase
 
         self::assertNull($session->get('planted'), 'the logged-in session does not see the anonymous data');
         self::assertSame(['after' => 'login'], $this->loggedInRecord('alice', $token)['data'][WpSessionStorage::bagKey(self::COMPONENT, 'attributes')] ?? null);
-        self::assertSame(['planted' => 'yes'], $this->anonymousRecord($this->idOf($value))['data'][WpSessionStorage::bagKey(self::COMPONENT, 'attributes')] ?? null, 'the anonymous record got nothing of the login');
+        self::assertNull($this->anonymousRecord($this->idOf($value)), 'the anonymous record is gone');
         self::assertNull($this->subject->pendingCookie(), 'no anonymous cookie rides after the login');
 
         // A login no hook announced (a plugin that only sets the current
         // user): the anonymous state is not written either.
         $this->signOut();
-        $this->visit([$this->cookieName() => $value]);
+        $this->visit();
         $silent = $this->storage();
         $quiet = $this->session($silent);
+        $quiet->set('planted', 'yes');
+        $silent->save();
+        $value = (string) $silent->pendingCookie()?->getValue();
+        $this->visit([$this->cookieName() => $value]);
         self::assertSame('yes', $quiet->get('planted'));
         $quiet->set('during', 'the login');
         wp_set_current_user(self::$users['bob']);
@@ -178,38 +182,6 @@ final class WpSessionHooksTest extends SessionTestCase
         $loggedIn->save();
 
         self::assertSame('before', $this->loggedInRecord('alice', $ended)['data'][WpSessionStorage::bagKey(self::COMPONENT, 'attributes')]['note'] ?? null);
-    }
-
-    #[Test]
-    public function wpLoginAndSetLoggedInCookieReadNoRequestValue(): void
-    {
-        // No request, no cookie: the hooks still expire the cookie.
-        do_action('wp_login', 'alice', $this->user('alice'));
-        self::assertCount(1, $this->sent);
-
-        // A request with a valid anonymous cookie: nothing of it is read.
-        $this->visit();
-        $this->session($this->subject)->set('note', 'x');
-        $this->subject->save();
-        $value = (string) $this->subject->pendingCookie()?->getValue();
-        $this->visit([$this->cookieName() => $value]);
-        $_COOKIE[$this->cookieName()] = $value;
-        $reads = 0;
-        $count = static function (string $sql) use (&$reads): string {
-            $reads += str_contains($sql, 'middaglib') ? 1 : 0;
-
-            return $sql;
-        };
-        add_filter('query', $count);
-
-        do_action('wp_login', 'alice', $this->user('alice'));
-        do_action('set_logged_in_cookie', 'cookie', 0, 0, self::$users['alice'], 'logged_in', 'token');
-
-        remove_filter('query', $count);
-        unset($_COOKIE[$this->cookieName()]);
-        self::assertSame(0, $reads);
-        self::assertFalse($this->subject->isStarted());
-        self::assertCount(3, $this->sent);
     }
 
     #[Test]

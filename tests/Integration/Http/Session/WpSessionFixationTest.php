@@ -47,7 +47,7 @@ final class WpSessionFixationTest extends SessionHttpTestCase
         $victim = $this->jar;
 
         $this->jar = [$name => $planted];
-        self::assertSame(['success' => ['planted']], $this->shared()['flash'], 'the attacker keeps only its own data');
+        self::assertSame([], $this->shared()['flash'], 'the login deleted the planted record');
 
         $this->jar = $victim;
         self::assertSame(['success' => ['secret']], $this->shared()['flash'], "the victim's data lives in the login's own record");

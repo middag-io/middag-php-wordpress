@@ -22,8 +22,9 @@ use PHPUnit\Framework\TestCase;
  * `src/` registers, found by static analysis ({@see HostCallbackScanner}).
  * A user callback calls `WpCallbackGate` or enters the kernel; a system
  * callback reads no request input and no current user; a hook not on the
- * table is a user callback; the session-token read of `wp_logout` is the
- * one sanctioned request-bound read, and the recurring tick's save of the
+ * table is a user callback; the session-token read of `wp_logout` and the
+ * read of the cookie of a visitor at a login are the two sanctioned
+ * request-bound reads, and the recurring tick's save of the
  * user it restores after dispatching with user 0 the one sanctioned user
  * read.
  *
@@ -33,6 +34,8 @@ use PHPUnit\Framework\TestCase;
 final class HostCallbackTableTest extends TestCase
 {
     private const string SANCTIONED = 'Http/Session/WpSessionHooks.php';
+
+    private const string SANCTIONED_COOKIE = 'Http/Session/WpSessionCookie.php';
 
     private const string SANCTIONED_USER = 'Bus/WpRecurringScheduler.php';
 
@@ -221,7 +224,7 @@ final class HostCallbackTableTest extends TestCase
     }
 
     #[Test]
-    public function theSessionTokenReadIsTheOnlySanctionedRead(): void
+    public function theSessionTokenAndTheCookieOfAVisitorAreTheOnlySanctionedReads(): void
     {
         $scanner = $this->source();
         $reads = $scanner->sessionTokenReads([HostCallbackScanner::SYSTEM, HostCallbackScanner::SCREEN]);
@@ -233,7 +236,8 @@ final class HostCallbackTableTest extends TestCase
         self::assertSame('destroyLoggedIn', $reads[0]['argumentOf']);
 
         $sanctioned = array_filter($scanner->reads([HostCallbackScanner::SYSTEM, HostCallbackScanner::SCREEN], ['request']), self::isSanctioned(...));
-        self::assertCount(1, $sanctioned);
+        self::assertCount(3, $sanctioned, 'the token at wp_logout, and the cookie at each of the two hooks of a login');
+        self::assertCount(1, array_unique(array_map(static fn (string $read): string => explode(' @ ', $read)[1], array_filter($sanctioned, static fn (string $read): bool => str_contains($read, '$_COOKIE')))), 'the cookie is read in one line');
     }
 
     private function source(): HostCallbackScanner
@@ -248,6 +252,12 @@ final class HostCallbackTableTest extends TestCase
 
     private static function isSanctioned(string $read): bool
     {
-        return str_starts_with($read, self::SANCTIONED . ':') && str_contains($read, '"wp_logout": wp_get_session_token() @ ' . self::SANCTIONED . ':');
+        if (!str_starts_with($read, self::SANCTIONED . ':')) {
+            return false;
+        }
+
+        return str_contains($read, '"wp_logout": wp_get_session_token() @ ' . self::SANCTIONED . ':')
+            || str_contains($read, '"wp_login": $_COOKIE @ ' . self::SANCTIONED_COOKIE . ':')
+            || str_contains($read, '"set_logged_in_cookie": $_COOKIE @ ' . self::SANCTIONED_COOKIE . ':');
     }
 }

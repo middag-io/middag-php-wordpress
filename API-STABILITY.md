@@ -1594,9 +1594,12 @@ database, and the ones that extend `SessionHttpTestCase` go through a
   `Integration\Http\Session\WpAnonymousCookieTest::aForgedHostHeaderNeverLowersSecure`,
   `Integration\Http\Session\WpAnonymousCookieTest::aBadSignatureIsIgnoredAndANewIdIsIssued`.
 - **A login rotates the session.** `wp_login` and `set_logged_in_cookie`
-  expire the anonymous cookie and `wp_logout` deletes the row of the session
-  that ended; the anonymous data never crosses into the login, so a cookie
-  planted before the login is useless after it.
+  delete the record of the visitor and expire the anonymous cookie, and
+  `wp_logout` deletes the row of the session that ended; the anonymous data
+  never crosses into the login, so a cookie planted before the login is useless
+  after it. A record that the store kept is an error in the log, and the login
+  goes on.
+  `Integration\Http\Session\WpLoginEndsTheVisitorTest`,
   `Integration\Http\Session\WpSessionFixationTest::aPlantedAnonymousIdIsUselessAfterLogin`,
   `Integration\Http\Session\WpSessionHooksTest::anonymousDataIsNotMigrated`.
 - **A session that the store refused is in the log.** `save()` does not

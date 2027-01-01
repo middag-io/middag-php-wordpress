@@ -78,6 +78,20 @@ final readonly class WpSessionCookie
     }
 
     /**
+     * The id of the cookie that the browser sent in this PHP request; null when it
+     * has none, or one whose signature does not hold.
+     *
+     * A login needs it, and its hooks get no request. It is the only cookie that is
+     * read here, and the value goes no further than this class (WP-008, rule 24).
+     */
+    public function idOfTheBrowser(): ?string
+    {
+        $value = $_COOKIE[$this->name()] ?? null;
+
+        return \is_string($value) ? $this->verify($value) : null;
+    }
+
+    /**
      * The cookie that carries `$id`.
      */
     public function cookie(string $id): Cookie

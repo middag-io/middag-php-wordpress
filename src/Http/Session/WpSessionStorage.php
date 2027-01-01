@@ -114,7 +114,7 @@ final class WpSessionStorage implements HostSessionStorage
     /** The anonymous id this process issued a cookie for; a later handling of the same visitor reuses it. */
     private ?string $issuedId = null;
 
-    /** @var array<string, true> the anonymous ids whose record the store did not change: this process reads them no more */
+    /** @var array<string, bool> the anonymous ids that this process reads no more; true when a login ended it, and false when the store did not change its record */
     private array $left = [];
 
     private readonly Closure $headersSent;
@@ -466,13 +466,29 @@ final class WpSessionStorage implements HostSessionStorage
     }
 
     /**
-     * At a login: the anonymous cookie is expired, never read, and the state of
-     * this request forgets the anonymous identity.
+     * At a login: the record of the visitor is deleted, the anonymous cookie is
+     * expired, and the state of this request forgets the anonymous identity. A
+     * record that the store kept is an error in the log, and the login goes on.
      *
      * @internal hooked on `wp_login` and `set_logged_in_cookie` by {@see WpSessionHooks}
      */
-    public function expireAnonymousCookie(): void
+    public function endAnonymous(): void
     {
+        foreach ([$this->cookie->idOfTheBrowser(), $this->issuedId] as $id) {
+            // One login runs both hooks: a row that is held is waited for only once.
+            if ($id === null || ($this->left[$id] ?? false)) {
+                continue;
+            }
+
+            $this->left[$id] = true;
+
+            try {
+                $this->deleteOfVisitor($id);
+            } catch (Throwable $failure) {
+                $this->refused('The session of a visitor was not deleted.', $failure);
+            }
+        }
+
         if ($this->identity !== null && $this->identity['kind'] === self::KIND_ANONYMOUS) {
             $this->discard();
         }
@@ -857,7 +873,7 @@ final class WpSessionStorage implements HostSessionStorage
     private function leaveTheRecordFor(array $other): void
     {
         if ($this->identity !== null) {
-            $this->left[$this->identity['id']] = true;
+            $this->left[$this->identity['id']] = false;
         }
 
         $this->identity = $other;

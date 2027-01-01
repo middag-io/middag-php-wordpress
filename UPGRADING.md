@@ -12,6 +12,10 @@ changed before `2.0.0`. They are history, not an upgrade guide.
 The 2.0 line is not stable yet, and a release candidate may change the
 `@api` surface without a deprecation first. Each change is listed here.
 
+### 2.0.0-rc.29
+
+- A login deletes the session that the person had as a visitor. Before, it only expired the cookie, and the record stayed until its lifetime. Nothing of it ever passed to the session of the login, and that does not change. There is no option to keep it. Keep what has to be there on both sides of a login, such as a cart, in a table of your plugin, with its key in a cookie of your plugin, and not in the session.
+
 ### 2.0.0-rc.28
 
 Needs `middag-io/framework` 2.0.0-rc.52.

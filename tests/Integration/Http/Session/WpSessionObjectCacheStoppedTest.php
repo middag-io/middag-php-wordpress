@@ -122,6 +122,34 @@ final class WpSessionObjectCacheStoppedTest extends SessionTestCase
         self::assertSame([], $this->inAnotherProcess($cookies));
     }
 
+    #[Test]
+    public function aLoginDeletesTheRecordOfTheVisitorWhenTheServerAnswers(): void
+    {
+        foreach ([false, true] as $stopped) {
+            $this->log = [];
+            $cookies = $this->aVisitor();
+            $this->visit();
+            $browser = $_COOKIE;
+            $_COOKIE = $cookies;
+            $storage = $this->storage(arguments: ['logger' => $this->logger()]);
+
+            if ($stopped) {
+                $this->cache->stop();
+            }
+
+            try {
+                $storage->endAnonymous();
+                $storage->endAnonymous();
+            } finally {
+                $_COOKIE = $browser;
+                $this->cache->comeBack();
+            }
+
+            self::assertSame($stopped ? ['The session of a visitor was not deleted.'] : [], $this->messages());
+            self::assertSame($stopped ? ['note' => 'old', 'kept' => 'yes'] : [], $this->inAnotherProcess($cookies));
+        }
+    }
+
     /**
      * @return array<string, string>
      */
