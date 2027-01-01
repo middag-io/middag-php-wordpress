@@ -27,7 +27,9 @@ require dirname(__DIR__, 4) . '/vendor/autoload.php';
 RenamedCopies::load($directory);
 $_SERVER += ['HTTP_HOST' => 'localhost', 'SERVER_NAME' => 'localhost', 'SERVER_PROTOCOL' => 'HTTP/1.1', 'REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/'];
 define('WP_USE_THEMES', false);
-define('WP_ACCESSIBLE_HOSTS', '93.184.216.34');
+// A public address, as the client refuses any other. The proxy answers for it.
+$partner = '93.184.215.14';
+define('WP_ACCESSIBLE_HOSTS', $partner);
 
 require rtrim((string) getenv('WORDPRESS_DIR'), '/') . '/wp-load.php';
 
@@ -161,7 +163,7 @@ $cases = [
         $seen['rows'] = $rows();
     },
     // The plugins whole, with their containers: a real e-mail and a real call.
-    'what leaves' => static function () use ($first, $second, $kernel, $try, $wpdb, &$seen): void {
+    'what leaves' => static function () use ($first, $second, $partner, $kernel, $try, $wpdb, &$seen): void {
         add_action('phpmailer_init', static function (object $mailer): void {
             $mailer->isSMTP();
             $mailer->Host = '127.0.0.1';
@@ -175,9 +177,9 @@ $cases = [
         $late = getenv('LATE') === '1';
         $a = $kernel($first, 'Acme');
         $b = $late ? null : $kernel($second, 'Other');
-        $leaves = static function (string $kernel, string $when) use ($try, &$seen): void {
+        $leaves = static function (string $kernel, string $when) use ($partner, $try, &$seen): void {
             $seen['mail ' . $when] = $try(static fn () => $kernel::get(TransportInterface::class)->send((new Email())->from('shop@example.com')->to('ada@example.com')->subject($when)->text('Hi')));
-            $seen['call ' . $when] = $try(static fn () => $kernel::get(HttpClientInterface::class)->request('GET', 'https://93.184.216.34/' . rawurlencode($when))->getContent());
+            $seen['call ' . $when] = $try(static fn () => $kernel::get(HttpClientInterface::class)->request('GET', sprintf('https://%s/%s', $partner, rawurlencode($when)))->getContent());
         };
         $manager = static fn (string $kernel): object => $kernel::get(sprintf('%s\Middag\Framework\Database\Contract\TransactionManagerInterface', strstr($kernel, '\\', true)));
         $manager($a)->executeAtomic(static function () use ($a, &$b, $second, $kernel, $leaves, $manager): void {
