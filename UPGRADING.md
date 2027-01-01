@@ -21,7 +21,7 @@ format of the shared transactions changes here, and does not change again in the
 with a release candidate from before this one is active beside a plugin with this one:
 
 - Only one of the two opens transactions: in each request, the one that uses the database through the library first. The other one reads and writes, and gets a `WordPressDatabaseException` when it opens one. So the plugin that is refused may change from one request to the next.
-- The administration may show nothing. This version finds an older plugin only after that one used the database through the library in the same request, and an older one has no notice. Its message says that the state "was left by another copy of middag-io/wordpress".
+- The administration may show nothing. This version finds an older plugin only after that one used the database through the library in the same request, and an older one has no notice. Its message says that the state "was left by another copy of middag-io/wordpress". On a page of the administration where nobody used the database before the notices, the older plugin is the one that is refused afterwards.
 - An older plugin that changes a table inside a transaction of a plugin with this version saves that transaction half way. The plugin with this version then says that part of the work may be saved.
 
 What changes in this version:
