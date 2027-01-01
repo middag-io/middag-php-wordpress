@@ -1373,7 +1373,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         $savepoint = 'wp_adapter_sp_' . $depth . '_' . bin2hex(random_bytes(4));
 
         if ($depth > 0 && $state->ended) {
-            throw $this->refusal('The transaction was ended by the server; no boundary opens in it.');
+            throw $this->refusal('The transaction was ended by the server, and part of the work may be saved; no boundary opens in it.');
         }
 
         if ($depth === 0) {
@@ -1675,7 +1675,7 @@ final readonly class WpdbConnectionAdapter implements ConnectionAdapterInterface
         }
 
         if ($state->ended) {
-            throw $this->refusal('The transaction was ended by the server; a write now would run outside it, so it is refused until the outermost boundary ends.');
+            throw $this->refusal('The transaction was ended by the server, and part of the work may be saved; a write now would run outside it, so it is refused until the outermost boundary ends.');
         }
 
         $this->assertSession();

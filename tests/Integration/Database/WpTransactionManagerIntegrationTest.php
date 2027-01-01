@@ -574,6 +574,67 @@ final class WpTransactionManagerIntegrationTest extends TestCase
         yield 'it goes on' => [static fn (Throwable $failure): null => null, 'may be committed', false];
     }
 
+    /** Nothing is saved there, so a line would send somebody to look for nothing. */
+    #[Test]
+    public function anOrdinaryRollbackWritesNothingInTheLog(): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $log = (string) tempnam(sys_get_temp_dir(), 'ordinary');
+        $before = ini_set('error_log', $log);
+
+        try {
+            foreach ([false, true] as $nested) {
+                $work = function (): never {
+                    $this->connection->insert('items', ['label' => 'undone']);
+
+                    throw new RuntimeException('of the application');
+                };
+                $failure = $manager->executeGraceful($nested ? static fn (): mixed => $manager->executeAtomic($work) : $work);
+                self::assertInstanceOf(RuntimeException::class, $failure);
+            }
+        } finally {
+            ini_set('error_log', (string) $before);
+        }
+
+        $logged = (string) file_get_contents($log);
+        unlink($log);
+        self::assertSame('', $logged);
+        self::assertSame([], $this->labels());
+    }
+
+    /**
+     * The outer work goes on after the inner failure and writes again: the
+     * refusal is of the library, so it says it, and the log does not.
+     */
+    #[Test]
+    public function theRefusalOfAWriteAfterTheEndSaysThatPartMayBeSaved(): void
+    {
+        $manager = new WpTransactionManager($this->connection, new NullLogger());
+        $other = new WpTransactionManager(new WpdbConnectionAdapter($this->wpdb, new WpTableNames($this->wpdb, 'other_')), new NullLogger());
+        $shown = $this->wpdb->suppress_errors();
+        $failures = [];
+
+        try {
+            foreach ([fn (): int => $this->connection->insert('items', ['label' => 'after']), static fn (): mixed => $manager->executeAtomic(static fn (): null => null)] as $next) {
+                $failures[] = $manager->executeGraceful(function () use ($other, $next): void {
+                    $other->executeGraceful(function (): never {
+                        $this->wpdb->query("ALTER TABLE {$this->table()} COMMENT = 'x'");
+
+                        throw new RuntimeException('the inner work');
+                    });
+                    $next();
+                });
+            }
+        } finally {
+            $this->wpdb->suppress_errors($shown);
+        }
+
+        foreach ($failures as $failure) {
+            self::assertInstanceOf(WordPressDatabaseException::class, $failure);
+            self::assertStringContainsString('part of the work may be saved', $failure->getMessage());
+        }
+    }
+
     #[Test]
     public function aStatementThatEndsTheTransactionIsRefusedThroughTheAdapterInsideABoundary(): void
     {
