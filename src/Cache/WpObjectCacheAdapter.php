@@ -14,6 +14,7 @@ namespace Middag\WordPress\Cache;
 
 use Middag\WordPress\Database\WpDatabaseError;
 use Middag\WordPress\Exception\WordPressAdapterException;
+use Middag\WordPress\Exception\WordPressDatabaseException;
 use Middag\WordPress\Support\GlobalsSupport;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
 use Symfony\Component\Cache\CacheItem;
@@ -79,6 +80,9 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /** Why the database did not write a transient, since the last clearing began. */
     private ?Throwable $refusal = null;
 
+    /** Whether it did not because it does not answer, or takes no write at all. */
+    private bool $databaseIsDown = false;
+
     private readonly DefaultMarshaller $marshaller;
 
     /**
@@ -114,7 +118,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     public function clear(string $prefix = ''): bool
     {
-        $this->refusal = null;
+        $this->forgetTheRefusal();
 
         try {
             $cleared = parent::clear($prefix);
@@ -133,7 +137,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      */
     public function deleteItems(array $keys): bool
     {
-        $this->refusal = null;
+        $this->forgetTheRefusal();
         $deleted = parent::deleteItems($keys);
 
         return !$this->wasRefused('Failed to delete from the cache') && $deleted;
@@ -177,7 +181,12 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             } else {
                 // An exception here would make Symfony send each one again, and wait again for a row that is locked.
                 if (!delete_transient($this->transientName($id))) {
-                    $this->refusal ??= $this->causeOfTheDatabase();
+                    $this->keepTheRefusal();
+                }
+
+                // Each of the others would wait for the connection again.
+                if ($this->databaseIsDown) {
+                    break;
                 }
             }
         }
@@ -225,7 +234,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
                 $saved = set_transient($name, $wrapped, $lifetime > 0 ? $lifetime : $this->noExpiryTransientLifetime);
 
                 if (!$saved) {
-                    $this->refusal ??= $this->causeOfTheDatabase();
+                    $this->keepTheRefusal();
                 }
 
                 // update_option() answers false when the value is unchanged.
@@ -257,8 +266,10 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     }
 
     /**
-     * Says to the log why the database did not clear. The exception goes with it,
-     * so whoever guards the pool clears again later.
+     * Says to the log why the database did not clear. With an exception, the guard of
+     * the framework pauses the whole pool, which is right for a database that does not
+     * answer or takes no write at all. Any other one refused this entry alone, so its cause has another name:
+     * the guard goes on with the others, and tries this one again.
      */
     private function wasRefused(string $what): bool
     {
@@ -266,7 +277,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
             return false;
         }
 
-        CacheItem::log($this->logger, $what . ': ' . $this->refusal->getMessage(), ['exception' => $this->refusal, 'cache-adapter' => self::class]);
+        CacheItem::log($this->logger, $what . ': ' . $this->refusal->getMessage(), [$this->databaseIsDown ? 'exception' : 'cause' => $this->refusal, 'cache-adapter' => self::class]);
 
         return true;
     }
@@ -277,11 +288,26 @@ final class WpObjectCacheAdapter extends AbstractAdapter
      * each statement, so what is there now is of the last one. While WordPress is
      * installed, a transient never reaches the database.
      */
-    private function causeOfTheDatabase(): ?Throwable
+    private function keepTheRefusal(): void
     {
         $wpdb = GlobalsSupport::wpdb();
 
-        return $wpdb instanceof wpdb && !wp_installing() ? WpDatabaseError::cause($wpdb) : null;
+        if (!$wpdb instanceof wpdb || wp_installing()) {
+            return;
+        }
+
+        if (!$this->databaseIsDown && WpDatabaseError::isDown($wpdb)) {
+            $this->databaseIsDown = true;
+            $this->refusal = WpDatabaseError::cause($wpdb) ?? new WordPressDatabaseException('The connection to the database was lost.');
+        }
+
+        $this->refusal ??= WpDatabaseError::cause($wpdb);
+    }
+
+    private function forgetTheRefusal(): void
+    {
+        $this->refusal = null;
+        $this->databaseIsDown = false;
     }
 
     private function usesObjectCache(): bool
