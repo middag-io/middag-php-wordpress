@@ -39,8 +39,11 @@ consumers (the demo's WordPress shell and the WordPress boilerplate) use the
    ```bash
    docker run -d --name wp-integration-db -p 127.0.0.1:33306:3306 \
      -e MYSQL_DATABASE=wordpress -e MYSQL_USER=wordpress \
-     -e MYSQL_PASSWORD=wordpress -e MYSQL_RANDOM_ROOT_PASSWORD=yes mysql:8.4
+     -e MYSQL_PASSWORD=wordpress -e MYSQL_ROOT_PASSWORD=wordpress mysql:8.4
    ```
+
+   One test makes the server only read for a moment, which its root alone may do.
+   When its password is another one, say it in `WORDPRESS_DB_ROOT_PASSWORD`.
 
 2. Download a WordPress major (the newest patch release, checksum verified)
    into `.wordpress/<major>` (gitignored). The script also installs Action

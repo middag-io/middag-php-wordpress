@@ -80,7 +80,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /** Why the database did not write a transient, since the last clearing began. */
     private ?Throwable $refusal = null;
 
-    /** Whether it did not because it does not answer. */
+    /** Whether it did not because it does not answer, or takes no write at all. */
     private bool $databaseIsDown = false;
 
     private readonly DefaultMarshaller $marshaller;
@@ -268,7 +268,7 @@ final class WpObjectCacheAdapter extends AbstractAdapter
     /**
      * Says to the log why the database did not clear. With an exception, the guard of
      * the framework pauses the whole pool, which is right for a database that does not
-     * answer. One that answers refused this entry alone, so its cause has another name:
+     * answer or takes no write at all. Any other one refused this entry alone, so its cause has another name:
      * the guard goes on with the others, and tries this one again.
      */
     private function wasRefused(string $what): bool

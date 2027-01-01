@@ -412,7 +412,8 @@ jobs:
           MYSQL_DATABASE: wordpress
           MYSQL_USER: wordpress
           MYSQL_PASSWORD: wordpress
-          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          # A test makes the server only read, which its root alone may do.
+          MYSQL_ROOT_PASSWORD: wordpress
         ports:
           - 127.0.0.1:3306:3306
         options: >-
