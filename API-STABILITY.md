@@ -1593,7 +1593,8 @@ database, and the ones that extend `SessionHttpTestCase` go through a
 - **A session that the database refused is in the log.** `save()` does not
   throw when the row was not written or deleted: the log has an error with the
   cause. An anonymous visitor leaves that record for another one, with a new
-  cookie, or with an expired one when there is nothing to keep. The record of a
+  cookie, or with an expired one when there is nothing to keep or the other
+  record is refused too: then the data of the session is lost. The record of a
   logged-in person, and any record after the headers were sent, stays as it was.
   `Integration\Http\Session\WpSessionStoreRefusedTest`.
 - **The record is bounded JSON.** No PHP serialization is written or read; an
