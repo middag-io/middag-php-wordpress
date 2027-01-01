@@ -44,8 +44,9 @@ final class WpDatabaseError
     ];
 
     /**
-     * The numbers that say that the server does not answer this connection, of
-     * MySQL, of MariaDB and of their client. Any other one is about a statement.
+     * The numbers that say that the server does not answer this connection, or takes
+     * no write at all, of MySQL, of MariaDB and of their client. Any other one is
+     * about a statement.
      */
     private const array DOWN = [
         1040, // too many connections
@@ -54,12 +55,15 @@ final class WpDatabaseError
         2002, 2003, // no connection to the server
         2006, 2013, 2055, // it went away
         4031, // the server closed it for its idle time (MySQL)
+        1290, 1792, 1836, // it only reads
+        1021, 1114, // the disk, or the place of the table, is full
     ];
 
     private function __construct() {}
 
     /**
-     * Whether the last statement failed because the server does not answer.
+     * Whether the last statement failed because the server does not answer, or takes
+     * no write at all.
      * WordPress says nothing of a connection that it could not open again: it
      * keeps none.
      */

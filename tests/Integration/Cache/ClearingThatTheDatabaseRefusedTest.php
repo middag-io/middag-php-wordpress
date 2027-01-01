@@ -214,6 +214,31 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
         self::assertArrayNotHasKey('exception', $logger->records[1]['context']);
     }
 
+    /** It refuses every entry, so none is free to be cleared, and the old values are not read here. */
+    #[Test]
+    public function aDatabaseThatOnlyReadsPausesThePoolToo(): void
+    {
+        global $wpdb;
+
+        $clock = new MockClock();
+        $pool = GuardedPool::over($this->pool(), new FailurePause(clock: $clock));
+        $wpdb->suppress_errors(true);
+        $wpdb->query('SET SESSION TRANSACTION READ ONLY');
+
+        try {
+            self::assertFalse($pool->deleteItem('k'));
+            self::assertFalse($pool->getItem('k')->isHit());
+        } finally {
+            $wpdb->query('SET SESSION TRANSACTION READ WRITE');
+            $wpdb->suppress_errors(false);
+        }
+
+        self::assertSame('old', $this->inAnotherProcess('k'));
+        $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
+        self::assertFalse($pool->getItem('k')->isHit());
+        self::assertNull($this->inAnotherProcess('k'));
+    }
+
     /** The server says the number, as when it ends the connection of a statement that runs. */
     #[Test]
     public function theNumberSaysWhetherTheDatabaseAnswers(): void
@@ -223,11 +248,11 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
         $wpdb->suppress_errors(true);
 
         try {
-            foreach ([1040, 1053, 1927, 2002, 2003, 2006, 2013, 2055, 4031, 1205, 1213, 1290, 1317, 9999] as $number) {
+            foreach ([1040, 1053, 1927, 2002, 2003, 2006, 2013, 2055, 4031, 1290, 1792, 1836, 1021, 1114, 1205, 1213, 1317, 9999] as $number) {
                 $wpdb->query("SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = {$number}, MESSAGE_TEXT = 'x'");
 
                 self::assertNotSame('', $wpdb->last_error);
-                self::assertSame(!in_array($number, [1205, 1213, 1290, 1317, 9999], true), WpDatabaseError::isDown($wpdb), (string) $number);
+                self::assertSame(!in_array($number, [1205, 1213, 1317, 9999], true), WpDatabaseError::isDown($wpdb), (string) $number);
             }
         } finally {
             $wpdb->suppress_errors(false);
