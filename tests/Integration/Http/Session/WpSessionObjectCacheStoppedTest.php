@@ -142,7 +142,10 @@ final class WpSessionObjectCacheStoppedTest extends SessionTestCase
                 $storage->endAnonymous();
             } finally {
                 $_COOKIE = $browser;
-                $this->cache->comeBack();
+
+                if ($stopped) {
+                    $this->cache->comeBack();
+                }
             }
 
             self::assertSame($stopped ? ['The session of a visitor was not deleted.'] : [], $this->messages());
