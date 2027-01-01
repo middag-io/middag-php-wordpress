@@ -78,6 +78,7 @@ final class SessionStorageFixture
             new WpComponentContext('session-kit', '1.0.0'),
             $this->stack,
             new WpAuthenticator(new NullLogger()),
+            new NullLogger(),
             sapi: 'fpm-fcgi',
             headersSent: static fn (): bool => false,
             sendHeader: static function (string $line): void {},

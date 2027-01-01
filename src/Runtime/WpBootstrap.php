@@ -761,6 +761,7 @@ final readonly class WpBootstrap implements BootstrapInterface
                 new Reference(HostComponentContextInterface::class),
                 new Reference(HttpKernelFactory::REQUEST_STACK_ID),
                 new Reference(WpAuthenticator::class),
+                new Reference(LoggerInterface::class),
             ]);
         $builder->setAlias(HostSessionStorage::class, WpSessionStorage::class);
 

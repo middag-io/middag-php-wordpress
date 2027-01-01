@@ -70,7 +70,7 @@ final class RestKernelHarness
         $verifier = new WpNonceVerifier($component, $authenticator);
 
         if ($hostSession) {
-            $verifier->useHostSession(new WpSessionStorage($component, new RequestStack(), $authenticator));
+            $verifier->useHostSession(new WpSessionStorage($component, new RequestStack(), $authenticator, new NullLogger()));
         }
         $gate = new AccessGate(
             $withAuthenticator ? $authenticator : null,
