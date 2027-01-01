@@ -29,6 +29,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Clock\MockClock;
+use wpdb;
 
 /**
  * The database keeps a transient that it was asked to delete, because another
@@ -214,32 +215,73 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
         self::assertArrayNotHasKey('exception', $logger->records[1]['context']);
     }
 
-    /** It refuses every entry, so none is free to be cleared, and the old values are not read here. */
+    /**
+     * It refuses every entry, so none is free to be cleared, and the old values are
+     * not read here. It ends with the pause, and the pool is used again.
+     *
+     * @param Closure(self): Closure $begin makes the database only read, and answers what ends it
+     */
     #[Test]
-    public function aDatabaseThatOnlyReadsPausesThePoolToo(): void
+    #[DataProvider('databasesThatOnlyRead')]
+    public function aDatabaseThatOnlyReadsPausesThePoolAndNoLongerThanThat(int $number, Closure $begin): void
     {
-        global $wpdb;
-
         $clock = new MockClock();
-        $pool = GuardedPool::over($this->pool(), new FailurePause(clock: $clock));
-        $wpdb->suppress_errors(true);
-        $wpdb->query('SET SESSION TRANSACTION READ ONLY');
+        $logger = new RecordingLogger();
+        $bound = $this->pool();
+        $bound->setLogger($logger);
+        $pool = GuardedPool::over($bound, new FailurePause(clock: $clock));
+        $shown = $GLOBALS['wpdb']->suppress_errors(true);
+        $end = $begin($this);
 
         try {
             self::assertFalse($pool->deleteItem('k'));
             self::assertFalse($pool->getItem('k')->isHit());
         } finally {
-            $wpdb->query('SET SESSION TRANSACTION READ WRITE');
-            $wpdb->suppress_errors(false);
+            $end();
+            $GLOBALS['wpdb']->suppress_errors($shown);
         }
 
+        self::assertSame($number, $logger->records[0]['context']['exception']->getCode());
         self::assertSame('old', $this->inAnotherProcess('k'));
         $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
         self::assertFalse($pool->getItem('k')->isHit());
         self::assertNull($this->inAnotherProcess('k'));
+        self::assertTrue($pool->save($pool->getItem('k')->set('new')));
+        self::assertSame('new', $pool->getItem('k')->get());
+        self::assertSame('old', $pool->getItem('j')->get());
+        self::assertCount(1, $logger->records);
     }
 
-    /** The server says the number, as when it ends the connection of a statement that runs. */
+    /** @return iterable<string, array{int, Closure(self): Closure}> */
+    public static function databasesThatOnlyRead(): iterable
+    {
+        $send = static function (string ...$statements): void {
+            global $wpdb;
+
+            foreach ($statements as $statement) {
+                $wpdb->query($statement);
+            }
+        };
+
+        yield 'the session' => [1792, static function () use ($send): Closure {
+            $send('SET SESSION TRANSACTION READ ONLY');
+
+            return static fn () => $send('SET SESSION TRANSACTION READ WRITE');
+        }];
+
+        yield 'a transaction of other code' => [1792, static function () use ($send): Closure {
+            $send('START TRANSACTION READ ONLY');
+
+            return static fn () => $send('COMMIT');
+        }];
+
+        yield 'the server' => [1290, static fn (self $test): Closure => $test->makeTheServerOnlyRead()];
+    }
+
+    /**
+     * The server says each number because it is asked to, with SIGNAL: nothing is
+     * really down or full here. Two of them are real in the test before this one.
+     */
     #[Test]
     public function theNumberSaysWhetherTheDatabaseAnswers(): void
     {
@@ -301,6 +343,25 @@ final class ClearingThatTheDatabaseRefusedTest extends TestCase
 
         $switch->turnOff('orders');
         self::assertFalse((new DebugSwitch($this->pool()))->isOn('orders'));
+    }
+
+    /**
+     * Only an administrator may do it, and the user of WordPress is none.
+     *
+     * @return Closure(): void
+     */
+    private function makeTheServerOnlyRead(): Closure
+    {
+        $password = getenv('WORDPRESS_DB_ROOT_PASSWORD');
+        $admin = new wpdb('root', is_string($password) ? $password : DB_PASSWORD, DB_NAME, DB_HOST);
+        // With MySQL an administrator still writes on a server that is only read_only.
+        $admin->query(sprintf('SET GLOBAL %s = 1', str_contains((string) $admin->get_var('SELECT VERSION()'), 'MariaDB') ? 'read_only' : 'super_read_only'));
+        self::assertSame('', $admin->last_error, 'This test needs the root of the database (tests/Integration/README.md).');
+
+        return static function () use ($admin): void {
+            $admin->query('SET GLOBAL read_only = 0');
+            $admin->close();
+        };
     }
 
     private function pool(): WpObjectCacheAdapter
