@@ -60,6 +60,7 @@ final class LateClearingsTest extends TestCase
         }
 
         self::assertCount(1, $GLOBALS['__wp_test_actions']['shutdown']);
+        self::assertSame(PHP_INT_MAX, $GLOBALS['__wp_test_actions']['shutdown'][0]['priority'], 'after whoever ends the transaction there');
         $late->run();
         $late->run();
 

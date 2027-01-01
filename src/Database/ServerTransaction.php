@@ -31,6 +31,9 @@ final readonly class ServerTransaction
     /** Set on `$wpdb` once the warning about `autocommit` was given in the request. */
     private const string TOLD = 'middaglib_autocommit_told';
 
+    /** What `$wpdb` says of the last statement, which the code around may still read. */
+    private const array OF_THE_LAST = ['last_error', 'last_query', 'last_result', 'num_rows', 'rows_affected', 'func_call'];
+
     /** ER_SP_DOES_NOT_EXIST: the savepoint is gone at once, as every statement is a transaction of its own. */
     private const int NO_SAVEPOINT = 1305;
 
@@ -39,22 +42,28 @@ final readonly class ServerTransaction
      * off one always is. The two statements change nothing, and a drop-in that
      * splits reads and writes sends them to the primary.
      *
+     * The answer that none is open is an error for `$wpdb`, and it is none: nothing
+     * of it stays, and what the last statement of the other code left does.
+     *
      * @throws WordPressDatabaseException when the server gave another answer
      */
     public static function isOpen(wpdb $wpdb): bool
     {
         $name = 'middaglib_ask_' . bin2hex(random_bytes(4));
+        $last = self::last($wpdb);
         $suppressed = $wpdb->suppress_errors(true);
 
         try {
             if ($wpdb->query('SAVEPOINT ' . $name) !== false) {
                 if ($wpdb->query('RELEASE SAVEPOINT ' . $name) !== false) {
+                    self::putBack($wpdb, $last);
+
                     return true;
                 }
 
                 if (self::saysThatNoneIsThere($wpdb)) {
-                    // It is the answer, and not an error of who comes next.
-                    $wpdb->last_error = '';
+                    self::putBack($wpdb, $last);
+                    self::dropTheErrorOf($name);
 
                     return false;
                 }
@@ -74,7 +83,11 @@ final readonly class ServerTransaction
      */
     public static function waitsForACommit(wpdb $wpdb): bool
     {
-        if ((string) $wpdb->get_var('SELECT @@autocommit') !== '0') {
+        $last = self::last($wpdb);
+        $autocommit = (string) $wpdb->get_var('SELECT @@autocommit');
+        self::putBack($wpdb, $last);
+
+        if ($autocommit !== '0') {
             return false;
         }
 
@@ -87,6 +100,37 @@ final readonly class ServerTransaction
         LoggerWithoutContainer::create()->warning('Other code turned autocommit off on the connection of WordPress (SET autocommit = 0). What the plugins save now stays only if that code sends COMMIT, and a change of the tables saves what it has open.');
 
         return true;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function last(wpdb $wpdb): array
+    {
+        return array_intersect_key(get_object_vars($wpdb), array_flip(self::OF_THE_LAST));
+    }
+
+    /**
+     * @param array<string, mixed> $last
+     */
+    private static function putBack(wpdb $wpdb, array $last): void
+    {
+        foreach ($last as $name => $value) {
+            $wpdb->{$name} = $value;
+        }
+    }
+
+    /**
+     * WordPress keeps each error of the request in a list, also the ones that are not
+     * shown, and a tool that reads it lists them as errors of the page.
+     */
+    private static function dropTheErrorOf(string $savepoint): void
+    {
+        global $EZSQL_ERROR;
+
+        if (\is_array($EZSQL_ERROR)) {
+            $EZSQL_ERROR = array_values(array_filter($EZSQL_ERROR, static fn (mixed $error): bool => !\is_array($error) || !str_contains((string) ($error['query'] ?? ''), $savepoint)));
+        }
     }
 
     private static function saysThatNoneIsThere(wpdb $wpdb): bool
